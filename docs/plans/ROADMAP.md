@@ -487,7 +487,7 @@ Người dùng yêu cầu 01/12/2026: app cạnh tranh đơ quá nhiều, Termpl
 - [x] M24-T00 Plan, ghi chú S-RS-11 trong SPEC, ROADMAP, dòng chấp nhận trong TRACEABILITY (L)
 - [ ] M24-T01 Bản phát hành của main trên máy này: sàn khi rảnh, một lần chạy nhẹ, 3 lần soak "đơ" 10 phút làm số nền, phân bố khoảng khung hình của từng lần (có lưỡng đỉnh không) (U)
 - [ ] M24-T02a Hồ sơ CPU của cửa sổ dưới tải "đơ": 10 chi phí lớn nhất của luồng giao diện, số tin và lệnh IPC mỗi giây, tin không đổi gì (U)
-- [ ] M24-T02b Phép đo riêng phần lõi (đọc cài đặt và danh sách phiên khi ghi dồn dập) và tách thời gian chờ của `settings_get`, `sessions_list` giữa máy chủ và cửa sổ (R)
+- [x] M24-T02b Phép đo riêng phần lõi (đọc cài đặt và danh sách phiên khi ghi dồn dập) và tách thời gian chờ của `settings_get`, `sessions_list` giữa máy chủ và cửa sổ (R)
 - [ ] M24-T03…T09 Các bước sửa, thêm vào plan sau T02a và T02b và được CEO duyệt trước khi code; mỗi bước một chi phí, một test đỏ trước, một lần đo cùng giờ (U, R)
 - [ ] M24-T10 Soak đóng: "đơ" 60 phút + soak 20 phút trên bản cuối, cả 5 ngân sách đạt (U)
 - [ ] M24-T11 Đóng milestone: SPEC, TRACEABILITY, PERF, IDEAS, ghi chú của M22-T03 (L)

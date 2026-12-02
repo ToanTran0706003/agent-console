@@ -274,7 +274,7 @@ split"). No product code.
 fixtures nor its baseline. The IPC split (M-R2) on T01 and on T02a's soak run. The probe is test-only, on its own branch
 from main, and an ordinary heavy job.
 
-- [ ] **Core probe (M-R1).** An `#[ignore]` test `perf_reads_under_append_load`, run in release like the other probes:
+- [x] **Core probe (M-R1).** An `#[ignore]` test `perf_reads_under_append_load`, run in release like the other probes:
   - 500 sessions in a file database (WAL, as in the app) with every settings block stored once before the run (the cost
     of candidate 9 grows with the number of stored keys, and a fresh database stores almost none), and ten appender
     threads, one per session, appending through `sessions.append_event` at `PERF_RATE` events a second in total (default
@@ -286,7 +286,7 @@ from main, and an ordinary heavy job.
     shows there), and the same with no load (the floor);
   - reading: a core p95 far under 100 ms under load strikes candidates 8 and 9 and moves lane R to candidate 10; a p95
     near or over 100 ms confirms them.
-- [ ] **IPC time split (M-R2).** During a freeze soak, a second CDP client enables the Network domain for 20 s and records
+- [x] **IPC time split (M-R2).** During a freeze soak, a second CDP client enables the Network domain for 20 s and records
   `requestWillBeSent`, `responseReceived` and `loadingFinished` for every `settings_get` and `sessions_list` request.
   Tauri 2.12.6 sends each `invoke` as a `fetch` to its `ipc` protocol (`scripts/ipc-protocol.js` of the crate), so CDP sees
   it.
@@ -302,7 +302,7 @@ from main, and an ordinary heavy job.
     the two observers never overlap.
   - If an invoke does not show in CDP, the fallback is one tracing line per command in a measurement build. That is a
     product change, and the CEO decides first.
-- [ ] **Event rate (M-R3).** The count of `app.emit` calls a second equals T02a's message count at the window unless
+- [x] **Event rate (M-R3).** The count of `app.emit` calls a second equals T02a's message count at the window unless
   "could not emit" appears in the log, so it needs no run of its own.
 
 ### Task M24-T02c (U): The fake agent writes unique tool ids

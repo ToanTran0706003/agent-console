@@ -798,3 +798,108 @@ gaps; that decision gates T11's closure, and performance fixes take priority if 
 closure, and no budget is raised. M22-T03 measures again on the release build: the 3-minute freeze run may be no worse
 than this one, and a light run (`CHATS=3 TERMS=1`) must meet every budget; a budget missed there is fixed before the
 release.
+
+## M24 core probe and IPC split (M24-T02b)
+
+### Core probe M-R1 (02/12/2026, this machine)
+
+`perf_reads_under_append_load` (`crates/ac-core/tests/perf_budget.rs`, ignored). The numbers below come from a
+release build of the probe commit on main 050dbb27, run alone on a quiet machine (an exclusive slot, 01:44-01:47)
+with `PERF_SECONDS=60`. To repeat it (PowerShell; the second run sets `PERF_RATE` to `0`):
+
+```
+$env:PERF_RATE='500'; $env:PERF_SECONDS='60'; cargo test -p ac-core --release --test perf_budget perf_reads_under_append_load -- --ignored --nocapture --test-threads=1
+```
+
+The database is a file in WAL mode, as in the app. It holds 500 sessions and every settings block stored once (35
+keys, see below). Ten appender threads each append to their own session through `sessions.append_event`. Two probe threads, one
+per command, run every 250 ms: `settings.get()` and `sessions.list()`, each followed by `serde_json::to_string`, as
+the commands do. Each run first measures a 5 s floor with no load. The 35 keys are every block that differs from its
+default once stored.
+
+| Run | Appends a second (asked → reached) | `settings_get` p50 / p95 / max, ms | `sessions_list` p50 / p95 / max, ms | Longest append, ms |
+|---|---|---|---|---:|
+| Floor (before the 500/s run) | none | 4.2 / 6.8 / 7.0 (n 20) | 4.0 / 6.1 / 6.4 (n 20) | – |
+| `PERF_RATE=500`, the freeze load's order | 500 → 500 | 2.6 / 7.9 / 16.2 (n 237) | 3.4 / 8.5 / 34.8 (n 236) | 72.3 |
+| Floor (before the unpaced run) | none | 5.0 / 6.2 / 6.5 (n 20) | 4.5 / 4.9 / 5.3 (n 20) | – |
+| `PERF_RATE=0`, unpaced | → 1 535 | 7.7 / 45.4 / 80.8 (n 228) | 7.2 / 43.8 / 63.6 (n 228) | 725.3 |
+
+**Reading** (the plan's own rule). The core's p95 is far under 100 ms at the freeze load's order (8 ms), and still
+under it at three times that load (45 ms). So the core is not where the 554-615 ms `settings_get` /
+`sessions_list` p95 of M21-T10b comes from:
+- this strikes candidate 8 (the one database connection) and candidate 9 (decoding the settings once per stored key)
+  **on this machine**;
+- lane R moves to candidate 10 (the host's main-thread queue) and candidate 12 (the CORS preflight), which the IPC
+  split decides between.
+
+The unpaced run's 725 ms longest append is an appender queued behind the nine others for the lock. No read waited
+that long; the read maximum was 80.8 ms.
+
+**Limit.** This machine's disk is fast. On GitHub's Windows runner (4 vCPU), one step of the batched delete or of the
+stepped compaction held the connection 183-607 ms (diag run 46685103801, 01/12/2026). On a slower disk, candidate 8
+may therefore matter again, and M-R1 does not cover that case.
+
+### IPC time split M-R2 (02/12/2026, this machine)
+
+A second CDP client, outside the repo and outside the harness's own windows, joined T02a's profiled soak: one app start,
+ten minutes of the full freeze load (10 chats, 3 terminals, 20 tools, unpaced), the window activated (the page reported
+`visible` and focus), main 6de843cb built for profiling (the same Rust and app code; the UI bundle unminified with source
+maps). T02a's profile took load seconds 60-80; this capture took 130-150, so the two never overlapped. For 20 s it
+enabled the Network domain and ran its own probe in the page: `settings_get` and `sessions_list` at once every 250 ms,
+each request tagged with a header of its own, 35 pairs, all matched to their network events, no error.
+
+Each invoke is split on its own clock:
+- **send**: the page's call to the request leaving the page;
+- **host**: the request to its body loaded, both on the network side. With Tauri 2.12.6 and wry 0.57.2 this holds the
+  whole app side: the `WebResourceRequested` event on the app's main thread, the command (tokio, then the core), the
+  serialisation, and the answer posted back to the main thread to complete the request;
+- **tail**: the body loaded to the page's `await` going on: the page's own main thread, and the parse.
+
+| Command | total p50 / p95 / max, ms | send | host | tail |
+|---|---|---|---|---|
+| `settings_get` | 284.7 / 904.0 / 927.7 | 0.5 / 0.6 / 0.7 | 5.4 / 19.4 / 24.5 | 270.0 / 898.3 / 920.9 |
+| `sessions_list` | 364.5 / 907.2 / 931.6 | 0.3 / 0.4 / 0.6 | 16.4 / 20.2 / 24.6 | 345.7 / 892.1 / 914.4 |
+
+- Preflights: 5 OPTIONS per command in the 20 s, about one every 5 s, which is Chromium's cache for an answer without
+  `Access-Control-Max-Age`, now seen in WebView2. Each took 1.1-2.2 ms on the host side.
+- The page's own clock: the probe's 250 ms `setTimeout` fired 107.6 / 357.7 / 409.5 ms late (p50 / p95 / max), and the
+  CDP response event came 123 / 374 / 534 ms after the body had loaded.
+
+**Reading.**
+- Host time is 20 ms at p95 and includes both of the app main thread's turns, so candidate 10 (the app's main thread
+  flooded) is struck at this load on this machine.
+- A preflight costs about 2 ms once every 5 s per command, so candidate 12 is struck as well.
+- `settings_get`'s tail is as long as that of the 340 KB `sessions_list`, so the answer's size (candidate 11) is not
+  what makes it slow.
+- With candidates 8 and 9 struck by M-R1, no candidate of lane R explains the IPC p95. The time is the page's: the
+  answer is in the browser, and the page's main thread is too busy to go on (its timers run about 100 ms late at the
+  median). T02a's profile names what fills it. R-a can still matter from the page's side (one script evaluation per
+  flush instead of one per event), but not as a fix for the app's main thread.
+
+**Limits.** One run of 20 s on one machine, with an activated window and a profiling build. The probe adds 8 invokes a
+second to the harness's own. Host time is measured by the browser's network side, which the app completes from its main
+thread, as read in wry 0.57.2 (`webview2/mod.rs`, the custom protocol handler).
+
+### Event rate M-R3 (02/12/2026, this machine)
+
+No run of its own: the bridge makes one `app.emit` per event it sends, so the emits a second are the events that reach
+the window unless the log has "could not emit". W1's counts retry of M24-T02a (it ended at 04:48; the new fake agent with
+unique tool ids, a 5-minute freeze at the full load, the profile attached at load second 37 for 20 s) counted them on
+the window's callbacks map (`work/w1/runs/counts-ids-profile.json`, `report.messages`; the probe costs 2.2% of one core):
+
+| Event | a second |
+|---|---:|
+| `transcript-appended` | 383.9 |
+| `session-changed` | 296.0 |
+| `assistant-delta` | 6.4 |
+| `usage-changed` | 3.6 |
+| `ui-ping` | 0.2 |
+| **all** | **690** |
+
+- Failed emits 0 and no `window-resync`: so **690 `app.emit` calls a second**, each one a script evaluation in the page.
+- Every 16 ms window of the bridge held events (1 250 of 1 250); a window held 11 at the median, 17 at p95 and 49 at most.
+- 86% of the `session-changed` are identical to the one before them for the same session (W1, same run); M24's rank 1
+  removes them, in the window (1a) and in the core (1b).
+
+**Limits.** One 20-second profile inside one 5-minute run, on the new fake agent: the rate a real agent would produce at
+this load, not the as-designed runs of 01/12.
