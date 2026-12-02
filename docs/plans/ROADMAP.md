@@ -483,7 +483,7 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [ ] M20-T32 Kiểu Mac: terminal theo chủ đề sáng/tối, khung Chi tiết, xem song song, đường dẫn bằng phông giao diện (sau T29)
 - [ ] M20-T20 Chủ đề sáng, ảnh nền giữ độ tương phản, cửa sổ 960×600, theo kiểu Mac (sau T29–T32)
 - [x] M20-T27 Thanh tiêu đề thành dải tab phiên giống bản tham chiếu, giai đoạn 1: mỗi tab là một phiên đang mở (chấm trạng thái, biểu tượng agent, tiêu đề, ×), đóng tab = cho phiên ngủ, "+" và nút "Lệnh" (Ctrl+K), phải chỉ còn nút cửa sổ; tab và tab đang chọn được lõi Rust nhớ và mở lại; các giai đoạn sau (nhiều tab mỗi phiên, tab loại khác, chia ô, tiến trình nền giữ agent chạy) liệt kê trong kế hoạch (lane C, bạn yêu cầu 01/12 21:35 và sửa 21:50; sau T26, trước T19)
-- [ ] M20-T28a Thanh tiêu đề trước bản 0.3.0: menu ··· dùng chung danh sách hành động với bảng lệnh, ẩn/hiện thanh bên, lùi/tiến giữa các tab đã mở (hai dòng phím chưa gán), xoá phiên đang mở chọn tab bên cạnh; + vẫn mở Phiên mới; chỉ UI (CXB, sau T27; người dùng chốt 02/12)
+- [x] M20-T28a Thanh tiêu đề trước bản 0.3.0: menu ··· dùng chung danh sách hành động với bảng lệnh, ẩn/hiện thanh bên, lùi/tiến giữa các tab đã mở (hai dòng phím chưa gán), xoá phiên đang mở chọn tab bên cạnh; + vẫn mở Phiên mới; chỉ UI (CXB, sau T27; người dùng chốt 02/12)
 - [ ] M20-T21 Đóng milestone (ảnh so với mẫu, chấm lại điểm)
 
 ### M24 — Chống đơ đợt 2
