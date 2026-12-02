@@ -3007,6 +3007,14 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
 ---
 
 > VERIFIED NOTE (02/12/2026, CEO R1 approved product `3d824bf5`, review `work/reviews/M20-T30-review-r1.md`; test-only closure authorized BOARD 16:55-16:58): full-height sidebar/logo, pill tabs, regular selected rows, data typography, needs pills, palette and shared Settings segments follow demo 3. Isolated RED: 18 assertions before product; Details canvas and browser overlap/bounds REDs also recorded. Task Verify: 103 files / 1427 tests PASS; final background/scale: 3 / 68 PASS. Full UI gate on `3d824bf5`: version, 18 scripts, TRACE and typecheck PASS; 338/341 files and 4059/4063 tests PASS, with exactly four obsolete segmented-skin pins. CEO approved updating those pins without a fresh lane gate; final primitives/fields/Windows/Settings run: 36 files / 604 tests PASS. All 84 FakeApi Edge images personally viewed (1440/1280/960, dark/light, vi/en, menu, long title, focus, forced colours, rail, Details, palette, Settings, wallpaper, empty/loading/error); scripted geometry, all seven status actions and zero JS errors verified. No new product edit after review. Final full UI/docs gate belongs to CEO on the merge result. Native window dragging, IME and screen-reader behaviour remain unverified. T20 retains N5 and the whole light/background/small-window sweep; review N1 (Settings search selection fill) belongs there.
+
+> NOTE (user 02/12/2026 17:06, CEO fix after merge): "tabs the same width, shrinking together when many, with a line
+> between tabs". The width rule already gave every tab 186 px shrinking alike to 120 px, but transparent inactive
+> tabs showed only their titles, so they read as uneven and ran together. `tabs.css` adds a 1px `--separator` line in
+> the gap before every tab but the first (a border, so forced colours keep it), hidden beside the selected or hovered
+> tab. Test `tabs_share_one_width_and_a_line_separates_neighbours` (S-SH-4); S-SH-4 says it. The same commit drops
+> the S-VI-4 accepted-gap line that the T30 closure removed (lost in the CEO's ROADMAP conflict merge).
+
 ### Task M20-T31 (U): Mac look, chat (header, transcript, composer, context line)
 
 **Files:**

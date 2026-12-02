@@ -2,8 +2,13 @@
 /* S-SH-4 (M20-T27): the session tabs of the title bar. The strip scrolls sideways when the tabs do not fit; there is no scrollbar. */
 .session-tabs { display: flex; flex: 0 1 auto; align-self: stretch; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .session-tabs::-webkit-scrollbar { display: none; }
-/* Tooltip wraps each tab in a span: that span is the flex item. 186 px, shrinking to 120 px, then the strip scrolls. */
-.session-tabs > .tooltip-trigger { display: flex; flex: 0 1 186px; min-width: 120px; max-width: 186px; }
+/* Tooltip wraps each tab in a span: that span is the flex item. Every tab has the same width: 186 px, all shrinking alike to 120 px, then the strip scrolls. */
+.session-tabs > .tooltip-trigger { position: relative; display: flex; flex: 0 1 186px; min-width: 120px; max-width: 186px; }
+/* A 1px line (the separator colour) in the gap between two tabs shows where each one ends (user 02/12). It is a border, so forced colours keep it.
+   The selected and the hovered tab have a fill that draws their edges, so the lines on both of their sides hide. */
+.session-tabs > .tooltip-trigger + .tooltip-trigger::before { content: ""; position: absolute; top: 6px; bottom: 6px; left: -2px; border-left: 1px solid var(--separator); pointer-events: none; }
+.session-tabs > .tooltip-trigger:has(> .session-tab:is(.selected, :hover))::before,
+.session-tabs > .tooltip-trigger:has(> .session-tab:is(.selected, :hover)) + .tooltip-trigger::before { visibility: hidden; }
 .session-tab { position: relative; display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--muted-foreground); font: inherit; font-size: 12px; line-height: 16px; font-weight: 400; text-align: left; cursor: pointer; transition: color var(--dur-base) var(--ease-standard), background-color var(--dur-base) var(--ease-standard); }
 .session-tab:hover { background: var(--hover-fill); color: var(--foreground); }
 .session-tab:active { background: var(--active-fill); }

@@ -125,6 +125,28 @@ test("many_tabs_shrink_then_scroll_and_keep_the_selected_one_in_view", async () 
   expect(tabsCss).toMatch(/\.session-tabs\s*\{[^}]*scrollbar-width:\s*none/);
 });
 
+// S-SH-4 (user 02/12): tabs share one width, and a line marks the edge between two neighbours
+test("tabs_share_one_width_and_a_line_separates_neighbours", async () => {
+  const { api } = await strip();
+  open(...api.sessions.slice(0, 3).map(session => session.id));
+  expect(tabs()).toHaveLength(3);
+  // every tab is the strip's flex item through the same wrapper, so one width rule sizes and shrinks them all alike
+  for (const tab of tabs()) {
+    expect(tab.parentElement).toHaveClass("tooltip-trigger");
+    expect(tab.parentElement?.parentElement).toHaveClass("session-tabs");
+  }
+  // a 1px line in the separator colour (--border is too faint on the bar) in the gap before every tab but the first;
+  // a border, so forced colours keep it
+  expect(tabsCss).toMatch(/\.session-tabs\s*>\s*\.tooltip-trigger\s*\{[^}]*position:\s*relative/);
+  expect(tabsCss).toMatch(/\.session-tabs\s*>\s*\.tooltip-trigger\s*\+\s*\.tooltip-trigger::before\s*\{[^}]*content:\s*""[^}]*border-left:\s*1px solid var\(--separator\)/);
+  // the selected and the hovered tab draw their own edges: the lines on both of their sides hide
+  const hidden = /([^{}]*)\{\s*visibility:\s*hidden;?\s*\}/.exec(tabsCss)?.[1]?.split(/,(?![^()]*\))/).map(s => s.replace(/\s+/g, " ").trim()) ?? [];
+  expect(hidden).toEqual([
+    ".session-tabs > .tooltip-trigger:has(> .session-tab:is(.selected, :hover))::before",
+    ".session-tabs > .tooltip-trigger:has(> .session-tab:is(.selected, :hover)) + .tooltip-trigger::before",
+  ]);
+});
+
 // S-SH-4 (CEO N1): a streaming session changes its transcript and its usage, and the strip draws nothing again
 test("a_transcript_update_does_not_rerender_the_strip", async () => {
   const api = new FakeApi();
