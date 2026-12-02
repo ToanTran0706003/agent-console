@@ -1164,8 +1164,7 @@ impl ChatRuntime {
             // A send whose wait a forced stop cut short adds no Error and leaves the state as the stop set it: the
             // generation it was for has ended (S-RS-6).
             if state.active && state.generation == captured {
-                sessions.append_event(id, event.clone())?;
-                sessions.set_state_input(id, StateInput::Agent(&event))?;
+                sessions.append_event(id, event)?;
             }
             // A plain message the agent may have got in part: the user is told it is uncertain, and it leaves the queue so
             // that no drain sends it again or records it as delivered without a word. (Team messages stay uncertain, T10.)
@@ -1751,8 +1750,7 @@ impl ChatRuntime {
                         _ => error.to_string(),
                     },
                 };
-                sessions.append_event(&session.id, event.clone())?;
-                sessions.set_state_input(&session.id, StateInput::Agent(&event))?;
+                sessions.append_event(&session.id, event)?;
                 Err(error)
             }
         }
@@ -2116,8 +2114,7 @@ impl ChatRuntime {
                     message: error.to_string(),
                 };
                 let _state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
-                sessions.append_event(id, event.clone())?;
-                sessions.set_state_input(id, StateInput::Agent(&event))?;
+                sessions.append_event(id, event)?;
             }
         }
         Ok(SwitchResult::Switched {
@@ -2310,8 +2307,7 @@ impl ChatRuntime {
                     if let AgentEvent::SessionStarted { agent_ref, .. } = &event {
                         sessions.set_agent_ref(session_id, agent_ref)?;
                     }
-                    sessions.append_event(session_id, event.clone())?;
-                    sessions.set_state_input(session_id, StateInput::Agent(&event))?;
+                    sessions.append_event(session_id, event)?;
                 }
                 Inbound::PermissionAsk {
                     request_id,
