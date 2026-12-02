@@ -1,0 +1,108 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { TauriApi } from "./tauri";
+
+const transport = {
+  registrations: [] as { name: string; callback: (event: { payload: unknown }) => void; off: ReturnType<typeof vi.fn>; resolve: () => void }[],
+};
+beforeEach(() => {
+  transport.registrations = [];
+  vi.stubGlobal("__TAURI_EVENT_PLUGIN_INTERNALS__", { unregisterListener: vi.fn() });
+  const callbacks: ((event: { payload: unknown }) => void)[] = [];
+  vi.stubGlobal("__TAURI_INTERNALS__", {
+    transformCallback: (callback: (event: { payload: unknown }) => void) => callbacks.push(callback) - 1,
+    unregisterCallback: vi.fn(),
+    invoke: (command: string, args: { event: string; handler: number; eventId: number }) => {
+      if (command === "plugin:event|unlisten") {
+        transport.registrations[args.eventId].off();
+        return Promise.resolve();
+      }
+      if (command !== "plugin:event|listen") throw new Error(command);
+      return new Promise<number>(resolve => {
+        const id = transport.registrations.length;
+        transport.registrations.push({ name: args.event, callback: callbacks[args.handler], off: vi.fn(), resolve: () => resolve(id) });
+      });
+    },
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+const tick = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+const deliver = (name: string, payload: unknown) => {
+  for (const entry of [...transport.registrations]) {
+    if (entry.name === name && !entry.off.mock.calls.length) entry.callback({ payload });
+  }
+};
+
+// S-RS-11
+test("one_batch_dispatches_in_order_in_one_callback", async () => {
+  const api = new TauriApi();
+  const seen: string[] = [];
+  const a = api.on("session-removed", p => seen.push(`a:${p.id}`));
+  const b = api.on("lost-changed", () => seen.push("lost"));
+  const c = api.on("session-removed", p => seen.push(`c:${p.id}`));
+  expect(transport.registrations.map(r => r.name)).toEqual(["window-events"]);
+  transport.registrations.forEach(r => r.resolve());
+  await tick();
+  deliver("window-events", [
+    { name: "session-removed", payload: { id: "s" } },
+    { name: "lost-changed", payload: null },
+  ]);
+  expect(seen).toEqual(["a:s", "c:s", "lost"]);
+  a(); b(); c();
+  await tick();
+  expect(transport.registrations[0].off).toHaveBeenCalledTimes(1);
+});
+
+// S-RS-11
+test("unsubscribe_stops_during_batch_and_pending_listen", async () => {
+  const api = new TauriApi();
+  const seen: string[] = [];
+  const old = api.on("lost-changed", () => seen.push("old"));
+  old(); old();
+  const first = api.on("lost-changed", () => {
+    seen.push("first");
+    second();
+    if (!added) added = api.on("lost-changed", () => seen.push("added"));
+  });
+  let added: (() => void) | undefined;
+  const second = api.on("lost-changed", () => seen.push("second"));
+  transport.registrations.forEach(r => r.resolve());
+  await tick();
+  deliver("window-events", [{ name: "lost-changed", payload: null }, { name: "lost-changed", payload: null }]);
+  expect(seen).toEqual(["first", "first", "added"]);
+  first(); added?.();
+  await tick();
+  expect(transport.registrations.every(r => r.off.mock.calls.length === 1)).toBe(true);
+});
+
+// S-RS-11
+test("throwing_handler_reports_error_and_does_not_stop_batch", () => {
+  const report = vi.fn();
+  vi.stubGlobal("reportError", report);
+  const api = new TauriApi();
+  const error = new Error("subscriber failed");
+  const seen: string[] = [];
+  const a = api.on("lost-changed", () => { throw error; });
+  const b = api.on("lost-changed", () => seen.push("same"));
+  const c = api.on("session-removed", p => seen.push(p.id));
+  deliver("window-events", [{ name: "lost-changed", payload: null }, { name: "session-removed", payload: { id: "next" } }]);
+  expect(report).toHaveBeenCalledExactlyOnceWith(error);
+  expect(seen).toEqual(["same", "next"]);
+  a(); b(); c();
+  transport.registrations.forEach(r => r.resolve());
+});
+
+// S-RS-11 S-RS-1
+test("resync_and_non_bridge_events_stay_direct", async () => {
+  const api = new TauriApi();
+  const seen: unknown[] = [];
+  const offs = [api.on("window-resync", p => seen.push(p)), api.on("ui-ping", p => seen.push(p)), api.on("window-visible", p => seen.push(p))];
+  expect(transport.registrations.map(r => r.name)).toEqual(["window-resync", "ui-ping", "window-visible"]);
+  deliver("window-resync", null); deliver("ui-ping", 4); deliver("window-visible", true);
+  expect(seen).toEqual([null, 4, true]);
+  offs.forEach(off => off());
+  deliver("ui-ping", 5);
+  expect(seen).toEqual([null, 4, true]);
+  transport.registrations.forEach(r => r.resolve());
+  await tick();
+  expect(transport.registrations.every(r => r.off.mock.calls.length === 1)).toBe(true);
+});

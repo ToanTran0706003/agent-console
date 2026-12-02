@@ -467,6 +467,7 @@ mod tests {
     #[derive(Default)]
     struct TestWindow {
         calls: Mutex<Vec<(Call, Instant)>>,
+        messages: AtomicUsize,
         accepted: Mutex<Vec<CoreEvent>>,
         refuse: AtomicUsize,
         delay: Duration,
@@ -545,6 +546,7 @@ mod tests {
 
     impl WindowSink for TestWindow {
         fn send(&self, ev: &CoreEvent) -> bool {
+            self.messages.fetch_add(1, Ordering::SeqCst);
             if !self.delay.is_zero() {
                 std::thread::sleep(self.delay);
             }
@@ -732,5 +734,61 @@ mod tests {
             ["session a v2"],
             "{sends:?}"
         );
+    }
+    // S-RS-11
+    #[test]
+    fn one_window_message_per_flush_preserves_event_order() {
+        let now = Instant::now();
+        let mut queue = Queue::default();
+        queue.push_event(session("a", "old"), now);
+        queue.push_delta("a".into(), "m".into(), "x".into(), now);
+        queue.push_delta("a".into(), "m".into(), "y".into(), now);
+        queue.push_event(row("a", 1), now);
+        queue.push_event(session("a", "new"), now);
+        let window = TestWindow::new();
+        assert_eq!(send_all(&*window, &queue.take()), 0);
+        assert_eq!(window.sends(), ["delta a m", "row a#1", "session a new"]);
+        assert_eq!(deltas(&window.events()), [("a".into(), "m".into(), "xy".into())]);
+        assert_eq!(window.messages.load(Ordering::SeqCst), 1);
+    }
+
+    // S-RS-11 S-RS-1
+    #[test]
+    fn refused_batch_counts_every_event_and_resyncs() {
+        let now = Instant::now();
+        let mut queue = Queue::default();
+        queue.push_event(row("a", 1), now);
+        queue.push_event(row("a", 2), now);
+        let batch = queue.take();
+        queue.busy = true;
+        queue.push_event(row("a", 3), now);
+        let window = TestWindow::refusing(1);
+        let lost = send_all(&*window, &batch);
+        queue.sent(lost, now);
+        assert_eq!(queue.broken.as_ref().unwrap().dropped, 3);
+        assert!(queue.take().is_empty());
+        assert!(window.events().is_empty());
+        assert_eq!(queue.due(FLUSH, EVENT_GAP), Some(now + retry(0)));
+        queue.resynced(false, now);
+        assert_eq!(queue.due(FLUSH, EVENT_GAP), Some(now + retry(1)));
+        queue.resynced(window.resync(), now);
+        assert!(queue.broken.is_none());
+        queue.push_event(row("a", 4), now);
+        assert_eq!(send_all(&*window, &queue.take()), 0);
+        assert_eq!(window.sends(), ["row a#4"]);
+        assert_eq!(window.messages.load(Ordering::SeqCst), 2);
+    }
+
+    // S-RS-11 S-RS-1
+    #[test]
+    fn quiet_flush_sends_one_message_without_waiting() {
+        let window = TestWindow::new();
+        let sink = Coalescing::with_timing(window.clone(), Duration::from_secs(60), Duration::from_secs(60));
+        sink.emit(delta("a", "m", "x"));
+        sink.emit(row("a", 1));
+        // emit returned: the leading edge already delivered both entries, without a timed flush.
+        assert_eq!(window.sends(), ["delta a m", "row a#1"]);
+        assert_eq!(send_all(&*window, &[]), 0);
+        assert_eq!(window.messages.load(Ordering::SeqCst), 1);
     }
 }
