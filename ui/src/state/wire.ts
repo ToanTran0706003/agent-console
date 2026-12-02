@@ -18,6 +18,12 @@ import { useCommands } from "./commands";
  * runs the returned function on unmount; every later milestone adds its listeners here, never in `App`.
  */
 export function wireStores(api: Api): () => void {
+  // S-SH-4 (D10): remove a project's other tabs first, so selection never lands on another deleted session.
+  const removeTabs = (ids: string[]) => {
+    const current = useUi.getState().currentSessionId;
+    for (const id of ids) if (id !== current) useTabs.getState().remove(id);
+    if (current !== null && ids.includes(current)) useUi.getState().closeTab(current);
+  };
   const deltas = new Map<string, { id: string; chunks: string[] }>();
   let scheduled: (() => void) | undefined;
   const flush = () => {
@@ -80,8 +86,11 @@ export function wireStores(api: Api): () => void {
     }),
     api.on("projects-changed", projects => {
       useProjects.getState().setAll(projects);
+      const deleted = Object.values(useSessions.getState().byId)
+        .filter(session => !projects.some(project => project.id === session.project_id)).map(session => session.id);
       // the core deletes a removed project's sessions with it and says nothing about them
       useSessions.getState().prune(projects.map(p => p.id));
+      removeTabs(deleted);
     }),
     api.on("settings-changed", settings => useSettings.getState().set(settings)),
     subscribeSessions(api),
@@ -120,9 +129,8 @@ export function wireStores(api: Api): () => void {
     api.on("session-removed", ({ id }) => {
       useUnsent.getState().remove(id);
       useLedgerEdits.getState().remove(id);
-      // S-SH-4: its tab goes with it; the core's table drops the row itself (ON DELETE CASCADE), so nothing is saved here
-      useTabs.getState().remove(id);
-      if (useUi.getState().currentSessionId === id) useUi.setState({ currentSessionId: null });
+      // S-SH-4: the core drops the tab row; closing here also persists the surviving selection.
+      removeTabs([id]);
     }),
     subscribeUsage(api),
     // a team lead's view and its pending spawn requests

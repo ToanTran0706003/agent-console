@@ -1,0 +1,64 @@
+import { act, fireEvent, screen } from "@testing-library/react";
+import { expect, test } from "vitest";
+import { FakeApi } from "../../ipc/fake";
+import { useSessions } from "../../state/sessions";
+import { useUi, sidebarIsCollapsed } from "../../state/ui";
+import { useNav } from "../../state/nav";
+import { useTabs } from "../../state/tabs";
+import { renderWithApi } from "../../test/render";
+import { NavButtons } from "./NavButtons";
+import { SidebarToggle } from "./SidebarToggle";
+
+// S-SH-8
+test("sidebar_toggle_does_what_ctrl_b_does", () => {
+  useUi.setState({ view: "chat", sidebarCollapsed: false, sidebarNarrow: false, sidebarPinnedOpen: false });
+  renderWithApi(<SidebarToggle />);
+  const toggle = screen.getByRole("button", { name: "Thu gọn" });
+  expect(toggle).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(toggle);
+  expect(sidebarIsCollapsed(useUi.getState())).toBe(true);
+  act(() => useUi.setState({ sidebarNarrow: true, sidebarPinnedOpen: false }));
+  fireEvent.click(screen.getByRole("button", { name: "Mở rộng" }));
+  expect(sidebarIsCollapsed(useUi.getState())).toBe(false);
+});
+
+async function navigation() {
+  const api = new FakeApi();
+  useTabs.getState().reset();
+  useNav.getState().reset();
+  const result = renderWithApi(<NavButtons />, api);
+  await act(() => useSessions.getState().load(api));
+  act(() => { useUi.getState().openSession("s-run"); useUi.getState().openSession("s-wait"); });
+  return result;
+}
+
+// S-SH-5
+test("back_and_forward_buttons_disable_at_the_ends_and_name_the_target", async () => {
+  await navigation();
+  const title = useSessions.getState().byId["s-run"]!.title;
+  fireEvent.click(screen.getByRole("button", { name: `Quay lại: ${title}` }));
+  expect(useUi.getState().currentSessionId).toBe("s-run");
+  expect(screen.getByRole("button", { name: /^Quay lại/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: /^Tiến tới/ }));
+  expect(useUi.getState().currentSessionId).toBe("s-wait");
+  expect(screen.getByRole("button", { name: /^Tiến tới/ })).toBeDisabled();
+  expect(useNav.getState().history).toEqual(["s-run", "s-wait"]);
+});
+
+// S-SH-5
+test("mouse_back_and_forward_navigate_except_over_a_terminal", async () => {
+  const { unmount } = await navigation();
+  fireEvent.mouseUp(document.body, { button: 3 });
+  expect(useUi.getState().currentSessionId).toBe("s-run");
+  const terminal = document.createElement("div");
+  terminal.className = "term-host";
+  document.body.append(terminal);
+  fireEvent.mouseUp(terminal, { button: 4 });
+  expect(useUi.getState().currentSessionId).toBe("s-run");
+  terminal.remove();
+  fireEvent.mouseUp(document.body, { button: 4 });
+  expect(useUi.getState().currentSessionId).toBe("s-wait");
+  unmount();
+  fireEvent.mouseUp(document.body, { button: 3 });
+  expect(useUi.getState().currentSessionId).toBe("s-wait");
+});

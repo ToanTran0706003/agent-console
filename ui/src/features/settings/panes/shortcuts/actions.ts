@@ -35,6 +35,8 @@ const keywords: Record<string, string[]> = {
   "tab-cycle": ["switch tab", "next previous tab", "chuyển tab trước sau"],
   "tab-recent": ["previous recent tab", "recently used tab", "về tab vừa dùng"],
   "close-tab": ["close tab", "end session tab", "đóng tab phiên"],
+  "nav-back": ["back tab", "navigation history", "quay lại tab"],
+  "nav-forward": ["forward tab", "navigation history", "tiến tới tab"],
   "settings.search": ["search settings", "find settings", "tìm cài đặt", "tìm trong cài đặt"],
 };
 
