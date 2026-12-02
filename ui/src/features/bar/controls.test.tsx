@@ -6,7 +6,7 @@ import { useUi, sidebarIsCollapsed } from "../../state/ui";
 import { useNav } from "../../state/nav";
 import { useTabs } from "../../state/tabs";
 import { renderWithApi } from "../../test/render";
-import { NavButtons } from "./NavButtons";
+import { NavButtons, useNavKeys } from "./NavButtons";
 import { SidebarToggle } from "./SidebarToggle";
 
 // S-SH-8
@@ -22,11 +22,15 @@ test("sidebar_toggle_does_what_ctrl_b_does", () => {
   expect(sidebarIsCollapsed(useUi.getState())).toBe(false);
 });
 
+function Navigation() {
+  useNavKeys();
+  return <NavButtons />;
+}
 async function navigation() {
   const api = new FakeApi();
   useTabs.getState().reset();
   useNav.getState().reset();
-  const result = renderWithApi(<NavButtons />, api);
+  const result = renderWithApi(<Navigation />, api);
   await act(() => useSessions.getState().load(api));
   act(() => { useUi.getState().openSession("s-run"); useUi.getState().openSession("s-wait"); });
   return result;
@@ -61,4 +65,17 @@ test("mouse_back_and_forward_navigate_except_over_a_terminal", async () => {
   unmount();
   fireEvent.mouseUp(document.body, { button: 3 });
   expect(useUi.getState().currentSessionId).toBe("s-wait");
+});
+
+// S-SH-5: Settings returns to its opener without consuming tab history.
+test("mouse_back_in_settings_closes_settings", async () => {
+  await navigation();
+  act(() => useUi.getState().openSettings());
+  const history = useNav.getState().history;
+  fireEvent.mouseUp(document.body, { button: 4 });
+  expect(useUi.getState().view).toBe("settings");
+  fireEvent.mouseUp(document.body, { button: 3 });
+  expect(useUi.getState().view).toBe("chat");
+  expect(useUi.getState().currentSessionId).toBe("s-wait");
+  expect(useNav.getState().history).toEqual(history);
 });
