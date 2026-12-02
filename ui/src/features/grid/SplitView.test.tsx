@@ -435,7 +435,7 @@ test("a running terminal session's pane types the line into its terminal", async
   api.sessions.find(s => s.id === "s-sleep")!.state = "waiting_input";
   const { user } = await renderGrid(api);
   const box = within(paneOf(await panes(), "s-sleep")).getByRole("textbox");
-  expect(box).toHaveAttribute("placeholder", "› Trả lời…");
+  expect(box).toHaveAttribute("placeholder", "Trả lời…");
   await user.click(box);
   expect(box).toHaveAttribute("placeholder", "Gõ vào terminal…");
   await user.type(box, "ls -la{Enter}");

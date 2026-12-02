@@ -183,7 +183,7 @@ test("the terminal has 10 000 lines of scrollback, the app's monospace font and 
       scrollOnUserInput: true,
       minimumContrastRatio: 4.5,
       fontFamily: '"JetBrains Mono", monospace',
-      theme: expect.objectContaining({ background: "#112233", foreground: "#aabbcc", cursorAccent: "#000000" }),
+      theme: expect.objectContaining({ background: "#112233", foreground: "#aabbcc", cursorAccent: "#112233" }),
     }),
   );
 });

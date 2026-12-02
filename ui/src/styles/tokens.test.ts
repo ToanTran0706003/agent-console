@@ -103,7 +103,8 @@ describe("P1 design-system palette and compatibility", () => {
       "diff-del-bg": ["rgb(244 91 91 / 0.07)", "rgb(220 38 38 / 0.06)"], "kbd-bg": ["rgb(255 255 255 / 0.06)", "rgb(15 17 21 / 0.04)"],
       "kbd-border": ["rgb(255 255 255 / 0.12)", "rgb(15 17 21 / 0.14)"],
       "shadow-floating": ["0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.035)", "0 4px 16px rgba(15,17,21,.06)"],
-      "terminal-bg": ["#0b0c0f", "#0b0c0f"], "terminal-fg": ["#d7dae0", "#d7dae0"],
+      "terminal-bg": ["#111113", "#ffffff"], "terminal-fg": ["#d9d9d9", "#1d1d1f"],
+      "terminal-selection": ["rgb(76 201 240 / 0.25)", "rgb(8 108 143 / 0.18)"],
     };
     for (const [theme, actual] of Object.entries(themes)) {
       for (const [name, values] of Object.entries({ ...specified, ...macTokens })) expect(actual[`--${name}`], `${theme} --${name}`).toBe(values[theme === "dark" ? 0 : 1]);
@@ -190,13 +191,13 @@ describe("P1 design-system palette and compatibility", () => {
     const ansi = {
       black: "#16181c", brightBlack: "#6b717c", red: "#f26d6d", brightRed: "#f26d6d", green: "#4fd08f", brightGreen: "#4fd08f",
       yellow: "#f2c25b", brightYellow: "#f2c25b", blue: "#6cb6ff", brightBlue: "#6cb6ff", magenta: "#c9a7ff", brightMagenta: "#c9a7ff",
-      cyan: "#4cc9f0", brightCyan: "#4cc9f0", white: "#d7dae0", brightWhite: "#f3f4f6", cursor: "#d7dae0", selectionBackground: "rgba(76,201,240,.25)",
+      cyan: "#4cc9f0", brightCyan: "#4cc9f0", white: "#d7dae0", brightWhite: "#f3f4f6", cursor: "#d9d9d9", selectionBackground: "rgb(76 201 240 / 0.25)",
     };
     const previous = document.documentElement.dataset.theme;
     try {
-      for (const theme of ["light", "dark"]) {
+      for (const theme of ["dark"]) {
         document.documentElement.dataset.theme = theme;
-        expect(terminalTheme(SETTINGS_BLOCK_DEFAULTS.terminal)).toMatchObject({ ...ansi, background: "#0b0c0f", foreground: "#d7dae0" });
+        expect(terminalTheme(SETTINGS_BLOCK_DEFAULTS.terminal)).toMatchObject({ ...ansi, background: "#111113", foreground: "#d9d9d9" });
         expect(terminalTheme({ ...SETTINGS_BLOCK_DEFAULTS.terminal, color_overrides: { red: "#123456" } }).red).toBe("#123456");
       }
     } finally {

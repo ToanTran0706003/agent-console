@@ -7,7 +7,7 @@
 .ap-opt b { font-size: 14px; line-height: 20px; font-weight: 500; }
 .ap-opt small { color: var(--muted-foreground); font-size: 12.5px; line-height: 18px; font-weight: 400; }
 .ap-repos { max-height: 220px; margin: var(--space-4) 0 0; padding: var(--space-2) var(--space-3); overflow: auto; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-md); }
-.ap-repos li { display: flex; align-items: center; gap: var(--space-2); height: 28px; font: 400 13px/18px var(--font-mono); }
+.ap-repos li { display: flex; align-items: center; gap: var(--space-2); height: 28px; font: 400 13px/18px var(--font-data);  font-variant-numeric: tabular-nums; }
 .ap-repos .i { color: var(--muted-foreground); }
 .ap-fields { display: flex; flex-direction: column; gap: var(--space-4); }
 .ap-field { display: flex; flex-direction: column; gap: var(--space-1h); min-width: 0; }
