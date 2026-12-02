@@ -798,3 +798,476 @@ gaps; that decision gates T11's closure, and performance fixes take priority if 
 closure, and no budget is raised. M22-T03 measures again on the release build: the 3-minute freeze run may be no worse
 than this one, and a light run (`CHATS=3 TERMS=1`) must meet every budget; a budget missed there is fixed before the
 release.
+
+## M24 baseline on this machine (02/12/2026)
+
+Part of M24-T01 (`docs/plans/M24-no-freeze-2.md`). The old machine's numbers (M21-T10b, above) say nothing here: the hardware, the
+display and the hour differ, so M24 judges "not worse" only against the runs of this section. **Status: complete.
+The floor and the light run were taken with the load as designed (the same twenty tool ids in every turn); the baseline of three
+10-minute runs, the last subsection, was taken after the fake agent was changed to write unique tool ids, and "The load changed" says why.**
+
+### Instrument and build
+
+| Item | Value |
+|---|---|
+| Machine | 14 cores / 20 threads (i7-12700H), 15.6 GB RAM, Windows 11, display 144 Hz (frame 6.9 ms). The old machine's 16.7 ms frame median in M21's light run says 60 Hz (unverified) |
+| Build | main `6de843cb` (T12, T26, the junction and CI fixes, the M24 plan), release, embedded assets, identifier `com.agentconsole.e2e`, GPU off, four Cargo jobs, incremental off, release debug info off |
+| `agent-console.exe` | SHA-256 `58F89ABE409BD7C56A113D95A3543AE69940C5FC9E706166F3458F0FA263BC82` |
+| `fake-agent.exe` | SHA-256 `CA13BFD1977DEADDD9A80E329533D6777FBC9796B947AA3B262CE4A657C3F1F8` for the floor and the light run (the load as designed); `2E9E3AF7FF1F88C5F0B0D49E02A94ADDCDD25117D03022325457E38320BA3132` for the baseline (M24-T02c: it stamps its tool ids) |
+| `tools/e2e-soak.mjs` | SHA-256 `D645E101EAF1037AE95ABD168E00FD0C3E816C482733C9E0D198F3C4C12CD298`, **the value M21-T10b recorded**: the harness is byte-identical |
+| Profile | the perf seed (`perf_seed_app_data`: one folder project, 500 chat sessions, `perf-5k` with 5 000 events); a pristine copy is restored before every run |
+| Slot | EXCLUSIVE: no gate and no other heavy job during a run. The machine entered Modern Standby from 23:01 to 00:16 on the night of 01/12 (a 5-minute sleep timer); nothing measured then counts, and every run below was taken after 01:47 with a keep-awake request in place |
+| Windows | three launch modes were measured, because the window state changes the input timings (below): **Hidden** (how lane R launched the app, `Start-Process -WindowStyle Hidden`), **Shown** (the same window shown without the focus) and **Activated** (launched normally, so it is the foreground window). In all three `document.visibilityState` was `visible` with focus before and after |
+
+### Idle floor
+
+The app is up with no load; `tools/e2e-profile.mjs MODE=floor` (the harness's own method: the page's clocks, trusted keys through
+raw CDP, Event Timing with a 16 ms threshold) measures each budget statistic once, with one paced chat for the stream part.
+Raw: `floor-main-6de843cb-{hidden,shown,active}.json`.
+
+| Statistic | Hidden | Shown | Activated |
+|---|---:|---:|---:|
+| rAF interval at idle, median / p95 ms | 7 / 7.5 | 6.9 / 7.6 | 6.9 / 7.6 |
+| `settings_get` p95 ms (median) | 9.9 (5.3) | 9.8 (5.4) | 9.6 (5) |
+| `sessions_list` p95 ms (median) | 17.6 (11) | 18.6 (12) | 17.3 (11.7) |
+| Terminal echo, median / p95 ms (n 30) | 7 / 24.6 | 7.5 / 13.5 | 10.8 / 18.4 |
+| Send, median / max ms (n 10) | 5.1 / 22.4 | 7.2 / 25.6 | 11.9 / 26 |
+| Agent text, median / p95 ms (n 400, budget 50) | 29 / 37 | 29 / 37 | 29 / 38 |
+| Stream frames, median / p95 ms (budget 17) | 6.9 / 11.8 | 6.9 / 12.7 | 6.9 / 12.1 |
+
+**Composer.** 100 trusted keys at 20 a second. The control is a bare `textarea` that the tool injects into the same page outside
+React, typed and observed in the same way: whatever it shows is the window's own key-to-presentation latency.
+
+| Composer keys (budget: under 5% at or over 16 ms) | Hidden | Shown | Activated |
+|---|---:|---:|---:|
+| Composer: keys at or over 16 ms | 100 of 100 | 33 of 100 | 54 of 100 |
+| Bare textarea (control): keys at or over 16 ms | 100 of 100 | 18 of 100 | 37 of 100 |
+| Composer: input delay / handler / presentation, median ms (keys at or over 16) | 14.8 / 0.5 / 8.7 | 2.1 / 0.4 / 13.5 | 5.4 / 0.4 / 10.3 |
+| Control: input delay / handler / presentation, median ms | 14.8 / 0.3 / 8.8 | 2.2 / 0.5 / 13.3 | 5.3 / 0.3 / 10.7 |
+| Keydown to the next frame, composer, median / p95 ms | 16.5 / 18.5 | 3.3 / 4.8 | 6.7 / 8 |
+| Keydown to the next frame, control, median / p95 ms | 15.6 / 16.7 | 2.8 / 4.6 | 5.9 / 6.6 |
+
+Reading (proved: the numbers; believed: the cause of the input delay, which I did not investigate):
+- **The composer budget is below the platform's floor in every mode.** The bare textarea, which runs none of our code, has 18% to
+  100% of its keys at or over 16 ms. Event Timing rounds to 8 ms, so a key whose whole path takes 12 to 20 ms reads 16, and one
+  frame at 144 Hz plus the presentation already costs about that. No code change can bring the share under 5%.
+- **A Hidden window inflates input timings.** The input delay (from the key's timestamp to the start of its handler) is 14.8 ms in
+  a Hidden window and 2 to 5 ms in a shown one, for the composer and the control alike, with our handler at 0.3 to 0.5 ms. So the
+  "composer 100%" of M21-T10b, and of every old run, measured how lane R launched the app, not the composer.
+- **A foreground window is slower than a shown one** (54% against 33%; the gap is about three standard errors for the composer
+  and for the control), so a shown window is not an upper bound for a user who is typing in the foreground.
+- **Our composer costs about 15 to 17 points over the control** (33 against 18 shown, 54 against 37 activated). That part is ours
+  and code can lower it, but it can never go below the control's share.
+- Keydown to the next frame is 6.7 ms median and 8 ms p95 for the composer in the activated window. That figure, which the M21
+  light run quoted as 14.8 ms p95 on the old machine, would meet a 16 ms p95 budget with room to spare.
+- Every other budget statistic is far inside its budget at idle, in all three modes (frames 6.9 ms, `settings_get` and
+  `sessions_list` p95 under 20 ms, agent text p95 37 to 38 ms). The agent text has the least room: the 30 ms delta pacing
+  (CEO ruling 6) is already 29 ms of the 50.
+
+### Light run (M22-T03's light load), before: repeated tool ids
+
+One 3-minute `MODE=freeze MINUTES=3 CHATS=3 TERMS=1 TOOLS=20 PACE_MS=0` on the unchanged harness, window activated, without
+`CHECK`. Raw: `light-main-6de843cb.json`. It is context, and a warning:
+
+| Metric (n / median / p95 / max, ms) | Light run, 3 chats and 1 terminal |
+|---|---:|
+| settings_get | 559 / 75.3 / 681.6 / 994.9 |
+| sessions_list | 559 / 79.5 / 715 / 1133.8 |
+| terminal | 30 / 15.8 / 20 / 27.3 |
+| send | 30 / 4.3 / 5.5 / 5.8 |
+| agent | 1095 / 49 / 169 / 394 |
+| frames | 1147 / 105.6 / 113 / 138.5 |
+| switch | 36 / 140.9 / 191.2 / 195.7 |
+| composer keys at or over 16 ms | 90 of 90 (median 32, p95 40, max 128) |
+| IPC answers over 2 s, failed emits | 0, 0 |
+
+**The old signature is already there under a light load.** Three streaming chats and one flooding terminal take the window to a
+105.6 ms frame, on a machine whose idle frame is 6.9 ms; the old machine's heavy run said 104.4 ms with ten chats and three
+terminals. So the cost is not proportional to the load: it behaves like a fixed cadence once anything streams unpaced. M22-T03's
+rule "a light run must meet every budget" would fail on five of the seven gated statistics today. T02a must explain this.
+
+### The load changed on 02/12: tool ids (and why the baseline below is not the old load)
+
+The freeze load replays one recorded turn for every message of a chat (`AC_FAKE_LOOP`) with the same twenty tool ids
+(`freeze-tool-0` to `freeze-tool-19`) in every turn of every chat. No real agent repeats a tool id (Claude's `toolu_…` and the uuid-like ids
+of the recorded Codex turn are unique), and the window's `groupIncremental` reads a repeated id as a link back to an earlier turn and groups
+the whole transcript again at every appended item: on the real `group.ts`, 0.1% of the earlier blocks are rebuilt per appended item with
+unique ids and 100% with the load's (`docs/reviews/PERF.md`, "M24 profile", "Why the rows render at every event"). So under the old load the
+open chat's rows rendered again at every event, which real use never does.
+
+M24-T02c (CEO decision of 02/12 02:52) makes the fake agent stamp its tool ids per replay under `AC_FAKE_STAMP=1`, which the harness already
+sets (`freeze-tool-3` becomes `freeze-tool-3-r<replay>`; the call, its result and its meta stay paired; `tools/e2e-soak.mjs` is byte-identical
+and the number, order and timing of the events of a turn are unchanged). The old numbers of this machine stay below as "before". The
+comparison, with the caveat that the two middle columns carried my profile tool for 20 to 25 seconds (in the 3-minute run it overlapped the
+harness's own probe window) and the light run carried none and has only 3 chats, so it is rough; the last column is the clean baseline:
+
+| Statistic (budget) | Light run, 3 chats, repeated ids | 3 minutes, repeated ids, observer | 5 minutes, unique ids, observer | Baseline median of 3 clean runs, unique ids |
+|---|---:|---:|---:|---:|
+| `settings_get` p95 ms (100) | 682 | 1 446 | 502 | 203 |
+| `sessions_list` p95 ms (100) | 715 | 1 467 | 522 | 226 |
+| agent text p95 ms (50) | 169 | 951 | 580 | 227 |
+| frames median ms (17) | 105.6 | 21.8 | 15.4 | 15.7 |
+| terminal p95 ms (50) | 20.0 | 57.8 | 30.1 | 31.4 |
+| IPC answers over 2 s | 0 | 25 | 0 | 0 |
+| turns a second (cap 40) | 3.9 | 6.1 | 7.2 | 7.4 |
+
+Not a product gain: the change makes the load one a real agent could write, and a pass reached through it says nothing about real use with
+the old data. `MODE=soak` does not set `AC_FAKE_STAMP`, so the 20-minute soak keeps its ids; whether its fixture repeats tool ids is open.
+
+### Baseline D: three 10-minute freeze runs on the unique-id load, and the frame distribution
+
+Taken 02/12 04:49 to 05:21 in one EXCLUSIVE block, the window activated (page `visible`, focus true before and after, rAF 6.9 ms), `MODE=freeze
+MINUTES=10 CHATS=10 TERMS=3 TOOLS=20 PACE_MS=0`, a fresh seeded profile for each run, no observer in them. App main `6de843cb`
+(`agent-console.exe` as above), `fake-agent.exe` `2E9E3AF7…3132`, harness unchanged. Raw: `base-ids-{1,2,3}.json` and `baseline-base-ids.json`
+(SHA-256 `740924DD…E4B4`) in the dossier.
+
+| Metric (n / median / p95 / max, ms) | Run 1 | Run 2 | Run 3 | Budget |
+|---|---:|---:|---:|---:|
+| `settings_get` | 2 383 / 56.4 / **203** / 1 015.5 | 2 388 / 54 / **210.5** / 903.5 | 2 383 / 53.1 / **199** / 1 492.7 | p95 100 |
+| `sessions_list` | 2 383 / 65.8 / **225.5** / 1 020.7 | 2 388 / 64.8 / **233.4** / 903 | 2 383 / 62.1 / **219** / 1 492.3 | p95 100 |
+| terminal echo | 30 / 15.7 / **31.4** / 32.9 | 30 / 18.6 / **30.8** / 44.9 | 30 / 16.6 / **48.7** / 60.4 | p95 50 |
+| send | 30 / 5 / 7.3 / **7.5** | 30 / 5 / 6.5 / **6.6** | 30 / 5.1 / 6 / **9.5** | max 100 |
+| agent text | 2 125 / 50 / **227** / 1 717 | 2 135 / 49 / **217** / 1 422 | 2 210 / 47 / **238** / 1 201 | p95 50 |
+| stream frames | 26 381 / **16** / 39.8 / 165.8 | 27 178 / **15.7** / 40.5 / 162.2 | 27 978 / **15.4** / 38.4 / 161.8 | median 17 |
+| switch | 36 / 170.1 / 195.9 / **199.8** | 36 / 163.6 / 190.8 / **197** | 36 / 164.2 / 194.2 / **200.2** | max 300 |
+| composer keys at or over 16 ms | 300 of 300 | 300 of 300 | 300 of 300 | under 5% |
+| IPC answers over 2 s / failed emits | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| turns a second | 7.3 | 7.4 | 7.5 | |
+
+**Reading (proved: the numbers; the judge's words are `leads/judge3.js`).** Missed in every run: `settings_get` p95 (2.0 to 2.1 times its
+budget), `sessions_list` p95 (2.2 to 2.3 times), agent text p95 (4.3 to 4.8 times) and the composer share (every key was at or over 16 ms; the bare textarea alone is
+37% in an activated window, measured above, so the budget is under the platform's floor). Met in every run: terminal p95 (run 3 is 1.3 ms under its 50 ms), send, switch, the frame median (1.0 to 1.6 ms
+under 17), no IPC answer over 2 s, no failed emit. The judge says the baseline is valid and reads "missed: composer.p95, agent.p95,
+settings_get.p95, sessions_list.p95". The runs agree closely, which is what a step has to beat:
+
+| Spread across the three runs | ms |
+|---|---:|
+| `settings_get` p95 | 11.5 |
+| `sessions_list` p95 | 14.4 |
+| agent text p95 | 21 |
+| terminal p95 | 17.9 |
+| send max | 2.9 |
+| switch max | 3.2 |
+| frames median | 0.6 |
+
+**Frame intervals (CEO F1: the distribution of each run, before any step targets frames).** `MODE=frames` on the three runs:
+
+| Run | p5 | p25 | median | p75 | p95 | p99 | max | median sensitivity | bimodal |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 1 | 2.4 | 8.8 | 16.0 | 20.3 | 39.8 | 71.6 | 165.8 | 0.10 | no (D 3.6, valley 1.04) |
+| 2 | 2.3 | 7.6 | 15.7 | 20.0 | 40.5 | 71.4 | 162.2 | 0.11 | no (D 3.5, valley 1.01) |
+| 3 | 2.3 | 7.2 | 15.4 | 19.6 | 38.4 | 69.8 | 161.8 | 0.12 | no (D 3.5, valley 0.87) |
+
+No run is bimodal and the median is not fragile (sensitivity 0.10 to 0.12 against 0.5, run medians within 4%), so a step may be judged on the
+frame median. It is the figure with the least room: the first quarter of the intervals is under 9 ms and the median sits just under the
+budget, so a step that makes the frames 1 ms slower fails it. The runs under the old load were not like this: of three runs with repeated
+ids, 74%, 56% and 29% of the intervals were between 90 and 130 ms, and the median read 105.6, 103.6 and 21.8 ms.
+
+## M24 profile of the window under the freeze load (02/12/2026)
+
+Part of M24-T02a (`docs/plans/M24-no-freeze-2.md`). Question: what fills the window's main thread when the freeze load runs? Raw data:
+`profiled-main-6de843cb-profile.json` (the CPU profile, the metrics, the long animation frames) and `profiled-main-6de843cb.json` (the soak that
+carried it), in the dossier. **Status: the CPU profile is read and ranked below. The counts of window messages, IPC calls and channel messages are empty in this run (a bug of the
+probe, fixed in `1736eed0`); they came with a retry on the unique-id load, in the last section, which also says what was decided.**
+
+### The run
+
+| Item | Value |
+|---|---|
+| Soak | the unchanged `tools/e2e-soak.mjs` (SHA-256 `D645E101…CD298`), `MODE=freeze MINUTES=10 CHATS=10 TERMS=3 TOOLS=20 PACE_MS=0`, one app start, 02:15–02:25 on 02/12, in an exclusive slot |
+| Build | main `6de843cb`, release, UI bundle unminified with source maps (`npm --prefix ui run build -- --sourcemap --minify false`), `agent-console.exe` SHA-256 `2641D83A…BEDBE`; the app code and the Rust side are the baseline's |
+| Window | activated (the foreground window): page `visible`, focus true, 1280 × 800, device pixel ratio 1, 144 Hz display |
+| Profile | `tools/e2e-profile.mjs MODE=profile AT=60 SECONDS=20`: load second 60.0, 20 s, CDP `Profiler` (200 µs asked, one sample per 0.65 ms delivered: 30 854 samples), `Performance.getMetrics` before and after |
+| Observers | the profiler, and W4's Network capture at load second 130 (M-R2). They do not overlap, but the run is a **diagnosis, never a baseline run** |
+
+### What the main thread did
+
+| Reading | Value |
+|---|---|
+| Busy (not idle) | **99.7%** of 20.2 s sampled; idle 66 ms. `Performance.getMetrics`: main-thread tasks 99.6% of 21.8 s |
+| Script / native `(program)` / garbage collector | 84% / 14.3% (2.88 s) / 1.2% (234 ms) of the samples. `getMetrics`: script 71%, layout 1.5%, style 1.0% (16.7 layouts and 40.3 style recalculations a second) |
+| A 4 ms timer | ticked **81 times in 20 s** (5 000 expected): lateness median 130.7 ms, p95 792.1, p99 and max 3 457; 75 ticks 16 ms late or more, 66 by 50 ms, 49 by 100 ms |
+| Long animation frames | 186 in 21.8 s; duration median 104 ms, p95 116, max 1 409; their durations add up to 20.5 s, so **the whole window was inside long frames**. The scripts they list (the first four of each frame, 554 in all): 545 are one `VoidFunction` at `index.js:427118`, React's microtask callback (`processRootScheduleInMicrotask`), 6.06 s together |
+| Heap, DOM | JS heap +8.3 MB; DOM nodes −25 311 net: a large part of the DOM was replaced or removed in the window (not explained) |
+
+Cross-check with W4's M-R2 (same soak, load second 130 to 150): the answer of `settings_get` and `sessions_list` waits 898 and 892 ms (p95) in the
+window's tail, and this profile's timer lateness p95 is 792 ms. The IPC answer waits for the same main-thread queue that the timer waits for.
+
+### The ten largest self-time costs, mapped to source
+
+| # | function | where | self ms | share |
+|---:|---|---|---:|---:|
+| 1 | `TurnReceipt` | `ui/src/features/chat/TurnReceipt.tsx:11` | 1 426.1 | 7.1% |
+| 2 | `t` | `ui/src/i18n/index.ts:30` | 828.9 | 4.1% |
+| 3 | `updateMemo` (React: runs the `useMemo` callbacks) | react-dom | 661.7 | 3.3% |
+| 4 | `updateProperties` (React: writes DOM properties) | react-dom | 638.0 | 3.2% |
+| 5 | `setState` (the store's copy and notify) | `zustand/vanilla.mjs:4` | 528.2 | 2.6% |
+| 6 | `toolRows` | `ui/src/features/chat/ToolRunGroup.tsx:66` | 510.9 | 2.5% |
+| 7 | `commitHostUpdate` (React) | react-dom | 498.0 | 2.5% |
+| 8 | `LoadedNeedsQueue` | `ui/src/features/needs/NeedsQueue.tsx:34` | 489.0 | 2.4% |
+| 9 | the Announcer's store subscriber | `ui/src/ui/announce.tsx:23` | 468.1 | 2.3% |
+| 10 | `cardTree` | `ui/src/features/sidebar/SessionCard.tsx:225` | 435.7 | 2.2% |
+
+Self time is spread thin: the first ten are 32% of the samples. The shape is in the inclusive times (a function plus everything it calls):
+
+| What | Inclusive ms | Share |
+|---|---:|---:|
+| React's synchronous flush, `processRootScheduleInMicrotask` | 14 998 | **74.3%** |
+| of it, the render phase (`renderRootSync`) / the commit phase (`commitRoot`) | 12 075 / 2 873 | 59.8% / 14.2% |
+| `TurnReceipt` / `Sidebar` / `ToolRunGroup` / `Transcript` | 1 791 / 1 719 / 943 / 680 | 8.9% / 8.5% / 4.7% / 3.4% |
+| `LoadedNeedsQueue` / `StatusBar` / `Tooltip` | 604 / 566 / 500 | 3.0% / 2.8% / 2.5% |
+| `useMemo` callbacks (`updateMemo`): `toolRows` 2.6%, `groupIncremental` 2.3%, the sidebar's lists | 2 079 | 10.3% |
+| the event callback (`tauri.ts:622`) | 1 331 | 6.6% |
+| of it, the `session-changed` handler `sessions.ts:98` (the whole-map copy in `setState`, the Announcer, the stores' selectors) | 1 246 | 6.2% |
+| `t()` | 862 | 4.3% |
+
+Event tasks and flushes, counted from the profile (a run is consecutive samples whose stack holds the frame; two tasks with no sample between
+them count once, a garbage-collector pause inside a flush splits it: so event tasks are a lower bound, and the flush mean is a little low):
+
+| Count in 20.2 s | Runs | Per second | Mean ms |
+|---|---:|---:|---:|
+| event callbacks, all (`tauri.ts:622`) | 1 936 | 95.9 | 0.69 |
+| of them `session-changed` (`sessions.ts:98`) | 1 838 | 91.1 | |
+| of them `transcript-appended` (`wire.ts:87`) / ledger (`ledger.ts:43`) | 93 / 21 | 4.6 / 1.0 | |
+| React synchronous flushes | 3 058 | 151.5 | 4.90 (longest 36.2) |
+
+Not costs at this load (candidates struck): xterm 0 ms (no terminal code ran in the window's thread in these 20 s: candidate 5), `JSON.parse` 1.0%
+inclusive (the size of the answers: candidates 6 and 11), garbage collection 1.2% (candidate 7), layout and style 2.5% (not a layout problem).
+
+### Reading (proved: the numbers above; believed: the causes)
+
+1. **The window's main thread is saturated, and React's synchronous flushes fill it.** 74% of the time is inside the flush that React runs in a
+   microtask after each task that changed a store (`useSyncExternalStore` updates are synchronous). The window gets about 96 event tasks a
+   second at least, 91 of them `session-changed`, and runs about 150 flushes of 4.9 ms. Every other symptom is that queue: timers 130 ms late,
+   IPC answers 900 ms late, frames 105 ms apart.
+2. **The cost of an event is not the event.** The handler is 0.69 ms; the flush it triggers is 4.9 ms. Whatever reads every session redoes its
+   work in each flush: the sidebar (8.5%), the needs queue (3.0%), the status bar (2.8%), the Announcer (2.3%), the store's copy of a 500-entry
+   map (2.6%). This is candidate 1 with its cost: about a quarter of the thread.
+3. **The open chat's rows render at every event, and the load's own data makes them (proved on `group.ts` itself, see the next section).**
+   `TurnReceipt` is the largest self time and builds an `Intl.NumberFormat` in each render (12.3 µs each, 0.6 µs for a `format` on a kept one,
+   measured in Node's V8). `BlockView` is `memo`, so a row should not render again when nothing in it changed, and the profile says they do:
+   the freeze load replays one scripted turn with the same twenty tool ids in every turn, and `groupIncremental` then rebuilds every block on
+   every appended item, which defeats the memo. With unique ids (the real case for Claude) the blocks keep their identity.
+4. **The cadence of about 105 ms is the same at every load and on both machines (believed to be the browser's, not ours).** The long frames
+   have a median of 104 ms here, the light run's frames 105.6 ms (3 chats, 1 terminal), M21-T10b's heavy run on the old machine 104.4 ms.
+   A cost that does not move with the load or the CPU looks like a scheduling limit: rendering waits until the task queue has been busy for
+   about 100 ms. If so, frames recover only when the queue empties between events, which means making the work per second smaller, not
+   making one function faster.
+5. **Not explained:** `(program)` 14.3% (2.9 s of native time outside JavaScript) and the −25 311 DOM nodes. The next profiled run counts
+   messages, channel messages and IPC calls; a native trace is the only way to attribute `(program)`, and would be a decision for the CEO.
+
+### Ranked list for the CEO (expected effects are beliefs until each step's alternating run says otherwise)
+
+| Rank | Cost (this profile) | Candidate | Proposed step | Expected effect | Limit or risk |
+|---:|---|---|---|---|---|
+| 1 | one synchronous flush per window event: 151 flushes a second = 74% | 4, 10, and 1 | **R-a (joint, bridge and window): one window message per bridge flush, applied in order**, so the events of a flush share one React flush. UI-only alternative: a short queue in `tauri.ts` (32 ms or more), which delays every event | flushes fall from one per event to at most one per bridge flush (62 a second at most; fewer when idle); the main thread should leave saturation: 4.9 ms × 62 = 30% against 74% | a joint step (W4's Rust half, my window half, one review); order of events and the S-RS-1 resync path must stay exactly as they are |
+| 2 | work for every session in every flush: `sessions.ts:98` 6.2%, Announcer 2.3%, Sidebar 8.5%, `LoadedNeedsQueue` 3.0%, `StatusBar` 2.8% | 1 | three small UI steps: the Announcer looks at the changed session only; the status bar and the needs queue select numbers, not the map; the sidebar's lists are memoised on what they show | up to 15 points of the thread, of what remains per flush after rank 1 | the sidebar's order and the needs-you count must not change |
+| 3 | rows of the open chat render at every event because the load repeats tool ids: `TurnReceipt` 8.9% (7.1% self), `ToolRunGroup` 4.7% (`toolRows` 2.6%), most of `t()` 4.3%, `groupIncremental` 2.3%, part of `Tooltip` 2.5% and of the commit | 2 and a new one (ids that repeat) | **a decision first** (next section): make `groupIncremental` robust to a repeated id (UI, red test from the experiment below), or make the fake agent stamp its tool ids (the instrument's data changes, D would wait), or both | 20 to 30 points of the thread in this load; **almost none in real use with unique ids** | the grouping's links between a task's steps and its tool (the guard `linksBeforeCut` exists for them); the pass must not be read as a gain in real use |
+| – | `(program)` 14.3% native, −25 311 DOM nodes | none yet | the counts run first; no step | unknown | a native trace is a CEO decision |
+
+The five budgets move together, because all five wait for the same queue: the frame median, the agent text, `settings_get` and
+`sessions_list` fall when the thread leaves saturation, and not before. The composer budget stays below the platform's floor (see the idle floor
+above) and needs its own decision.
+
+### Why the rows render at every event: the load's tool ids repeat
+
+- `tools/e2e-soak.mjs:194` writes the turn with the tool ids `freeze-tool-0` to `freeze-tool-19`; the fake agent (`AC_FAKE_LOOP`) plays that
+  turn again for every message of a chat, so every turn of every chat uses the same twenty ids. `AC_FAKE_STAMP` stamps only the text deltas
+  (`crates/ac-core/src/bin/fake_agent.rs`; its test `stamp_leaves_tool_and_control_messages_unchanged`).
+- `groupIncremental` keeps the blocks before a cut and groups only the new items, unless a new item links back to an id found before the cut
+  (`linksBeforeCut`). A repeated id always does, so the grouping starts again from the first item and returns new block objects.
+- Experiment on the real `ui/src/features/chat/group.ts` (node, `work/w1/analysis/group-identity.mjs`): 30 turns of 20 tools, one item appended
+  at a time, the blocks of earlier turns compared by identity after each append.
+
+| Tool ids | Appends | Earlier blocks seen | Kept | Rebuilt | Receipts rebuilt |
+|---|---:|---:|---:|---:|---:|
+| unique per call (`toolu_<turn>_<i>`, what Claude produces) | 1 288 | 74 763 | 74 675 | 88 (0.1%) | 0 |
+| the load's (`freeze-tool-<i>`, the same in every turn) | 1 288 | 74 763 | 0 | 74 763 (100%) | 18 647 |
+
+  With turn diffs on and a `file_changed` event after each tool the figures are the same in kind: 136 968 blocks seen, 0.1% rebuilt against 100%.
+- So in this load every appended item renders every row of the open chat again (up to a page of 200 blocks), and the transcript's cost per
+  event grows with the length of the chat: the 60-minute run pays more per event than the 10-minute one. A real Claude `tool_use` id is
+  unique (`toolu_…`), and then `BlockView`'s memo holds. The ids in the recorded Codex turn (`fixtures/protocol/codex-app-server-turn.jsonl`:
+  `exec-<uuid>`, `msg_…`, `rs_…`) are unique too, so no real agent repeats an id across turns; only the fake agent does.
+- Consequence: ranks 1 and 2 do not depend on this; rank 3 is mostly the load's own data. Options for the CEO: (1) keep the instrument as it
+  is and make the grouping robust to a repeated id (UI only, test first); (2) make the fake agent stamp its tool ids per replay (a test binary;
+  `tools/e2e-soak.mjs` stays byte-identical, but the instrument's data changes, so the baselines would be taken after it); (3) both. A pass
+  reached by (1) alone says nothing about real use with unique ids, and PERF.md must say so.
+
+### How the load is driven, and what that means for the budgets (read from the harness and its runs)
+
+- The harness polls every 250 ms: `settings_get` and `sessions_list` together, then it sends "Go on." to every chat that has been
+  `waiting_input` for at least 250 ms (`tools/e2e-soak.mjs`, the `m.poll` loop). A chat can start at most four turns a second, and the
+  next turn waits for the poll's answers, which a saturated window delays. The load is closed: the window sets its own pace.
+- Measured in the runs I have (`raw.page[].turns`): the full load ran 5.8 turns a second in the profiled soak (3 454 turns in 10 minutes,
+  0.58 a second for each of ten chats) and 6.1 in the 3-minute run of 03:00; the light run (3 chats, 1 terminal) ran 3.9 (1.3 a chat).
+  The cap is 40 a second for ten chats, so the saturated window holds the load at about 15% of it.
+- Consequence (believed): a faster window is given a heavier load until the cap, or the core, is reached. The five budgets are a test of
+  capacity, not of a fixed load. Making each function a little cheaper moves the equilibrium and the window saturates again; only a cost
+  per event that falls by a large factor, as batching does by sharing one flush between the events of a bridge flush, can hold the frame
+  median under a load that rises to its cap.
+- Believed, to be confirmed by the counts retry: the profile saw 4.6 `transcript-appended` a second although about 6 turns of some 40 rows
+  ran each second, so the rows of sessions the window does not show are not delivered (the core defers them: Review Focus 4), and the
+  91 `session-changed` a second are about 15 for each turn.
+
+### Update: the counts retry on the unique-id load, and what was decided (02/12 04:43 to 05:23)
+
+The first profile could not count messages (a probe bug) and was taken with repeated tool ids. The retry (`counts-ids`): a 5-minute
+`MODE=freeze` at the full load on the profile build with the new fake agent (M24-T02c), the window activated, my profile tool attached at
+load second 37 for 20 s, inside the gap before the harness's second probe window (its windows were 0-31, 75-107 and 150-184 s). The tool
+saves the counters before it stops the profiler. Observers: the profiler and the probe, which cost 2.2% of one core and are part of every
+figure. Raw: `counts-ids.json`, `counts-ids-profile.json`, `counts-ids-profile.log`.
+
+| Window message | Per second | Share that changed nothing | Share that changed nothing, ignoring `updated_at` |
+|---|---:|---:|---:|
+| `transcript-appended` | 383.9 | | |
+| `session-changed` | **296.0** | **86%** | 86% |
+| `assistant-delta` | 6.4 | | |
+| `usage-changed` | 3.6 | 99% | 99% |
+| `ui-ping` | 0.2 | | |
+| all | **690.1** | | |
+
+The window processed every one of them: no failed emit, no resync, so the processed rate is the arrival rate (this is the number that
+M24-T02b's M-R3 asks for). The invoke answers (18.5 a second) equal the sum of the IPC calls the window made (`session_send` 6.1,
+`settings_get` 3.8, `sessions_list` 3.8, `ledger_badges` 3.2, `pty_ack` 1.1, `ui_pong` 0.2, `monitor_snapshot` 0.2, `dev_servers` 0.1);
+the terminals sent 131 channel messages a second (0.1 MB a second).
+
+What differs between two consecutive `session-changed` of one session (5 907 pairs):
+
+| Changed fields | Pairs | Share |
+|---|---:|---:|
+| (nothing) | 5 063 | 86% |
+| `last_seen_seq` | 592 | 10% |
+| `state`, `updated_at` | 169 | 3% |
+| `state` | 50 | 1% |
+| `last_seen_seq`, `updated_at` | 17 | 0.3% |
+| `last_seen_seq`, `state` | 13 | 0.2% |
+| `last_seen_seq`, `state`, `updated_at` | 3 | 0.1% |
+
+So about 96% of the announcements carry nothing the window shows (`last_seen_seq` is the open session's marker and is read once, at open).
+Where the bridge's 16 ms windows are concerned (the times are the window's processing times, a bound while the thread is busy), every one of
+the 1 250 windows holds events: 11 per window at the median (p95 17, max 49), 9 after the bridge's merge by key (p95 14, max 45).
+
+The source, found by W4 by reading the core (`SessionService::bell`, `crates/ac-core/src/sessions/mod.rs`): the soak's three terminals run a
+flooding loop under ConPTY, which repaints its title with a BEL on almost every output chunk; each BEL ends in a forced announcement of the
+same card (the forced path skips the 30 s quiet check that the throttled `append_event` path has). The open session is never rung, which fits
+the 10% of `last_seen_seq` pairs.
+
+The thread with unique ids (the same profile tool, `counts-ids-profile.json`): still busy 100% of the sampled time (idle 91 ms), but React's
+flush is 60.7% of it (74.3% before; render 45.2%, commit 15.2%), the timer lateness is median 81.8 ms, p95 193.8 and max 1 121 (130.7, 792
+and 3 457 before), and `TurnReceipt` is gone from the list. The ten largest self-time costs are now the O(sessions) family that 296
+announcements a second drive: the 500-entry copy in `sessions.ts:72` (3.4%), `askedBy` in the needs queue (3.2%), `t()` (3.1%),
+`updateProperties` (3.0%), the transcript's layout effect `Transcript.tsx:286` (3.0%), `cardTree` (2.6%), the Announcer (2.4%),
+`commitHostUpdate` (2.2%), `reconcileChildrenArray` (1.8%), `Tooltip` (1.5%); the `session-changed` handler chain is 7.0% inclusive, the
+sidebar 9.7%, the needs queue 4.0% with `needsCount` 4.2%.
+
+Decided on these numbers (CEO, BOARD of 02/12): the shape of rank 1 is "stop applying and stop sending what changes nothing", in three steps:
+**T03a** (the window ignores an identical `session-changed`, `sessions.ts`, approved 04:55, merges alone, first), **T03b** (the core does not
+announce an unchanged session, and `bell()` reads first; W4, approved and reviewed), and **T03c** (a visible split pane of a running
+terminal re-reads its tail once a second by itself, because T03b removes the accident that refreshed it; T03b must not merge before it).
+Rank 3 is reduced to what remains with unique ids; R-a (one window message per bridge flush) stays a candidate for the 384 rows a second.
+
+## M24 core probe and IPC split (M24-T02b)
+
+### Core probe M-R1 (02/12/2026, this machine)
+
+`perf_reads_under_append_load` (`crates/ac-core/tests/perf_budget.rs`, ignored). The numbers below come from a
+release build of the probe commit on main 050dbb27, run alone on a quiet machine (an exclusive slot, 01:44-01:47)
+with `PERF_SECONDS=60`. To repeat it (PowerShell; the second run sets `PERF_RATE` to `0`):
+
+```
+$env:PERF_RATE='500'; $env:PERF_SECONDS='60'; cargo test -p ac-core --release --test perf_budget perf_reads_under_append_load -- --ignored --nocapture --test-threads=1
+```
+
+The database is a file in WAL mode, as in the app. It holds 500 sessions and every settings block stored once (35
+keys, see below). Ten appender threads each append to their own session through `sessions.append_event`. Two probe threads, one
+per command, run every 250 ms: `settings.get()` and `sessions.list()`, each followed by `serde_json::to_string`, as
+the commands do. Each run first measures a 5 s floor with no load. The 35 keys are every block that differs from its
+default once stored.
+
+| Run | Appends a second (asked → reached) | `settings_get` p50 / p95 / max, ms | `sessions_list` p50 / p95 / max, ms | Longest append, ms |
+|---|---|---|---|---:|
+| Floor (before the 500/s run) | none | 4.2 / 6.8 / 7.0 (n 20) | 4.0 / 6.1 / 6.4 (n 20) | – |
+| `PERF_RATE=500`, the freeze load's order | 500 → 500 | 2.6 / 7.9 / 16.2 (n 237) | 3.4 / 8.5 / 34.8 (n 236) | 72.3 |
+| Floor (before the unpaced run) | none | 5.0 / 6.2 / 6.5 (n 20) | 4.5 / 4.9 / 5.3 (n 20) | – |
+| `PERF_RATE=0`, unpaced | → 1 535 | 7.7 / 45.4 / 80.8 (n 228) | 7.2 / 43.8 / 63.6 (n 228) | 725.3 |
+
+**Reading** (the plan's own rule). The core's p95 is far under 100 ms at the freeze load's order (8 ms), and still
+under it at three times that load (45 ms). So the core is not where the 554-615 ms `settings_get` /
+`sessions_list` p95 of M21-T10b comes from:
+- this strikes candidate 8 (the one database connection) and candidate 9 (decoding the settings once per stored key)
+  **on this machine**;
+- lane R moves to candidate 10 (the host's main-thread queue) and candidate 12 (the CORS preflight), which the IPC
+  split decides between.
+
+The unpaced run's 725 ms longest append is an appender queued behind the nine others for the lock. No read waited
+that long; the read maximum was 80.8 ms.
+
+**Limit.** This machine's disk is fast. On GitHub's Windows runner (4 vCPU), one step of the batched delete or of the
+stepped compaction held the connection 183-607 ms (diag run 46685103801, 01/12/2026). On a slower disk, candidate 8
+may therefore matter again, and M-R1 does not cover that case.
+
+### IPC time split M-R2 (02/12/2026, this machine)
+
+A second CDP client, outside the repo and outside the harness's own windows, joined T02a's profiled soak: one app start,
+ten minutes of the full freeze load (10 chats, 3 terminals, 20 tools, unpaced), the window activated (the page reported
+`visible` and focus), main 6de843cb built for profiling (the same Rust and app code; the UI bundle unminified with source
+maps). T02a's profile took load seconds 60-80; this capture took 130-150, so the two never overlapped. For 20 s it
+enabled the Network domain and ran its own probe in the page: `settings_get` and `sessions_list` at once every 250 ms,
+each request tagged with a header of its own, 35 pairs, all matched to their network events, no error.
+
+Each invoke is split on its own clock:
+- **send**: the page's call to the request leaving the page;
+- **host**: the request to its body loaded, both on the network side. With Tauri 2.12.6 and wry 0.57.2 this holds the
+  whole app side: the `WebResourceRequested` event on the app's main thread, the command (tokio, then the core), the
+  serialisation, and the answer posted back to the main thread to complete the request;
+- **tail**: the body loaded to the page's `await` going on: the page's own main thread, and the parse.
+
+| Command | total p50 / p95 / max, ms | send | host | tail |
+|---|---|---|---|---|
+| `settings_get` | 284.7 / 904.0 / 927.7 | 0.5 / 0.6 / 0.7 | 5.4 / 19.4 / 24.5 | 270.0 / 898.3 / 920.9 |
+| `sessions_list` | 364.5 / 907.2 / 931.6 | 0.3 / 0.4 / 0.6 | 16.4 / 20.2 / 24.6 | 345.7 / 892.1 / 914.4 |
+
+- Preflights: 5 OPTIONS per command in the 20 s, about one every 5 s, which is Chromium's cache for an answer without
+  `Access-Control-Max-Age`, now seen in WebView2. Each took 1.1-2.2 ms on the host side.
+- The page's own clock: the probe's 250 ms `setTimeout` fired 107.6 / 357.7 / 409.5 ms late (p50 / p95 / max), and the
+  CDP response event came 123 / 374 / 534 ms after the body had loaded.
+
+**Reading.**
+- Host time is 20 ms at p95 and includes both of the app main thread's turns, so candidate 10 (the app's main thread
+  flooded) is struck at this load on this machine.
+- A preflight costs about 2 ms once every 5 s per command, so candidate 12 is struck as well.
+- `settings_get`'s tail is as long as that of the 340 KB `sessions_list`, so the answer's size (candidate 11) is not
+  what makes it slow.
+- With candidates 8 and 9 struck by M-R1, no candidate of lane R explains the IPC p95. The time is the page's: the
+  answer is in the browser, and the page's main thread is too busy to go on (its timers run about 100 ms late at the
+  median). T02a's profile names what fills it. R-a can still matter from the page's side (one script evaluation per
+  flush instead of one per event), but not as a fix for the app's main thread.
+
+**Limits.** One run of 20 s on one machine, with an activated window and a profiling build. The probe adds 8 invokes a
+second to the harness's own. Host time is measured by the browser's network side, which the app completes from its main
+thread, as read in wry 0.57.2 (`webview2/mod.rs`, the custom protocol handler).
+
+### Event rate M-R3 (02/12/2026, this machine)
+
+No run of its own: the bridge makes one `app.emit` per event it sends, so the emits a second are the events that reach
+the window unless the log has "could not emit". W1's counts retry of M24-T02a (it ended at 04:48; the new fake agent with
+unique tool ids, a 5-minute freeze at the full load, the profile attached at load second 37 for 20 s) counted them on
+the window's callbacks map (`work/w1/runs/counts-ids-profile.json`, `report.messages`; the probe costs 2.2% of one core):
+
+| Event | a second |
+|---|---:|
+| `transcript-appended` | 383.9 |
+| `session-changed` | 296.0 |
+| `assistant-delta` | 6.4 |
+| `usage-changed` | 3.6 |
+| `ui-ping` | 0.2 |
+| **all** | **690** |
+
+- Failed emits 0 and no `window-resync`: so **690 `app.emit` calls a second**, each one a script evaluation in the page.
+- Every 16 ms window of the bridge held events (1 250 of 1 250); a window held 11 at the median, 17 at p95 and 49 at most.
+- 86% of the `session-changed` are identical to the one before them for the same session (W1, same run); M24's rank 1
+  removes them, in the window (1a) and in the core (1b).
+
+**Limits.** One 20-second profile inside one 5-minute run, on the new fake agent: the rate a real agent would produce at
+this load, not the as-designed runs of 01/12.
