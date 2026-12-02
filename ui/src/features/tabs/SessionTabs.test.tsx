@@ -147,6 +147,42 @@ test("tabs_share_one_width_and_a_line_separates_neighbours", async () => {
   ]);
 });
 
+// S-SH-4 (CEO N5, M20-T20): below 140 px every tab drops its agent icon, so the selected title keeps room ("Phiên mới" is 56 px wide); the glyph stays
+test("session_tab_hides_the_agent_icon_below_140px", async () => {
+  const { api } = await strip();
+  open(...api.sessions.slice(0, 3).map(session => session.id));
+  for (const tab of tabs()) {
+    // the one direct `.i` child of a tab is its agent icon: the state glyph is a `.state-glyph`, the x lives inside `.session-tab-close`
+    const direct = [...tab.children].filter(child => child.classList.contains("i"));
+    expect(direct).toHaveLength(1);
+    expect(direct[0]).toHaveAttribute("aria-hidden", "true");
+    expect(tab.querySelector(":scope > .state-glyph")).not.toBeNull();
+    expect(tab.querySelector(":scope > .session-tab-close .i")).not.toBeNull();
+  }
+  // the wrapper is the tab's size container, and it keeps the 186 px the strip gave a tab before (a container has no content width of its own)
+  expect(tabsCss).toMatch(/\.session-tabs\s*>\s*\.tooltip-trigger\s*\{[^}]*container:\s*session-tab\s*\/\s*inline-size[^}]*contain-intrinsic-inline-size:\s*186px/);
+  const narrow = /@container session-tab \(width < 140px\)\s*\{\s*([^{}]+)\{([^{}]*)\}\s*\}/.exec(tabsCss);
+  expect(narrow?.[1]?.trim()).toBe(".session-tab > .i");
+  expect(narrow?.[2]).toMatch(/display:\s*none/);
+  // the state glyph and the tab's minimum width stay as they were
+  expect(tabsCss).toMatch(/\.session-tabs\s*>\s*\.tooltip-trigger\s*\{[^}]*min-width:\s*120px/);
+  expect(narrow?.[0]).not.toMatch(/state-glyph/);
+});
+
+// S-SH-4 (CEO N5, M20-T20): with the icon gone, the tab's tooltip and its accessible name still say which agent runs the session
+test("session_tab_names_its_agent_in_tooltip_and_accessible_name", async () => {
+  await strip();
+  open("s-run", "s-sleep", "s-exit");
+  // the name starts with the visible title (label in name), then the agent's own name (claude, codex, a blank terminal)
+  expect(screen.getByRole("tab", { name: "Tối ưu truy vấn · Claude Code" })).toHaveAttribute("data-tab-session", "s-run");
+  expect(screen.getByRole("tab", { name: /· Codex$/ })).toHaveAttribute("data-tab-session", "s-sleep");
+  expect(screen.getByRole("tab", { name: /· Terminal trống$/ })).toHaveAttribute("data-tab-session", "s-exit");
+  fireEvent.pointerEnter(screen.getByRole("tab", { name: /· Claude Code$/ }).parentElement!, { pointerType: "mouse" });
+  const tip = await screen.findByRole("tooltip", {}, { timeout: 5000 });
+  expect(tip).toHaveTextContent("Tối ưu truy vấn");
+  expect(tip).toHaveTextContent("Claude Code");
+});
+
 // S-SH-4 (CEO N1): a streaming session changes its transcript and its usage, and the strip draws nothing again
 test("a_transcript_update_does_not_rerender_the_strip", async () => {
   const api = new FakeApi();
