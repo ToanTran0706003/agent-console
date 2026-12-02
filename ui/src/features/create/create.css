@@ -13,7 +13,7 @@
 .cw-agrow { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1h); }
 .cw-agrow > .cw-setdef { align-self: flex-start; }
 .cw-def { display: flex; align-items: center; gap: var(--space-1h); min-height: var(--h-xs); color: var(--muted-foreground); font-size: 12px; line-height: 16px; cursor: pointer; }
-.cw-adv { align-self: flex-start; margin-inline-start: calc(var(--space-2h) * -1); }
+.cw-adv { /* its box is filled (--fill), so the box sits on the column's edge; pulled 10 px out of the column, the dialog body cut its left side (M20-T20) */ align-self: flex-start; }
 .cw-adv .i { transition: transform var(--dur-base) var(--ease-standard); }
 .cw-adv[aria-expanded="true"] .i { transform: rotate(180deg); }
 .cw-help, .cw-opt-d { color: var(--muted-foreground); font-size: 12.5px; line-height: 18px; }
