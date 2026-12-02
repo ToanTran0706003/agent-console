@@ -3116,17 +3116,25 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
   - `look12.reply` becomes "Trả lời…" / "Reply…".
   - The pane chips' times use `var(--font-data)`.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `terminal_follows_the_theme` (S-VI-7): both themes, and with overrides
   - `light_ansi_palette_meets_the_floor` (S-VI-16)
   - `details_tabs_are_a_centred_segmented_control` (S-VI-19)
   - `split_pane_selection_is_the_ring_only` (S-VI-11)
   - `no_dictionary_value_has_a_chevron` (S-VI-4): the exception is gone
   - Then rewrite the old pins for the terminal, the Details pane and the split view.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/terminal src/features/details src/features/grid src/i18n src/styles/tokens.test.ts`
   - the full UI gate
   - shots of Terminal, Split view, Details (Thay đổi and Chi tiết) and Database, dark and light
+
+> NOTE (CEO 16:58): The duplicate `.details` look in `layout.css` and the final Details shots after T30 MERGED
+> are carried to CXC's first item next session as `fix(M20-T32)`. After both merges the duplicate rules hold the
+> same `--background` and left `--border` values, so this carry changes nothing visible.
+>
+> Verification (02/12/2026): the pre-review UI gate passed 341 files / 4061 tests, 18 script tests, typecheck,
+> version and traceability. The cursor-text correction passed all 144 terminal tests in 10 files after RED.
+> The first 42 FakeApi screenshots were measured and individually viewed; final Details images remain carried above.
 
 **Benchmark:**
 - Terminal.app and VS Code: the terminal follows the theme.
