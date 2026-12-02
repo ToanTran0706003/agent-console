@@ -135,6 +135,24 @@ test.each([["Project A", "PA"], ["Project B", "PB"], ["Hệ thống", "HT"], ["�
   expect(row.querySelector(".ncount")).toHaveTextContent("3");
 });
 
+// S-SH-2, S-VI-9 (M20-T20): in the rail a count is a small badge on the corner of its icon, as wide as its number; the open sidebar's 32 px pill covered the icon
+test("rail_count_badge_sits_on_the_corner_and_never_covers_its_icon", () => {
+  const px = (css: string, property: string) => Number(new RegExp(`(?:^|[;\\s])${property}:\\s*(-?\\d+)px`).exec(css)?.[1]);
+  const badge = rule(sidebarCss, ".sidebar-collapsed .ncount");
+  expect(badge).toMatch(/position:\s*absolute/);
+  expect(badge).toMatch(/width:\s*auto/);
+  // geometry from the rules: a square button, the monogram (the largest thing a badge sits on) centred in it, the widest badge on its top-right corner
+  const button = px(rule(sidebarCss, ".sidebar-collapsed .nv"), "width");
+  const icon = px(rule(sidebarCss, ".mono"), "width");
+  const edge = (button - icon) / 2;
+  const right = button - px(badge, "right");
+  const left = right - px(badge, "max-width");
+  const top = px(badge, "top");
+  const bottom = top + px(badge, "height");
+  const covered = Math.max(0, Math.min(right, edge + icon) - Math.max(left, edge)) * Math.max(0, Math.min(bottom, edge + icon) - Math.max(top, edge));
+  expect(covered / (icon * icon)).toBeLessThanOrEqual(0.15);
+});
+
 // S-SH-2 — A14: retain a divider instead of a wrapping label in the rail.
 test("collapsed pinned heading is a divider with no visible text", async () => {
   await renderSidebar();
