@@ -6,6 +6,7 @@ import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { DetailsPane } from "./DetailsPane";
 import css from "./details.css?raw";
+import layout from "../../app/layout.css?raw";
 import changes from "../changes/changes.css?raw";
 import files from "../files/files.css?raw";
 import hosts from "../hosts/host-panel.css?raw";
@@ -36,6 +37,25 @@ test("details_tabs_are_a_centred_segmented_control", () => {
   expect(css).toMatch(/\.dt-tabs[^{}]*aria-selected="true"[^{}]*\{[^}]*background:\s*var\(--segment-on\)/);
   expect(css).toContain("var(--tab-shadow)");
   expect(css).toMatch(/@media \(forced-colors: active\)[\s\S]*aria-selected="true"[^{}]*\{[^}]*outline:\s*1px solid Highlight/);
+});
+
+// The declaration block of the rule whose whole selector is `selector` (comments dropped); not `.a .selector` or `.a.selector`.
+const ruleOf = (sheet: string, selector: string) => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return sheet.replace(/\/\*[\s\S]*?\*\//g, "").match(new RegExp(`(?:^|\\})\\s*${escaped}\\s*\\{([^}]*)\\}`))?.[1];
+};
+
+// S-VI-19: details.css owns the pane's fill and its left line; app/layout.css only places the pane in the grid.
+test("details_look_has_one_owner", () => {
+  const owner = ruleOf(css, ".details");
+  expect(owner, "details.css .details").toMatch(/background:\s*var\(--background\)/);
+  expect(owner, "details.css .details").toMatch(/border-left:\s*1px solid var\(--border\)/);
+  const placement = ruleOf(layout, ".details");
+  expect(placement, "layout.css .details").toMatch(/grid-column:\s*3/);
+  expect(placement, "layout.css .details").toMatch(/grid-row:\s*2/);
+  expect(placement, "layout.css .details").toMatch(/overflow:\s*hidden/);
+  expect(placement, "layout.css .details").not.toMatch(/background/);
+  expect(placement, "layout.css .details").not.toMatch(/border-left/);
 });
 
 // S-VI-3

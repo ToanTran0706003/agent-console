@@ -46,9 +46,7 @@
   grid-row: 2;
   min-height: 0;
   overflow: hidden;
-  background: var(--background);
   border-top: 1px solid var(--panel-line);
-  border-left: 1px solid var(--border);
 }
 .app.details-open.details-overlay { grid-template-columns: var(--railw) minmax(0, 1fr); }
 .app.details-overlay .details {

@@ -3143,6 +3143,16 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
 > Verification (02/12/2026): the pre-review UI gate passed 341 files / 4061 tests, 18 script tests, typecheck,
 > version and traceability. The cursor-text correction passed all 144 terminal tests in 10 files after RED.
 > The first 42 FakeApi screenshots were measured and individually viewed; final Details images remain carried above.
+>
+> NOTE (W3, 02/12/2026), `fix(M20-T32)`, branch `fix/m20-t32-details-duplicate`: the carried item is done. The `.details` rule of
+> `layout.css` no longer repeats the background or the left border. `details.css` owns both; `layout.css` keeps the grid cell,
+> `min-height`, `overflow` and T30's top line, and the floating rule is untouched. `details_look_has_one_owner` (S-VI-19) went
+> RED on the repeated background and GREEN after the change; putting `border-left` back alone turns it red again.
+> Shots of Chi tiết, Thay đổi and Tệp at 1440 and 960, dark and light, vi and en, before and after the change (24 pairs):
+> the pane's own picture is byte-identical in all 24, and its computed fill and lines equal the tokens in every one (also in
+> the shape of the error fallback). The full pages differ by 184 to 726 px each, all of it outside the pane; in the two pairs
+> traced cell by cell the differences sit on the animated state glyphs and the composer's running timer.
+> Targeted run: 61 files, 912 tests, typecheck clean.
 
 **Benchmark:**
 - Terminal.app and VS Code: the terminal follows the theme.
