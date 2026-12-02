@@ -52,8 +52,9 @@
   --chat-composer-border: #d0d5db;
   --diff-add-bg: rgb(21 128 61 / 0.08);
   --diff-del-bg: rgb(220 38 38 / 0.06);
-  --terminal-bg: #0b0c0f;
-  --terminal-fg: #d7dae0;
+  --terminal-bg: #ffffff;
+  --terminal-fg: #1d1d1f;
+  --terminal-selection: rgb(8 108 143 / 0.18);
   /* overlays and elevation */
   --overlay: rgb(0 0 0 / 0.55);
   --dialog-surface: #ffffff;
@@ -144,8 +145,9 @@
   --chat-composer-border: #2c3038;
   --diff-add-bg: rgb(63 207 142 / 0.07);
   --diff-del-bg: rgb(244 91 91 / 0.07);
-  --terminal-bg: #0b0c0f;
-  --terminal-fg: #d7dae0;
+  --terminal-bg: #111113;
+  --terminal-fg: #d9d9d9;
+  --terminal-selection: rgb(76 201 240 / 0.25);
   --overlay: rgb(0 0 0 / 0.55);
   --dialog-surface: #2a2b2f;
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);

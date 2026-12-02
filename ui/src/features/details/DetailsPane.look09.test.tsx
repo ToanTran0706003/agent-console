@@ -35,6 +35,7 @@ test("details_tabs_are_a_centred_segmented_control", () => {
   expect(css).toMatch(/\.dt-tabs\s*\{[^}]*height:\s*48px/);
   expect(css).toMatch(/\.dt-tabs[^{}]*aria-selected="true"[^{}]*\{[^}]*background:\s*var\(--segment-on\)/);
   expect(css).toContain("var(--tab-shadow)");
+  expect(css).toMatch(/@media \(forced-colors: active\)[\s\S]*aria-selected="true"[^{}]*\{[^}]*outline:\s*1px solid Highlight/);
 });
 
 // S-VI-3
@@ -46,4 +47,11 @@ test("data_paths_and_branches_use_the_data_font", () => {
   }
   expect(files).toMatch(/\.fv-code\s*\{[^}]*var\(--font-mono\)/);
   expect(changes).toMatch(/\.dlines\s*\{[^}]*var\(--font-mono\)/);
+});
+
+// S-VI-19: selection changes the surface; filenames remain regular data text.
+test("selected_data_rows_keep_regular_weight", () => {
+  expect(files).toMatch(/\.fl-row\.on\s*\{[^}]*font-weight:\s*400/);
+  expect(changes).toMatch(/\.chg-row\.on\s*\{[^}]*font-weight:\s*400/);
+  expect(files).toMatch(/\.fv-path \.name\s*\{[^}]*font-weight:\s*400/);
 });

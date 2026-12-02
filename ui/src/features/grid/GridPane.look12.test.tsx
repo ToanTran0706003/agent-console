@@ -76,6 +76,12 @@ test("split_pane_selection_is_the_ring_only", () => {
   expect(gridCss).toMatch(/\.gp\.sel\s*\{[^}]*box-shadow:\s*inset 0 0 0 1px var\(--ring\)/);
 });
 
+// S-VI-19
+test("split_filter_weights_match_selected_segments_and_counts", () => {
+  expect(gridCss).toMatch(/\.gf b\s*\{[^}]*font-weight:\s*600/);
+  expect(gridCss).toMatch(/\.gf\[aria-pressed="true"\]\s*\{[^}]*font-weight:\s*500/);
+});
+
 // S-VI-11, S-SV-3
 test("reply_line_becomes_input_on_focus", () => {
   function Pane() {

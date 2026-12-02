@@ -112,6 +112,7 @@ test("prompt_line_has_one_rule_above_and_below", () => {
 // S-VI-3, S-VI-7
 test("terminal_footer_joins_the_terminal_surface", () => {
   expect(css).toMatch(/\.term-line\s*\{[^}]*background:\s*var\(--terminal-bg\)/);
+  expect(css).toMatch(/\.term-line\s*>\s*\.prompt-line\s*\{[^}]*font:\s*400 11px\/16px var\(--font-data\)/);
   expect(css).toMatch(/\.term-line-note\s*\{[^}]*font:\s*400 11px\/16px var\(--font-data\)/);
 });
 // S-VI-7
