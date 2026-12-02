@@ -3197,7 +3197,7 @@ ruling; the two items marked RULING ask for one.
 3. **The smallest root fix per test**, in the owner's file; the commit message names every file outside the Files list.
 4. **Closure:** the full set of Appendix E pictures, three self-reviews, CEO review, VERIFIED NOTE, TRACE.
 
-**Found while preparing (measured, not yet fixed).**
+**Found while preparing (measured; every item is fixed, see the NOTE after this list).**
 
 - **N5, the selected tab (RULING).** At 960 the strip can be at most 485 px wide in vi (450 in en). 2 tabs are 168 px, 3 tabs 160 (149 in
   en); from the 4th every tab is at the 120 px minimum and the strip scrolls. At 1440 the same holds with 8 tabs (strip 700 px, 665 in
@@ -3236,6 +3236,31 @@ ruling; the two items marked RULING ask for one.
   the top, the project counts "1" and "2"): `sidebar.css:168` sets `top: 0; right: 0; width: 32px`. Fix in `sidebar.css`: a small
   badge on the corner. Test: a CSS pin.
 - **N1.** `.settings-search-result[aria-selected="true"]` still fills with `--sidebar-accent`: it becomes `--selection-fill`.
+
+> NOTE (W3, 02/12/2026): T20 is done. Every item was RED first; each RED commit holds its failing assertion. Pictures: `agent-console-files/screenshots/2026-12-02/m20-t20-final/`,
+> the whole of Appendix E (68 screen-and-size pairs × 2 themes × 2 languages = 272; 0 page errors, 0 console errors) with `probe.jsonl`, which holds for each picture: how far the page
+> scrolls sideways, every box that scrolls sideways, the controls and text fields that are cut, text cut without an ellipsis, text under 4.5:1 over an opaque layer, the rail's badges and the
+> composer's height.
+> - **S-GL-9 (ruling a).** The Mac fills are not appended to `SURFACES`: no pair of muted ink on `--selection-fill` can pass (3.51:1) however the CSS is written, so a literal
+>   `SURFACES` entry could never go GREEN. `a11y.test.tsx` models them per ink drawn on them instead (`MAC_PAIRS`, `SELECTED_ROW_TEXT`, `ACCEPTED_GLYPHS`). RED 169034ef ("… 3.51:1, needs
+>   4.5:1"; light badges 4.19–4.24) → GREEN 81d26ec1: on a selected fill all text is `--foreground` (session card and its badges, palette row, Settings search result, Needs-you current
+>   row). N1 done. **Accepted gap, pinned:** a state glyph (a mark) on `--selection-fill` or `--tab-on` is under 3:1 in five cases (light needs-you 2.81, sleeping 2.82; dark failed 2.74,
+>   sleeping 2.36 and 2.94). No rule cures it; only the values of the two fills do, which is the user's call.
+> - **Background image (S-BG-5).** RED 9f473cad → GREEN f0aa1ff5: with a picture on, `--sidebar-accent` is opaque (`--hover-fill`); the see-through tint lay on the picture too. The plates,
+>   the `bg-panel` formulas, the 93 / 97 % defaults and the limit are unchanged. Not covered: the pressed fill `--active-fill` over a picture.
+> - **N5 = B (S-SH-4).** RED 5b2cfedb → GREEN 37755bdc: below 140 px every tab hides its agent icon; the tooltip and the accessible name are "title · agent". A container query removes the
+>   tab's content width, which would have shrunk the strip to 120 px tabs, so `contain-intrinsic-inline-size: 186px` keeps what a tab asks of the strip: with room every tab is 186 px (before:
+>   as wide as its content, up to 186); a full strip is unchanged. SPEC S-SH-4 says so.
+> - **Found by the pass, each RED first.** The Files filter's icon sat on its text (bc76ae17 → c984ac53). In the rail the count badges covered their icon (9c542397 → 802321c3); that fix
+>   cut the first row's badge and let the list scroll sideways by 6 px (36 px of room, 42 of content, measured), so the list takes back the rail's padding (4e7f3616 → 0a0e59a7). The dot in a turn
+>   receipt was `--separator`, 1.57:1 light and 1.45:1 dark on the card (→ 0b7a56e5; the dot now takes the receipt's ink). The Create dialog's "Nâng cao" toggle was pulled 10 px out of the body and cut: the old "text on the label edge" pin
+>   was written for a transparent ghost button, which now draws `--fill` (→ 309a24d4). The font picker's switch beside its field left 127 px in Vietnamese and "JetBrains Mono" read "JetBrains
+>   Monc" (ba80049b → c223a104).
+> - **960×600 (S-VI-9), probe over all 272 pictures.** No page scrolls sideways at 1440, 1280 or 960; the only box that did, the rail's list, is fixed (the database result grid scrolls inside its
+>   own frame, as a grid does); no control is cut and no text is cut without an ellipsis (the About page's long data-folder path is an input that ends in one); no text on an opaque layer is under
+>   4.5:1 (0 entries); the composer is 128 px at every chat size (the budget); the rail's badges cover 5–9 % of their icon (the test allows 15 %) and stay inside the 60 px rail. The Settings
+>   search and the palette field keep their text clear of their icons.
+> - **Noticed, not changed.** A selected "branch-only" card shows its redundant branch on the title's line and gives it half the width ("Đẩy n…"): `cards.css:44-46`, both themes, older than M20.
 
 - [ ] **Failing tests** (`// S-VI-9`, `// S-GL-9`):
   - `scrim_keeps_text_contrast_on_white_and_black_images`, in both themes;

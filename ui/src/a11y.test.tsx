@@ -446,7 +446,7 @@ describe("colour contrast, computed from tokens.css", () => {
   });
 
   // Accepted gap, S-GL-9 (WCAG 1.4.11): a session's state glyph is a mark on the selected card (--selection-fill) and the selected tab (--tab-on), and five of its colours
-  // are a little under 3:1 there. No rule cures it: only the values of the two fills can, which is a design call. The numbers are pinned, so a token edit that moves them
+  // are under 3:1 there (2.36:1 at the worst). No rule cures it: only the values of the two fills can, which is a design call. The numbers are pinned, so a token edit that moves them
   // (better or worse) fails here and the list is redone.
   const GLYPH_INKS = ["--agent-working", "--agent-question", "--status-success", "--destructive", "--agent-sleeping"];
   const ACCEPTED_GLYPHS = {
