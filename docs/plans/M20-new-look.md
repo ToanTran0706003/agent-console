@@ -2775,6 +2775,8 @@ S4 drag to reorder. S5 the omnibox. S6 SPEC, TRACEABILITY, shots, closure. Slots
 
 ### Task M20-T21: Close the milestone
 
+- QA1 (02/12/2026): QA-01 (m20/qa1-chevrons)
+
 **Files:** `docs/product/TRACEABILITY.md`, `docs/plans/ROADMAP.md`, `docs/design/DESIGN_SYSTEM.md` (C10 after-images), the M18 and M21 plan files (NOTEs only), this plan.
 
 - [ ] **Screenshots:** the full set of Appendix E, next to the mocks; the differences are listed in the NOTE.
