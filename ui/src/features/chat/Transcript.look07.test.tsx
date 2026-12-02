@@ -39,7 +39,7 @@ test("collapsed_group_names_the_first_file", () => {
   expect(header).toHaveTextContent("+1 file");
   expect(header.querySelector(".tg-command")).toHaveClass("tg-path");
   fireEvent.click(header);
-  expect(screen.getByText("src/order.ts", { selector: ".tg-in" })).toHaveClass("tg-path");
+  expect(screen.getByText("src/order.ts", { selector: ".tooltip-trigger > .tg-in" })).toHaveClass("tg-path");
   expect(chatCss).toMatch(/\.tg-path\s*\{[^}]*font-family:\s*var\(--font-data\)/);
   expect(chatCss).toMatch(/\.tg-path\s*\{[^}]*font-variant-numeric:\s*tabular-nums/);
 });

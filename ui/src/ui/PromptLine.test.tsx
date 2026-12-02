@@ -13,7 +13,7 @@ test("prompt_line_shows_host_dir_branch", () => {
   const line = container.querySelector(".prompt-line");
   expect(container.querySelector(".prompt-location")).toHaveAccessibleName("build-box · work\\orders · demo/orders");
   expect(line).toContainElement(screen.getByRole("button", { name: "Context 41%" }));
-  expect(screen.getByText("work\\orders")).toHaveAttribute("title", "C:\\work\\orders");
+  expect(screen.getByText("work\\orders").closest(".prompt-dir")).toHaveAttribute("title", "C:\\work\\orders");
 });
 
 // S-VI-5: folder labels stay short without losing the original path.

@@ -222,6 +222,7 @@ test("menu_chips_show_an_up_down_chevron", async () => {
   setLanguage("en");
   const { container, api } = renderWithApi(<Controls />);
   await act(() => useSessions.getState().load(api));
+  act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-wait"]!, context_usage: { used_tokens: 410, max_tokens: 1000, percent: 41 } }));
   for (const kind of ["mode", "model", "effort", "context"]) {
     const chip = container.querySelector(`.cchip-${kind}`)!;
     expect(chip).toHaveAttribute("aria-haspopup", "menu");
