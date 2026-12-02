@@ -65,6 +65,14 @@ impl Fake {
     fn args(&self) -> Vec<String> {
         serde_json::from_slice(&std::fs::read(&self.args).unwrap()).unwrap()
     }
+
+    /// The last start's arguments hold `pair`, one after the other. False while the file is not there yet.
+    fn has_args(&self, pair: [&str; 2]) -> bool {
+        std::fs::read(&self.args)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Vec<String>>(&bytes).ok())
+            .is_some_and(|args| args.windows(2).any(|w| w == pair))
+    }
 }
 
 fn row(direction: &str, msg: Value) -> String {
@@ -99,6 +107,15 @@ fn claude_replay(conversation: &str) -> String {
         ),
     ]
     .join("\n")
+}
+
+/// Claude as above, but its turn never ends: no `result` comes.
+fn claude_replay_unfinished(conversation: &str) -> String {
+    claude_replay(conversation)
+        .lines()
+        .filter(|line| !line.contains(r#""type":"result""#))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Codex: answers `initialize` and the thread (started or resumed) as `thread` (ready), then plays one turn per
@@ -166,6 +183,14 @@ impl Drop for Rig {
 }
 
 fn rig(agent: AgentKind) -> Rig {
+    let rig = rig_playing(agent, &claude_replay("claude-1"));
+    rig.wait_turns("the first turn", 1);
+    rig
+}
+
+/// `rig` before its first turn is over: the Claude agent plays `claude_plays` (the first turn of a Codex session is the Codex
+/// replay's).
+fn rig_playing(agent: AgentKind, claude_plays: &str) -> Rig {
     let data = temp_dir();
     let core = Core::open(data.path(), RecordingSink::new()).unwrap();
     let cli = temp_dir();
@@ -178,7 +203,7 @@ fn rig(agent: AgentKind) -> Rig {
         .unwrap();
     let claude = Fake::new(data.path(), "claude");
     let codex = Fake::new(data.path(), "codex");
-    claude.play(&claude_replay("claude-1"));
+    claude.play(claude_plays);
     codex.play(&codex_replay("codex-1", 1));
     let program: PathBuf = env!("CARGO_BIN_EXE_fake-agent").into();
     core.chat
@@ -205,7 +230,7 @@ fn rig(agent: AgentKind) -> Rig {
     core.chat
         .send(&session.id, "Sửa lỗi đăng nhập", vec![], false)
         .unwrap();
-    let rig = Rig {
+    Rig {
         core,
         session,
         claude,
@@ -213,9 +238,7 @@ fn rig(agent: AgentKind) -> Rig {
         data,
         _cli: cli,
         _repo: repo,
-    };
-    rig.wait("the first turn", |s| s.state == SessionState::WaitingInput);
-    rig
+    }
 }
 
 impl Rig {
@@ -233,6 +256,26 @@ impl Rig {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    /// How many turns of the session's agents have ended: `TurnCompleted` rows in the transcript.
+    fn turns(&self) -> usize {
+        self.events()
+            .iter()
+            .filter(|event| matches!(event, AgentEvent::TurnCompleted { .. }))
+            .count()
+    }
+
+    /// Waits until turn number `turns` of the session has ended and its agent's callback is done with it.
+    /// `WaitingInput` alone is not the end of a turn: a starting agent is ready (`WaitingInput`) before it is sent
+    /// anything. Writing the `TurnCompleted` row moves the state at once, but the callback then applies the same event to
+    /// the state a second time, still under the agent's state lock: a test that acts in between has its `Working`
+    /// put back to `WaitingInput`. `is_running` takes that lock, so it returns when the callback is done.
+    fn wait_turns(&self, what: &str, turns: usize) {
+        self.wait(what, |s| {
+            s.state == SessionState::WaitingInput && self.turns() >= turns
+        });
+        self.core.chat.is_running(self.id());
     }
 
     fn wait_for(&self, what: &str, done: impl Fn() -> bool) {
@@ -574,9 +617,7 @@ fn switch_parks_and_resumes_conversation() {
             Some("ask".to_owned())
         )]
     );
-    r.wait("the brief's turn", |s| {
-        s.state == SessionState::WaitingInput
-    });
+    r.wait_turns("the brief's turn", 2);
     assert_eq!(r.agent_ref().as_deref(), Some("codex-1"));
     let codex_lines = r.codex.stdin();
     assert!(codex_lines
@@ -584,6 +625,10 @@ fn switch_parks_and_resumes_conversation() {
         .any(|line| line["method"] == "thread/start"));
     let back = r.switch(AgentKind::Claude, "Trong lúc đó Codex đã làm");
     assert!(matches!(back, SwitchResult::Switched { .. }), "{back:?}");
+    // `args()` holds the last start's: the first start of Claude wrote it before, so wait for the one that resumes.
+    r.wait_for("the arguments of the resumed start", || {
+        r.claude.has_args(["--resume", "claude-1"])
+    });
     let args = r.claude.args();
     assert!(
         args.windows(2).any(|pair| pair == ["--resume", "claude-1"]),
@@ -601,9 +646,7 @@ fn switch_parks_and_resumes_conversation() {
             Some("ask".to_owned())
         )]
     );
-    r.wait("the resumed turn", |s| {
-        s.state == SessionState::WaitingInput
-    });
+    r.wait_turns("the resumed turn", 3);
     assert_eq!(r.agent_ref().as_deref(), Some("claude-1"));
     // Codex again: its thread is resumed, not started.
     r.codex.play(&codex_replay("codex-1", 0));
@@ -611,11 +654,12 @@ fn switch_parks_and_resumes_conversation() {
         r.switch(AgentKind::Codex, ""),
         SwitchResult::Switched { .. }
     ));
-    assert!(r
-        .codex
-        .stdin()
-        .iter()
-        .any(|line| line["method"] == "thread/resume" && line["params"]["threadId"] == "codex-1"));
+    // The new process logs what it reads, so the line comes after the switch returned.
+    r.wait_for("the thread/resume line", || {
+        r.codex.stdin().iter().any(|line| {
+            line["method"] == "thread/resume" && line["params"]["threadId"] == "codex-1"
+        })
+    });
     assert!(r.get().switch.switched);
 }
 
@@ -632,9 +676,7 @@ fn switch_new_conversation_sends_brief() {
         panic!("no handoff");
     };
     assert_eq!(session.agent, AgentKind::Codex);
-    r.wait("the brief's turn", |s| {
-        s.state == SessionState::WaitingInput
-    });
+    r.wait_turns("the brief's turn", 2);
     assert_eq!(r.codex_turns(), [brief]);
     assert!(!r
         .events()
@@ -704,9 +746,7 @@ fn switch_restores_model_effort_and_mode_per_agent() {
         (None, None, PermissionMode::Ask)
     );
     assert_eq!(r.notices(), ["notice.sw_mode_mapped|plan|ask"]);
-    r.wait("the brief's turn", |s| {
-        s.state == SessionState::WaitingInput
-    });
+    r.wait_turns("the brief's turn", 2);
     r.core
         .sessions
         .set_model_settings(r.id(), Some("gpt-fake".into()), Some("low".into()))
@@ -732,6 +772,10 @@ fn switch_restores_model_effort_and_mode_per_agent() {
             "notice.sw_mode_mapped|accept_edits|plan"
         ]
     );
+    // The args of the start before this switch have no `--model`: wait for the new start's.
+    r.wait_for("the arguments of the new start", || {
+        r.claude.has_args(["--model", "opus"])
+    });
     let args = r.claude.args();
     assert!(
         args.windows(2).any(|pair| pair == ["--model", "opus"]),
@@ -742,9 +786,7 @@ fn switch_restores_model_effort_and_mode_per_agent() {
             .any(|pair| pair == ["--permission-mode", "plan"]),
         "{args:?}"
     );
-    r.wait("the resumed turn", |s| {
-        s.state == SessionState::WaitingInput
-    });
+    r.wait_turns("the resumed turn", 3);
     r.codex.play(&codex_replay("codex-1", 0));
     r.switch(AgentKind::Codex, "");
     let codex = r.get();
@@ -764,9 +806,7 @@ fn switch_restores_model_effort_and_mode_per_agent() {
 fn switch_resume_failure_falls_back_to_brief() {
     let r = rig(AgentKind::Claude);
     r.switch(AgentKind::Codex, "Phiếu 1");
-    r.wait("the brief's turn", |s| {
-        s.state == SessionState::WaitingInput
-    });
+    r.wait_turns("the brief's turn", 2);
     let failing = Fake::new(r.data.path(), "claude-failing");
     failing.play(&claude_replay("claude-1"));
     let mut env = failing.env();
@@ -830,19 +870,41 @@ fn switch_resume_failure_falls_back_to_brief() {
     r.claude.play(&claude_replay("claude-2"));
     let again = r.switch(AgentKind::Claude, &preview.brief);
     assert!(matches!(again, SwitchResult::Switched { .. }), "{again:?}");
-    assert!(!r.claude.args().iter().any(|arg| arg == "--resume"));
-    r.wait("the new conversation", |s| {
-        s.state == SessionState::WaitingInput
+    // The conversation is named by the new process's own output, so its arguments are written by then.
+    r.wait_for("the new conversation", || {
+        r.agent_ref().as_deref() == Some("claude-2")
     });
+    assert!(!r.claude.args().iter().any(|arg| arg == "--resume"));
+    r.wait_turns("the new conversation's turn", 3);
     assert_eq!(r.agent_ref().as_deref(), Some("claude-2"));
 }
 
 // S-SW-3, S-CH-6: queued messages stay queued and go to the new agent, one per finished turn, after the brief's turn.
 #[test]
 fn queued_messages_survive_switch() {
-    let r = rig(AgentKind::Claude);
+    // When a turn ends the queue is looked at once, on its own thread, and that can be after the test's next line: a
+    // message pushed too soon goes to the agent that is still there. So the first turn ends by the user's stop here, and
+    // there is no such look.
+    let r = rig_playing(AgentKind::Claude, &claude_replay_unfinished("claude-1"));
+    r.wait_for("the conversation to start", || {
+        r.agent_ref().as_deref() == Some("claude-1")
+    });
+    // `is_running`: the callback that named the conversation is done with the state, as in `Rig::wait_turns`.
+    r.core.chat.is_running(r.id());
+    r.core
+        .sessions
+        .set_state_input(r.id(), StateInput::UserStopped)
+        .unwrap();
+    assert_eq!(r.get().state, SessionState::WaitingInput);
     let queued = r.core.queue.push(r.id(), "Tin đang chờ", &[]).unwrap();
     r.codex.play(&codex_replay("codex-1", 2));
+    // The brief's turn ends on its own and the queue then sends the next message, so on a slow machine the queue could be
+    // empty again before it is read. The queue's send waits here, before it takes the message, until it is released.
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = std::sync::Mutex::new(held);
+    r.core.chat.set_before_handoff(move |_| {
+        let _ = held.lock().unwrap().recv_timeout(Duration::from_secs(15));
+    });
     r.switch(AgentKind::Codex, "Phiếu");
     assert_eq!(
         r.core
@@ -854,6 +916,7 @@ fn queued_messages_survive_switch() {
             .collect::<Vec<_>>(),
         [queued.id]
     );
+    release.send(()).unwrap();
     r.wait_for("the queued message", || r.codex_turns().len() == 2);
     assert_eq!(r.codex_turns(), ["Phiếu", "Tin đang chờ"]);
     r.wait_for("the queue to empty", || {
@@ -912,9 +975,7 @@ fn switch_never_writes_cli_folders() {
         matches!(result, SwitchResult::Switched { .. }),
         "{result:?}"
     );
-    r.wait("the brief's turn", |s| {
-        s.state == SessionState::WaitingInput
-    });
+    r.wait_turns("the brief's turn", 2);
     assert_eq!(
         std::fs::read_to_string(&r.claude.folder).unwrap(),
         chosen_folder.to_string_lossy()
