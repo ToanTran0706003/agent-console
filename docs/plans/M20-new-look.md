@@ -3162,6 +3162,8 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
 
 ### Task M20-T21: Close the milestone
 
+- QA1 (02/12/2026): QA-01 (m20/qa1-chevrons)
+
 **Files:** `docs/product/TRACEABILITY.md`, `docs/plans/ROADMAP.md`, `docs/design/DESIGN_SYSTEM.md` (C10 after-images), the M18 and M21 plan files (NOTEs only), this plan.
 
 > NOTE (02/12/2026): the mocks are now demo 3 (`docs/design/identity/mac/`, S-VI-19, "The Mac look" above); B3/B4 are history.

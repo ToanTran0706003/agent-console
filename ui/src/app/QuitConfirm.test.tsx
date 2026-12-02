@@ -20,7 +20,7 @@ test("asks_with_counts_and_defaults_to_stay", async () => {
   const dialog = screen.getByRole("dialog", { name: "Quit Termplex?" });
   const stay = within(dialog).getByRole("button", { name: "Stay" });
   expect(dialog).toHaveAccessibleDescription("1 agent session and 2 terminals are still running. Quitting stops them.");
-  expect(within(dialog).getByText("Turn this off in Settings › General")).toBeVisible();
+  expect(within(dialog).getByText("Turn this off in Settings > General")).toBeVisible();
   expect(stay).toHaveFocus();
   await user.tab();
   expect(within(dialog).getByRole("button", { name: "Quit" })).toHaveFocus();
@@ -61,7 +61,7 @@ test("uncounted_uses_generic_sentence", async () => {
   await act(async () => { setLanguage("vi"); api.emit("app://quit-requested", { ...work, uncounted: true }); });
   const dialog = screen.getByRole("dialog", { name: "Thoát Termplex?" });
   expect(dialog).toHaveAccessibleDescription("Một số việc vẫn đang chạy. Thoát sẽ dừng chúng.");
-  expect(within(dialog).getByText("Tắt hỏi trong Cài đặt › Chung")).toBeVisible();
+  expect(within(dialog).getByText("Tắt hỏi trong Cài đặt > Chung")).toBeVisible();
   act(() => setLanguage("en"));
   expect(dialog).toHaveAccessibleDescription("Some work is still running. Quitting stops it.");
 });

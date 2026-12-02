@@ -59,7 +59,7 @@ export default {
   "op18.skip.failed": "could not be deleted",
   "op18.skip.not_reached": "not reached in time",
   "op15.error.disk_scan_host": "Only a switched-on WSL or SSH host can be scanned.",
-  "op15.error.disk_scan_work_root": "The host has no valid work folder. Set one in Settings › Hosts.",
+  "op15.error.disk_scan_work_root": "The host has no valid work folder. Set one in Settings > Hosts.",
   "op15.error.op_disk_scan_failed": "Could not scan the host. Check the connection and scan again.",
   "op15.error.cleanup_items": "The cleanup list is empty or has a path twice.",
   "op15.error.cleanup_too_many": "Too many items for one cleanup. Pick fewer and try again.",
