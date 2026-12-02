@@ -23,7 +23,7 @@ export function terminalTheme(settings: TerminalSettings): ITheme {
   const background = token(surface ? "--background" : "--terminal-bg", light ? "#ffffff" : "#111113");
   const foreground = token(surface ? "--foreground" : "--terminal-fg", light ? "#1d1d1f" : "#d9d9d9");
   return {
-    ...(light ? lightAnsi : ansi), background, foreground, cursor: foreground, cursorAccent: "#000000",
+    ...(light ? lightAnsi : ansi), background, foreground, cursor: foreground, cursorAccent: background,
     selectionBackground: token("--terminal-selection", light ? "rgb(8 108 143 / 0.18)" : "rgb(76 201 240 / 0.25)"),
     ...settings.color_overrides,
   };

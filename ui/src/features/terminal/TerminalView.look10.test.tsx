@@ -122,8 +122,8 @@ test("terminal_follows_the_theme", () => {
   try {
     for (const [theme, background, foreground] of [["dark", "#111113", "#d9d9d9"], ["light", "#ffffff", "#1d1d1f"]]) {
       document.documentElement.dataset.theme = theme;
-      expect(terminalTheme(SETTINGS_BLOCK_DEFAULTS.terminal)).toMatchObject({ background, foreground });
-      expect(terminalTheme({ ...SETTINGS_BLOCK_DEFAULTS.terminal, color_overrides: { background: "#123456", red: "#654321" } })).toMatchObject({ background: "#123456", red: "#654321" });
+      expect(terminalTheme(SETTINGS_BLOCK_DEFAULTS.terminal)).toMatchObject({ background, foreground, cursorAccent: background });
+      expect(terminalTheme({ ...SETTINGS_BLOCK_DEFAULTS.terminal, color_overrides: { background: "#123456", red: "#654321", cursorAccent: "#abcdef" } })).toMatchObject({ background: "#123456", red: "#654321", cursorAccent: "#abcdef" });
     }
   } finally { delete document.documentElement.dataset.theme; }
 });
