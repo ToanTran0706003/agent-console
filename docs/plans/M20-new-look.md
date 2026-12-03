@@ -2293,6 +2293,9 @@ full card with its steps.
 
 ### Task M20-T24 (R+U): Exact state for Claude terminal sessions on WSL, SSH and Docker
 
+> NOTE (03/12/2026, CEO decision; the user delegated the choice): T24 moves to M23 and ships right after 0.3.0, so
+> M20-T21 no longer waits for it. Step 0 still needs the user's OK to run on their WSL distro. The text below stays the plan.
+
 > Added 30/11/2026. The user works in WSL ("tôi phải làm dự án trên wsl á có thể ưu tiên không?"); the CEO put this
 > task before the first release. SSH and Docker sessions get the same: they run in the same app tmux and reach the app
 > through the same terminal stream.
@@ -3274,6 +3277,53 @@ ruling; the two items marked RULING ask for one.
 
 ---
 
+
+### Task M20-T33 (U): The Details toggle moves to the title bar (added 03/12/2026)
+
+> Asked by the user on 02/12/2026 21:42, with a picture of the reference app's title bar: an icon-only toggle at the
+> right end, left of the window controls, that opens and collapses the right pane. CEO decision 03/12/2026 (the user
+> delegated the choice): it ships in 0.3.0, and the toggle is **disabled, not hidden**, while no chat session is open, so
+> the group never shifts. Draft by W3 (02/12/2026), kept here.
+
+**Files:**
+- `ui/src/features/bar/DetailsToggle.tsx` (new), modelled on `SidebarToggle.tsx`, and its test;
+- `ui/src/ui/Icon.tsx`: `sidebarRight` (outlined rectangle, divider at x = 15) and `sidebarRightOn` (the strip
+  x 15..21 filled);
+- `ui/src/app/TitleBar.tsx` and `ui/src/app/titlebar.css` (spacing; the Command pill keeps its 8 px);
+- `ui/src/features/chat/ChatHeader.tsx` (`:159-164`) and `chat.css`: the header's Details button and
+  `.ch-details[aria-pressed="true"]` go (`.ch-details` stays: it is the class of every header action);
+- the tests that clicked the header's button: `ChatView.test.tsx` (`["Cho ngủ", "Chi tiết"]` → `["Cho ngủ"]`),
+  `DetailsPane.test.tsx`, `ChatHeader.look09.test.tsx`, `P3Shell.test.tsx`, `changesShortcut.test.tsx` (each checked;
+  the commit names them with the reason);
+- `docs/product/SPEC.md`: S-SH-1 lists the toggle; S-CH-1 drops "Details toggle" from the header buttons, and so does
+  the header line near `SPEC.md:665`; S-DT-2 says the pane opens and collapses from the title bar.
+
+**Depends:** T20 merged (same title bar and theme files).
+
+**Interfaces:**
+- Accessible name and tooltip: `t("chat.details")` ("Chi tiết" / "Details"), so `getByRole("button", { name: "Chi tiết" })`
+  keeps working wherever the title bar is mounted.
+- `aria-pressed` = the pane is showing (`showDetails` in `App.tsx:201`: `detailsOpen && view === "chat"` with a session
+  open), not the raw `detailsOpen`.
+- Click → `useUi.getState().setDetailsOpen(!detailsOpen)`.
+- Disabled when no chat session is open (split view, database, home).
+
+- [ ] **Failing tests** (`// S-SH-1`, `// S-CH-1`, `// S-DT-2`), each RED for its stated reason:
+  - `details_toggle_sits_between_the_command_pill_and_the_window_controls` (DOM order in `.titlebar`);
+  - `details_toggle_opens_and_collapses_the_pane` (click flips `detailsOpen`, `aria-pressed` follows, the pane mounts
+    and unmounts);
+  - `details_toggle_is_disabled_without_an_open_chat_session`;
+  - `chat_header_has_no_details_button`.
+- [ ] **Code** as in Files and Interfaces; no new dependency.
+- [ ] **Spec and traceability:** the SPEC lines above, then `node scripts/traceability.mjs` and `--check`.
+- [ ] **Verify:**
+  - `npm --prefix ui test`, `npm --prefix ui run typecheck`, `npm run check`;
+  - pictures on the lane's own Vite port: chat with the pane open and closed, a view without a session (toggle
+    disabled), 1440×900 and 960×600, dark and light, vi and en; every picture viewed.
+
+Not in scope unless asked: a palette or ··· action "Ẩn / hiện chi tiết", a keyboard shortcut.
+
+---
 
 ### Task M20-T21: Close the milestone
 
