@@ -60,6 +60,15 @@ Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 | M22 | Phát hành bản đầu Termplex 0.3.0: số phiên bản, bộ cài NSIS chưa ký số, kiểm bản build trên dữ liệu riêng, bạn thử bộ cài thật, GitHub Release (nháp trước, bạn duyệt rồi mới công bố) | M21, M20, M24 (đã đóng) | – | [M22-first-release.md](M22-first-release.md) |
 | M25 | **Lịch sử phiên** (CEO duyệt 02/12/2026 theo hướng người dùng 01/12: "làm như app tham chiếu, bằng Rust, nhanh hơn"): xem mọi hội thoại Claude Code và Codex đã lưu trên máy, kể cả hội thoại mở ngoài Termplex (tìm, sắp xếp, nhóm, xem lời nhắn đầu), và Tiếp tục một hội thoại thành phiên Termplex bình thường đúng thư mục và tài khoản của nó; chỉ đọc tệp của CLI, không bao giờ mở tệp đăng nhập; chỉ mục SQLite đọc phần mới, quét nền ưu tiên thấp | M24 (giữ ưu tiên), thời điểm phát hành do người dùng chốt | – | [M25-session-history.md](M25-session-history.md) |
 
+## Thứ tự hiện tại (03/12/2026)
+
+Thứ tự này thắng quy tắc "milestone thấp nhất còn mở" của AGENTS.md (người dùng chốt: phát hành trước).
+
+1. **Bản 0.3.0:** M20-T20 → M20-T33 → M20-T21. Song song: các bước của M24-T03 sau khi đo ABAB, và các bản sửa nhỏ (`fix/…`). Rồi M22-T01 → T05.
+2. **Ngay sau 0.3.0:** M23 (gồm M20-T24, chuyển sang ngày 03/12/2026), M24-T10 và T11, rồi M25.
+3. **Về sau:** M18, M12. Các task BLOCKED của M11, M13 và M14 chờ máy dùng một lần.
+4. **M15 đã bỏ (26/11/2026):** các ô còn lại của M15 không làm.
+
 ## TODO theo task
 
 ### M0 — Nền móng
@@ -466,7 +475,6 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [x] M20-T12 Xem song song: ô kiểu tmux, chỉ ô đang chọn có khung trả lời, tự giảm số cột (lane A)
 - [x] M20-T13 Hộp thoại Phiên mới (hiện nơi phiên sẽ chạy), Ctrl K, hướng dẫn đầu, hộp xác nhận (lane C)
 - [x] M20-T22 Agent phụ gọn như app tham chiếu: một nhóm "Đã giao 4 agent phụ · 4 đang chạy · 31 giây · 237,7k token", mỗi agent phụ một dòng (model, công cụ đang dùng, token) (lane C theo lệnh CEO 01/12, sau T10; bạn yêu cầu 30/11; closure trước gate CEO, xem VERIFIED NOTE)
-- [ ] M20-T24 Trạng thái chính xác cho phiên Claude terminal trên WSL (và SSH, Docker): hook của Claude báo "đang làm / cần bạn / chờ", đồng hồ "đã chờ" chạy đúng lúc Claude bắt đầu chờ; chưa có tín hiệu thì ghi "đoán theo chữ terminal in ra"; kèm màu thật và ô nhập của agent ở hàng dưới cùng (lane C; bước 0 chạy trên WSL của bạn khi bạn đồng ý; review CEO)
 - [x] M20-T14 Cài đặt: 5 nhóm, chuyển các dòng nằm sai chỗ, đổi tên trang (lane B)
 - [x] M20-T15 Cài đặt › Agent: mỗi CLI một thẻ (lane B)
 - [x] M20-T16 Cài đặt › Phím tắt dạng bảng (lane B)
@@ -484,6 +492,7 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [ ] M20-T20 Chủ đề sáng, ảnh nền giữ độ tương phản, cửa sổ 960×600, theo kiểu Mac (sau T29–T32)
 - [x] M20-T27 Thanh tiêu đề thành dải tab phiên giống bản tham chiếu, giai đoạn 1: mỗi tab là một phiên đang mở (chấm trạng thái, biểu tượng agent, tiêu đề, ×), đóng tab = cho phiên ngủ, "+" và nút "Lệnh" (Ctrl+K), phải chỉ còn nút cửa sổ; tab và tab đang chọn được lõi Rust nhớ và mở lại; các giai đoạn sau (nhiều tab mỗi phiên, tab loại khác, chia ô, tiến trình nền giữ agent chạy) liệt kê trong kế hoạch (lane C, bạn yêu cầu 01/12 21:35 và sửa 21:50; sau T26, trước T19)
 - [x] M20-T28a Thanh tiêu đề trước bản 0.3.0: menu ··· dùng chung danh sách hành động với bảng lệnh, ẩn/hiện thanh bên, lùi/tiến giữa các tab đã mở (hai dòng phím chưa gán), xoá phiên đang mở chọn tab bên cạnh; + vẫn mở Phiên mới; chỉ UI (CXB, sau T27; người dùng chốt 02/12)
+- [ ] M20-T33 Nút Chi tiết lên thanh tiêu đề, ngay bên trái các nút cửa sổ; header của chat bỏ nút Chi tiết (bạn yêu cầu 02/12/2026; sau T20)
 - [ ] M20-T21 Đóng milestone (ảnh so với mẫu, chấm lại điểm)
 
 ### M24 — Chống đơ đợt 2
@@ -509,6 +518,7 @@ Bạn chốt 30/11/2026: làm ngay sau khi phát hành M22. Plan: `docs/plans/M2
 - [ ] M23-T01 Agent phụ của Codex hiện như Claude (nhóm và dòng của M20-T22)
 - [ ] M23-T02 Phiên tmux của bạn mở trong Termplex: Ctrl K liệt kê, gắn vào mà không chiếm quyền, cửa sổ tmux thành tab, chữ của thanh tmux hiện màu xám ở dòng dưới (bạn duyệt bản nháp 2 ngày 30/11)
 - [ ] M23-T03 Chi tiết tab (từ M20-T28): ghim tab, kéo để đổi thứ tự, menu chuột phải, đóng nhiều tab với một câu hỏi, nút "+" thành ô tìm tab / phiên / tệp / agent; lõi Rust thêm cột pinned (sau bản 0.3.0, người dùng chốt 02/12)
+- [ ] M20-T24 Trạng thái chính xác cho phiên Claude terminal trên WSL (và SSH, Docker): hook của Claude báo "đang làm / cần bạn / chờ", đồng hồ "đã chờ" chạy đúng lúc Claude bắt đầu chờ; chưa có tín hiệu thì ghi "đoán theo chữ terminal in ra"; kèm màu thật và ô nhập của agent ở hàng dưới cùng (lane C; bước 0 chạy trên WSL của bạn khi bạn đồng ý; review CEO) (chuyển từ M20 ngày 03/12/2026: làm ngay sau bản 0.3.0; plan vẫn ở `M20-new-look.md`)
 
 ### M25 — Lịch sử phiên
 CEO duyệt 02/12/2026 (theo hướng người dùng 01/12/2026). Plan: `docs/plans/M25-session-history.md`. Tên app tham chiếu không ghi vào repo.

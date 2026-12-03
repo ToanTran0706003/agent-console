@@ -1,4 +1,0 @@
-TERMPLEX_SHA=6343fa613ba896f1443e2416b857a119e5cc92f1
-branch=main
-status_porcelain_entries=0
-status_expected=empty_at_start

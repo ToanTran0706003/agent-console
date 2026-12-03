@@ -7,6 +7,8 @@
   Codex subagents right after it.
 - Approved on 30/11/2026 with terminal redesign draft 2: the user's own tmux sessions in Termplex (M23-T02).
 - **Position:** starts when M22 is closed.
+- **03/12/2026:** M20-T24 (exact state for Claude terminal sessions on WSL, SSH and Docker) joins M23 and goes first.
+  Its plan stays in `M20-new-look.md`; step 0 needs the user's OK to run on their WSL distro.
 
 **Spec:** S-VI-15 (M20-T22) gains Codex. M23-T02 amends the ids listed in its block, in its own docs commit.
 
