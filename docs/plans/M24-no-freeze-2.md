@@ -434,6 +434,35 @@ each identical announcement until T03b merges.
 
 **Commits.** `test(M24-T03a)` red, `feat(M24-T03a)`, `docs(M24-T03a)` with its PERF.md line.
 
+> ABAB NOTE (03/12/2026, batch 2 on this machine, CEO ruling 21:36; the kit judge's output is `work/m24/logs/judge-1203-2046.txt`): it covers steps
+> 1a, 1c, 1b, `fix/state-applied-twice` and T04 together, and lives here because 1a merges first. Five cumulative release builds, each with the
+> M24-T02c fake agent: A2 = main `7cf250af`; B2 = A2 + 1a; C2 = B2 + 1c; D2 = C2 + 1b; E2 = D2 + `fix/state-applied-twice` + T04. Three rounds of
+> three minutes each (`MODE=freeze CHATS=10 TERMS=3 TOOLS=20 PACE_MS=0`), the window on the laptop panel, tag `1203-2046`, 20:46 to 21:36, every stop
+> with no survivor; every run uses A2's fake agent, so the load is the same program for all five. The judge accepts 12 of 15 runs (A2 3, B2 2, C2 2, D2 3, E2 2); B2 round 3, C2 round 1 and E2 round 3 lost the window's focus.
+> Batch 1 of 02/12 (tag `1202-2057`, a different monitor) is not pooled. Medians of the valid runs, in ms unless a unit is shown:
+>
+> | statistic (budget) | A2 | B2 | C2 | D2 | E2 |
+> |---|---|---|---|---|---|
+> | agent text p95 (50) | 62 | 41 | 43.5 | 55 | 27.5 |
+> | terminal p95 (50) | 20.2 | 10.4 | 23.35 | 10.7 | 10.9 |
+> | `settings_get` p95 (100) | 31.4 | 16.25 | 36.75 | 20.1 | 10.85 |
+> | `sessions_list` p95 (100) | 37.5 | 17.5 | 42 | 24.1 | 14.45 |
+> | frame median (17) | 6.7 | 6.9 | 6.9 | 6.9 | 6.9 |
+> | composer fraction (0.05) | 0.911 | 0.956 | 0.944 | 0.956 | 0.989 |
+> | send max (100) | 2.8 | 3.05 | 4.05 | 3 | 2.85 |
+> | switch max (300) | 126.8 | 62.5 | 97.6 | 87.6 | 73.5 |
+> | IPC over 2 s, failed emits (0) | 0 | 0 | 0 | 0 | 0 |
+>
+> What the judge says, by its own rule (a step must beat the spread of the first build's rounds): agent text p95 B2 BEATS (62 to 41, spread 14) and
+> E2 BEATS (55 to 27.5, now under its 50 budget); terminal p95 D2 BEATS (23.35 to 10.7, spread 11.9); `settings_get` and `sessions_list` fall from
+> 31.4 to 10.85 and from 37.5 to 14.45 but stay within the first build's spread (34.8 and 36), and every build is under their budget. Two flags the
+> judge raises, kept here as they are: C2's terminal p95 is "slower than the previous build by more than the spread" (its two rounds read 34.6 and
+> 12.1, against 11.8 or less in every round of B2, D2 and E2; both are under the 50 budget), and C2 and E2 are "worse than the first build's worst
+> round" on the frame median (6.9 against 6.7 to 6.9 as printed). The CEO reads the frame flag as the panel's vsync floor, far under the 17 budget (a
+> belief, not a measurement). The composer fraction is 0.9 to 1.0 on every build, A2 (main) included, so no step changed it; the CEO reads it as the
+> known 16 ms platform floor (the T01 baseline NOTE), not a regression. Ruling: not worse than main on any statistic, merge the five (PM-08 done).
+> The PERF.md table of these numbers belongs to T10's closing measurements.
+
 ### Task M24-T10 (U): Closing soaks
 
 **Files:** `docs/reviews/PERF.md` ("M24 closing measurements"). No product code.
