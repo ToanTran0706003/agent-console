@@ -10,19 +10,29 @@ function declarations(css: string, selector: string) {
     .map(block => Object.fromEntries([...block[2]!.matchAll(/([\w-]+)\s*:\s*([^;]+);?/g)].map(match => [match[1]!, match[2]!.trim()]))));
 }
 
+// S-VI-3
+test("search_field_is_filled_without_border", () => {
+  for (const selector of ['.input[type="search"]', ".input-compact"]) {
+    expect(declarations(primitives, selector), selector).toMatchObject({
+      "background-color": "var(--field)", "border-color": "transparent",
+    });
+    expect(declarations(primitives, selector).height).toBe(selector === ".input-compact" ? "var(--h-field-compact)" : "auto");
+  }
+});
+
 // S-VI-1, S-VI-3: ordinary form density changes without clipping Vietnamese capitals or resizing compact fields.
 test("fields_are_inset_and_32px", () => {
   expect(tokens).toMatch(/--h-field:\s*32px\s*;/);
   for (const selector of [".input", ".textarea", ".select"]) {
-    expect(declarations(primitives, selector), selector).toMatchObject({ "background-color": "var(--background)", "box-shadow": "none" });
+    expect(declarations(primitives, selector), selector).toMatchObject({ "background-color": "var(--field-raised)", "box-shadow": "none" });
     const dark = declarations(primitives, `[data-theme="dark"] ${selector}`);
-    if (dark["background-color"]) expect(dark["background-color"], `dark ${selector}`).toBe("var(--background)");
+    if (dark["background-color"]) expect(dark["background-color"], `dark ${selector}`).toBe("var(--field-raised)");
     expect(declarations(primitives, `${selector}:focus-visible`)["box-shadow"], `${selector} focus`).toBe("0 0 0 2px var(--ring-halo)");
   }
   expect(declarations(primitives, ".input")).toMatchObject({ height: "auto", "padding-block": "calc((var(--h-field) - 22px) / 2)" });
   expect(declarations(primitives, ".select").height).toBe("var(--h-field)");
   expect(declarations(primitives, ".textarea").height).toBe("auto");
-  expect(declarations(primitives, ".input-compact")).toMatchObject({ height: "var(--h-field-compact)", "background-color": "color-mix(in srgb, var(--input) 50%, transparent)" });
+  expect(declarations(primitives, ".input-compact")).toMatchObject({ height: "var(--h-field-compact)", "background-color": "var(--field)" });
   expect(declarations(primitives, ".input.input-compact")).toMatchObject({ height: "auto", "padding-block": "calc((var(--h-field-compact) - 20px) / 2)", "line-height": "18px" });
   for (const selector of [".input-compact:focus-visible", ".select-compact:focus-visible"]) expect(declarations(primitives, selector)["box-shadow"]).toBe("0 0 0 3px var(--ring-halo)");
   expect(declarations(primitives, ".input-mono")["font-family"]).toBe("var(--font-mono)");
@@ -41,9 +51,9 @@ test("settings_group_and_column_match_the_mocks", () => {
 
 // S-VI-1: a small selected tile sits inside an inset track rather than forming its outside edge.
 test("segmented_is_a_track_with_a_tile", () => {
-  expect(declarations(settings, ".settings-segmented")).toMatchObject({ height: "var(--h-field)", background: "var(--background)", padding: "2px" });
-  expect(declarations(settings, ".settings-segmented > button").height).toBe("26px");
-  expect(declarations(settings, ".settings-segmented > .settings-segment-selected")).toMatchObject({ "border-color": "var(--input)", background: "var(--accent)" });
+  expect(declarations(primitives, ".segmented")).toMatchObject({ background: "var(--fill)", padding: "2px", "border-radius": "8px" });
+  expect(declarations(primitives, '.segmented > button:is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"])')).toMatchObject({ background: "var(--segment-on)", "box-shadow": "var(--tab-shadow)" });
+  expect(declarations(settings, ".settings-segmented > button")).toEqual({ flex: "1" });
 });
 
 // S-VI-1: the PowerShell options wrap inside their track at the fixed control width.

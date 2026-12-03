@@ -160,7 +160,6 @@ function SessionCardImpl(props: {
         if (e.key === " " && props.onToggleSelection && !composing(e)) e.preventDefault();
       }}
     >
-      {open && <span className="session-selection-mark" aria-hidden="true">›</span>}
       {time && <span id={timeId} hidden>{t("look06.updated", { time: formatDateTime(s.updated_at) })}</span>}
       {props.onToggleSelection && <span className="session-selection-check" aria-hidden="true">{props.selected && <Icon name="check" size={12} />}</span>}
       <StateGlyph visual={statusVisual(s)} />

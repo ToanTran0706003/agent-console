@@ -274,6 +274,8 @@ serial within the M18 UI lane.
 
 ### Task M18-T01 (U): Shortcut hints from the live binding
 
+> NOTE (M20-T21, 03/12/2026): Reuse M20's title-bar Command, empty state, create footer and palette. Hints use `.kbd` caps and the live binding, with `Ctrl+K` spelling (S-VI-8), never a new chip. Keep the existing Mac surfaces and token values from SPEC §26.
+
 **Files:** `ui/src/ui/shortcutLabel.ts` (new: `useShortcutLabel`), `ui/src/ui/shortcutLabel.test.tsx` (new),
 `ui/src/app/TitleBar.tsx`, `ui/src/app/App.tsx` (empty state hint), `ui/src/features/create/CreateWorktreeDialog.tsx`
 (footer), `ui/src/features/palette/Palette.tsx`, `ui/src/features/settings/panes/appearance/index.tsx`,
@@ -298,6 +300,8 @@ export function useShortcutLabel(actionId: ShortcutActionId): string | null;   /
 Code shows live keybindings in tooltips; ours does it everywhere and a test keeps it so.
 
 ### Task M18-T02 (U): ↑ / ↓ prompt history
+
+> NOTE (M20-T21, 03/12/2026): Reuse the composer's `PromptLine` context line from T08/T31. If a recall position is shown, use its existing state area, one message at a time, rather than another strip. Keep the resting composer budget and the typing-only key hints (S-VI-5/9).
 
 **Files:** `ui/src/features/chat/history.ts` (new), `ui/src/features/chat/history.test.ts` (new),
 `ui/src/features/chat/Composer.tsx`, `ui/src/features/chat/Composer.history.test.tsx` (new),
@@ -325,6 +329,8 @@ export function step(state: HistoryState, dir: "up" | "down", draft: string): Hi
 text and announces the position.
 
 ### Task M18-T03 (R): Toasts that replace, say what is asked, flash, sound and keep quiet
+
+> NOTE (M20-T21, 03/12/2026): The overlay count uses the same `needsCount(sessions, requests)` definition as the status ledger, including errors. The needs-you pill is now in the status bar, not the title bar (T27/T28a/T30). The OS toast is outside the app's look; any in-app status uses `StateGlyph` and SPEC §26 tokens.
 
 **Files:** `src-tauri/src/notify.rs`, `crates/ac-core/src/notify_rules.rs`,
 `crates/ac-core/src/settings_blocks/notifications.rs`, `crates/ac-core/tests/notify_rules.rs` (new),
@@ -367,6 +373,8 @@ Codex app toast per event and pile up; ours keeps one per session and says what 
 
 ### Task M18-T04 (U): Notification settings and the "Mở phiên" pill
 
+> NOTE (M20-T21, 03/12/2026): The needs-you pill now belongs to the status bar. Place the return action with the existing status-bar needs controls rather than restoring a title-bar pill; use a neutral action and `.kbd` hint, reserving the solid orange plate for needs-you. Reuse T14's Settings rows and save-on-change/blur/Enter model (S-VI-6/12).
+
 **Files:** `ui/src/features/settings/panes/notifications/index.tsx`,
 `ui/src/features/settings/panes/notifications/notifications.test.tsx`, `src-tauri/src/notify.rs` (focus no longer
 opens a session; emits `toast-focus` with the session id instead of `open-session`), `src-tauri/src/main.rs:55-56`,
@@ -390,6 +398,8 @@ a one-key return without stealing a normal Alt-Tab. Real click activation: Later
 `tauri-plugin-deep-link`).
 
 ### Task M18-T05 (U): Ctrl K fuzzy scoring + highlight
+
+> NOTE (M20-T21, 03/12/2026): Reuse T13/T30's palette, `.section-label`, `StateGlyph` and `.kbd`. Selection uses the existing fill and focus ring, with no `›` marker. Matched letters use neutral foreground/weight without a coloured background; a hit must not move or resize the row (S-VI-1/19).
 
 **Files:** `ui/src/features/palette/fuzzy.ts` (new), `ui/src/features/palette/fuzzy.test.ts` (new),
 `ui/src/features/palette/search.ts`, `ui/src/features/palette/Palette.tsx`, `ui/src/features/palette/palette.css`.
@@ -434,6 +444,8 @@ the place where each count is answered.
 
 ### Task M18-T07 (R+U): Create progress steps
 
+> NOTE (M20-T21, 03/12/2026): Reuse T13's session-type control and `PromptLine` location preview. Each progress step uses `StateGlyph` with words for running/done/skipped/failed, and setup output stays mono on the code surface. Replace the progress text in place without moving the preview or introducing another spinner/colour (S-VI-2/9).
+
 **Files:** `crates/ac-core/src/sessions/mod.rs` (`create` reports steps), `src-tauri/src/commands/sessions.rs`
 (`session_create` takes a `Channel<CreateStep>`), `crates/ac-core/tests/sessions.rs`, `ui/src/ipc/{api,tauri,fake}.ts`,
 `ui/src/ipc/fake.create-steps.test.ts` (new), `ui/src/features/create/CreateSteps.tsx` (new),
@@ -468,6 +480,8 @@ step that failed and keeps the session usable.
 ## Wave 2
 
 ### Task M18-T08 (U): Terminal drawer on a chat session
+
+> NOTE (M20-T21, 03/12/2026): Reuse `TerminalView` with one header and its `PromptLine` below; exit/reconnect/find messages share that line one at a time. The terminal follows light/dark through the current SPEC §26 tokens (T32), not the historical always-dark plate. Keep terminal output mono; avoid a second header, banner or duplicate context strip.
 
 **Files:** `ui/src/features/chat/ChatView.tsx`, `ui/src/features/terminal/TerminalDrawer.tsx` (new),
 `ui/src/features/terminal/TerminalDrawer.test.tsx` (new), `ui/src/features/terminal/TerminalView.tsx` (a `shell` prop
@@ -525,6 +539,8 @@ table.
 
 ### Task M18-T10 (U): First message field + pending card
 
+> NOTE (M20-T21, 03/12/2026): The create field stays above T13's `PromptLine` preview. A queued first message reuses `PendingSend` and T31's right-aligned user bubble, not the old full-width `›` block. Pending/uncertain state and Copy/Send again/Edit actions reuse the context line's one-message area and existing M21 recovery behaviour (S-VI-5/19).
+
 **Files:** `ui/src/features/create/CreateWorktreeDialog.tsx`, `ui/src/features/create/CreateWorktreeDialog.first.test.tsx`
 (new), `ui/src/features/chat/QueueCards.tsx` (pending / uncertain labels),
 `ui/src/i18n/settings/ux10.{vi,en}.ts` (new).
@@ -544,6 +560,8 @@ table.
 Cursor and the Codex app take the task at create; ours shows it waiting and never loses or doubles it.
 
 ### Task M18-T11 (R+U): Card: last activity and last message
+
+> NOTE (M20-T21, 03/12/2026): Reuse `SessionCard`, the sidebar's `StateGlyph` and `.section-label`. Mac selection uses fill/focus without `›`; timestamps and paths use the interface font with tabular figures, while code, SQL, terminal and diff data stay mono (SPEC §26). Extra last-message text belongs only to the detailed card; preserve compact sidebar rows and neutral needs text beside its glyph.
 
 **Files:** `crates/ac-core/src/db/migrations/00NN_session_last.sql` (new; next free number), `crates/ac-core/src/db/mod.rs`,
 `crates/ac-core/src/model.rs` (`Session.last_activity_at`, `Session.last_text`), `crates/ac-core/src/sessions/runtime_chat/mod.rs`,
@@ -602,6 +620,8 @@ to the lead too.
 
 ### Task M18-T13 (U): Settings search in both languages
 
+> NOTE (M20-T21, 03/12/2026): Build the index from T14/T30's current Settings registry and `.section-label` groups, including the rows moved by T15–T18. Read both languages from the same loaded fragments rather than copying the old group list; preserve the glossary and existing Settings layout (S-VI-8/12).
+
 **Files:** `ui/src/features/settings/filter.ts`, `ui/src/features/settings/filter.test.ts`,
 `ui/src/features/settings/SettingsPage.tsx`, `ui/src/i18n/index.ts` (a `tIn(lang, key)` helper).
 
@@ -617,6 +637,8 @@ to the lead too.
 **Review:** no index rebuild per keystroke. **Benchmark:** VS Code searches English only; ours both.
 
 ### Task M18-T14 (R+U): Settings: modified dot and reset per row
+
+> NOTE (M20-T21, 03/12/2026): Reuse T14–T18's `SettingsRow` and save paths, including the Git recipe queue and effective cleanup default. The modified mark is small and neutral with accessible words, reset is an existing ghost action, and counts/paths use the interface font with tabular figures, not the old mono metadata. Keep mono for code, SQL, terminal and diff data; reuse SPEC §26 tokens.
 
 **Files:** `crates/ac-core/src/settings.rs`, `src-tauri/src/commands/app.rs`,
 `src-tauri/src/main.rs`, `ui/src/ipc/{api,tauri,fake}.ts`, `ui/src/ipc/fake.settings-defaults.test.ts` (new),
@@ -650,6 +672,8 @@ export function useDefault<T>(path: SettingPath): { modified: boolean; reset(): 
 
 ### Task M18-T15 (U): Transcript: Ctrl F, copy, edit and resend
 
+> NOTE (M20-T21, 03/12/2026): Reuse T31's right-aligned user bubble with no `›`, full-width agent text, and existing tool rows. Hover actions are ghost buttons that do not resize the bubble. Find uses T25's field and a neutral match mark; interface metadata stays in the interface font, while code/SQL/terminal/diff data stay mono. Terminal find remains in its `PromptLine` (S-VI-1/5/19).
+
 **Files:** `ui/src/features/chat/TranscriptFind.tsx` (new), `ui/src/features/chat/TranscriptFind.test.tsx` (new),
 `ui/src/features/chat/Transcript.tsx`, `ui/src/features/chat/MessageBubble.tsx` (hover actions),
 `ui/src/features/chat/MessageActions.test.tsx` (new), `ui/src/features/settings/shortcuts.ts` (`chat.find`, Ctrl+F),
@@ -672,6 +696,8 @@ export function useDefault<T>(path: SettingPath): { modified: boolean; reset(): 
 copy and edit. Ours finds across tool commands too.
 
 ### Task M18-T16 (U): Ctrl K: session commands, recent actions, Theme System, project jump
+
+> NOTE (M20-T21, 03/12/2026): Reuse T13/T30's palette with `.section-label`, `StateGlyph` and live `.kbd` hints. Palette and sidebar selection use their existing fill/focus with no `›` marker; a checked theme uses the existing neutral check. Project jump preserves the responsive rail/pinned-sidebar behaviour instead of restoring the old selection chrome (S-VI-19).
 
 **Files:** `ui/src/features/palette/Palette.tsx`, `ui/src/features/palette/search.ts`,
 `ui/src/features/palette/sessionCommands.ts` (new), `ui/src/features/palette/recent.ts` (new),
@@ -807,6 +833,8 @@ workspace with one click; ours checks the lead's tree and the head first, and th
 
 ### Task M18-T21 (R+U): Today's cost
 
+> NOTE (M20-T21, 03/12/2026): Add cost as a segment of the existing status ledger, preserving the provider usage and right-hand needs controls. Use the interface font with tabular figures and neutral separators, not mono or a new tinted chip (S-VI-6/19). The chip's local day and the Stats pane's UTC days must be named clearly when linking them; retain hidden-empty-segment behaviour.
+
 **Files:** `crates/ac-core/src/db/migrations/00NN_cost_days.sql` (new; next free number), `crates/ac-core/src/db/mod.rs`,
 `crates/ac-core/src/cost_days.rs` (new), `crates/ac-core/src/sessions/mod.rs` (record on cost change),
 `crates/ac-core/tests/cost_days.rs` (new), `src-tauri/src/commands/usage.rs`, `src-tauri/src/main.rs`,
@@ -842,6 +870,8 @@ cost_today() -> CostToday;
 adds the day across sessions.
 
 ### Task M18-T22 (U): Changes: "Xem tất cả" and line comments to the agent
+
+> NOTE (M20-T21, 03/12/2026): Reuse Details/Changes, `.section-label`, existing file-card headers and T33's title-bar Details toggle. Paths and viewed counts use the interface font with tabular figures; actual diff rows stay mono and use only the approved diff/status tokens. Reuse the standard checkbox, ghost/primary actions and `PromptLine` composer; comments must not create another input strip or move the resting composer (S-VI-1/5/19).
 
 **Files:** `ui/src/features/changes/ReviewAll.tsx` (new), `ui/src/features/changes/ReviewAll.test.tsx` (new),
 `ui/src/features/changes/ChangesView.tsx` (button), `ui/src/features/changes/DiffView.tsx` (line gutter action),
@@ -896,6 +926,8 @@ hunks; ours refuses a hunk that changed under the user instead of applying the w
 ---
 
 ### Task M18-T24 (L): Close the milestone
+
+> NOTE (M20-T21, after 0.3.0, 03/12/2026): CEO deferred three Settings follow-ups: watchdog controls differ from the standard switch and field; the shared ledger model sits inside a project page; the selected project sits below the fold of the Settings navigation. Reuse the existing Settings primitives and navigation when these are scheduled; T21 records them without implementing them or reopening the 0.3.0 UI scope.
 
 - [ ] Screenshots light/dark at 1440×900 and 960×600 (`docs/design/audit/after-m18-*.png`), including the overlay count
   at 100 % and 150 %.

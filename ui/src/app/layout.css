@@ -7,7 +7,7 @@
   grid-template-columns: var(--railw) minmax(0, 1fr);
   grid-template-rows: 40px minmax(0, 1fr) 24px;
   height: 100%;
-  background: var(--background);
+  background: var(--chrome);
   color: var(--foreground);
 }
 .app.sidebar-collapsed { --railw: 60px; }
@@ -21,6 +21,9 @@
   min-height: 0;
   overflow: hidden;
   background: var(--background);
+  border-top-left-radius: var(--radius-menu);
+  border-top: 1px solid var(--panel-line);
+  border-left: 1px solid var(--panel-line);
 }
 .main-empty {
   display: flex;
@@ -43,8 +46,7 @@
   grid-row: 2;
   min-height: 0;
   overflow: hidden;
-  background: var(--card);
-  border-left: 1px solid var(--border);
+  border-top: 1px solid var(--panel-line);
 }
 .app.details-open.details-overlay { grid-template-columns: var(--railw) minmax(0, 1fr); }
 .app.details-overlay .details {

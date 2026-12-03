@@ -10,7 +10,7 @@ import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
 import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useProjects } from "../../../../state/projects";
-import { PROJECT_COLOR_CHOICES, projectDisplayColor } from "../../../sidebar/colors";
+import { PROJECT_COLOR_CHOICES, projectDisplayColor, projectInk } from "../../../sidebar/colors";
 import { Field } from "../../Field";
 import { Switch } from "../../../../ui/Switch";
 import { Tooltip } from "../../../../ui/Tooltip";
@@ -74,7 +74,7 @@ function ProjectFields({ project: p, template, visible }: SectionProps & { proje
     {visible("projects.name") && <Field id="projects.name" label={t("settings.projects.name")} description={t("settings.g2.nameDescription")} error={errors["projects.name"]}><TextControl id="projects.name" value={p.name} save={name => save("projects.name", { name })} /></Field>}
     {visible("projects.color") && <Field id="projects.color" label={t("settings.projects.color")} description={t("settings.g2.colorDescription")} error={errors["projects.color"]}><div id="projects.color" role="group" aria-label={t("settings.projects.color")} className="settings-swatches">{PROJECT_COLOR_CHOICES.map((color, i) => {
       const label = color ? t("project.color", { n: i }) : t("settings.look18.noColor");
-      return <Tooltip key={color || "none"} content={label}><button type="button" className={`btn btn-outline btn-icon-xs settings-swatch${color ? "" : " settings-swatch-none"}`} aria-label={label} aria-pressed={color === shownColor} style={color ? { backgroundColor: color } : undefined} onClick={() => void save("projects.color", { color })} /></Tooltip>;
+      return <Tooltip key={color || "none"} content={label}><button type="button" className={`btn btn-outline btn-icon-xs settings-swatch${color ? "" : " settings-swatch-none"}`} aria-label={label} aria-pressed={color === shownColor} style={color ? { backgroundColor: projectInk(color) } : undefined} onClick={() => void save("projects.color", { color })} /></Tooltip>;
     })}</div></Field>}
     {visible("projects.icon") && <IconRow project={p} errors={errors} save={workflow} />}
     {visible("projects.prefix") && <Field id="projects.prefix" label={t("settings.projects.prefix")} description={t("settings.g2.projectPrefixDescription")} error={errors["projects.prefix"]}>

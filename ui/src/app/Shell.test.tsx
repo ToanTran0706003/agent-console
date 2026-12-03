@@ -105,7 +105,7 @@ test("window buttons call the api", async () => {
 // S-SB-9, S-SH-2
 test("collapse persists sidebar.collapsed", async () => {
   const { api } = renderWithApi(<App />);
-  await userEvent.click(await screen.findByRole("button", { name: "Thu gọn" }));
+  await userEvent.click(within(await screen.findByRole("navigation", { name: "Thanh bên" })).getByRole("button", { name: "Thu gọn" }));
   await waitFor(() => expect(document.querySelector(".app")).toHaveClass("sidebar-collapsed"));
   const set = api.calls.filter(c => c.name === "settingsSet").at(-1);
   expect((set!.args[0] as { sidebar: { collapsed: boolean } }).sidebar.collapsed).toBe(true);

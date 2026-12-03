@@ -8,7 +8,7 @@ export default {
   "quit.uncounted": "Một số việc vẫn đang chạy. Thoát sẽ dừng chúng.",
   "quit.stay": "Ở lại",
   "quit.quit": "Thoát",
-  "quit.hint": "Tắt hỏi trong Cài đặt › Chung",
+  "quit.hint": "Tắt hỏi trong Cài đặt > Chung",
   "quit.failed": "Không thể thoát {app}.",
   "quit.cancelFailed": "Không thể huỷ yêu cầu thoát.",
   "quit.pendingFailed": "Không thể kiểm tra yêu cầu thoát đang chờ.",
