@@ -108,6 +108,8 @@ The user's verdict on the shipped UI: "values that don't match the competitor, n
 | C9 | **States on every interactive element:** hover fill `--hover-fill`, pressed, `:focus-visible` ring (`--ring` + 2 px halo on ordinary fields, 3 px on other primitives), disabled (.5, no pointer events), selected. 150–200 ms colour transitions only; nothing animates size. | `focus-states`, `state-transition`, `transform-performance` | a11y test + Tab sweep screenshot |
 | C10 | **Every package ships before/after screenshots** of its screens in light and dark at 1440×900 and 960×600 (`docs/design/audit/after-*.png`), and the CEO compares them with the matching image in `docs/design/identity/` before merge. | pre-delivery checklist | CEO review |
 
+> C10 NOTE (03/12/2026, CEO): From M20 on, after-images live outside the public repo in `agent-console-files\screenshots\<dd-mm>\<milestone>\` because the pictures are large; the review files name them.
+
 ### Enforcement: `ui/src/styles/scale.test.ts`
 P1 creates it; each later package adds the CSS files it migrated to its `MIGRATED` list (so unmigrated files do not fail yet; P9 replaces the list with "all files"). For every declaration in a migrated file it fails when: `font-size`/`line-height` not in the §4 scale; `border-radius` not in {0, 4, 6, 8, 10, 12, 14, 9999px, 50%} or a `--radius-*` var; `height`/`min-height` of a control-like selector not in {24, 28, 32, 36}px or a var; any `#hex`/`rgb(`/`hsl(` literal; `z-index` not a `--z-*` var; margin/padding/gap px values not multiples of 2 (and not > 4 unless multiple of 4). Allowed exceptions are listed inline in the test with a reason.
 

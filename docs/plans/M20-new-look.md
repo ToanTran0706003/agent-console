@@ -3348,11 +3348,32 @@ Not in scope unless asked: a palette or ··· action "Ẩn / hiện chi tiết"
 
 > NOTE (02/12/2026): the mocks are now demo 3 (`docs/design/identity/mac/`, S-VI-19, "The Mac look" above); B3/B4 are history.
 
-- [ ] **Screenshots:** the full set of Appendix E, next to the mocks; the differences are listed in the NOTE.
-- [ ] **Traceability:** no accepted gap is left for S-VI-1..15.
-- [ ] **Later UI tasks:** every open M15 and M18 UI task that touches a restyled file gets a NOTE naming the M20 piece it must use (`StateGlyph`, `PromptLine`, `.section-label`, the ledger). That is M18-T01..T05, T07, T08, T10, T11, T13–T16, the M21 lane R UI tasks still open (T04a, T04b, T05c), T21 and T22.
-- [ ] **Score:** the C1 scores (layout, colour, settings layout, wording, consistency) are measured again and written in the NOTE.
-- [ ] **Checks:** `npm run check` and `node scripts/traceability.mjs --check` pass.
+> NOTE (03/12/2026, T21 closure): Appendix E evidence is outside the repo at `Desktop\agent-console-files\screenshots\03-12\M20\T21\`: 442 pictures on base `2ad170e5`, with `comparison.html` beside the demo 3 mocks. The main screens cover 1440×900, 1280×720 and 960×600, light/dark and vi/en; all 20 Settings panes have top/bottom captures where needed. CEO accepted the pictures and scores at 12:39. QA2 re-shots at `Desktop\agent-console-files\screenshots\03-12\M20\QA2\` add 36 before/after/field pictures and their own `comparison.html`; QA2 merged in `3ac75605`. The eight differences from demo 3 are:
+>
+> 1. The app has more title-bar actions and session tabs than the mock; T33 puts Details beside the window controls instead of in the chat header (`chat-working-dark-vi-1440x900.png`).
+> 2. The right user bubble, rounded sheet and interface-font metadata follow the Mac direction; the fixture has denser text and different tool cards (`chat-working-light-en-1440x900.png`).
+> 3. The sidebar becomes a rail at 960; Details docks at 1440 and overlays chat at 1280/960, whereas the mock shows it docked (`details-facts-light-en-960x600.png`).
+> 4. Terminal follows the theme with fake shell output; Split uses fewer columns as space narrows, and Database has its own tree/editor/results layout (`terminal-light-en-960x600.png`, `split-dark-vi-1280x720.png`, `db-result-light-en-960x600.png`).
+> 5. Permission, palette, New session and needs-you states use the same tokens but have no matching Mac mock; needs-you sits at the status bar's right (`chat-permission-light-vi-960x600.png`, `palette-dark-en-960x600.png`).
+> 6. Wallpaper adds a light tint absent from the mock. QA2 makes floating Details opaque so chat no longer shows through, while keeping the docked plate; see QA2's before/after `wallpaper-light-en-960x600.png` (the T21 wallpaper pictures preserve the earlier state).
+> 7. Settings uses a full-page navigation/content layout and more grouped rows, with no dedicated Mac Settings mock; QA2 also shortens both English root-path hints (`settings-general-light-en-960x600.png`, `settings-git-light-en-960x600.png`; corrected fields are in QA2).
+> 8. Session titles, accounts, storage, versions, elapsed times and transcript language come from FakeApi and differ from the mock; they prove neither native behaviour nor a release version (`settings-about-light-en-960x600.png`).
+>
+> C1 (26/11) → now, out of 10: these are a reviewer's scores on FakeApi data, accepted by the CEO, not measurements of native behaviour or performance:
+>
+> - Layout: 7 → 8 — clearer chrome, compact composer and responsive rail/Details; the live UI remains denser than the mock (`chat-working-dark-vi-1440x900.png`).
+> - Colour: 5 → 8.5 — neutral plates, restrained cyan and orange, and a light terminal; QA2 corrects the wallpaper overlay without changing the score (`terminal-light-en-960x600.png`).
+> - Settings layout: 5 → 8 — consistent label/help/control groups; long navigation and the shared ledger model's placement remain later work (`settings-repo-c-light-vi-1440x900-bottom.png`).
+> - Wording: 6.5 → 8 — clearer consequences and disabled reasons in both languages; some technical terms remain (`settings-session-search-light-en-960x600.png`).
+> - Consistency: 5 → 8 — shared type, shapes and controls across screens; watchdog controls still differ (`settings-hosts-dark-en-960x600-bottom.png`).
+>
+> S-VI-5/10/12's planned gaps are retired using the merged T07/T09/T17/T18 tests. Only two S-VI exceptions remain: S-VI-11 native PTY rendering, IME and screen-reader behaviour were not checked (the existing T12 CEO R2 acceptance); S-VI-15's Codex subagents remain planned in M23-T01 while Claude grouping is covered. The 15 open M18 tasks below receive updated Mac NOTEs plus the three Settings follow-ups after 0.3.0. M21-T04a, T04b and T05c are already ticked in ROADMAP, so need no NOTE; M15 was dropped on 26/11, so needs none. Long Settings pages were captured at their top and bottom; this does not claim every middle row, dropdown or Advanced state was inspected. No new native, screen-reader, IME or performance check is claimed.
+
+- [x] **Screenshots:** the full set of Appendix E, next to the mocks; the differences are listed in the NOTE.
+- [x] **Traceability:** S-VI-1..15 are covered except the two explicitly accepted verification/scope gaps named in the NOTE (S-VI-11 and the Codex half of S-VI-15).
+- [x] **Later UI tasks:** the 15 open M18 tasks T01..T05, T07, T08, T10, T11, T13–T16, T21 and T22 have NOTEs naming the M20 pieces they must reuse; the M15/M21 exclusions are recorded above.
+- [x] **Score:** the C1 scores (layout, colour, settings layout, wording, consistency) are measured again and written in the NOTE.
+- [x] **Checks:** COMMON §5 UI/docs gate passes (344 test files, 4103 tests, 18 script tests and typecheck); `node scripts/traceability.mjs --check` passes (336 requirements, zero missing). The CEO owns the merge gate under the UI/docs fast-gate policy; CXC did not run the full Rust `npm run check`.
 
 ---
 
