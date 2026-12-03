@@ -3247,8 +3247,7 @@ ruling; the two items marked RULING ask for one.
 > - **S-GL-9 (ruling a).** The Mac fills are not appended to `SURFACES`: no pair of muted ink on `--selection-fill` can pass (3.51:1) however the CSS is written, so a literal
 >   `SURFACES` entry could never go GREEN. `a11y.test.tsx` models them per ink drawn on them instead (`MAC_PAIRS`, `SELECTED_ROW_TEXT`, `ACCEPTED_GLYPHS`). RED 169034ef ("… 3.51:1, needs
 >   4.5:1"; light badges 4.19–4.24) → GREEN 81d26ec1: on a selected fill all text is `--foreground` (session card and its badges, palette row, Settings search result, Needs-you current
->   row). N1 done. **Accepted gap, pinned:** a state glyph (a mark) on `--selection-fill` or `--tab-on` is under 3:1 in five cases (light needs-you 2.81, sleeping 2.82; dark failed 2.74,
->   sleeping 2.36 and 2.94). No rule cures it; only the values of the two fills do, which is the user's call.
+>   row). N1 done. W3 recorded five state-glyph contrast gaps (light needs-you 2.81, sleeping 2.82; dark failed 2.74, sleeping 2.36 and 2.94). CEO rejected those gaps on 03/12; the contextual ink fix and proof below supersede this finding.
 > - **Background image (S-BG-5).** RED 9f473cad → GREEN f0aa1ff5: with a picture on, `--sidebar-accent` is opaque (`--hover-fill`); the see-through tint lay on the picture too. The plates,
 >   the `bg-panel` formulas, the 93 / 97 % defaults and the limit are unchanged. Not covered: the pressed fill `--active-fill` over a picture.
 > - **N5 = B (S-SH-4).** RED 5b2cfedb → GREEN 37755bdc: below 140 px every tab hides its agent icon; the tooltip and the accessible name are "title · agent". A container query removes the
@@ -3265,13 +3264,20 @@ ruling; the two items marked RULING ask for one.
 >   search and the palette field keep their text clear of their icons.
 > - **Noticed, not changed.** A selected "branch-only" card shows its redundant branch on the title's line and gives it half the width ("Đẩy n…"): `cards.css:44-46`, both themes, older than M20.
 
-- [ ] **Failing tests** (`// S-VI-9`, `// S-GL-9`):
+- [x] **Failing tests** (`// S-VI-9`, `// S-GL-9`):
   - `scrim_keeps_text_contrast_on_white_and_black_images`, in both themes;
   - PAIRS for the light tints over an image.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/background src/a11y.test.tsx`
   - `npm run check`
   - the full screenshot set of Appendix E, next to demo 3
+
+> VERIFIED NOTE (CXB, 03/12/2026): code `ec543e2b`, CEO APPROVED round 1 (`work/reviews/M20-T20-review-r1.md`). Fresh UI-only gate: 341/341 tracked files, 4095 tests, 18 script checks, typecheck, version and TRACE all PASS (`work/cxb/t20-final-ui-gate.log`). The full merge gate belongs to CEO; no Rust or real agent ran in this lane.
+> - Every one of 396 final FakeApi images was viewed beside demo 3: 332 Appendix E/state frames, 40 five-state frames, 16 pressed-picture frames and 8 focus frames, in `agent-console-files/screenshots/03-12/M20/T20/`. Both themes/languages, 1440x900 and 960x600, plus relevant 1280x720 views, empty/loading/error/long text, all Settings panes and forced colours are covered. The viewed ledger and manifests are in `work/cxb/`; invalid harness captures were replaced and excluded.
+> - Two additional contrast defects, each RED first: `10bc7e04` → `39bdea35` makes the picture's pressed fill opaque using the existing hover fill; `ed597129` → `ec543e2b` strengthens only attention, failed and sleeping marks on selected cards/tabs with the same state hue mixed with foreground. All 80 browser-measured selected marks hold at least 3.15:1; forced-colour CanvasText still wins. Appendix G fills, base glyphs, plate formulas and 93/97% defaults stay as specified. The old five-gap acceptance and pressed-fill exclusion above are superseded.
+> - The four CEO rulings are pinned: N5=B hides the agent icon below 140px and names the agent in the tooltip/access name; actual selected-row ink holds 4.5:1; the Files filter clears its icon; rail badges stay inside 60px and overlap only 5–9% of the icon. Removing the selected-text override reproduces 3.51:1, then byte-restoration and the full gate pass. `MAC_PAIRS`/`SELECTED_ROW_TEXT` cover actual ink; the selected-glyph test now reads CSS ink and accepts no low pair.
+> - Browser probes: 0 page/console errors, 0 page horizontal overflow, 0 unallowed clipping and 0 low-contrast text flags, including pressed white/black pictures. Database results scroll only inside their grid. Composer height remains 128px. Keyboard focus/return, dialog Tab trap, synthetic IME no-send, Shift+Enter newline and reduced motion PASS in eight variants. Three code/wording/UX self-reviews are recorded in `work/cxb/M20-T20-dev.md`.
+> - Native IME, screen-reader speech, real PTY/agent/backend and performance were not checked. The existing branch-only title truncation and CXC's Details followup are outside T20. Details moving to the title bar is T33. No new dependency.
 
 **Benchmark:** macOS Sonoma in light (Finder, Notes) keeps the same structure as in dark.
 
