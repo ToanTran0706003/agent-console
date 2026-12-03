@@ -446,20 +446,22 @@ describe("colour contrast, computed from tokens.css", () => {
   });
 
   // S-VI-2, S-GL-9: state marks need 3:1 on selected cards and tabs too (CEO ruling 03/12).
-  const GLYPH_INKS = ["--agent-working", "--agent-question", "--status-success", "--destructive", "--agent-sleeping"];
-  const ACCEPTED_GLYPHS = {
-    light: [],
-    dark: [],
-  };
+  const GLYPH_VISUALS = ["work", "attention", "done", "fail", "idle"];
   it.each(["light", "dark"] as const)("the state glyphs on a selected card and tab hold 3:1: %s", theme => {
     const vars = themeTokens(theme);
-    const low = GLYPH_INKS.flatMap(fg =>
-      ["--selection-fill", "--tab-on"]
-        .map(bg => [bg, contrast(fg, bg, vars)] as const)
+    const low = GLYPH_VISUALS.flatMap(visual => {
+      const glyph = `.state-glyph[data-visual="${visual}"]`;
+      const selectors = [glyph, `:where(.ns.on, .session-tab.selected) ${glyph}`];
+      const ink = [...sheets["./ui/StateGlyph.css"]!.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter(([, selector]) => selectors.includes(selector!.trim()))
+        .map(([, , body]) => /(?:^|;)\s*color:\s*([^;]+)/.exec(body!)?.[1])
+        .filter((value): value is string => !!value).at(-1)!;
+      return ["--selection-fill", "--tab-on"]
+        .map(bg => [bg, contrast(ink, bg, vars)] as const)
         .filter(([, ratio]) => ratio < 3)
-        .map(([bg, ratio]) => `${fg} on ${bg}: ${ratio.toFixed(2)}:1`),
-    );
-    expect(low).toEqual(ACCEPTED_GLYPHS[theme]);
+        .map(([bg, ratio]) => `${visual} on ${bg}: ${ratio.toFixed(2)}:1`);
+    });
+    expect(low).toEqual([]);
   });
 });
 
