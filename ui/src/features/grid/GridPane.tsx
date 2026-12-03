@@ -114,7 +114,7 @@ export function GridPane(props: {
       <div className="gp-head">
         <Tooltip content={`${s.title} · ${s.worktree?.branch ?? s.cwd}`}>
           <button type="button" className="btn btn-ghost btn-xs gp-title" onClick={onOpen}>
-            {selected ? <span className="gp-pointer" aria-hidden="true">›</span> : null}<span>{s.title}</span>
+            <span>{s.title}</span>
           </button>
         </Tooltip>
         <span className="gp-meta"><Icon name={s.agent === "blank" ? "terminal" : s.agent} size={12} />

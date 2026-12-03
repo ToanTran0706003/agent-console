@@ -197,7 +197,7 @@ test.each(["recent", "idle"])("resolved_question_leaves_the_pending_permission_r
   expect(answer).toHaveBeenCalledExactlyOnceWith("s-wait", "still-pending", { type: "allow" });
 });
 
-// S-CH-1, S-CH-2: P4 column, Messenger D3 override and compact header.
+// S-CH-1, S-CH-2: Mac column, right user bubble and compact header.
 test("P4 chat keeps a shared centred column and quiet assistant output", () => {
   for (const [css, selector] of [[chatCss, ".tr-list"], [composerCss, ".composer"]]) {
     const rule = css!.slice(css!.indexOf(`${selector} {`)).split("}")[0]!;
@@ -207,9 +207,9 @@ test("P4 chat keeps a shared centred column and quiet assistant output", () => {
   }
   expect(permissionCss).toMatch(/\.permcard\s*\{[^}]*width: 100%/);
   expect(chatCss).toMatch(/\.ch\s*\{[^}]*height: 48px/);
-  expect(chatCss).toMatch(/\.tr-row\.mine\s*\{[^}]*justify-content: flex-start/);
+  expect(chatCss).toMatch(/\.tr-row\.mine\s*\{[^}]*justify-content: flex-end/);
   expect(chatCss).toMatch(/\.tr-row\.mine \.stack\s*\{[^}]*max-width: 100%/);
-  expect(chatCss).toMatch(/\.tr-row\.mine \.bub\s*\{[^}]*border-radius: 8px/);
+  expect(chatCss).toMatch(/\.tr-row\.mine \.bub\s*\{[^}]*border-radius: var\(--radius-bubble\)/);
   expect(chatCss.match(/\.bub\s*\{([^}]+)\}/)?.[1]).not.toContain("background:");
   expect(chatCss).not.toContain("tr-in");
   expect(composerCss).toContain("box-shadow: 0 0 0 3px var(--ring-halo)");

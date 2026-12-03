@@ -87,7 +87,7 @@
 .disk-main { display: grid; flex: 1; gap: 2px; min-width: 0; }
 .disk-check { display: flex; align-items: flex-start; gap: 8px; min-width: 0; cursor: pointer; }
 .disk-check .checkbox { flex: none; margin-top: 1px; }
-.disk-path { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.disk-path { flex: 1; min-width: 0; font-family: var(--font-data); font-size: 12px; line-height: 16px; overflow-wrap: anywhere;  font-variant-numeric: tabular-nums; }
 .disk-meta { color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
 .disk-indent { padding-left: 24px; }
 .disk-end { display: flex; flex: none; align-items: center; gap: 4px; }

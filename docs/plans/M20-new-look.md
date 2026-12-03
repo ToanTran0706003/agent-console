@@ -2166,40 +2166,6 @@ table shows them as the terminal's, with the strings of `settings/k.{vi,en}.ts`.
 
 ---
 
-### Task M20-T20 (U): Light theme, background image, small windows
-
-**Files:**
-- `ui/src/styles/tokens.css`: light values and the scrim token only.
-- `ui/src/features/background/*` (the scrim) and their tests.
-- `ui/src/a11y.test.tsx`.
-- Any CSS file with a light-only defect found in this pass.
-
-**Depends:** T13 and T19.
-
-**Interfaces:**
-- **Light pass:** every screen of T05–T19 in light at 1440×900, against the B4 light mocks. The terminal stays dark (S-VI-7).
-- **Background image** (ordered 18/11/2026; kept):
-  - A scrim keeps text on every panel at 4.5:1 or better over a white image and over a black image.
-  - The existing `bg-panel` formulas and user transparency limit stay. Default equal `bg-alpha` values are dark 93%, light 97% (CEO 05:23, T02); see T02's wallpaper-proof NOTE.
-- **960×600 (S-VI-9):**
-  - nothing scrolls sideways;
-  - the narrow-sidebar rule (`App.tsx:74`, 999px) and the T05 overlay rule agree;
-  - the composer budget still holds.
-
-- [ ] **Failing tests** (`// S-VI-9`, `// S-GL-9`):
-  - `scrim_keeps_text_contrast_on_white_and_black_images`, in both themes;
-  - PAIRS for the light tints over an image.
-- [ ] **Verify:**
-  - `npm --prefix ui test -- src/features/background src/a11y.test.tsx`
-  - `npm run check`
-  - The full screenshot set of Appendix E.
-
-**Benchmark:** VS Code Light+ and Linear's light theme keep the same structure as their dark themes.
-
-> NOTE (CEO review of M20-T27, 02/12/2026, N5): at 960 px the selected tab of the title bar sits at its 120 px minimum, so its title reads "Phiên …" (the tooltip has the full title). The small-window pass decides: a larger minimum for the selected tab, or dropping the agent icon below 140 px.
-
----
-
 ### Task M20-T22 (U+R): Subagents as one compact group
 
 > Asked by the user on 30/11/2026, from the reference app's "Kicked off 4 subagents" panel. Option A: Claude now, before the
@@ -2326,6 +2292,9 @@ full card with its steps.
 ---
 
 ### Task M20-T24 (R+U): Exact state for Claude terminal sessions on WSL, SSH and Docker
+
+> NOTE (03/12/2026, CEO decision; the user delegated the choice): T24 moves to M23 and ships right after 0.3.0, so
+> M20-T21 no longer waits for it. Step 0 still needs the user's OK to run on their WSL distro. The text below stays the plan.
 
 > Added 30/11/2026. The user works in WSL ("tôi phải làm dự án trên wsl á có thể ưu tiên không?"); the CEO put this
 > task before the first release. SSH and Docker sessions get the same: they run in the same app tmux and reach the app
@@ -2636,6 +2605,12 @@ useTabs: { tabs: string[]; recent: string[]; loaded: boolean; load(api): Promise
 
 ### Task M20-T28 (U+R): The bar and the tab details (phase 2 of the tab model)
 
+> NOTE (CEO DECISION 02/12/2026 14:40): menu count corrected to SEVEN, exactly the actions and three separators in Behaviour 4. The 13:34 word "eight" was a miscount. Global mouse/key navigation lives in App.tsx because Settings unmounts TitleBar; Back closes Settings and Forward does nothing there (CEO 13:34).
+
+> NOTE (CEO DECISION 02/12/2026 12:52): T28a trước bản 0.3.0 chỉ làm UI: Behaviour 1 (+ vẫn mở Phiên mới), 2, 3, 4, 10 (hai dòng điều hướng chưa gán phím), 11–13; D3, D4, D7, D9, D10. T28b chuyển sang M23-T03 sau bản 0.3.0: lõi Rust pinned, menu tab, ghim, kéo đổi thứ tự, đóng nhiều tab với bulk Sleep dùng chung, ô tìm + và bốn dòng phím còn lại. Chi tiết T28b giữ bên dưới; T28a dùng cổng UI nhanh.
+
+- [x] **M20-T28a:** phần UI trong NOTE trên đã hoàn tất; CEO duyệt vòng 2 ngày 02/12/2026. Menu ···, ẩn/hiện thanh bên, lịch sử lùi/tiến, hai dòng phím chưa gán, D10 và nút Lệnh cố định đã có test; cổng UI xanh 341 tệp / 4041 test, 48 ảnh đã kiểm tra. Các ô T28b bên dưới vẫn thuộc M23-T03.
+
 > APPROVED by the CEO on 02/12/2026 as M20-T28, with D1-D9 accepted as written (review `work/reviews/r7-bar-plan-review.md`). It belongs to the new look
 > because the user's own reference picture for T27 shows the ··· menu, the sidebar toggle and back / forward next to the tabs; the release waits for M20 by the user's word.
 > If the user wants the release sooner, S3-S5 can move after it. The work starts after T27 is MERGED. Order for the owner: T27 READY and gate, this text's docs commit,
@@ -2669,8 +2644,10 @@ into `(session_id, tab_id, kind)`, so this task adds its one column (`pinned`) t
 
 #### Behaviour
 1. **The bar**, left to right: logo | ··· | sidebar toggle | back | forward | strip | "+" | Command | empty space (drags) | window controls. At 960 px the strip still has about 500 px (four tabs at 120 px); nothing else moves.
+   > NOTE (user 02/12/2026): Lệnh is fixed at the right end, before the window controls.
 2. **Sidebar toggle.** An icon button (a new `sidebar` glyph in `Icon.tsx`) that does what Ctrl B does (`setSidebarCollapsed(!sidebarIsCollapsed)`, the narrow-window overlay rule included). `aria-pressed` = the sidebar is shown;
    the name is the existing `sidebar.collapse` / `sidebar.expand` text; its tooltip names the live Ctrl B binding (S-UX-8). The sidebar footer's own button stays.
+   > NOTE (CEO review T28a r1, 02/12/2026): the toggle's name is fixed, `palette.toggleSidebar`; `aria-pressed` carries the state (APG toggle button).
 3. **Back / forward.** `state/nav.ts`: `history` (session ids, no two equal neighbours, at most 50) and a cursor. Every `openSession` that is not itself a back / forward step pushes its session and drops the forward entries.
    Back and forward show the previous / next entry whose **tab is still open and whose session still exists**; the others are skipped and dropped. The buttons are disabled at the ends and their tooltips name the target ("Quay lại: <title>").
    The history is **not** saved across a launch. The mouse's back and forward buttons do the same anywhere in the window except over a terminal. No default keys (Alt+Arrows belong to the shell and the composer); two unbound rows in Settings › Phím tắt.
@@ -2773,9 +2750,512 @@ S4 drag to reorder. S5 the omnibox. S6 SPEC, TRACEABILITY, shots, closure. Slots
 
 **Benchmark:** the reference's own bar and tab strip (one row, a ··· menu, a sidebar toggle, back / forward, a "+" omnibox, pinned and draggable tabs), and browser tab strips (Chrome's pinned tabs and tab menu; Firefox's tab drag).
 
+## The Mac look (approved for now by the user on 02/12/2026)
+
+On 02/12/2026 at 13:31 the user approved demo 3 ("tạm thời chấp nhận vậy đi"). It replaces identity B "Terminal" on
+every screen with a solid Mac-style look: no glass, no transparency, Inter type.
+
+- T29–T32 apply it.
+- T20 (rewritten here) finishes the light theme, the background image and small windows.
+- T21 closes the milestone against demo 3 instead of B3/B4.
+
+**Reference:**
+- The demo is `Desktop/agent-console-files/giao-dien-toi/termplex-mac-demo-3-inter.html`, outside the repo: skin "Kiểu
+  Mac", type "Mảnh (bản 3)".
+- T29 copies it to `docs/design/identity/mac/demo-3.html` and adds four PNGs made with headless Edge: Chat and
+  Terminal, dark and light, 1400×960 at 125 %. These are the mocks from now on.
+- For a value this plan does not list, read the demo's `.mac` and `.mac.t3` rules.
+- Where the demo and this plan differ, the plan wins. Values are snapped to `scale.test.ts`.
+
+**Goal:** S-VI-19 (new) and the amended S-VI-1, -3, -4, -5, -6, -7, -10, -11, -17, S-CH-2 and S-SH-1 (Appendix F).
+
+**Global constraints:**
+- **One look.** There is no skin switch, no `.mac` class and no setting. Tokens and CSS change in place.
+- **No new dependency.** The only new files are the Inter woff2 subsets and their licence, bundled like JetBrains Mono
+  (ARCHITECTURE §22). Geist and its licence are removed.
+- **The scale stays.** The demo's off-scale values snap to `scale.test.ts`:
+  - radius: 7 → 8, 5 → 4, 16 → `--radius-xl` (14);
+  - font size: 11.5 → 12 (11 in the status bar), 9.5 → 10, 13.5 → 14, 14.5 and 15 → 14 (titles);
+  - line-height: 1.55 → 22px at 14px;
+  - odd spacing → the even value next to it.
+  - The one new radius is `--radius-bubble` (Appendix G), used through `var()`.
+- **No raw colour** outside `tokens.css`, `features/terminal/theme.ts`, `features/sidebar/colors.ts` and the fakes, as
+  before.
+- **The window frame does not change.** `decorations: false` stays. The demo's outer 12px corners and its drop shadow
+  are not drawn: Windows draws the window.
+- **Type:**
+  - Inter 400 by default.
+  - 500 only for the primary button and the selected segment.
+  - 600 only for titles, section labels, counts, badges and the needs-you block.
+  - Mono (JetBrains Mono 400) only for code, commands, the terminal and fields where a path or command is typed
+    (`.input-mono`).
+  - Data (paths, branches, hosts, times, counts, sizes, tokens, money) uses `var(--font-data)` with
+    `font-variant-numeric: tabular-nums`. Each area task switches its own selectors (the CEO's inventory lists them by
+    area), and no task switches another area's.
+- **"›"** is the logo's glyph only (S-VI-4 amended). Every other mark is removed by the task that owns its file.
+- **Old pins.** A test that pins the old look is rewritten to the new rule, first, by the task that owns its file, and
+  seen to fail for the right reason. A test is never deleted to make room. It names the S-VI id it now proves.
+- **Strings.** A new or changed string goes through `t()` with vi and en, in a `look<nn>` fragment (COMMON rule).
+  T32's change to `look12.reply` edits that fragment in place.
+
+**Order and owners.** At any time each file has one owner.
+1. **T29 (foundation) first.** It may start before M20-T28a merges: no file overlaps.
+2. **Then, in parallel** (their file lists do not overlap):
+   - T30 (chrome), after T29 and T28a are MERGED;
+   - T31 (chat) and T32 (terminal, Details, split view, data panes), after T29 is MERGED.
+3. **After T29 merges:**
+   - `tokens.css` belongs to T32, for the `--terminal-*` lines only;
+   - `primitives.css`, `base.css` and `fonts.css` are frozen until T20;
+   - `surfaces.ts` and `background.css` belong to T30.
+   - A task that needs a new token or primitive asks the CEO on BOARD.
+4. **T20 after T29–T32, then T21.**
+
+**Review focus:** side by side with demo 3 at 1440×900 and 960×600, dark and light, vi and en. The CEO checks:
+- the a11y PAIRS;
+- "›" only in the logo;
+- mono only for code, commands, the terminal and typed paths;
+- no task restyling another task's file.
+
+---
+
+### Task M20-T29 (U): Mac look, foundation (tokens, Inter, controls, rules)
+
+> NOTE (CEO review T29 r1): `.btn-default` is this codebase's primary variant and keeps `--primary`; the `--fill` rule covers secondary and text ghost buttons. The shared segmented selected tile also covers `aria-checked="true"` radios (CEO 02/12/2026 16:09).
+
+**Files:**
+- Tokens: `ui/src/styles/tokens.css`, `ui/src/styles/tokens.test.ts`.
+- Fonts:
+  - `ui/src/styles/fonts.css`;
+  - `ui/src/assets/fonts/`: add `Inter-latin.woff2`, `Inter-latin-ext.woff2`, `Inter-vietnamese.woff2` and
+    `OFL-Inter.txt`; delete `Geist-Variable.woff2` and `OFL.txt`;
+  - `ui/src/features/fonts/fontStack.ts`, `fontStack.test.ts`, `FontPicker.test.tsx`;
+  - `ui/src/features/settings/panes/appearance/Appearance.test.tsx`, its "Geist" pins only.
+- Controls:
+  - `ui/src/styles/base.css`, `ui/src/ui/primitives.css`, `ui/src/ui/primitives.test.tsx`, `ui/src/styles/fields.test.ts`;
+  - `ui/src/a11y.test.tsx`, PAIRS values only.
+- Docs:
+  - `docs/product/SPEC.md` §26: Appendix F, word for word;
+  - `docs/design/DESIGN.md`: type, marks, the Mac look;
+  - `docs/design/DESIGN_SYSTEM.md`: Appendix G's table;
+  - `docs/architecture/ARCHITECTURE.md` §22: Inter replaces Geist, still no new dependency;
+  - `docs/design/identity/mac/`: demo 3 and the four PNGs;
+  - `docs/product/TRACEABILITY.md`: regenerated.
+
+> **NOTE (CEO 02/12/2026 15:51–15:52):** T29 adds six theme-specific project ink tokens and `projectInk` at all four drawing points; stored swatches and the 60% monogram mix stay unchanged. Contrast/hue/separation floors remain in force. Caller test pins and the existing Geist help/search text are updated with CEO authority.
+
+**Depends:** nothing open. It runs beside M20-T28a.
+
+**Interfaces:**
+- **Tokens:** Appendix G, both themes.
+  - Existing names get new values. `--chat-user-bg` gets real values (it has no use today).
+  - New names: `--selection-fill`, `--fill`, `--field`, `--field-raised`, `--tab-on`, `--tab-shadow`, `--segment-on`,
+    `--panel-line`, `--composer-bg`, `--composer-shadow`, `--radius-bubble`, `--font-data`.
+  - `--terminal-*` is not touched here. T32 changes it.
+- **Fonts:**
+  - `--font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`
+  - `--font-data: var(--font-sans)`
+  - `html { font-optical-sizing: auto }`
+  - Inter variable (wght 100–900, opsz 14–32) in latin, latin-ext and vietnamese faces, with the unicode ranges of the
+    JetBrains Mono faces.
+  - `BUNDLED.ui = "Inter"`, and `preloadBundledFonts()` preloads Inter. The picker's "Đi kèm app" row reads Inter.
+  - A stored app font "Geist" is not migrated: S-VI-17's one-line fallback note already covers it.
+  - **Files from:**
+    - the Google Fonts CSS API (`https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,100..900&display=swap`,
+      fetched with a Chromium user agent): its latin, latin-ext and vietnamese `src` URLs;
+    - the licence from `https://github.com/rsms/inter` (OFL-1.1).
+    - The commit message gives each URL and its SHA-256.
+- **Controls** (`primitives.css`; values from Appendix G):
+  - **`.btn`:**
+    - primary: 500, no shadow;
+    - default, secondary and ghost: 400, filled `--fill`, no border;
+    - icon-only ghost buttons: borderless and unfilled, as before;
+    - radius 8.
+  - **Fields:**
+    - `.input`, `.select`, `.textarea`: `--field-raised` with a 1px `--border`, radius 8 (the textarea 10). The focus halo
+      is unchanged.
+    - `.input-compact` and `[type=search]`: filled `--field`, no border, 28px.
+  - **Small pieces:**
+    - `.badge`: `600 10px/14px var(--font-sans)`, radius 4, padding 2px 4px, on `--fill`, in `--muted-foreground`.
+    - `.chip-count`: `600 11px/18px var(--font-data)`, tabular, 18px tall, radius 999px.
+    - `.kbd`: `400 11px/16px var(--font-sans)` on `--kbd-bg`, 1px `--kbd-border`, radius 4.
+    - `.section-label`: `600 11px/16px var(--font-sans)`, sentence case (no uppercase), `letter-spacing: .005em`, in
+      `--meta-foreground`, padding-top 2px (S-GL-11).
+  - **New `.segmented`:**
+    - track: `--fill`, padding 2px, radius 8, gap 2px;
+    - item: 12px, padding 4px 12px, radius 6, in `--muted-foreground`;
+    - selected (`[aria-selected=true]`, `[aria-pressed=true]`): `--segment-on` with `--tab-shadow`, in `--foreground`,
+      500.
+  - **Unchanged here:**
+    - `.tab-line`: T32 styles the Details tabs locally;
+    - `.settings-segmented`: T30 moves it to `.segmented`.
+- **Base:** body `400 14px/20px var(--font-sans)`. `.num` keeps tabular figures, and ligatures stay off.
+
+- [x] **Failing tests:**
+  - `tokens.test.ts`: `mac_tokens_match_appendix_g` (both themes, exact values), `font_sans_is_bundled_inter`,
+    `inter_subsets_and_licence_are_bundled`, `geist_is_gone`;
+  - `primitives.test.tsx`: `section_label_is_sentence_case_semibold_sans`, `kbd_and_badge_use_the_interface_font`,
+    `ghost_and_default_buttons_are_filled`, `segmented_selected_item_is_raised`;
+  - `fields.test.ts`: `search_field_is_filled_without_border`;
+  - `fontStack.test.ts`: `bundled_ui_font_is_inter`.
+  - Then rewrite the old pins, each naming S-VI-3 or S-VI-17:
+    - `tokens.test.ts:23-58,107-130`;
+    - `primitives.test.tsx:27-102,174-195,240-244`;
+    - `fields.test.ts:13-29`;
+    - `Appearance.test.tsx:17-29,274-287`;
+    - `FontPicker.test.tsx:81-86,123`.
+- [x] **PAIRS.** `a11y.test.tsx` passes on all 12 surfaces with the new values. A failing pair moves its foreground by
+  the smallest step that passes, and the NOTE lists it.
+- [x] **Docs** as listed under Files.
+- [x] **Verify:**
+  - `npm --prefix ui test -- src/styles src/ui src/features/fonts src/features/settings/panes/appearance src/a11y.test.tsx`
+  - the full UI gate and `node scripts/traceability.mjs --check`
+  - Shots of Chat, Terminal, Settings › Giao diện and the palette, dark and light, at 1440×900, next to the demo. Only
+    colour, type and controls change; the layout waits for T30.
+
+**Benchmark:**
+- macOS Sonoma System Settings and Xcode 16: section labels 11px semibold in sentence case; filled controls.
+- Linear: one interface font, with tabular figures for data.
+
+---
+
+### Task M20-T30 (U): Mac look, chrome (window grid, sidebar top, tabs, status bar, palette, settings nav)
+
+**Files:**
+- App shell: `ui/src/app/layout.css`, `ui/src/app/App.tsx` (the grid only), `ui/src/app/titlebar.css`,
+  `ui/src/app/TitleBar.tsx`.
+- Tabs: `ui/src/features/tabs/tabs.css`.
+- Sidebar:
+  - `ui/src/features/sidebar/sidebar.css`, `cards.css`, `Sidebar.tsx`, `SessionCard.tsx`;
+  - new `ui/src/features/sidebar/SidebarTop.tsx`.
+- Status bar: `ui/src/features/statusbar/statusbar.css`, `ui/src/features/needs/needs.css`.
+- Palette: `ui/src/features/palette/palette.css`, and `Palette.tsx` for the mark only (`:227` is qa-batch-1's).
+- Settings: `ui/src/features/settings/settings.css`, and `SettingsPage.tsx` for the header drag region only.
+- Background: `ui/src/features/background/background.css`, `surfaces.ts`.
+- Their tests:
+  - `src/spec.test.tsx`, `src/app/P3Shell.test.tsx`, `TitleBar.test.tsx`;
+  - `SessionTabs.test.tsx`, `Sidebar.look06.test.tsx`;
+  - `StatusBar*.test.tsx`, `NeedsQueue.test.tsx`;
+  - `Palette.look13.test.tsx`;
+  - `W0.test.tsx` (the hover pin) and the background tests.
+
+**Depends:** T29 and M20-T28a (the bar controls), both MERGED.
+
+**Interfaces:**
+- **Grid (S-VI-19):**
+  - `.app` keeps its columns, `var(--railw) minmax(0,1fr)` plus the 340px Details column, and its rows,
+    `40px minmax(0,1fr) 24px`.
+  - `.sidebar` spans `grid-row: 1 / -1`. The title bar, main, Details and status bar start at column 2.
+  - The sidebar, title bar and status bar sit on `--chrome` (`--sidebar` has the same value). The sidebar loses its
+    right border.
+  - `.main` is the sheet: `--background`, `border-top-left-radius: var(--radius-menu)` (12px), and a 1px `--panel-line`
+    on its top and left. With Details open, the top line runs on over it.
+  - The Details overlay keeps `top: 88px`.
+- **Sidebar top:** `SidebarTop.tsx`, 40px, with `data-tauri-drag-region`.
+  - The logo: 22×22, radius 6, `--primary` with "›" in `--primary-foreground`, `600 15px/1 var(--font-mono)`.
+  - Then "Termplex" (`APP_NAME`), 600 13px.
+  - The rail shows the logo only.
+  - `TitleBar.tsx` loses `.brand`, since the logo moved.
+- **Title bar:**
+  - padding-left 8px;
+  - from left to right: T28a's controls, the tabs, "+" and Command, then the window controls, as T28a left them.
+- **Tabs (the look of S-SH-4):**
+  - 28px, centred, radius 8, padding 0 10px, `flex: 0 1 186px`, min 120px, gap 2px;
+  - no right border, no underline;
+  - inactive: transparent, `--muted-foreground`, 400;
+  - selected: `--tab-on` with `--tab-shadow`, `--foreground`, 400;
+  - unread titles stay 600.
+- **Sidebar:**
+  - Section labels: T29's `.section-label`, with 16px above and 18px side padding.
+  - The filter: T29's filled search field, 28px, margin 4px 10px 6px.
+  - Rows `.nv` and `.ns`: still 28 / 44px, radius 8.
+  - The selected row: `--selection-fill` at 400. The inset bar, the 600 weight and `.session-selection-mark` are
+    removed.
+  - `.session-time` and `.wbr` use `var(--font-data)`, tabular.
+  - Counts: the needs count `.ncount` is a solid `--need-fill` pill, 18px. The other counts use `--fill`.
+- **Status bar:**
+  - `font: 400 11px/16px var(--font-data)`, tabular, padding-left 16px.
+  - The needs-you block is a pill: 20px tall, radius 10, padding 0 10px, `margin-right: 8px`, centred, 600, in
+    `--need-fill` / `--need-ink`.
+- **Palette:**
+  - `.palette-mark` is removed.
+  - The selected row is `--selection-fill`, radius 8.
+  - `.palette-heading` uses `.section-label`.
+- **Settings:**
+  - The nav "›" (`settings.css:26`) is removed; the selected nav item is `--selection-fill`, radius 8.
+  - `.settings-segmented` moves to T29's `.segmented`.
+  - The Settings window keeps its own header.
+- **Background image:**
+  - `surfaces.ts` and `background.css` follow the new grid, with the same contrast proof.
+  - With an image, the sheet keeps its radius.
+
+- [x] **Failing tests:**
+  - `sidebar_spans_the_window_height_and_shows_the_logo` (S-VI-19)
+  - `title_bar_has_no_brand_and_starts_after_the_sidebar` (S-SH-1)
+  - `tabs_are_28px_pills_selected_is_raised` (S-VI-19)
+  - `selected_row_is_a_fill_without_a_mark` (S-VI-4: sidebar, palette, settings nav)
+  - `status_bar_uses_the_data_font_and_a_needs_pill` (S-VI-6)
+  - `main_is_a_sheet_with_a_rounded_corner` (S-VI-19)
+  - Then rewrite the old pins the inventory lists for the grid, the title bar, the sidebar, the status bar and the
+    palette.
+- [x] **Verify:**
+  - `npm --prefix ui test -- src/app src/features/tabs src/features/sidebar src/features/statusbar src/features/needs src/features/palette src/features/settings src/features/background src/spec.test.tsx`
+  - the full UI gate
+  - shots at 1440×900, 1280×720 and 960×600, dark and light, vi and en, next to demo 3
+
+**Benchmark:**
+- Finder, Mail and Xcode on Sonoma: the sidebar runs to the top, and the content is a sheet.
+- Safari: tab pills.
+- Linear: one selection fill, no marks.
+
+---
+
+> VERIFIED NOTE (02/12/2026, CEO R1 approved product `3d824bf5`, review `work/reviews/M20-T30-review-r1.md`; test-only closure authorized BOARD 16:55-16:58): full-height sidebar/logo, pill tabs, regular selected rows, data typography, needs pills, palette and shared Settings segments follow demo 3. Isolated RED: 18 assertions before product; Details canvas and browser overlap/bounds REDs also recorded. Task Verify: 103 files / 1427 tests PASS; final background/scale: 3 / 68 PASS. Full UI gate on `3d824bf5`: version, 18 scripts, TRACE and typecheck PASS; 338/341 files and 4059/4063 tests PASS, with exactly four obsolete segmented-skin pins. CEO approved updating those pins without a fresh lane gate; final primitives/fields/Windows/Settings run: 36 files / 604 tests PASS. All 84 FakeApi Edge images personally viewed (1440/1280/960, dark/light, vi/en, menu, long title, focus, forced colours, rail, Details, palette, Settings, wallpaper, empty/loading/error); scripted geometry, all seven status actions and zero JS errors verified. No new product edit after review. Final full UI/docs gate belongs to CEO on the merge result. Native window dragging, IME and screen-reader behaviour remain unverified. T20 retains N5 and the whole light/background/small-window sweep; review N1 (Settings search selection fill) belongs there.
+
+> NOTE (user 02/12/2026 17:06, CEO fix after merge): "tabs the same width, shrinking together when many, with a line
+> between tabs". The width rule already gave every tab 186 px shrinking alike to 120 px, but transparent inactive
+> tabs showed only their titles, so they read as uneven and ran together. `tabs.css` adds a 1px `--separator` line in
+> the gap before every tab but the first (a border, so forced colours keep it), hidden beside the selected or hovered
+> tab. Test `tabs_share_one_width_and_a_line_separates_neighbours` (S-SH-4); S-SH-4 says it. The same commit drops
+> the S-VI-4 accepted-gap line that the T30 closure removed (lost in the CEO's ROADMAP conflict merge).
+
+### Task M20-T31 (U): Mac look, chat (header, transcript, composer, context line)
+
+**Files:**
+- Chat CSS: `ui/src/features/chat/chat.css`, `composer.css`, `toolbar.css`, `permission.css`.
+- Chat components: `MessageBubble.tsx`, `Composer.tsx`, `ModeChip.tsx`, `AgentControls.tsx`.
+- Shared pieces: `ui/src/ui/PromptLine.tsx`, `PromptLine.css`, and `ui/src/ui/Icon.tsx` (new icons only).
+- Their tests:
+  - `ChatView.test.tsx`, `Transcript.look07.test.tsx`;
+  - `Composer.look08.test.tsx`, `Composer.test.tsx`;
+  - `ChatHeader.look09.test.tsx`, `PermissionCard.look08.test.tsx`, `AgentControls.test.tsx`;
+  - `PromptLine.test.tsx`, and `CreateWorktreeDialog.look13.test.tsx` (the preview assertion only);
+  - `ChatSettings.test.tsx`, `TaskCard.test.tsx`.
+
+**Depends:** T29 MERGED.
+
+**Interfaces:**
+- **Header (S-VI-10):**
+  - `.th` is `600 14px/20px` with `letter-spacing: -.005em`.
+  - `.cst`, `.ch-dev` and the needs timer use `var(--font-data)`, tabular.
+- **User message (S-CH-2):**
+  - `.tr-row.mine` is `justify-content: flex-end`.
+  - `.bub` is `width: fit-content`, `max-width: 78%`, `border-radius: var(--radius-bubble)`, padding 10px 16px, on
+    `--chat-user-bg`, with no border.
+  - `.prompt-mark` is removed (S-VI-4).
+- **Prose:** unchanged. The line-height stays size + 8px, so 22px at 14px.
+- **Cards:**
+  - `.tr-tools`: radius 12, `--card`, 1px `--border`. The header command stays mono 400 12px.
+  - Inline code `.md code`: mono 400 12px on `--code-surface`, radius 4.
+  - `.turn-receipt`: `var(--font-data)` 11px, tabular.
+  - The permission card: radius 12 on `--need-surface`.
+- **Composer:**
+  - `.compose`: radius `var(--radius-xl)`, on `--composer-bg`, 1px `--border`, `--composer-shadow`. The focus halo
+    stays.
+  - `.compose-mark` is removed.
+  - Chips that open a menu become pop-up buttons: 24px, radius 8, on `--fill`, 400 12px, with a 12px
+    `chevrons-up-down` icon after the label. Icon.tsx gains the icon if it is missing.
+  - The stop button: 30px, `border-radius: 50%`.
+- **Context line (S-VI-5, `PromptLine`):**
+  - three items, each with its icon: host (`monitor`, or `server` for a remote host), folder (`folder`), branch
+    (`git-branch`);
+  - gap 14px, `400 12px/20px var(--font-data)`, in `--meta-foreground`;
+  - no visible "·", and no bottom border inside the composer;
+  - the right side is as before;
+  - the accessible name keeps "host · folder · branch";
+  - the same component still serves Terminal (T32 styles its frame) and New session.
+
+- [x] **Failing tests:**
+  - `user_message_is_a_right_bubble_without_mark` (S-CH-2, S-VI-4)
+  - `composer_has_no_caret_and_a_soft_frame` (S-VI-19)
+  - `context_line_shows_icons_in_the_data_font` (S-VI-5)
+  - `menu_chips_show_an_up_down_chevron` (S-VI-19)
+  - `stop_is_round` (S-VI-19)
+  - `receipt_uses_tabular_data_font` (S-VI-3)
+  - Then rewrite the old pins for the header, the transcript and the composer.
+- [x] **Verify:**
+  - `npm --prefix ui test -- src/features/chat src/ui/PromptLine.test.tsx src/features/create`
+  - the full UI gate
+  - shots of Chat while working, Chat with a permission request, and New session, in T30's set
+
+**Benchmark:**
+- Messages and ChatGPT for macOS: bubbles on the right, a soft composer.
+- Xcode: pop-up buttons.
+- Linear: tabular data.
+
+---
+
+### Task M20-T32 (U): Mac look, terminal, Details, split view, data panes
+
+**Files:**
+- Tokens: `ui/src/styles/tokens.css` (the `--terminal-*` lines only) and the terminal part of `tokens.test.ts`
+  (`:132-150`).
+- Terminal: `ui/src/features/terminal/theme.ts`, `terminal.css`.
+- Details: `ui/src/features/details/details.css`.
+  - The duplicate `.details` look in `layout.css` is one rule. T30 removes it if it merges first. Otherwise T32 removes
+    it after T30 is MERGED.
+- Split view and strings:
+  - `ui/src/features/grid/grid.css`, `GridPane.tsx`;
+  - `ui/src/i18n/settings/look12.{vi,en}.ts` (`look12.reply`);
+  - `ui/src/i18n/chevron.test.ts`: drop the `look12.reply` exception.
+- Data font: the switch in `changes.css`, `files.css`, and the settings-pane CSS that shows paths (`.disk-path`,
+  `.shortcuts-file-path`, `.ap-repos li`). Code and commands stay mono.
+- Their tests:
+  - `TerminalView.look10.test.tsx`, `TerminalView.test.tsx`;
+  - `DetailsPane*.test.tsx`;
+  - `GridPane.look12.test.tsx`, `SplitView.test.tsx`;
+  - the `HostTerminal` tests, if touched.
+
+**Depends:** T29 and qa-batch-1 (which adds `chevron.test.ts`), both MERGED.
+
+**Interfaces:**
+- **Terminal (S-VI-7 amended):**
+  - The terminal follows the theme:
+    - dark: `--terminal-bg` `#111113`, `--terminal-fg` `#d9d9d9`;
+    - light: `#ffffff` and `#1d1d1f`.
+  - `--terminal-selection` is defined in both themes (Appendix G).
+  - `terminalTheme()` picks the ANSI palette by `data-theme`: Appendix A's when dark, Appendix G's when light.
+  - The 4.5:1 floor of S-VI-16 stays, and the user's `color_overrides` still win.
+  - *Not chosen:* a setting that keeps the terminal dark in the light theme. Add it only if users ask.
+- **The line under the terminal:** `.term-line` sits on `--terminal-bg`, so it joins the terminal as the demo's
+  `.tfoot` does. Its text is `var(--font-data)` 11px.
+- **Details:**
+  - `.details` is on `--background`, with a 1px `--border` line on the left.
+  - The tab switcher keeps its tablist markup and takes the `.segmented` look: centred, in a 48px row.
+  - `.dt-mono` and `.dt-path` use `var(--font-data)` for paths and branches. The commit text stays sans.
+- **Split view:**
+  - No "›" on a pane. The selected pane keeps the cyan ring (S-VI-11).
+  - `look12.reply` becomes "Trả lời…" / "Reply…".
+  - The pane chips' times use `var(--font-data)`.
+
+- [x] **Failing tests:**
+  - `terminal_follows_the_theme` (S-VI-7): both themes, and with overrides
+  - `light_ansi_palette_meets_the_floor` (S-VI-16)
+  - `details_tabs_are_a_centred_segmented_control` (S-VI-19)
+  - `split_pane_selection_is_the_ring_only` (S-VI-11)
+  - `no_dictionary_value_has_a_chevron` (S-VI-4): the exception is gone
+  - Then rewrite the old pins for the terminal, the Details pane and the split view.
+- [x] **Verify:**
+  - `npm --prefix ui test -- src/features/terminal src/features/details src/features/grid src/i18n src/styles/tokens.test.ts`
+  - the full UI gate
+  - shots of Terminal, Split view, Details (Thay đổi and Chi tiết) and Database, dark and light
+
+> NOTE (CEO 16:58): The duplicate `.details` look in `layout.css` and the final Details shots after T30 MERGED
+> are carried to CXC's first item next session as `fix(M20-T32)`. After both merges the duplicate rules hold the
+> same `--background` and left `--border` values, so this carry changes nothing visible.
+>
+> Verification (02/12/2026): the pre-review UI gate passed 341 files / 4061 tests, 18 script tests, typecheck,
+> version and traceability. The cursor-text correction passed all 144 terminal tests in 10 files after RED.
+> The first 42 FakeApi screenshots were measured and individually viewed; final Details images remain carried above.
+>
+> NOTE (W3, 02/12/2026), `fix(M20-T32)`, branch `fix/m20-t32-details-duplicate`: the carried item is done. The `.details` rule of
+> `layout.css` no longer repeats the background or the left border. `details.css` owns both; `layout.css` keeps the grid cell,
+> `min-height`, `overflow` and T30's top line, and the floating rule is untouched. `details_look_has_one_owner` (S-VI-19) went
+> RED on the repeated background and GREEN after the change; putting `border-left` back alone turns it red again.
+> Shots of Chi tiết, Thay đổi and Tệp at 1440 and 960, dark and light, vi and en, before and after the change (24 pairs):
+> the pane's own picture is byte-identical in all 24, and its computed fill and lines equal the tokens in every one (also in
+> the shape of the error fallback). The full pages differ by 184 to 726 px each, all of it outside the pane; in the two pairs
+> traced cell by cell the differences sit on the animated state glyphs and the composer's running timer.
+> Targeted run: 61 files, 912 tests, typecheck clean.
+
+**Benchmark:**
+- Terminal.app and VS Code: the terminal follows the theme.
+- Xcode: the inspector's segmented control.
+
+---
+
+### Task M20-T20 (U): Light theme, background image, small windows (rewritten 02/12/2026 for the Mac look)
+
+**Files:**
+- `ui/src/features/background/*` (the scrim) and their tests;
+- `ui/src/a11y.test.tsx`;
+- any CSS file with a light-only or small-window defect found in this pass. Its owner task has merged by then; name the
+  file in the commit message.
+
+**Depends:** T29, T30, T31 and T32.
+
+**Interfaces:**
+- **Light pass:** every screen of Appendix E in light, at 1440×900, against demo 3's light skin.
+- **Background image** (ordered 18/11/2026; kept):
+  - A scrim keeps the text of every panel, the sheet included, at 4.5:1 or better over a white image and over a black
+    image.
+  - The existing `bg-panel` formulas and the user's transparency limit stay. The default `bg-alpha` values are dark 93
+    %, light 97 %.
+- **960×600 (S-VI-9):**
+  - nothing scrolls sideways;
+  - the narrow-sidebar rule and the Details overlay rule agree with the new grid;
+  - the composer budget still holds.
+
+> NOTE (CEO review of M20-T27, 02/12/2026, N5): at 960 px the selected tab sits at its 120 px minimum, so its title reads
+> "Phiên …" (the tooltip has the full title). This pass decides between a larger minimum for the selected tab and
+> dropping the agent icon below 140 px.
+
+- [ ] **Failing tests** (`// S-VI-9`, `// S-GL-9`):
+  - `scrim_keeps_text_contrast_on_white_and_black_images`, in both themes;
+  - PAIRS for the light tints over an image.
+- [ ] **Verify:**
+  - `npm --prefix ui test -- src/features/background src/a11y.test.tsx`
+  - `npm run check`
+  - the full screenshot set of Appendix E, next to demo 3
+
+**Benchmark:** macOS Sonoma in light (Finder, Notes) keeps the same structure as in dark.
+
+---
+
+
+### Task M20-T33 (U): The Details toggle moves to the title bar (added 03/12/2026)
+
+> Asked by the user on 02/12/2026 21:42, with a picture of the reference app's title bar: an icon-only toggle at the
+> right end, left of the window controls, that opens and collapses the right pane. CEO decision 03/12/2026 (the user
+> delegated the choice): it ships in 0.3.0, and the toggle is **disabled, not hidden**, while no chat session is open, so
+> the group never shifts. Draft by W3 (02/12/2026), kept here.
+
+**Files:**
+- `ui/src/features/bar/DetailsToggle.tsx` (new), modelled on `SidebarToggle.tsx`, and its test;
+- `ui/src/ui/Icon.tsx`: `sidebarRight` (outlined rectangle, divider at x = 15) and `sidebarRightOn` (the strip
+  x 15..21 filled);
+- `ui/src/app/TitleBar.tsx` and `ui/src/app/titlebar.css` (spacing; the Command pill keeps its 8 px);
+- `ui/src/features/chat/ChatHeader.tsx` (`:159-164`) and `chat.css`: the header's Details button and
+  `.ch-details[aria-pressed="true"]` go (`.ch-details` stays: it is the class of every header action);
+- the tests that clicked the header's button: `ChatView.test.tsx` (`["Cho ngủ", "Chi tiết"]` → `["Cho ngủ"]`),
+  `DetailsPane.test.tsx`, `ChatHeader.look09.test.tsx`, `P3Shell.test.tsx`, `changesShortcut.test.tsx` (each checked;
+  the commit names them with the reason);
+- `docs/product/SPEC.md`: S-SH-1 lists the toggle; S-CH-1 drops "Details toggle" from the header buttons, and so does
+  the header line near `SPEC.md:665`; S-DT-2 says the pane opens and collapses from the title bar.
+
+**Depends:** T20 merged (same title bar and theme files).
+
+**Interfaces:**
+- Accessible name and tooltip: `t("chat.details")` ("Chi tiết" / "Details"), so `getByRole("button", { name: "Chi tiết" })`
+  keeps working wherever the title bar is mounted.
+- `aria-pressed` = the pane is showing (`showDetails` in `App.tsx:201`: `detailsOpen && view === "chat"` with a session
+  open), not the raw `detailsOpen`.
+- Click → `useUi.getState().setDetailsOpen(!detailsOpen)`.
+- Disabled when no chat session is open (split view, database, home).
+
+- [ ] **Failing tests** (`// S-SH-1`, `// S-CH-1`, `// S-DT-2`), each RED for its stated reason:
+  - `details_toggle_sits_between_the_command_pill_and_the_window_controls` (DOM order in `.titlebar`);
+  - `details_toggle_opens_and_collapses_the_pane` (click flips `detailsOpen`, `aria-pressed` follows, the pane mounts
+    and unmounts);
+  - `details_toggle_is_disabled_without_an_open_chat_session`;
+  - `chat_header_has_no_details_button`.
+- [ ] **Code** as in Files and Interfaces; no new dependency.
+- [ ] **Spec and traceability:** the SPEC lines above, then `node scripts/traceability.mjs` and `--check`.
+- [ ] **Verify:**
+  - `npm --prefix ui test`, `npm --prefix ui run typecheck`, `npm run check`;
+  - pictures on the lane's own Vite port: chat with the pane open and closed, a view without a session (toggle
+    disabled), 1440×900 and 960×600, dark and light, vi and en; every picture viewed.
+
+Not in scope unless asked: a palette or ··· action "Ẩn / hiện chi tiết", a keyboard shortcut.
+
+---
+
 ### Task M20-T21: Close the milestone
 
+- QA1 (02/12/2026): QA-01 (m20/qa1-chevrons)
+
 **Files:** `docs/product/TRACEABILITY.md`, `docs/plans/ROADMAP.md`, `docs/design/DESIGN_SYSTEM.md` (C10 after-images), the M18 and M21 plan files (NOTEs only), this plan.
+
+> NOTE (02/12/2026): the mocks are now demo 3 (`docs/design/identity/mac/`, S-VI-19, "The Mac look" above); B3/B4 are history.
 
 - [ ] **Screenshots:** the full set of Appendix E, next to the mocks; the differences are listed in the NOTE.
 - [ ] **Traceability:** no accepted gap is left for S-VI-1..15.
@@ -3130,3 +3610,114 @@ Mock sizes that the scale (`scale.test.ts`, C3) does not have are rounded:
 **Settings.** Each pane in the T14 order.
 
 **Background image.** One screen with an image, in each theme.
+
+## Appendix F — SPEC §26 amendments for the Mac look (T29 copies this text)
+
+T29 replaces the items below in SPEC §26. Each new text names its date. The amendments of S-CH-2 and S-SH-1 go in the
+"Amended by this section" list.
+
+- **S-VI-1** (amended 02/12/2026), one added bullet:
+  - The selection fill `--selection-fill` is the only tinted background besides the needs-you block.
+- **S-VI-3 Type** (replaced 02/12/2026, the Mac look).
+  - **Interface font:** Inter, bundled, at 400.
+  - **Heavier weights:**
+    - 500 for the primary button and the selected segment;
+    - 600 for titles, section labels, counts, badges and the needs-you block.
+  - **Mono:** JetBrains Mono at 400, with ligatures off everywhere. It is used only for:
+    - code, commands and the terminal;
+    - fields where a path or a command is typed.
+  - **Data:** paths, branches, hosts, times, counts, sizes, tokens and money use the interface font with tabular
+    figures.
+  - **Section labels:** 11px semibold, in sentence case, with room above for Vietnamese marks (S-GL-11).
+- **S-VI-4** (replaced 02/12/2026). "›" is only the logo's glyph.
+  - A selected row has the selection fill: a sidebar row, a settings nav item, a palette option.
+  - The selected split pane has the cyan ring.
+  - The user's message is a bubble (S-CH-2), and the composer has no caret mark.
+  - A settings path in text is written with ">", as in "Cài đặt > Chung".
+- **S-VI-5** (amended 02/12/2026). The prompt line becomes the context line.
+  - It shows the host, the folder and the branch, each with its icon.
+  - It uses the interface font with tabular figures, at 12px in the meta colour.
+  - "·" is no longer drawn.
+  - Everything else in S-VI-5 holds.
+- **S-VI-6** (amended 02/12/2026).
+  - The status bar is one line of segments, in the interface font at 11px with tabular figures.
+  - The segment order is unchanged.
+  - The needs-you block is a solid pill, 20px tall.
+- **S-VI-7** (amended 02/12/2026).
+  - The terminal follows the theme: dark in the dark theme, light in the light theme.
+  - Its palettes are in the M20 plan: Appendix A (dark) and Appendix G (light).
+  - The `file:line` links are unchanged.
+- **S-VI-10** (amended 02/12/2026). The header's meta uses the interface font with tabular figures.
+- **S-VI-11** (amended 02/12/2026).
+  - The selected pane has the cyan ring and no "›".
+  - The other panes show one dim "Trả lời…" line that becomes the input on focus.
+- **S-VI-17** (amended 02/12/2026). The bundled app font is Inter, which replaces Geist.
+- **S-VI-19 The Mac look** (approved for now by the user on 02/12/2026; reference `docs/design/identity/mac/`).
+  - **Surfaces:** solid. No glass and no transparency, except the user's background image.
+  - **Sidebar:** runs the full height of the window, with the logo and "Termplex" at its top. The title bar and the
+    status bar start at its edge.
+  - **Chrome and sheet:** the sidebar, the title bar and the status bar share the chrome colour. The main column is a
+    sheet with a 12px top-left corner and a 1px line.
+  - **Session tabs:** 28px pills. The selected tab is raised (a fill and a 1px shadow), with no underline.
+  - **Controls:**
+    - rows are 28px with an 8px radius;
+    - fields are filled;
+    - cards have a 12px radius;
+    - the composer is a soft rounded frame with a shadow;
+    - a chip that opens a menu is a pop-up button with an up/down chevron;
+    - the stop button is round.
+  - **Details pane:** switches its tabs with a centred segmented control.
+- **S-CH-2** (amended again 02/12/2026). The user's message is a bubble on the right, at most 78 % wide. It replaces
+  M20's prompt block.
+- **S-SH-1** (amended 02/12/2026). The logo moves from the title bar to the top of the sidebar. The rest of the title
+  bar stays as M20-T28 left it.
+
+## Appendix G — Mac tokens (T29; the terminal lines are T32's)
+
+Values come from demo 3, `.stage.mac.dark` / `.light` with the `.t3` text colours. When a token is not listed here,
+its current value stays. The same applies to the state colours, `--primary`, `--link`, `--ring`, `--selection-mark`,
+the `--need-*` tokens, the diff tokens, the shadows of menus and dialogs, `--overlay` and the window-close tokens.
+
+| Token | Dark | Light |
+|---|---|---|
+| `--background` (the sheet) | `#1d1e21` | `#ffffff` |
+| `--chrome`, `--sidebar` | `#2a2b2f` | `#e8e8eb` |
+| `--card` | `#242528` | `#f7f7f8` |
+| `--popover`, `--dialog-surface` | `#2a2b2f` | `#ffffff` |
+| `--code-surface` | `#26272b` | `#f5f5f7` |
+| `--foreground` (and the `*-foreground` that follow it) | `#dcdcdf` | `#242427` |
+| `--muted-foreground` | `#a1a3a9` | `#55575e` |
+| `--meta-foreground` | `#9597a0` | `#66686f` |
+| `--border` (and the borders that follow it) | `#303236` | `#e4e4e7` |
+| `--panel-line` (new) | `#36383d` | `#d6d6db` |
+| `--input` | `#3d3f45` | `#cfd0d6` |
+| `--fill` (new); `--secondary`, `--muted`, `--accent`, `--hover-fill` take its value | `#36383d` | `#dcdce1` |
+| `--sidebar-accent` (row hover) | `rgb(255 255 255 / 0.06)` | `rgb(0 0 0 / 0.05)` |
+| `--field` (new; search and filter) | `#35373c` | `#dcdce0` |
+| `--field-raised` (new; inputs, text areas) | `#26272b` | `#f4f4f6` |
+| `--selection-fill` (new) | `#324e59` | `#c9d7de` |
+| `--tab-on` (new) | `#3a3c41` | `#ffffff` |
+| `--tab-shadow` (new) | `0 1px 2px rgb(0 0 0 / 0.35)` | `0 1px 2px rgb(0 0 0 / 0.1), 0 0 0 1px #d6d6db` |
+| `--segment-on` (new) | `#4a4c52` | `#ffffff` |
+| `--chat-user-bg` | `#2e3034` | `#f0f0f2` |
+| `--composer-bg` (new) | `#26272b` | `#ffffff` |
+| `--composer-shadow` (new) | `0 10px 28px rgb(0 0 0 / 0.35)` | `0 8px 24px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.06)` |
+| `--kbd-bg` / `--kbd-border` | `#35373c` / `#45474d` | `#f0f0f2` / `#cfd0d6` |
+| `--terminal-bg` / `--terminal-fg` (T32) | `#111113` / `#d9d9d9` | `#ffffff` / `#1d1d1f` |
+| `--terminal-selection` (T32) | `rgb(76 201 240 / 0.25)` | `rgb(8 108 143 / 0.18)` |
+
+These two are the same in both themes: `--radius-bubble: 18px` and `--font-data: var(--font-sans)`.
+
+**Light terminal palette (T32, `theme.ts`).** It is based on Terminal.app's, with the four colours that demo 3 darkened
+for a white background. The 4.5:1 floor of S-VI-16 still lifts any pair that falls short.
+
+| Slot | Normal | Bright |
+|---|---|---|
+| black | `#1d1d1f` | `#818383` |
+| red | `#c23621` | `#d9452f` |
+| green | `#1f9a1e` | `#23a822` |
+| yellow | `#8f8f1f` | `#a3a31f` |
+| blue | `#492ee1` | `#5833ff` |
+| magenta | `#b02fb0` | `#c43ac4` |
+| cyan | `#2a96a1` | `#1f9fab` |
+| white | `#8a8d94` | `#55575e` |

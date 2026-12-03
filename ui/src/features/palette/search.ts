@@ -31,7 +31,7 @@ registerPaletteSource((query, data, t) => {
   return [{
     id: "settings", label: t("sidebar.settings"),
     items: searchSettings(query, index).map(result => ({
-      id: `settings-${result.id}`, title: t("palette.settingsSection", { section: result.title }),
+      id: `settings-${result.id}`, title: result.title,
       sub: result.description || undefined, badge: t("sidebar.settings"), icon: result.icon,
       run: () => useUi.getState().openSettingsTarget({ pane: result.pane, sectionId: result.sectionId }),
     })),

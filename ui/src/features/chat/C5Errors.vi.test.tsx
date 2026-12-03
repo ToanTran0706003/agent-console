@@ -10,7 +10,7 @@ import { HintLine } from "./HintLine";
 import { Transcript } from "./Transcript";
 
 const ENGLISH = /\b(the|is|was|its|it's|could|not|has|have|been|this|that|with|from|your|you|please|failed|stopped|lost|reported|reached|usage|limit|connection|error)\b/i;
-const CLI_MISSING = "Không tìm thấy CLI của agent. Hãy cài, hoặc chọn đường dẫn trong Cài đặt › Agent.";
+const CLI_MISSING = "Không tìm thấy CLI của agent. Hãy cài, hoặc chọn đường dẫn trong Cài đặt > Agent.";
 
 async function renderErrors(message: string) {
   const api = new FakeApi();

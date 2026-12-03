@@ -9,7 +9,7 @@
 .shortcuts-file { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; margin-bottom: var(--space-4); min-width: 0; }
 .shortcuts-file > .settings-description:first-child, .shortcuts-file > [role], .shortcuts-file > .shortcuts-error { grid-column: 1 / -1; margin: 0; }
 .shortcuts-file > [role="status"]:empty { display: none; }
-.shortcuts-file-path { font-family: var(--font-mono); font-size: 12px; line-height: 16px; user-select: text; min-width: 0; min-height: 1lh; margin: 0; }
+.shortcuts-file-path { font-family: var(--font-data); font-size: 12px; line-height: 16px; user-select: text; min-width: 0; min-height: 1lh; margin: 0;  font-variant-numeric: tabular-nums; }
 .shortcuts-file-path > span { display: inline-block; min-width: 0; max-width: 100%; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .shortcuts-file-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .shortcuts-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); }

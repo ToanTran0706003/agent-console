@@ -8,7 +8,7 @@ import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { Menu, type MenuItem } from "../../ui/Menu";
-import { PROJECT_COLOR_CHOICES, projectDisplayColor } from "./colors";
+import { PROJECT_COLOR_CHOICES, projectDisplayColor, projectInk } from "./colors";
 
 /** The ⋯ menu of a project row (S-SB-8): settings, icon colour, show/hide finished sessions, hide, remove. */
 export function ProjectMenu(props: { project: Project; anchor?: HTMLElement; onClose: () => void }) {
@@ -35,7 +35,7 @@ export function ProjectMenu(props: { project: Project; anchor?: HTMLElement; onC
                 key={color || "none"}
                 type="button"
                 className={`pc${color ? "" : " pc-none"}`}
-                style={color ? { "--c": color } as CSSProperties : undefined}
+                style={color ? { "--c": projectInk(color) } as CSSProperties : undefined}
                 aria-label={color ? t("project.color", { n: i }) : t("settings.look18.noColor")}
                 aria-pressed={color === current}
                 onClick={() => {

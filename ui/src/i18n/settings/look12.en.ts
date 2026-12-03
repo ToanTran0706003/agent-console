@@ -1,6 +1,6 @@
 export default {
   "look12.title": "Split view",
-  "look12.reply": "› Reply…",
+  "look12.reply": "Reply…",
   "look12.shell": "Shell",
   "look12.keySelect": "select",
   "look12.keyAllow": "allow",
