@@ -75,6 +75,25 @@ it.each(["light", "dark"] as const)("scrim_keeps_text_contrast_on_white_and_blac
   expect(low).toEqual([]);
 });
 
+// S-BG-5, S-GL-9: pressing a row must preserve the same text and mark floors as hovering it.
+it.each(["light", "dark"] as const)("pressed_wallpaper_tint_keeps_text_and_marks_readable (%s)", theme => {
+  const vars = { ...themeTokens(theme), ...pictureVars() };
+  const low: string[] = [];
+  for (const [plate, base] of Object.entries(plates)) {
+    for (const pixel of ["#000000", "#ffffff"]) {
+      const surface = over(colour(`color-mix(in srgb, var(--${base}) ${vars[`bg-alpha-${plate}`]}, transparent)`, vars), colour(pixel, vars));
+      const pressed = over(colour("var(--active-fill)", vars), surface);
+      for (const [inks, minimum] of [[common, 4.5], [marks, 3]] as const) {
+        for (const ink of inks) {
+          const found = ratio(colour(`var(--${ink})`, vars), pressed);
+          if (found < minimum) low.push(`${theme} ${plate} over ${pixel}: --${ink} is ${found.toFixed(2)}:1, needs ${minimum}:1`);
+        }
+      }
+    }
+  }
+  expect(low).toEqual([]);
+});
+
 // S-BG-5
 it("declares plain theme alphas and exactly one shared root plate formula per surface", () => {
   const css = tokens.replace(/\/\*[\s\S]*?\*\//g, "");
