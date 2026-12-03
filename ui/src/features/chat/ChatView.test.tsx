@@ -14,6 +14,7 @@ import { useUi } from "../../state/ui";
 import { mkSession, mkWorktree } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
+import { DetailsToggle } from "../bar/DetailsToggle";
 import { ChatHeader } from "./ChatHeader";
 import { ChatView } from "./ChatView";
 import chatCss from "./chat.css?raw";
@@ -343,9 +344,10 @@ test("no open session, or one that is gone, shows the empty message", async () =
   expect(screen.getByText(/Chọn một phiên bên trái/)).toBeInTheDocument();
 });
 
-// S-CH-1
+// S-DT-2
 test("Details toggles the details pane and says whether it is on", async () => {
-  const { user } = await renderChat(<ChatHeader session={mkSession()} />);
+  const { user } = await renderChat(<DetailsToggle />);
+  act(() => useUi.getState().openSession("s-run"));
   const details = screen.getByRole("button", { name: "Chi tiết" });
   expect(details).toHaveAttribute("aria-pressed", "false");
   await user.click(details);
@@ -354,11 +356,11 @@ test("Details toggles the details pane and says whether it is on", async () => {
 });
 
 // S-CH-1
-test("the header has no tabs and still offers Sleep and Details; a worktree-less session shows its folder instead of a branch", () => {
+test("the header has no tabs and still offers Sleep; a worktree-less session shows its folder instead of a branch", () => {
   renderWithApi(<ChatHeader session={mkSession({ cwd: "C:\\notes\\ideas", worktree: null, state: "working" })} />);
   expect(screen.queryByRole("tablist")).toBeNull();
   expect(screen.queryByRole("tab")).toBeNull();
-  expect(screen.getAllByRole("button").map(b => b.textContent)).toEqual(["Cho ngủ", "Chi tiết"]);
+  expect(screen.getAllByRole("button").map(b => b.textContent)).toEqual(["Cho ngủ"]);
   expect(document.querySelector(".cst")).toHaveAttribute("aria-label", expect.stringContaining("C:\\notes\\ideas"));
 });
 

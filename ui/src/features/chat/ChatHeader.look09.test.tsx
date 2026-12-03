@@ -5,10 +5,12 @@ import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { useHosts } from "../../state/hosts";
 import { useMonitor } from "../../state/monitor";
+import { useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
 import { mkSession, mkWorktree } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
+import { DetailsToggle } from "../bar/DetailsToggle";
 import { ChatHeader } from "./ChatHeader";
 import css from "./chat.css?raw";
 
@@ -92,7 +94,9 @@ test("no_dev_server_no_link", async () => {
 });
 
 test("details_opens_on_changes_and_preserves_a_picked_tab", async () => {
-  const { user } = renderWithApi(<ChatHeader session={mkSession()} />);
+  const session = mkSession();
+  const { user } = renderWithApi(<DetailsToggle />);
+  act(() => { useSessions.getState().upsert(session); useUi.getState().openSession(session.id); });
   await user.click(screen.getByRole("button", { name: "Details" }));
   expect(useUi.getState()).toMatchObject({ detailsOpen: true, detailsTab: "changes" });
   act(() => useUi.getState().setDetailsTab("files"));
