@@ -43,7 +43,7 @@ it("hides the picture for forced colours and reduced transparency, and removes m
 // S-BG-4
 it("wallpaper OFF applies no surface override, ON activates every plate rule", () => {
   const surfaceRules = rules().filter(([, , body]) => /background:\s*(?:var\(--bg-panel-|transparent)/.test(body ?? ""));
-  expect(surfaceRules.length).toBeGreaterThanOrEqual(4);
+  expect(surfaceRules.map(([, , body]) => /background:\s*([^;]+)/.exec(body ?? "")?.[1])).toEqual(["var(--bg-panel-shell)", "var(--bg-panel-canvas)", "transparent"]);
   const host = document.createElement("div");
   host.innerHTML = '<div class="app"><main class="main"><section class="chat chat-column"><header class="ch"></header><div class="tr-list"></div><div class="composer"></div></section></main><aside class="sidebar"></aside><aside class="details"></aside><div class="settings-main"><header class="settings-header"></header><div class="settings-column"></div></div></div>';
   document.body.append(host);

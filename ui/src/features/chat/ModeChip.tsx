@@ -58,7 +58,7 @@ export function ModeChip({ session }: { session: Session }) {
       >
         <Icon name={mode === "bypass" ? "alert" : "sliders"} size={14} />
         <ChipLabel value={t(`mode.${mode}`)} options={modesOf(session.agent).map(m => t(`mode.${m}`))} />
-        <Icon name="chevd" size={12} />
+        <Icon name="chevrons-up-down" size={12} />
       </button>
       </Tooltip>
       {open ? <Menu items={items} anchor={anchor.current ?? undefined} placement="above" label={t("mode.label")} onClose={() => setOpen(false)} /> : null}

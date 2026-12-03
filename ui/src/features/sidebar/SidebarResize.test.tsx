@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../app/App";
@@ -110,10 +110,10 @@ describe("the sidebar's drag handle", () => {
   it("is not drawn while the sidebar is collapsed and comes back at the same width", async () => {
     const { handle } = await ready();
     fireEvent.keyDown(handle, { key: "ArrowRight" });
-    await userEvent.click(screen.getByRole("button", { name: "Collapse" }));
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Sidebar" })).getByRole("button", { name: "Collapse" }));
     await waitFor(() => expect(document.querySelector(".app")).toHaveClass("sidebar-collapsed"));
     expect(screen.queryByRole("separator", { name: NAME })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Expand" }));
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Sidebar" })).getByRole("button", { name: "Expand" }));
     expect(await screen.findByRole("separator", { name: NAME })).toHaveAttribute("aria-valuenow", "288");
   });
 

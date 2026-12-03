@@ -407,7 +407,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const folder = project?.kind === "folder";
   const previewDir = folder ? project.root_path : previewRoot ? previewRoot.replace(/[\\/]+$/, "") + (remote ? "/" : separator) + "…" : "";
   const locationPreview = project && !invalidHost && !(remote && folder) && previewDir ? <div className="cw-preview" tabIndex={folder ? undefined : 0}>
-    <PromptLine host={host ? hostName(host) : t("host.local")} dir={previewDir} branch={folder || planInputKey === null ? null : plan?.branch ?? null} />
+    <PromptLine host={host ? hostName(host) : t("host.local")} remote={remote} dir={previewDir} branch={folder || planInputKey === null ? null : plan?.branch ?? null} />
   </div> : null;
 
   const footer = (

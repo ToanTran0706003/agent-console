@@ -31,8 +31,24 @@ test("shortcut policy wraps below its label before squeezing option padding", ()
 
 // S-SE-6
 test("selected settings segments retain their fill on hover and press", () => {
-  const state = rules.find(r => r.selector.includes(".settings-segment-selected:hover") && r.selector.includes(".settings-segment-selected:active"));
-  expect(state?.body ?? "").toMatch(/background:\s*var\(--accent\)/);
+  const selected = rules.find(r => r.selector.startsWith(".segmented > button:is(") && r.selector.includes('[aria-checked="true"]'))!;
+  expect(selected.body).toMatch(/background:\s*var\(--segment-on\)/);
+  const host = document.createElement("div");
+  host.className = "settings-segmented segmented";
+  host.innerHTML = '<button class="btn btn-ghost btn-sm" aria-checked="true"></button>';
+  document.body.append(host);
+  try {
+    const button = host.querySelector("button")!;
+    const states = rules.flatMap(rule => rule.selector.split(/,(?![^()]*\))/).map(selector => ({ rule, selector: selector.trim() })))
+      .filter(({ selector }) => /:(hover|active)/.test(selector) && button.matches(selector.replace(/:(hover|active)/g, "")));
+    expect(states.length).toBeGreaterThanOrEqual(4);
+    for (const { rule, selector } of states) {
+      // The selected rule is 0,2,1; these matching state rules are 0,2,0 or 0,2,1.
+      expect(selector, rule.at).toMatch(/^(?:\.btn(?:-ghost)?|\.segmented > button):(?:hover|active)$/);
+      expect(rule.body, rule.at).not.toContain("!important");
+      if (selector.startsWith(".segmented")) expect(rules.indexOf(rule), rule.at).toBeLessThan(rules.indexOf(selected));
+    }
+  } finally { host.remove(); }
 });
 
 // S-GL-11

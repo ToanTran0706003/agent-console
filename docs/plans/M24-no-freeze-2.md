@@ -398,6 +398,106 @@ as tried, with its numbers.
 R-b and R-c change concurrency: the settings cache is replaced under the same lock as the write, the read connection is
 `query_only`, and tests use a `TempDir` and drop the Core before it.
 
+#### Step M24-T03b (R), rank 1's core half: an unchanged session is announced once (CEO OK 02/12/2026 04:55)
+
+- **Cost.** W1's counts retry (PERF.md "M24 event rate M-R3"): 296 `session-changed` a second reach the window and
+  86% of them are identical to the one before for the same session, `updated_at` included. Each is one `app.emit`, one
+  script evaluation in the page and the window's store work that W1's step 1a stops. The source, read in the core (a
+  belief until the counter-by-name run): `SessionService::bell`. `ActivityTracker::on_bytes` reports a `Bell` for every
+  output chunk that holds a BEL, the BEL that ends a ConPTY title (`ESC ] 0 ; title BEL`) included, and `bell` writes
+  the row unread and makes a forced announcement each time, though the row was unread already. The soak's three
+  terminals run an endless `for /L` loop in `cmd.exe`.
+- **Change.** (a) `bell` reads the row first: an unread row gets no write and no announcement (the toast's `Ring` and
+  `TerminalBell` path is separate and unchanged). (b) `SessionEvents::emit_session_changed`: a forced announcement equal in
+  every field to the last one announced for that session is not sent; its time is kept, so a direct event still
+  restarts the 30 s window of activity-only changes (S-GL-14). A card that differs in anything goes as today. The map of
+  last announcements keeps one entry per session and loses it with the session's delete (as today).
+- **Files.** `crates/ac-core/src/sessions/mod.rs`, `crates/ac-core/tests/session_changed_rate.rs`.
+- **Tests** (`// S-RS-11`, red first): `an_unchanged_session_is_announced_once`,
+  `a_bell_on_an_unread_session_writes_and_announces_nothing`, `a_changed_field_is_still_announced`.
+- **No visible change**, except the one (1c) answers: the window already holds every card that is no longer sent. The
+  consumers act on content: the notifier on a state transition, the ledger and the session store on the card, the
+  keep-awake guard on the database. One consumer used the repeats as a clock: `SplitView.usePeeks` re-reads a pane 300 ms
+  after a `session-changed`, so a split pane of a running shell terminal showed its new tail only because its title BEL
+  came with the output.
+- **Measurement.** W1's counts probe on a build of this branch: `session-changed` a second and its identical share; then
+  the same-hour ABAB with 1a.
+- **Order.** (1b) does not merge before (1c).
+
+#### Step M24-T03c (U): a visible terminal pane re-reads its tail by itself (CEO condition on 1b, 02/12/2026 04:55)
+
+- **Why.** After (1b) a shell terminal sends no event while it prints (it has no `transcript-appended`), so a split pane
+  showing it would keep its old tail.
+- **Change.** A visible pane of a running shell terminal re-reads its peek once a second, without an event; the timer
+  stops when the pane leaves view or the session stops.
+- **Test.** `a_visible_terminal_pane_rereads_its_tail_without_events`.
+- **Owner.** Set by the CEO in the morning.
+
+### Task M24-T03a (U): The window ignores a `session-changed` that changes nothing (step 1a of rank 1)
+
+Added after T02a's counts retry (`docs/reviews/PERF.md`, "M24 profile"); the shape of rank 1 was decided by its numbers (CEO, 02/12 02:45
+rule). Its core half is T03b (step 1b), and 1c keeps a split pane of a terminal fresh once 1b stops the bell storm.
+
+**The cost it removes.** Of the 296 `session-changed` a second that reach the window under the freeze load, 86% are identical to the
+previous one of the same session (`updated_at` included), 10% change only `last_seen_seq` and 4% change `state`. Each one runs
+`useSessions.upsert`, which copies the whole 500-entry map and wakes every subscriber (the sidebar, the needs queue, the status bar, the
+Announcer), and then React flushes. The handler chain is 7.0% of the main thread; the renders behind it are most of the 60.7% flush
+share. The statistics that wait for that queue: `settings_get` p95, `sessions_list` p95, agent text p95 (and the frame median).
+
+**The change.** `ui/src/state/sessions.ts` only, and its test file. `upsert(s)` returns at once, touching nothing (no new `byId`, no
+subscriber woken, no entry for the replay), when the stored session of that id equals `s` field by field (a structural comparison of the
+record and its nested objects). Any difference, `updated_at` and `last_seen_seq` included, goes through exactly as it does today. The
+replay of a load in flight needs no entry for the skipped event: the store already holds that record, and the snapshot the core answers
+with is read after it.
+
+**Tests, each marked `// S-RS-11`, red first.** `an identical session-changed leaves the store untouched` (`byId` keeps its identity and a
+subscriber is not called), `any changed field still replaces the session` (state, `updated_at`, `last_seen_seq`, a title, a nested
+`context_usage.percent`, a nested worktree branch), `an identical session-changed while a load is in flight does not change what the load
+ends with`.
+
+**No visible behaviour changes.** The skipped record equals the stored one in every field, so nothing a component reads differs; only the
+identity of `byId` does. Invariants it keeps (Review Focus 4): the resync and replay path of S-RS-1, the needs-you count, and the
+Announcer (it announces transitions, and an identical event is none). `SplitView` listens to the event itself, not to the store, so 1a does
+not touch its refresh; that is 1b's and 1c's concern.
+
+**The measurement.** Same hour, alternating A B A B: main's release build against the branch's, each with the new fake agent, 3-minute
+full-load runs, then one profile of the branch. The three baseline runs of T01 are the spread the change must beat. A step that does not move
+the statistics by more than that spread is reverted and written in PERF.md as tried.
+
+**The limit.** The 10% that change only `last_seen_seq` (the open session's marker) still pass; the host still sends and runs one script for
+each identical announcement until T03b merges.
+
+**Commits.** `test(M24-T03a)` red, `feat(M24-T03a)`, `docs(M24-T03a)` with its PERF.md line.
+
+> ABAB NOTE (03/12/2026, batch 2 on this machine, CEO ruling 21:36; the kit judge's output is `work/m24/logs/judge-1203-2046.txt`): it covers steps
+> 1a, 1c, 1b, `fix/state-applied-twice` and T04 together, and lives here because 1a merges first. Five cumulative release builds, each with the
+> M24-T02c fake agent: A2 = main `7cf250af`; B2 = A2 + 1a; C2 = B2 + 1c; D2 = C2 + 1b; E2 = D2 + `fix/state-applied-twice` + T04. Three rounds of
+> three minutes each (`MODE=freeze CHATS=10 TERMS=3 TOOLS=20 PACE_MS=0`), the window on the laptop panel, tag `1203-2046`, 20:46 to 21:36, every stop
+> with no survivor; every run uses A2's fake agent, so the load is the same program for all five. The judge accepts 12 of 15 runs (A2 3, B2 2, C2 2, D2 3, E2 2); B2 round 3, C2 round 1 and E2 round 3 lost the window's focus.
+> Batch 1 of 02/12 (tag `1202-2057`, a different monitor) is not pooled. Medians of the valid runs, in ms unless a unit is shown:
+>
+> | statistic (budget) | A2 | B2 | C2 | D2 | E2 |
+> |---|---|---|---|---|---|
+> | agent text p95 (50) | 62 | 41 | 43.5 | 55 | 27.5 |
+> | terminal p95 (50) | 20.2 | 10.4 | 23.35 | 10.7 | 10.9 |
+> | `settings_get` p95 (100) | 31.4 | 16.25 | 36.75 | 20.1 | 10.85 |
+> | `sessions_list` p95 (100) | 37.5 | 17.5 | 42 | 24.1 | 14.45 |
+> | frame median (17) | 6.7 | 6.9 | 6.9 | 6.9 | 6.9 |
+> | composer fraction (0.05) | 0.911 | 0.956 | 0.944 | 0.956 | 0.989 |
+> | send max (100) | 2.8 | 3.05 | 4.05 | 3 | 2.85 |
+> | switch max (300) | 126.8 | 62.5 | 97.6 | 87.6 | 73.5 |
+> | IPC over 2 s, failed emits (0) | 0 | 0 | 0 | 0 | 0 |
+>
+> What the judge says, by its own rule (a step must beat the spread of the first build's rounds): agent text p95 B2 BEATS (62 to 41, spread 14) and
+> E2 BEATS (55 to 27.5, now under its 50 budget); terminal p95 D2 BEATS (23.35 to 10.7, spread 11.9); `settings_get` and `sessions_list` fall from
+> 31.4 to 10.85 and from 37.5 to 14.45 but stay within the first build's spread (34.8 and 36), and every build is under their budget. Two flags the
+> judge raises, kept here as they are: C2's terminal p95 is "slower than the previous build by more than the spread" (its two rounds read 34.6 and
+> 12.1, against 11.8 or less in every round of B2, D2 and E2; both are under the 50 budget), and C2 and E2 are "worse than the first build's worst
+> round" on the frame median (6.9 against 6.7 to 6.9 as printed). The CEO reads the frame flag as the panel's vsync floor, far under the 17 budget (a
+> belief, not a measurement). The composer fraction is 0.9 to 1.0 on every build, A2 (main) included, so no step changed it; the CEO reads it as the
+> known 16 ms platform floor (the T01 baseline NOTE), not a regression. Ruling: not worse than main on any statistic, merge the five (PM-08 done).
+> The PERF.md table of these numbers belongs to T10's closing measurements.
+
 ### Task M24-T04 (R+U): One window message per bridge flush (R-a)
 
 **Depends:** T02a/T02b measured; CEO approval of this paragraph before code. Compare only after T03a, T03c and

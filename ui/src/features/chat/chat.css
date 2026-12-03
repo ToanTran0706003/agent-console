@@ -44,6 +44,7 @@
   font-size: 14px;
   line-height: 20px;
   font-weight: 600;
+  letter-spacing: -.005em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -84,7 +85,8 @@
   overflow-x: clip;
   color: var(--muted-foreground);
   font-size: 12px;
-  font-family: var(--font-mono);
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
   line-height: 16px;
   white-space: nowrap;
 }
@@ -114,14 +116,11 @@
   white-space: nowrap;
 }
 .ch-need { flex: none; font-size: 12px; color: var(--agent-question-text); }
-.ch-need [role="timer"] { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-.ch-dev { color: var(--link); font-family: var(--font-mono); }
+.ch-need [role="timer"] { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+.ch-dev { color: var(--link); font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 .ch-code .ch-code-label { display: inline; }
 @media (max-width: 1279px) {
   .ch-code .ch-code-label { display: none; }
-}
-.ch-details[aria-pressed="true"] {
-  background: var(--accent);
 }
 @container chat (max-width: 520px) {
   .ch-details {
@@ -155,7 +154,7 @@
 }
 .chat-empty h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 20px;
   font-weight: 600;
 }
@@ -226,7 +225,7 @@
   margin-top: 16px;
 }
 .tr-row.mine {
-  justify-content: flex-start;
+  justify-content: flex-end;
 }
 .tr-row .stack {
   display: flex;
@@ -236,7 +235,7 @@
   max-width: 100%;
 }
 .tr-row.mine .stack {
-  align-items: stretch;
+  align-items: flex-end;
   width: 100%;
   max-width: 100%;
 }
@@ -253,18 +252,18 @@
   overflow-wrap: anywhere;
 }
 .tr-row.mine .bub {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  width: 100%;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--card);
+  width: fit-content;
+  max-width: 78%;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: var(--radius-bubble);
+  background: var(--chat-user-bg);
   white-space: pre-wrap;
 }
 .tr-row.mine .bub > :last-child { min-width: 0; }
-.prompt-mark { flex: none; color: var(--selection-mark); font-family: var(--font-mono); user-select: none; }
+@media (forced-colors: active) {
+  .tr-row.mine .bub { outline: 1px solid CanvasText; outline-offset: -1px; }
+}
 .tr-atts {
   display: flex;
   flex-wrap: wrap;
@@ -290,6 +289,8 @@
   background: var(--muted);
   color: var(--foreground);
   font-size: 12px;
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
   line-height: 16px;
 }
 .fchip > .tooltip-trigger {
@@ -327,10 +328,8 @@
   padding: 0 4px;
   border: 1px solid var(--border);
   border-radius: 4px;
-  background: var(--muted);
-  /* Inline code keeps its current half-pixel offset at the default setting. */
-  --chat-inline-size: calc(var(--chat-code-size, 12px) + 0.5px);
-  font: 400 var(--chat-inline-size, 12.5px)/calc(var(--chat-inline-size, 12.5px) + 5.5px) var(--font-mono);
+  background: var(--code-surface);
+  font: 400 var(--chat-code-size, 12px)/calc(var(--chat-code-size, 12px) + 6px) var(--font-mono);
 }
 .md blockquote {
   padding-left: 12px;
@@ -432,8 +431,8 @@
 .tr-tools:not(.task-card) {
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--code-surface);
+  border-radius: 12px;
+  background: var(--card);
 }
 .tr-tools .tg-head {
   width: 100%;
@@ -446,6 +445,7 @@
 .tg-head .tg-command { flex: 0 1 auto; color: var(--foreground); text-align: start; }
 .tg-head .tg-counts { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; color: var(--meta-foreground); }
 .tg-head .tg-rest { flex: none; margin-right: 8px; color: var(--meta-foreground); }
+.tg-head .tg-counts, .tg-head .tg-rest, .tg-path { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 .tg-counts > .i { flex: none; transition: transform var(--dur-base) var(--ease-standard); }
 .tg-head[aria-expanded="true"] .tg-counts > .i { transform: rotate(90deg); }
 .tg-head > .i, .tg-head > .state-glyph { flex: none; }
@@ -464,12 +464,11 @@
   gap: 8px;
   margin-top: 12px;
   color: var(--meta-foreground);
-  font: 400 11px/20px var(--font-mono);
+  font: 400 11px/20px var(--font-data);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .turn-receipt > .state-glyph { flex: none; }
-.receipt-separator { color: var(--separator); }
 .tr-think > span {
   display: flex;
   align-items: center;
@@ -485,6 +484,7 @@
   font: 400 var(--chat-code-size, 12px)/calc(var(--chat-code-size, 12px) + 6px) var(--font-mono);
   white-space: pre-wrap;
 }
+.tr-think p { font-family: var(--chat-font, var(--font-sans)); }
 .tg-rows {
   display: flex;
   flex-direction: column;
@@ -584,7 +584,7 @@
 .task-group {
   min-width: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: 12px;
   background: var(--background);
 }
 .task-group-head, .task-group-row {
@@ -621,7 +621,8 @@
   white-space: nowrap;
 }
 .task-group-model { max-width: 20%; }
-.task-group-tool { max-width: 15%; font-family: var(--font-mono); }
+.task-group-tool { max-width: 15%; }
+.task-group-model, .task-group-tool, .task-metadata { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 .task-group-model, .task-group-tool, .task-group-status, .task-metadata {
   color: var(--muted-foreground);
   font-size: 12px;
@@ -639,7 +640,7 @@
   flex: none;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: 12px;
   background: var(--background);
 }
 .task-head, .task-heading, .task-status {
@@ -724,7 +725,7 @@
   flex: none;
 }
 .task-step-tool {
-  font-family: var(--font-mono);
+  font-family: var(--font-data);
 }
 .task-step-text {
   min-width: 0;
@@ -820,7 +821,7 @@
   border-bottom: 1px solid var(--border);
   font-size: 12px;
   line-height: 16px;
-  font-weight: 500;
+  font-weight: 600;
 }
 .turn-diff ul {
   margin: 0;
@@ -834,7 +835,8 @@
   flex-wrap: wrap;
   padding: 4px 12px;
   min-width: 0;
-  font: 400 var(--chat-code-size, 12px)/calc(var(--chat-code-size, 12px) + 6px) var(--font-mono);
+  font: 400 12px/20px var(--font-data);
+  font-variant-numeric: tabular-nums;
 }
 .turn-diff-kind { flex: none; color: var(--meta-foreground); }
 .turn-diff li > .tooltip-trigger:first-child {
