@@ -1,5 +1,17 @@
 # Release 0.3.0 — Termplex
 
+This is the first public release of Termplex. Download the Windows x64 installer and `SHA256SUMS.txt` from the
+[public GitHub Release](https://github.com/ToanTran0706003/agent-console/releases/tag/v0.3.0).
+No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen and checksum instructions.
+
+## Release scope
+
+- A Mac-style interface with Inter, a full-height sidebar, pill-shaped session tabs, chat bubbles and a rounded
+  composer. The terminal follows the dark or light theme, and the Details pane uses a segmented tab control.
+- A title bar with an app menu, a sidebar toggle and back/forward navigation between visited session tabs.
+
+## Build
+
 From the repository root on Windows, with the prepared dependencies and NSIS tooling available:
 
 ```sh

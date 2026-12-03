@@ -77,9 +77,8 @@ Termplex starts the CLIs you already have, signed in with your own accounts. It 
 ## Install
 
 Download `Termplex_0.3.0_x64-setup.exe` and `SHA256SUMS.txt` from the
-[Termplex 0.3.0 GitHub Release](https://github.com/ToanTran0706003/agent-console/releases/tag/v0.3.0).
-The Windows x64 installer installs for
-the current user without administrator rights.
+[public Termplex 0.3.0 GitHub Release](https://github.com/ToanTran0706003/agent-console/releases/tag/v0.3.0).
+No GitHub sign-in is needed. The Windows x64 installer installs for the current user without administrator rights.
 
 Before opening the installer, check its SHA-256 in PowerShell from the download folder:
 
