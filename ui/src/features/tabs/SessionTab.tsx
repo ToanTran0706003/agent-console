@@ -26,6 +26,8 @@ export const SessionTab = memo(function SessionTab({ id, selected, tabbable, onO
   const state = useSessions(s => s.byId[id]?.state);
   const unread = useSessions(s => s.byId[id]?.unread === true);
   if (title === undefined || agent === undefined || visual === undefined || state === undefined) return null;
+  // Below 140 px the strip drops the agent icon (tabs.css), so the name and the tooltip say which agent runs the session
+  const name = `${title} · ${t(`agent.${agent}`)}`;
 
   const click = (event: MouseEvent<HTMLButtonElement>) => {
     if (event.target instanceof Element && event.target.closest(".session-tab-close")) onClose(id);
@@ -36,9 +38,9 @@ export const SessionTab = memo(function SessionTab({ id, selected, tabbable, onO
     event.preventDefault();
     onClose(id);
   };
-  return <Tooltip content={title}>
+  return <Tooltip content={name}>
     <button type="button" role="tab" className={`session-tab${selected ? " selected" : ""}${unread ? " unread" : ""}`}
-      aria-selected={selected} tabIndex={tabbable ? 0 : -1} aria-describedby={describedBy}
+      aria-selected={selected} tabIndex={tabbable ? 0 : -1} aria-label={name} aria-describedby={describedBy}
       data-tab-session={id} data-agent={agent} onClick={click} onKeyDown={keys}
       // a middle press must not start the browser's autoscroll; its release closes the tab
       onMouseDown={event => { if (event.button === 1) event.preventDefault(); }}

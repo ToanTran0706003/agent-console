@@ -29,6 +29,8 @@
 .needs-from, .needs-detail { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .needs-from { font-size: 13px; line-height: 20px; font-weight: 600; }
 .needs-detail { color: var(--muted-foreground); font-size: 12px; line-height: 18px; }
+/* S-GL-9: on the current row's fill (--active-fill) muted ink is 3.6:1 in dark; its detail is --foreground there */
+.needs-row[aria-current="true"] .needs-detail { color: var(--foreground); }
 .needs-tool { font-family: var(--font-mono); }
 .needs-detail { display: flex; gap: var(--space-1); }
 .needs-summary { min-width: 0; overflow-x: clip; text-overflow: ellipsis; }

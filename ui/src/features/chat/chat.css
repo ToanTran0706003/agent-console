@@ -472,7 +472,6 @@
   overflow-wrap: anywhere;
 }
 .turn-receipt > .state-glyph { flex: none; }
-.receipt-separator { color: var(--separator); }
 .tr-think > span {
   display: flex;
   align-items: center;

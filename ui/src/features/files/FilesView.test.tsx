@@ -10,6 +10,8 @@ import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { useFlash } from "../../ui/flash";
 import { renderWithApi } from "../../test/render";
+import primitives from "../../ui/primitives.css?raw";
+import filesCss from "./files.css?raw";
 import { FilesView } from "./FilesView";
 
 const SID = "s-run";
@@ -111,6 +113,31 @@ test("P5 files uses compact filter and accessible git letters", async () => {
   const orders = await screen.findByRole("treeitem", { name: /orders\.sql/ });
   expect(orders.querySelector(".sr-only")).toHaveTextContent("Đã sửa");
   expect(container.querySelector("[title]")).toBeNull();
+});
+
+// S-VI-9, S-DT-4 (M20-T20): the filter's icon is drawn on the field's first 28 px, so the field's own padding must be the rule that wins over the primitive's
+test("files_filter_keeps_its_text_clear_of_its_icon", async () => {
+  await renderFiles();
+  const field = screen.getByRole("searchbox", { name: "Lọc theo tên" });
+  expect(field.parentElement).toHaveClass("fl-search");
+  expect(field.previousElementSibling).toHaveClass("i");
+  const rules = (css: string) => [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, list, body]) => ({ selectors: list!.split(",").map(s => s.trim()), body: body! }));
+  /** Specificity as one number (ids ignored: none here): attributes, classes and pseudo-classes count 100 each, element types 1. */
+  const weight = (selector: string) => {
+    const bare = selector.replace(/"[^"]*"/g, '""');
+    const marks = (bare.match(/\[[^\]]*\]|\.[\w-]+|(?<!:):[\w-]+/g) ?? []).length;
+    const types = (bare.replace(/\[[^\]]*\]/g, "").match(/(?:^|[\s>+~])[a-z][\w-]*/gi) ?? []).length;
+    return marks * 100 + types;
+  };
+  // what the primitive gives every search field: padding-inline, from `.input[type="search"]` (and `.input-compact`, which this field also has)
+  const primitive = rules(primitives).find(rule => rule.selectors.includes('.input[type="search"]') && /padding-inline/.test(rule.body));
+  expect(primitive, "primitives.css: .input[type=search] padding-inline").toBeDefined();
+  const primitiveWeight = Math.max(...primitive!.selectors.filter(s => s === '.input[type="search"]' || s === ".input-compact").map(weight));
+  // what the Files tab gives it: 28 px to clear the icon, 32 px to clear the clear button
+  const own = rules(filesCss).find(rule => /padding-(?:left|inline)\s*:\s*28px/.test(rule.body));
+  expect(own, "files.css: the filter's left padding").toBeDefined();
+  expect(own!.body).toMatch(/32px/);
+  expect(Math.max(...own!.selectors.map(weight))).toBeGreaterThan(primitiveWeight);
 });
 
 // S-DT-4
