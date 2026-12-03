@@ -3342,6 +3342,7 @@ Not in scope unless asked: a palette or ··· action "Ẩn / hiện chi tiết"
 ### Task M20-T21: Close the milestone
 
 - QA1 (02/12/2026): QA-01 (m20/qa1-chevrons)
+- QA2 (03/12/2026): QA-02, QA-03 (m20/qa2-overlay-placeholder)
 
 **Files:** `docs/product/TRACEABILITY.md`, `docs/plans/ROADMAP.md`, `docs/design/DESIGN_SYSTEM.md` (C10 after-images), the M18 and M21 plan files (NOTEs only), this plan.
 
