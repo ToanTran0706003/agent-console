@@ -1,16 +1,20 @@
 /* @scale-checked */
 .sidebar {
   grid-column: 1;
-  grid-row: 2;
+  grid-row: 1 / -1;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 8px;
+  padding: 0 8px 8px;
   background: var(--sidebar);
   color: var(--sidebar-foreground);
-  border-right: 1px solid var(--sidebar-border);
   overflow: hidden;
 }
+.sidebar-top { display: flex; flex: none; align-items: center; gap: 8px; height: 40px; margin: 0 -8px; padding: 0 16px; }
+.sidebar-top .logo { display: grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--primary); color: var(--primary-foreground); font: 600 15px/1 var(--font-mono); }
+.sidebar-top-name { font-size: 13px; line-height: 18px; font-weight: 600; }
+.sidebar-collapsed .sidebar-top { justify-content: center; }
+.sidebar-collapsed .sidebar-top-name { display: none; }
 .side-scroll {
   display: flex;
   flex-direction: column;
@@ -26,7 +30,7 @@
 .side-scroll > *, .ngrp > * { flex-shrink: 0; }
 .side-bottom { flex: none; display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
 .session-filter, .session-bulk { margin-inline: var(--space-2); }
-.session-filter { position: relative; min-width: 0; }
+.session-filter { position: relative; min-width: 0; margin: 4px 2px 6px; }
 .session-filter > .input { padding-inline-end: calc(var(--h-xs) + 2 * var(--space-2)); }
 .session-filter > .tooltip-trigger { position: absolute; inset-block: 0; inset-inline-end: var(--space-2); }
 .session-filter .btn.btn-icon-xs { height: 100%; }
@@ -54,31 +58,32 @@
   height: 28px;
   padding: 0 8px;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: 8px;
   background: transparent;
   color: var(--sidebar-foreground);
   font-size: 13px;
   line-height: 18px;
-  font-weight: 500;
+  font-weight: 400;
   text-align: left;
   cursor: pointer;
   transition: color var(--dur-base) var(--ease-standard), background-color var(--dur-base) var(--ease-standard), box-shadow var(--dur-base) var(--ease-standard);
 }
 .nv:hover { background: var(--sidebar-accent); }
 .nv:active { background: var(--active-fill); }
-.nv.on { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); font-weight: 600; box-shadow: inset 2px 0 0 var(--foreground); }
+.nv.on { background: var(--selection-fill); color: var(--foreground); font-weight: 400; }
 /* A project that only CONTAINS the open session is not itself selected: one selected row per list (the session). */
 .nv.np.on { background: transparent; box-shadow: none; }
 .nv.np.on:hover { background: var(--sidebar-accent); }
 .sidebar :is(.nv, .wsb, .npadd, .npmore, .host-info-button, .nhid):focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
 .nv .nl, .wsh .nl { flex: 1; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .ncount { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none; width: 32px; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
-.sidebar .chip-count.ncount { background: var(--muted); color: var(--muted-foreground); }
+.sidebar .chip-count.ncount { height: 18px; border-radius: 10px; background: var(--need-fill); color: var(--need-ink); font-family: var(--font-data); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ncount .state-glyph { color: inherit; }
 .settings-health { position: absolute; right: 12px; top: 8px; background: var(--destructive); }
-.nsec { display: flex; align-items: center; height: 24px; padding-inline: 8px; }
-.wsh { display: flex; align-items: center; gap: 4px; height: 28px; color: var(--muted-foreground); font-size: 12px; line-height: 16px; font-weight: 500; }
+.nsec { display: flex; align-items: center; height: 24px; margin-top: 16px; padding-inline: 10px; }
+.wsh { display: flex; align-items: center; gap: 4px; height: 28px; margin-top: 16px; color: var(--muted-foreground); font-size: 12px; line-height: 16px; font-weight: 400; }
 .wsh .hf { margin-left: 4px; color: var(--muted-foreground); }
-.wsh > .nl { padding-left: 8px; }
+.wsh > .nl { padding-left: 10px; }
 .hosts-toggle { width: 100%; gap: 4px; border: 0; background: transparent; text-align: left; cursor: pointer; }
 .hosts-toggle[aria-expanded="true"] > .i { transform: rotate(90deg); }
 .hosts-toggle:hover { background: var(--hover-fill); }
@@ -89,6 +94,7 @@
 .host-row { display: flex; align-items: center; min-width: 0; }
 .host-row > .tooltip-trigger:first-child { flex: 1; min-width: 0; }
 .host-row .nv .nl { display: flex; align-items: center; gap: 4px; text-align: left; }
+.host-row .nv .nl, .nv.nh .hc, .wsh .hf { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 .host-row .nl > span { min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
 .host-row .nl > .host-health-count { flex: none; gap: 2px; overflow: visible; }
 .host-row-name { flex: 1; min-width: 0; white-space: nowrap; }
@@ -126,7 +132,7 @@
 .mono { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: color-mix(in srgb, var(--project-color, var(--muted-foreground)) 16%, var(--sidebar)); border: 1px solid var(--border); color: var(--foreground); font-size: 11px; line-height: 16px; font-weight: 600; }
 .sidebar .mono { background: var(--hover-fill); color: var(--muted-foreground); }
 .sidebar .mono.has-project-color { color: color-mix(in srgb, var(--project-color) 60%, var(--foreground)); }
-.nv.np .nn { flex: none; width: 24px; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: 11px; line-height: 14px; font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
+.nv.np .nn { flex: none; width: 24px; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; border-radius: 6px; background: var(--fill); color: var(--muted-foreground); font-family: var(--font-data); font-size: 11px; line-height: 14px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
 .nv.np .car { position: absolute; right: 4px; top: 4px; display: grid; place-items: center; width: 20px; height: 24px; background: var(--sidebar-accent); color: var(--muted-foreground); opacity: 0; }
 .nv.np.open .car .i { transform: rotate(90deg); }
 .project-actions { position: absolute; right: 24px; top: 4px; display: flex; gap: 4px; background: var(--sidebar-accent); opacity: 0; pointer-events: none; transition: opacity var(--dur-base) var(--ease-standard); }
@@ -151,6 +157,7 @@
 .pc-none { background: linear-gradient(to top right, transparent calc(50% - 1px), var(--muted-foreground) calc(50% - 1px), var(--muted-foreground) calc(50% + 1px), transparent calc(50% + 1px)); box-shadow: inset 0 0 0 1px var(--border); }
 .sidebar-collapsed .sidebar { align-items: center; }
 .sidebar-collapsed :is(.side-scroll, .side-bottom) { width: 100%; align-items: center; }
+.sidebar-collapsed .side-scroll { /* S-VI-9 (M20-T20): the list takes back the rail's 8 px side padding as its own, so a badge that hangs off a row (5 px above, 6 px right) is neither cut at the top of the first row nor makes the list scroll sideways; the rows keep their place and their 36 px */ align-self: stretch; width: auto; margin-inline: -8px; padding: 6px 8px 16px; }
 .sidebar-collapsed :is(.ngrp, .nprow) { width: 100%; }
 .sidebar-collapsed .sidebar .tooltip-trigger { /* scoped: .sidebar-collapsed is on .app, unscoped it centred every tooltip trigger */  justify-content: center; }
 .sidebar-collapsed .nv { width: 36px; height: 36px; justify-content: center; padding: 0; }
@@ -159,9 +166,10 @@
 .sidebar-collapsed .nv.nh .hc, .sidebar-collapsed .project-actions, .sidebar-collapsed .nss,
 .sidebar-collapsed .nhid { display: none; }
 .sidebar-collapsed .wsh { flex-direction: column; height: auto; gap: 4px; padding: 4px 0; }
-.sidebar-collapsed .ncount { position: absolute; top: 0; right: -4px; width: auto; min-width: 16px; height: 16px; padding: 0 2px; gap: 2px; font-size: 11px; line-height: 16px; text-align: center; }
+.sidebar-collapsed .ncount { /* S-VI-9: a small badge on the corner of the icon, as wide as its number; the open sidebar's 32 px pill covered the icon and the monogram */ position: absolute; top: -5px; right: -6px; width: auto; min-width: 18px; max-width: 24px; height: 18px; padding: 0 4px; gap: 2px; font-size: 10px; line-height: 14px; text-align: center; }
+.sidebar-collapsed .ncount .state-glyph { width: 8px; height: 8px; }
 /* S-SB-12: the drag handle is a grid item that straddles the seam between the sidebar and the main area. */
-.sidebar-resize { grid-column: 1; grid-row: 2; position: relative; z-index: 1; justify-self: end; width: 8px; margin-right: -4px; cursor: col-resize; touch-action: none; }
+.sidebar-resize { grid-column: 1; grid-row: 1 / -1; position: relative; z-index: 1; justify-self: end; width: 8px; margin-right: -4px; cursor: col-resize; touch-action: none; }
 .sidebar-resize::after { content: ""; position: absolute; inset-block: 0; left: 50%; width: 2px; margin-left: -1px; background: transparent; transition: background-color var(--dur-base) var(--ease-standard); }
 .sidebar-resize:hover::after, .sidebar-resize:focus-visible::after { background: var(--ring-halo); }
 .sidebar-resize:active::after { background: var(--ring); }

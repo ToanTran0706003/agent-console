@@ -3,6 +3,17 @@ import { surfaces } from "./surfaces";
 import css from "./background.css?raw";
 
 const sheets = import.meta.glob("../../**/*.css", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+
+// S-BG-4, S-VI-19: wallpaper does not flatten the raised selected tab or the sheet's rounded corner.
+it("wallpaper_preserves_raised_tabs_and_the_sheet_corner", () => {
+  for (const selector of [".session-tab.selected", ".session-tab.selected .session-tab-close"]) {
+    expect(surfaces.opaque).toContain(selector);
+    expect(surfaces.canvas).not.toContain(selector);
+  }
+  expect(css).not.toMatch(/border(?:-top-left)?-radius:\s*0/);
+  expect(surfaces.canvas).toContain(".details");
+  expect(surfaces.card).not.toContain(".details");
+});
 function unclassified(css: string) {
   return [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter(([, , body]) => /(?:^|;)\s*background(?:-color)?\s*:\s*var\(--(?:background|sidebar|card)\)\s*(?:!important\s*)?(?:;|$)/.test(body!))
@@ -30,7 +41,8 @@ it("overrides precisely the plates and cleared surfaces, leaving terminal and op
   for (const category of ["shell", "canvas", "card", "cleared"] as const) {
     const fill = category === "cleared" ? "transparent" : `var(--bg-panel-${category})`;
     const rule = [...css.matchAll(/html\[data-bg="on"\] :is\(([^{}]+)\)\s*\{\s*background:\s*([^;]+);\s*\}/g)].find(m => m[2] === fill);
-    expect(rule?.[1]?.split(",").map(s => s.trim())).toEqual(surfaces[category]);
+    if (surfaces[category].length === 0) expect(rule).toBeUndefined();
+    else expect(rule?.[1]?.split(",").map(s => s.trim())).toEqual(surfaces[category]);
   }
   expect(surfaces.opaque).toContain(".term");
   const overridden = [...css.matchAll(/html\[data-bg="on"\] :is\(([^{}]+)\)/g)].flatMap(m => m[1]!.split(",").map(s => s.trim()));

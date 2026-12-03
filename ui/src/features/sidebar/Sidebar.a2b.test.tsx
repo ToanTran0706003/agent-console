@@ -10,7 +10,7 @@ import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { mkSession, mkWorktree } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
-import { projectDisplayColor } from "./colors";
+import { projectDisplayColor, projectInk } from "./colors";
 import { ProjectRow } from "./ProjectRow";
 import { SessionCard, cardTree } from "./SessionCard";
 import { Sidebar } from "./Sidebar";
@@ -131,8 +131,41 @@ test.each([["Project A", "PA"], ["Project B", "PB"], ["Hệ thống", "HT"], ["�
   const row = screen.getByRole("button", { name: new RegExp(`^${name.trim().replace(/\s+/g, " ")}`) });
   expect(row.querySelector(".mono")).toHaveTextContent(initials);
   // M20-T18: the tint is the colour the row is drawn with (a legacy stored colour maps to its new swatch).
-  expect((row.querySelector(".mono") as HTMLElement).style.getPropertyValue("--project-color")).toBe(projectDisplayColor(project.color));
+  expect((row.querySelector(".mono") as HTMLElement).style.getPropertyValue("--project-color")).toBe(projectInk(projectDisplayColor(project.color)));
   expect(row.querySelector(".ncount")).toHaveTextContent("3");
+});
+
+// S-SH-2, S-VI-9 (M20-T20): in the rail a count is a small badge on the corner of its icon, as wide as its number; the open sidebar's 32 px pill covered the icon
+test("rail_count_badge_sits_on_the_corner_and_never_covers_its_icon", () => {
+  const px = (css: string, property: string) => Number(new RegExp(`(?:^|[;\\s])${property}:\\s*(-?\\d+)px`).exec(css)?.[1]);
+  const badge = rule(sidebarCss, ".sidebar-collapsed .ncount");
+  expect(badge).toMatch(/position:\s*absolute/);
+  expect(badge).toMatch(/width:\s*auto/);
+  // geometry from the rules: a square button, the monogram (the largest thing a badge sits on) centred in it, the widest badge on its top-right corner
+  const button = px(rule(sidebarCss, ".sidebar-collapsed .nv"), "width");
+  const icon = px(rule(sidebarCss, ".mono"), "width");
+  const edge = (button - icon) / 2;
+  const right = button - px(badge, "right");
+  const left = right - px(badge, "max-width");
+  const top = px(badge, "top");
+  const bottom = top + px(badge, "height");
+  const covered = Math.max(0, Math.min(right, edge + icon) - Math.max(left, edge)) * Math.max(0, Math.min(bottom, edge + icon) - Math.max(top, edge));
+  expect(covered / (icon * icon)).toBeLessThanOrEqual(0.15);
+});
+
+// S-SH-2, S-VI-9 (M20-T20): the rail's list is a scroll box, so what hangs off a row must hang into the list's own padding. The 960 probe
+// measured 36 px of room and 42 px of content: the badge cut at the top of the first row and the list scrolling sideways by its overhang.
+test("rail_list_leaves_room_for_the_badges_that_hang_off_its_rows", () => {
+  const px = (css: string, property: string) => Number(new RegExp(`(?:^|[;\\s])${property}:\\s*(-?\\d+)px`).exec(css)?.[1] ?? 0);
+  const badge = rule(sidebarCss, ".sidebar-collapsed .ncount");
+  const list = rule(sidebarCss, ".sidebar-collapsed .side-scroll");
+  // the list's padding shorthand: "padding: <top> <inline> <bottom>"
+  const padding = /(?:^|[;\s])padding:\s*(\d+)px\s+(\d+)px/.exec(list);
+  const [roomTop, roomInline] = [Number(padding?.[1] ?? 0), Number(padding?.[2] ?? 0)];
+  expect(roomTop).toBeGreaterThanOrEqual(-px(badge, "top"));
+  expect(roomInline).toBeGreaterThanOrEqual(-px(badge, "right"));
+  // the room is the rail's own side padding, taken back by the list, so the rows keep their place and width
+  expect(px(list, "margin-inline")).toBe(-roomInline);
 });
 
 // S-SH-2 — A14: retain a divider instead of a wrapping label in the rail.

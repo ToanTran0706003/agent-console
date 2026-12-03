@@ -14,6 +14,7 @@ import { useUi } from "../../state/ui";
 import { mkSession, mkWorktree } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
+import { DetailsToggle } from "../bar/DetailsToggle";
 import { ChatHeader } from "./ChatHeader";
 import { ChatView } from "./ChatView";
 import chatCss from "./chat.css?raw";
@@ -197,7 +198,7 @@ test.each(["recent", "idle"])("resolved_question_leaves_the_pending_permission_r
   expect(answer).toHaveBeenCalledExactlyOnceWith("s-wait", "still-pending", { type: "allow" });
 });
 
-// S-CH-1, S-CH-2: P4 column, Messenger D3 override and compact header.
+// S-CH-1, S-CH-2: Mac column, right user bubble and compact header.
 test("P4 chat keeps a shared centred column and quiet assistant output", () => {
   for (const [css, selector] of [[chatCss, ".tr-list"], [composerCss, ".composer"]]) {
     const rule = css!.slice(css!.indexOf(`${selector} {`)).split("}")[0]!;
@@ -207,9 +208,9 @@ test("P4 chat keeps a shared centred column and quiet assistant output", () => {
   }
   expect(permissionCss).toMatch(/\.permcard\s*\{[^}]*width: 100%/);
   expect(chatCss).toMatch(/\.ch\s*\{[^}]*height: 48px/);
-  expect(chatCss).toMatch(/\.tr-row\.mine\s*\{[^}]*justify-content: flex-start/);
+  expect(chatCss).toMatch(/\.tr-row\.mine\s*\{[^}]*justify-content: flex-end/);
   expect(chatCss).toMatch(/\.tr-row\.mine \.stack\s*\{[^}]*max-width: 100%/);
-  expect(chatCss).toMatch(/\.tr-row\.mine \.bub\s*\{[^}]*border-radius: 8px/);
+  expect(chatCss).toMatch(/\.tr-row\.mine \.bub\s*\{[^}]*border-radius: var\(--radius-bubble\)/);
   expect(chatCss.match(/\.bub\s*\{([^}]+)\}/)?.[1]).not.toContain("background:");
   expect(chatCss).not.toContain("tr-in");
   expect(composerCss).toContain("box-shadow: 0 0 0 3px var(--ring-halo)");
@@ -343,9 +344,10 @@ test("no open session, or one that is gone, shows the empty message", async () =
   expect(screen.getByText(/Chọn một phiên bên trái/)).toBeInTheDocument();
 });
 
-// S-CH-1
+// S-DT-2
 test("Details toggles the details pane and says whether it is on", async () => {
-  const { user } = await renderChat(<ChatHeader session={mkSession()} />);
+  const { user } = await renderChat(<DetailsToggle />);
+  act(() => useUi.getState().openSession("s-run"));
   const details = screen.getByRole("button", { name: "Chi tiết" });
   expect(details).toHaveAttribute("aria-pressed", "false");
   await user.click(details);
@@ -354,11 +356,11 @@ test("Details toggles the details pane and says whether it is on", async () => {
 });
 
 // S-CH-1
-test("the header has no tabs and still offers Sleep and Details; a worktree-less session shows its folder instead of a branch", () => {
+test("the header has no tabs and still offers Sleep; a worktree-less session shows its folder instead of a branch", () => {
   renderWithApi(<ChatHeader session={mkSession({ cwd: "C:\\notes\\ideas", worktree: null, state: "working" })} />);
   expect(screen.queryByRole("tablist")).toBeNull();
   expect(screen.queryByRole("tab")).toBeNull();
-  expect(screen.getAllByRole("button").map(b => b.textContent)).toEqual(["Cho ngủ", "Chi tiết"]);
+  expect(screen.getAllByRole("button").map(b => b.textContent)).toEqual(["Cho ngủ"]);
   expect(document.querySelector(".cst")).toHaveAttribute("aria-label", expect.stringContaining("C:\\notes\\ideas"));
 });
 

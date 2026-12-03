@@ -31,7 +31,7 @@ test("create_shows_where_the_session_lives", async () => {
   const { user, api } = await open();
   const preview = () => document.querySelector(".cw-preview .prompt-line")!;
   expect(preview()).not.toBeNull();
-  expect(preview()).toHaveTextContent("This computer · worktrees\\…");
+  expect(preview().querySelector(".prompt-location")).toHaveAccessibleName("This computer · worktrees\\…");
   expect(preview().querySelector(".prompt-branch")).toBeNull();
   const branchPlan = vi.spyOn(api, "sessionBranchPlan").mockResolvedValue({ branch: "server/chosen", exists: false, checked_out_at: null, free_name: "server/chosen" });
   await user.click(screen.getByRole("tab", { name: "Name" }));
@@ -45,7 +45,7 @@ test("create_shows_where_the_session_lives", async () => {
   await user.type(screen.getByLabelText(new RegExp(t("create.from"))), "fix/typed");
   await waitFor(() => expect(preview()).toHaveTextContent("fix/from-core"));
   await user.selectOptions(screen.getByRole("combobox", { name: "Run on" }), "wsl:Ubuntu");
-  expect(preview()).toHaveTextContent("Ubuntu · work/…");
+  expect(preview().querySelector(".prompt-location")).toHaveAccessibleName("Ubuntu · work/…");
   expect(preview()).not.toHaveTextContent("worktrees");
   // Merely opening or changing the preview never starts a remote host or agent.
   expect(api.calls.filter(c => ["hostPreflight", "sessionCreate"].includes(c.name))).toHaveLength(0);
@@ -81,7 +81,7 @@ test("folder preview uses its exact folder without an unknown leaf", async () =>
   const { user } = await open(api);
   const preview = document.querySelector(".cw-preview .prompt-line")!;
   expect(preview).not.toBeNull();
-  expect(preview).toHaveTextContent("This computer · C:\\notes");
+  expect(preview.querySelector(".prompt-location")).toHaveAccessibleName("This computer · C:\\notes");
   expect(preview).not.toHaveTextContent("…");
   expect(preview.querySelector(".prompt-dir")).toHaveAttribute("title", "C:\\notes");
   await user.selectOptions(screen.getByRole("combobox", { name: "Run on" }), "wsl:Ubuntu");

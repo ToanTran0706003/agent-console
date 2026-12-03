@@ -26,6 +26,7 @@ import { EditDetails } from "./EditDetails";
 import { HostsSection } from "./HostsSection";
 import { ProjectRow } from "./ProjectRow";
 import { SessionCard, cardTree, type CardRow } from "./SessionCard";
+import { SidebarTop } from "./SidebarTop";
 import { CAN_SLEEP, SessionMenu, runningWorkers } from "./SessionMenu";
 import { BUSY, SleepConfirm } from "./SleepConfirm";
 import { StopLeadDialog, sleepLead } from "../team/StopLeadDialog";
@@ -456,6 +457,7 @@ export function Sidebar() {
 
   return (
     <nav ref={nav} className="sidebar" aria-label={t("sidebar.label")} tabIndex={-1}>
+      <SidebarTop />
       <div className="side-scroll">
         <NavButton
           icon="grid"

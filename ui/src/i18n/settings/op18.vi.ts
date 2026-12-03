@@ -56,7 +56,7 @@ export default {
   "op18.skip.failed": "không xoá được",
   "op18.skip.not_reached": "chưa kịp xử lý",
   "op15.error.disk_scan_host": "Chỉ quét được máy WSL hoặc SSH đang bật.",
-  "op15.error.disk_scan_work_root": "Máy chưa có thư mục làm việc hợp lệ. Đặt thư mục làm việc trong Cài đặt › Máy.",
+  "op15.error.disk_scan_work_root": "Máy chưa có thư mục làm việc hợp lệ. Đặt thư mục làm việc trong Cài đặt > Máy.",
   "op15.error.op_disk_scan_failed": "Không quét được máy. Kiểm tra kết nối rồi quét lại.",
   "op15.error.cleanup_items": "Danh sách dọn trống hoặc có đường dẫn trùng.",
   "op15.error.cleanup_too_many": "Chọn quá nhiều mục cho một lần dọn. Bỏ bớt rồi thử lại.",

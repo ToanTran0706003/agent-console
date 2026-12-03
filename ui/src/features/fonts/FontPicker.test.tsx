@@ -6,6 +6,7 @@ import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
 import { SettingsRow } from "../settings/primitives/SettingsRow";
 import { FontPicker } from "./FontPicker";
+import fontsCss from "./fonts.css?raw";
 
 beforeEach(() => setLanguage("en"));
 const props = { id: "test-font", label: "Terminal font", kind: "terminal" as const, value: "JetBrains Mono", size: 13, lineHeight: 1.2, onCommit: vi.fn() };
@@ -80,10 +81,10 @@ test("clicking_inside_the_list_keeps_it_open", async () => {
   const commit = vi.fn();
   const { user } = renderWithApi(<FontPicker {...props} kind="ui" value="" onCommit={commit} />);
   const input = await open();
-  expect(input).toHaveValue("Geist");
+  expect(input).toHaveValue("Inter");
   expect(screen.getByRole("option", { name: "Arial" })).toBeInTheDocument();
   expect(screen.queryByRole("switch")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("option", { name: /Geist.*Bundled/ }));
+  await user.click(screen.getByRole("option", { name: /Inter.*Bundled/ }));
   expect(commit).toHaveBeenCalledWith("");
  });
 // S-VI-17
@@ -255,3 +256,11 @@ test("clicking_inside_the_list_keeps_it_open", async () => {
   const options = screen.getAllByRole("option");
   expect(input).toHaveAttribute("aria-activedescendant", options.at(-1)!.id);
  });
+
+// S-VI-9 (M20-T20): the "show all fonts" switch sits under the field at every width. Beside it, the Vietnamese label ("Hiện mọi phông") left
+// the field 127 px at 1440x900, and "JetBrains Mono" (needs about 130 px with its padding) read "JetBrains Monc"; English fitted by 2 px.
+test("font_picker_switch_never_shares_the_line_with_the_field", () => {
+  const outsideMedia = fontsCss.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
+  expect(/\.font-picker-field\s*\{([^}]*)\}/.exec(outsideMedia)?.[1]).toMatch(/flex-wrap:\s*wrap/);
+  expect(/\.font-picker-all\s*\{([^}]*)\}/.exec(outsideMedia)?.[1]).toMatch(/width:\s*100%/);
+});
