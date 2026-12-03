@@ -3314,18 +3314,26 @@ ruling; the two items marked RULING ask for one.
 - Click → `useUi.getState().setDetailsOpen(!detailsOpen)`.
 - Disabled when no chat session is open (split view, database, home).
 
-- [ ] **Failing tests** (`// S-SH-1`, `// S-CH-1`, `// S-DT-2`), each RED for its stated reason:
+- [x] **Failing tests** (`// S-SH-1`, `// S-CH-1`, `// S-DT-2`), each RED for its stated reason:
   - `details_toggle_sits_between_the_command_pill_and_the_window_controls` (DOM order in `.titlebar`);
   - `details_toggle_opens_and_collapses_the_pane` (click flips `detailsOpen`, `aria-pressed` follows, the pane mounts
     and unmounts);
   - `details_toggle_is_disabled_without_an_open_chat_session`;
   - `chat_header_has_no_details_button`.
-- [ ] **Code** as in Files and Interfaces; no new dependency.
-- [ ] **Spec and traceability:** the SPEC lines above, then `node scripts/traceability.mjs` and `--check`.
-- [ ] **Verify:**
+- [x] **Code** as in Files and Interfaces; no new dependency.
+- [x] **Spec and traceability:** the SPEC lines above, then `node scripts/traceability.mjs` and `--check`.
+- [x] **Verify:**
   - `npm --prefix ui test`, `npm --prefix ui run typecheck`, `npm run check`;
   - pictures on the lane's own Vite port: chat with the pane open and closed, a view without a session (toggle
     disabled), 1440×900 and 960×600, dark and light, vi and en; every picture viewed.
+
+> VERIFIED (03/12/2026, CEO APPROVED round 1): the four required assertions failed before code in `1f5c0368`,
+> then passed with `a261f65f`; T20 `a59adcaf` integrated cleanly as `2caac783`. The approved UI/docs-only gate
+> replaces `npm run check` for this lane: 342/342 UI files, 4099/4099 tests, 18 script checks, typecheck, version
+> and TRACE (336 requirements, 0 missing) PASS. All 56 pictures (seven states, two sizes, both themes/languages)
+> individually viewed against demo 3; fixed toggle geometry, tooltips, keyboard/forced-color focus and overlay
+> Escape/composing-Escape verified. Native IME, screen-reader audio, Tauri window dragging and Rust not run.
+> Generated TRACE refreshed after approval; no accepted gap exists for S-SH-1, S-CH-1 or S-DT-2. CEO merge gate pending.
 
 Not in scope unless asked: a palette or ··· action "Ẩn / hiện chi tiết", a keyboard shortcut.
 
