@@ -14,6 +14,9 @@ and works in it; the old "Agent Console" beta's data carries over.
   2. **Unsigned** installer ("Ưu tiên free không có mua gì hết"). Windows SmartScreen warns on first run; the release
      notes say how to go on.
   3. GitHub Release **in the current repository**, which is private: only people with access to the repo can download.
+     > NOTE (03/12/2026, CEO decision; the user delegated the choice): the repository has been public since 01/12/2026,
+     > so the Release is public and anyone can download it. T01 re-reads the README and `docs/RELEASE.md` wording for
+     > this; T05 still publishes only after the user says so.
 - **Position:** after M21 (closed by M21-T11) and M20 (closed by M20-T21). Plan written 27/11/2026, before both closed;
   T01 starts when both are closed.
 - **Version 0.3.0:** the last tag is `v0.2.0` (21/11/2026, "Agent Console 0.2.0 beta"). The CEO proposes 0.3.0; the
