@@ -10,7 +10,6 @@ import { describeError } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { useHosts } from "../../state/hosts";
 import { useSettings } from "../../state/settings";
-import { useUi } from "../../state/ui";
 import { openDevServer, useHostDevServers } from "../../state/devservers";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
@@ -39,8 +38,8 @@ function NeedWait({ since }: { since: string }) {
 }
 
 /**
- * The shared Chat/Terminal header (S-VI-10): state, title, agent/model, editor and dev-server actions, Sleep or Wake,
- * and the Details toggle. The metadata tooltip retains the host, folder, branch and base. Stopping a running turn stays
+ * The shared Chat/Terminal header (S-VI-10): state, title, agent/model, editor and dev-server actions, Sleep or Wake.
+ * The metadata tooltip retains the host, folder, branch and base. Stopping a running turn stays
  * in the message box (S-CH-5).
  */
 export function ChatHeader(props: { session: Session }) {
@@ -63,8 +62,6 @@ export function ChatHeader(props: { session: Session }) {
   const [pendingReconnects, setPendingReconnects] = useState<Set<string>>(() => new Set());
   const reconnectingRef = useRef(new Set<string>());
   const reconnecting = pendingReconnects.has(s.id);
-  const detailsOpen = useUi(u => u.detailsOpen);
-  const setDetailsOpen = useUi(u => u.setDetailsOpen);
   const confirmRunning = useSettings(x => x.settings?.general.confirm_close_running) ?? SETTINGS_BLOCK_DEFAULTS.general.confirm_close_running;
   const [confirmSleep, setConfirmSleep] = useState<Session | null>(null);
   const [askWorkers, setAskWorkers] = useState(false);
@@ -156,12 +153,6 @@ export function ChatHeader(props: { session: Session }) {
         </button>
         </Tooltip>
       ) : null}
-      <Tooltip content={t("chat.details")}>
-      <button type="button" className={`btn btn-ghost btn-sm ch-details${detailsOpen ? " on" : ""}`} aria-label={t("chat.details")} aria-controls={detailsOpen ? "session-details" : undefined} aria-pressed={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
-        <Icon name="info" size={16} />
-        <span className="ch-action-label">{t("chat.details")}</span>
-      </button>
-      </Tooltip>
       {confirmSleep && confirmedSession && CAN_SLEEP.includes(confirmedSession.state) ? <SleepConfirm onClose={() => setConfirmSleep(null)} onConfirm={() => {
         void api.sessionSleep(confirmSleep.id).then(session => useSessions.getState().upsert(session), e => flash(describeError(e)));
       }} /> : null}

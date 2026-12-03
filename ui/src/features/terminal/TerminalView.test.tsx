@@ -82,21 +82,23 @@ beforeEach(() => {
 const terminalSession = (partial: Partial<Session> = {}) => mkSession({ id: "s1", mode: "terminal", ...partial });
 const exitItem = (seq: number, code: number | null): TranscriptItem => ({ seq, at: "t", event: { type: "exited", code } });
 
-// S-VI-17: the first mount must await the Vietnamese subset; a disposed mount must not clear the atlas.
+// S-VI-17: the first mount must await the Vietnamese subset; a disposed mount must not clear the atlas. T29: the preload also loads Inter.
 test("terminal_redraws_after_bundled_font_loads", async () => {
   const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
-  let finish!: () => void;
-  const load = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+  const finishes: (() => void)[] = [];
+  const load = vi.fn(() => new Promise<void>(resolve => { finishes.push(resolve); }));
   Object.defineProperty(document, "fonts", { configurable: true, value: { load } });
   try {
     const first = renderWithApi(<TerminalView session={terminalSession()} />);
-    await waitFor(() => expect(load).toHaveBeenCalledExactlyOnceWith('13px "JetBrains Mono"', "aĂẪ"));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    expect(load).toHaveBeenCalledWith('13px "JetBrains Mono"', "aĂẪ");
+    expect(load).toHaveBeenCalledWith('14px "Inter"', "aĂẪ");
     expect(term.clearTextureAtlas).not.toHaveBeenCalled();
     first.unmount();
     renderWithApi(<TerminalView session={terminalSession()} />);
-    await act(async () => finish());
+    await act(async () => finishes.forEach(finish => finish()));
     await waitFor(() => expect(term.clearTextureAtlas).toHaveBeenCalledTimes(1));
-    expect(load).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledTimes(2);
   } finally {
     if (originalFonts) Object.defineProperty(document, "fonts", originalFonts);
     else Reflect.deleteProperty(document, "fonts");
@@ -181,7 +183,7 @@ test("the terminal has 10 000 lines of scrollback, the app's monospace font and 
       scrollOnUserInput: true,
       minimumContrastRatio: 4.5,
       fontFamily: '"JetBrains Mono", monospace',
-      theme: expect.objectContaining({ background: "#112233", foreground: "#aabbcc", cursorAccent: "#000000" }),
+      theme: expect.objectContaining({ background: "#112233", foreground: "#aabbcc", cursorAccent: "#112233" }),
     }),
   );
 });

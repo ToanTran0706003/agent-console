@@ -23,5 +23,7 @@ export const SHORTCUTS: { combo: string; labelKey: Key }[] = [
   { combo: "Ctrl Shift ] / Ctrl Shift [", labelKey: "settings.shortcut.tab-cycle" },
   { combo: "Ctrl Tab / Ctrl Shift Tab", labelKey: "settings.shortcut.tab-recent" },
   { combo: "", labelKey: "settings.shortcut.close-tab" },
+  { combo: "", labelKey: "settings.shortcut.nav-back" },
+  { combo: "", labelKey: "settings.shortcut.nav-forward" },
   { combo: "Ctrl F", labelKey: "settings.shortcut.settings.search" },
 ];

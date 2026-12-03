@@ -333,6 +333,6 @@ test("deleted_session_disposes_view", async () => {
   const kept = open.mock.calls[1]![0]!;
   act(() => api.emit("session-removed", { id: ids[2]! }));
   expect(dispose.mock.contexts).toEqual([removed, open.mock.instances[2]]);
-  expect(kept.closest("[hidden][inert]")).toBeInTheDocument();
-  expect(screen.getByTestId("shell-empty")).toBeVisible();
+  expect(screen.getByTestId("terminal-slot")).toContainElement(kept);
+  expect(kept).toBeVisible();
 });

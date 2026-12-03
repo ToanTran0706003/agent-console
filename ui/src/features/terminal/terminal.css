@@ -1,7 +1,7 @@
 /* @scale-checked */
 @import "@xterm/xterm/css/xterm.css";
 
-/* The terminal body keeps its original layout and terminal colour pair. */
+/* The terminal body and footer share the current terminal palette. */
 .term {
   position: relative;
   container-type: inline-size;
@@ -76,16 +76,17 @@
 }
 .term-line {
   flex: none;
-  background: var(--background);
+  background: var(--terminal-bg);
 }
-.term-line > .prompt-line { border-top: 1px solid var(--border); border-bottom: 0; }
+.term-line > .prompt-line { border-top: 1px solid var(--border); border-bottom: 0; font: 400 11px/16px var(--font-data); font-variant-numeric: tabular-nums; }
 .term-line-note {
   display: flex;
   align-items: center;
   min-width: 0;
   gap: 8px;
   color: var(--muted-foreground);
-  font-size: 12px;
+  font: 400 11px/16px var(--font-data);
+  font-variant-numeric: tabular-nums;
 }
 .term-line-note.bad { color: var(--destructive-text) }
 .term-line-note > span {

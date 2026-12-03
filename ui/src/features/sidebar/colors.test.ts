@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import tokens from "../../styles/tokens.css?raw";
-import { PROJECT_COLORS, PROJECT_SWATCHES, projectDisplayColor } from "./colors";
+import { PROJECT_COLORS, PROJECT_SWATCHES, projectDisplayColor, projectInk } from "./colors";
 
 type Rgb = number[];
 const blocks = [...tokens.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
@@ -44,37 +44,38 @@ describe("project_palette_has_no_state_hue", () => {
     for (const swatch of PROJECT_SWATCHES) expect(LEGACY).not.toContain(swatch);
   });
 
-  it("keeps every swatch at least 30° of hue from every state colour in both themes, and muted", () => {
-    expect(PROJECT_SWATCHES).toHaveLength(6);
-    const states = (["light", "dark"] as const).flatMap(mode => STATE_TOKENS.map(token => ({ token: `${mode} ${token}`, value: theme(mode)[token] })).filter(s => isHex(s.value)));
-    expect(states.length).toBeGreaterThanOrEqual(16);
+  it("every_project_swatch_has_an_ink_in_both_themes", () => {
+    expect(projectInk("")).toBe("");
+    expect(projectInk("invalid")).toBe("");
     for (const swatch of PROJECT_SWATCHES) {
-      const { hue, saturation } = hsl(rgb(swatch));
-      for (const state of states) expect(hueGap(hue, hsl(rgb(state.value!)).hue), `${swatch} against ${state.token}`).toBeGreaterThanOrEqual(30);
-      expect(saturation, `${swatch} saturation`).toBeLessThanOrEqual(46);
+      expect(projectInk(swatch)).toMatch(/^var\(--project-[a-z]+\)$/);
+      for (const mode of ["light", "dark"] as const) expect(theme(mode)[projectInk(swatch).slice(4, -1)]).toMatch(/^#[0-9a-f]{6}$/);
     }
   });
 
-  it("is readable: the tinted letter is AA on the tile and the swatch is a visible shape in both themes", () => {
-    expect(PROJECT_SWATCHES).toHaveLength(6);
-    for (const mode of ["light", "dark"] as const) {
+  for (const mode of ["light", "dark"] as const) {
+    it(`${mode} inks keep the state hue, saturation, contrast and separation floors`, () => {
       const palette = theme(mode);
-      const foreground = rgb(palette["--foreground"]!), tile = rgb(palette["--hover-fill"]!);
-      for (const swatch of PROJECT_SWATCHES) {
-        // The letter is 60% of the swatch in 40% of --foreground (sidebar.css `.sidebar .mono.has-project-color`).
-        const letter = rgb(swatch).map((v, i) => v * 0.6 + foreground[i]! * 0.4);
-        expect(ratio(letter, tile), `${mode} ${swatch} letter`).toBeGreaterThanOrEqual(4.5);
+      const states = STATE_TOKENS.map(token => palette[token]).filter(isHex);
+      expect(states.length).toBeGreaterThanOrEqual(8);
+      const inks = PROJECT_SWATCHES.map(swatch => {
+        const value = palette[projectInk(swatch).slice(4, -1)];
+        expect(value).toMatch(/^#[0-9a-f]{6}$/);
+        return value!;
+      });
+      for (const ink of inks) {
+        const { hue, saturation } = hsl(rgb(ink));
+        for (const state of states) expect(hueGap(hue, hsl(rgb(state)).hue), `${ink} against ${state}`).toBeGreaterThanOrEqual(30);
+        expect(saturation, `${ink} saturation`).toBeLessThanOrEqual(46);
+        const letter = rgb(ink).map((v, i) => v * 0.6 + rgb(palette["--foreground"]!)[i]! * 0.4);
+        expect(ratio(letter, rgb(palette["--hover-fill"]!)), `${ink} letter`).toBeGreaterThanOrEqual(4.5);
         for (const surface of ["--popover", "--card", "--background", "--sidebar"]) {
-          expect(ratio(rgb(swatch), rgb(palette[surface]!)), `${mode} ${swatch} on ${surface}`).toBeGreaterThanOrEqual(3);
+          expect(ratio(rgb(ink), rgb(palette[surface]!)), `${ink} on ${surface}`).toBeGreaterThanOrEqual(3);
         }
       }
-    }
-  });
-
-  it("keeps the swatches apart from one another", () => {
-    expect(PROJECT_SWATCHES).toHaveLength(6);
-    for (const [i, a] of PROJECT_SWATCHES.entries()) for (const b of PROJECT_SWATCHES.slice(i + 1)) expect(distance(rgb(a), rgb(b)), `${a} and ${b}`).toBeGreaterThanOrEqual(0.1);
-  });
+      for (const [i, a] of inks.entries()) for (const b of inks.slice(i + 1)) expect(distance(rgb(a), rgb(b)), `${a} and ${b}`).toBeGreaterThanOrEqual(0.1);
+    });
+  }
 });
 
 // S-VI-12 (M20-T18): a stored colour is drawn through one helper; nothing is rewritten.

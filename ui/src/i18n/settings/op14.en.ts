@@ -45,7 +45,7 @@ export default {
   "op14.copy": "Copy",
   "op14.copied": "Copied",
   "op14.quick": "Open Quick Terminal",
-  "op14.stopped": "Start the distro first (Settings › Hosts › WSL)",
-  "op14.unavailable": "The host is unavailable or disabled. Check Settings › Hosts.",
+  "op14.stopped": "Start the distro first (Settings > Hosts > WSL)",
+  "op14.unavailable": "The host is unavailable or disabled. Check Settings > Hosts.",
   "op14.changed": "The installation list changed. Check the host and try again.",
 };
