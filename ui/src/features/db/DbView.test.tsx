@@ -450,7 +450,7 @@ test("opens from the sidebar, Ctrl K and Ctrl Shift D and loads the view lazily"
   await user.click(split);
   fireEvent.keyDown(window, { key: "k", ctrlKey: true });
   await user.type(await screen.findByRole("combobox"), "mở cơ sở dữ liệu");
-  await user.click(screen.getByRole("option", { name: /^Mở Cơ sở dữ liệu ·/ }));
+  await user.click(within(screen.getByRole("group", { name: "Thao tác & cài đặt" })).getByRole("option", { name: /^Mở Cơ sở dữ liệu ·/ }));
   await findRow("banhang");
   await user.click(split);
   fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });

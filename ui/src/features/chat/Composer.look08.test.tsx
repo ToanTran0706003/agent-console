@@ -8,6 +8,8 @@ import { useUnsent } from "../../state/unsent";
 import { useTranscript } from "../../state/transcript";
 import { renderWithApi } from "../../test/render";
 import { Composer } from "./Composer";
+import composerCss from "./composer.css?raw";
+import toolbarCss from "./toolbar.css?raw";
 
 beforeEach(() => setLanguage("en"));
 afterEach(() => vi.useRealTimers());
@@ -72,4 +74,25 @@ test("live_activity_moves_into_the_prompt_line", async () => {
   expect(line).toHaveTextContent("Working");
   unmount();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+// S-VI-19
+test("composer_has_no_caret_and_a_soft_frame", async () => {
+  const { container } = await composer();
+  expect(container.querySelector(".compose-mark")).toBeNull();
+  expect(screen.getByRole("textbox")).toBeInTheDocument();
+  const frame = /\.compose\s*\{([^}]*)\}/.exec(composerCss)?.[1] ?? "";
+  expect(frame).toMatch(/border-radius:\s*var\(--radius-xl\)/);
+  expect(frame).toMatch(/background:\s*var\(--composer-bg\)/);
+  expect(frame).toMatch(/border:\s*1px solid var\(--border\)/);
+  expect(frame).toMatch(/box-shadow:\s*var\(--composer-shadow\)/);
+  expect(composerCss).toMatch(/\.compose:focus-within\s*\{[^}]*var\(--ring-halo\)/);
+});
+
+// S-VI-19
+test("stop_is_round", async () => {
+  const { container } = await composer();
+  expect(container.querySelector("button.send.stop")).toBeInTheDocument();
+  expect(toolbarCss).toMatch(/\.ctools \.send\s*\{[^}]*width:\s*30px;[^}]*height:\s*30px/);
+  expect(toolbarCss + composerCss).toMatch(/\.stop\s*\{[^}]*border-radius:\s*50%/);
 });

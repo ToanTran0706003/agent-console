@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import tokens from "../../styles/tokens.css?raw";
 import { colour, contrast, luminance, over, themeTokens, type Rgba } from "../../test/colour";
+import pictureCss from "./background.css?raw";
 
 const plates = { canvas: "background", card: "card", shell: "sidebar" } as const;
 const common = ["foreground", "muted-foreground", "meta-foreground", "destructive-text"];
@@ -46,6 +47,51 @@ it.each(["light", "dark"] as const)("%s default plates prove AA at both extreme 
   for (const [fg, bg] of [["primary-foreground", "primary"], ["accent-foreground", "accent"], ["destructive-foreground", "destructive"]]) expect(contrast(`--${fg}`, `--${bg}`, vars)).toBeGreaterThanOrEqual(4.5);
   for (const [fg, bg] of [["secondary-foreground", "secondary"], ["sidebar-accent-foreground", "sidebar-accent"], ["popover-foreground", "popover"]]) expect(contrast(`--${fg}`, `--${bg}`, vars)).toBeGreaterThanOrEqual(4.5);
   expect(contrast("--destructive-text", "color-mix(in srgb, var(--destructive) 14%, var(--card))", vars)).toBeGreaterThanOrEqual(4.5);
+});
+
+/** The custom properties background.css sets on the root while a picture is on (`html[data-bg="on"] { … }`). */
+const pictureVars = (): Record<string, string> => {
+  const block = /html\[data-bg="on"\]\s*\{([^{}]*)\}/.exec(pictureCss.replace(/\/\*[\s\S]*?\*\//g, ""))?.[1] ?? "";
+  return Object.fromEntries([...block.matchAll(/--([\w-]+):\s*([^;]+);/g)].map(m => [m[1]!, m[2]!.trim()]));
+};
+
+// S-BG-5, S-GL-9 (M20-T20): a tint that lies on a plate lies on the picture too. The sidebar's hover and multi-select fill (--sidebar-accent) is 6% white in dark and
+// 5% black in light; over a white image (dark) or a black one (light) the text drawn on it fell under 4.5:1 (muted ink 3.76:1). With a picture on, the tint is opaque.
+it.each(["light", "dark"] as const)("scrim_keeps_text_contrast_on_white_and_black_images (%s)", theme => {
+  const vars = { ...themeTokens(theme), ...pictureVars() };
+  const low: string[] = [];
+  for (const [plate, base] of Object.entries(plates)) {
+    for (const pixel of ["#000000", "#ffffff"]) {
+      const surface = over(colour(`color-mix(in srgb, var(--${base}) ${vars[`bg-alpha-${plate}`]}, transparent)`, vars), colour(pixel, vars));
+      const tint = over(colour("var(--sidebar-accent)", vars), surface);
+      for (const [fgs, minimum] of [[[...common, "agent-question-text", "status-warning-text", "status-success", "link"], 4.5], [marks, 3]] as const) {
+        for (const fg of fgs) {
+          const found = ratio(colour(`var(--${fg})`, vars), tint);
+          if (found < minimum) low.push(`${theme} ${plate} over ${pixel}: --${fg} on the tint is ${found.toFixed(2)}:1, needs ${minimum}:1`);
+        }
+      }
+    }
+  }
+  expect(low).toEqual([]);
+});
+
+// S-BG-5, S-GL-9: pressing a row must preserve the same text and mark floors as hovering it.
+it.each(["light", "dark"] as const)("pressed_wallpaper_tint_keeps_text_and_marks_readable (%s)", theme => {
+  const vars = { ...themeTokens(theme), ...pictureVars() };
+  const low: string[] = [];
+  for (const [plate, base] of Object.entries(plates)) {
+    for (const pixel of ["#000000", "#ffffff"]) {
+      const surface = over(colour(`color-mix(in srgb, var(--${base}) ${vars[`bg-alpha-${plate}`]}, transparent)`, vars), colour(pixel, vars));
+      const pressed = over(colour("var(--active-fill)", vars), surface);
+      for (const [inks, minimum] of [[common, 4.5], [marks, 3]] as const) {
+        for (const ink of inks) {
+          const found = ratio(colour(`var(--${ink})`, vars), pressed);
+          if (found < minimum) low.push(`${theme} ${plate} over ${pixel}: --${ink} is ${found.toFixed(2)}:1, needs ${minimum}:1`);
+        }
+      }
+    }
+  }
+  expect(low).toEqual([]);
 });
 
 // S-BG-5

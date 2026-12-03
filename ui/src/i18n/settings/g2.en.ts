@@ -15,7 +15,7 @@ export default {
   "settings.g2.worktrees": "Worktrees",
   "settings.g2.root": "Worktree location",
   "settings.g2.rootDescription": "Leave empty to create worktrees beside the repository in .worktrees.",
-  "settings.g2.defaultRoot": "Default: .worktrees beside the repository",
+  "settings.g2.defaultRoot": "Default: .worktrees",
   "settings.g2.nest": "Group worktrees by project",
   "settings.g2.nestDescription": "Create a separate project folder inside the worktree location.",
   "settings.g2.newSessions": "New sessions",

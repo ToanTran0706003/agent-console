@@ -2293,6 +2293,9 @@ full card with its steps.
 
 ### Task M20-T24 (R+U): Exact state for Claude terminal sessions on WSL, SSH and Docker
 
+> NOTE (03/12/2026, CEO decision; the user delegated the choice): T24 moves to M23 and ships right after 0.3.0, so
+> M20-T21 no longer waits for it. Step 0 still needs the user's OK to run on their WSL distro. The text below stays the plan.
+
 > Added 30/11/2026. The user works in WSL ("tôi phải làm dự án trên wsl á có thể ưu tiên không?"); the CEO put this
 > task before the first release. SSH and Docker sessions get the same: they run in the same app tmux and reach the app
 > through the same terminal stream.
@@ -2602,6 +2605,12 @@ useTabs: { tabs: string[]; recent: string[]; loaded: boolean; load(api): Promise
 
 ### Task M20-T28 (U+R): The bar and the tab details (phase 2 of the tab model)
 
+> NOTE (CEO DECISION 02/12/2026 14:40): menu count corrected to SEVEN, exactly the actions and three separators in Behaviour 4. The 13:34 word "eight" was a miscount. Global mouse/key navigation lives in App.tsx because Settings unmounts TitleBar; Back closes Settings and Forward does nothing there (CEO 13:34).
+
+> NOTE (CEO DECISION 02/12/2026 12:52): T28a trước bản 0.3.0 chỉ làm UI: Behaviour 1 (+ vẫn mở Phiên mới), 2, 3, 4, 10 (hai dòng điều hướng chưa gán phím), 11–13; D3, D4, D7, D9, D10. T28b chuyển sang M23-T03 sau bản 0.3.0: lõi Rust pinned, menu tab, ghim, kéo đổi thứ tự, đóng nhiều tab với bulk Sleep dùng chung, ô tìm + và bốn dòng phím còn lại. Chi tiết T28b giữ bên dưới; T28a dùng cổng UI nhanh.
+
+- [x] **M20-T28a:** phần UI trong NOTE trên đã hoàn tất; CEO duyệt vòng 2 ngày 02/12/2026. Menu ···, ẩn/hiện thanh bên, lịch sử lùi/tiến, hai dòng phím chưa gán, D10 và nút Lệnh cố định đã có test; cổng UI xanh 341 tệp / 4041 test, 48 ảnh đã kiểm tra. Các ô T28b bên dưới vẫn thuộc M23-T03.
+
 > APPROVED by the CEO on 02/12/2026 as M20-T28, with D1-D9 accepted as written (review `work/reviews/r7-bar-plan-review.md`). It belongs to the new look
 > because the user's own reference picture for T27 shows the ··· menu, the sidebar toggle and back / forward next to the tabs; the release waits for M20 by the user's word.
 > If the user wants the release sooner, S3-S5 can move after it. The work starts after T27 is MERGED. Order for the owner: T27 READY and gate, this text's docs commit,
@@ -2635,8 +2644,10 @@ into `(session_id, tab_id, kind)`, so this task adds its one column (`pinned`) t
 
 #### Behaviour
 1. **The bar**, left to right: logo | ··· | sidebar toggle | back | forward | strip | "+" | Command | empty space (drags) | window controls. At 960 px the strip still has about 500 px (four tabs at 120 px); nothing else moves.
+   > NOTE (user 02/12/2026): Lệnh is fixed at the right end, before the window controls.
 2. **Sidebar toggle.** An icon button (a new `sidebar` glyph in `Icon.tsx`) that does what Ctrl B does (`setSidebarCollapsed(!sidebarIsCollapsed)`, the narrow-window overlay rule included). `aria-pressed` = the sidebar is shown;
    the name is the existing `sidebar.collapse` / `sidebar.expand` text; its tooltip names the live Ctrl B binding (S-UX-8). The sidebar footer's own button stays.
+   > NOTE (CEO review T28a r1, 02/12/2026): the toggle's name is fixed, `palette.toggleSidebar`; `aria-pressed` carries the state (APG toggle button).
 3. **Back / forward.** `state/nav.ts`: `history` (session ids, no two equal neighbours, at most 50) and a cursor. Every `openSession` that is not itself a back / forward step pushes its session and drops the forward entries.
    Back and forward show the previous / next entry whose **tab is still open and whose session still exists**; the others are skipped and dropped. The buttons are disabled at the ends and their tooltips name the target ("Quay lại: <title>").
    The history is **not** saved across a launch. The mouse's back and forward buttons do the same anywhere in the window except over a terminal. No default keys (Alt+Arrows belong to the shell and the composer); two unbound rows in Settings › Phím tắt.
@@ -2809,6 +2820,8 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
 
 ### Task M20-T29 (U): Mac look, foundation (tokens, Inter, controls, rules)
 
+> NOTE (CEO review T29 r1): `.btn-default` is this codebase's primary variant and keeps `--primary`; the `--fill` rule covers secondary and text ghost buttons. The shared segmented selected tile also covers `aria-checked="true"` radios (CEO 02/12/2026 16:09).
+
 **Files:**
 - Tokens: `ui/src/styles/tokens.css`, `ui/src/styles/tokens.test.ts`.
 - Fonts:
@@ -2827,6 +2840,8 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
   - `docs/architecture/ARCHITECTURE.md` §22: Inter replaces Geist, still no new dependency;
   - `docs/design/identity/mac/`: demo 3 and the four PNGs;
   - `docs/product/TRACEABILITY.md`: regenerated.
+
+> **NOTE (CEO 02/12/2026 15:51–15:52):** T29 adds six theme-specific project ink tokens and `projectInk` at all four drawing points; stored swatches and the 60% monogram mix stay unchanged. Contrast/hue/separation floors remain in force. Caller test pins and the existing Geist help/search text are updated with CEO authority.
 
 **Depends:** nothing open. It runs beside M20-T28a.
 
@@ -2875,7 +2890,7 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
     - `.settings-segmented`: T30 moves it to `.segmented`.
 - **Base:** body `400 14px/20px var(--font-sans)`. `.num` keeps tabular figures, and ligatures stay off.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `tokens.test.ts`: `mac_tokens_match_appendix_g` (both themes, exact values), `font_sans_is_bundled_inter`,
     `inter_subsets_and_licence_are_bundled`, `geist_is_gone`;
   - `primitives.test.tsx`: `section_label_is_sentence_case_semibold_sans`, `kbd_and_badge_use_the_interface_font`,
@@ -2888,10 +2903,10 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
     - `fields.test.ts:13-29`;
     - `Appearance.test.tsx:17-29,274-287`;
     - `FontPicker.test.tsx:81-86,123`.
-- [ ] **PAIRS.** `a11y.test.tsx` passes on all 12 surfaces with the new values. A failing pair moves its foreground by
+- [x] **PAIRS.** `a11y.test.tsx` passes on all 12 surfaces with the new values. A failing pair moves its foreground by
   the smallest step that passes, and the NOTE lists it.
-- [ ] **Docs** as listed under Files.
-- [ ] **Verify:**
+- [x] **Docs** as listed under Files.
+- [x] **Verify:**
   - `npm --prefix ui test -- src/styles src/ui src/features/fonts src/features/settings/panes/appearance src/a11y.test.tsx`
   - the full UI gate and `node scripts/traceability.mjs --check`
   - Shots of Chat, Terminal, Settings › Giao diện and the palette, dark and light, at 1440×900, next to the demo. Only
@@ -2973,7 +2988,7 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
   - `surfaces.ts` and `background.css` follow the new grid, with the same contrast proof.
   - With an image, the sheet keeps its radius.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `sidebar_spans_the_window_height_and_shows_the_logo` (S-VI-19)
   - `title_bar_has_no_brand_and_starts_after_the_sidebar` (S-SH-1)
   - `tabs_are_28px_pills_selected_is_raised` (S-VI-19)
@@ -2982,7 +2997,7 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
   - `main_is_a_sheet_with_a_rounded_corner` (S-VI-19)
   - Then rewrite the old pins the inventory lists for the grid, the title bar, the sidebar, the status bar and the
     palette.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/app src/features/tabs src/features/sidebar src/features/statusbar src/features/needs src/features/palette src/features/settings src/features/background src/spec.test.tsx`
   - the full UI gate
   - shots at 1440×900, 1280×720 and 960×600, dark and light, vi and en, next to demo 3
@@ -2993,6 +3008,15 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
 - Linear: one selection fill, no marks.
 
 ---
+
+> VERIFIED NOTE (02/12/2026, CEO R1 approved product `3d824bf5`, review `work/reviews/M20-T30-review-r1.md`; test-only closure authorized BOARD 16:55-16:58): full-height sidebar/logo, pill tabs, regular selected rows, data typography, needs pills, palette and shared Settings segments follow demo 3. Isolated RED: 18 assertions before product; Details canvas and browser overlap/bounds REDs also recorded. Task Verify: 103 files / 1427 tests PASS; final background/scale: 3 / 68 PASS. Full UI gate on `3d824bf5`: version, 18 scripts, TRACE and typecheck PASS; 338/341 files and 4059/4063 tests PASS, with exactly four obsolete segmented-skin pins. CEO approved updating those pins without a fresh lane gate; final primitives/fields/Windows/Settings run: 36 files / 604 tests PASS. All 84 FakeApi Edge images personally viewed (1440/1280/960, dark/light, vi/en, menu, long title, focus, forced colours, rail, Details, palette, Settings, wallpaper, empty/loading/error); scripted geometry, all seven status actions and zero JS errors verified. No new product edit after review. Final full UI/docs gate belongs to CEO on the merge result. Native window dragging, IME and screen-reader behaviour remain unverified. T20 retains N5 and the whole light/background/small-window sweep; review N1 (Settings search selection fill) belongs there.
+
+> NOTE (user 02/12/2026 17:06, CEO fix after merge): "tabs the same width, shrinking together when many, with a line
+> between tabs". The width rule already gave every tab 186 px shrinking alike to 120 px, but transparent inactive
+> tabs showed only their titles, so they read as uneven and ran together. `tabs.css` adds a 1px `--separator` line in
+> the gap before every tab but the first (a border, so forced colours keep it), hidden beside the selected or hovered
+> tab. Test `tabs_share_one_width_and_a_line_separates_neighbours` (S-SH-4); S-SH-4 says it. The same commit drops
+> the S-VI-4 accepted-gap line that the T30 closure removed (lost in the CEO's ROADMAP conflict merge).
 
 ### Task M20-T31 (U): Mac look, chat (header, transcript, composer, context line)
 
@@ -3040,7 +3064,7 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
   - the accessible name keeps "host · folder · branch";
   - the same component still serves Terminal (T32 styles its frame) and New session.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `user_message_is_a_right_bubble_without_mark` (S-CH-2, S-VI-4)
   - `composer_has_no_caret_and_a_soft_frame` (S-VI-19)
   - `context_line_shows_icons_in_the_data_font` (S-VI-5)
@@ -3048,7 +3072,7 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
   - `stop_is_round` (S-VI-19)
   - `receipt_uses_tabular_data_font` (S-VI-3)
   - Then rewrite the old pins for the header, the transcript and the composer.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/chat src/ui/PromptLine.test.tsx src/features/create`
   - the full UI gate
   - shots of Chat while working, Chat with a permission request, and New session, in T30's set
@@ -3103,17 +3127,35 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
   - `look12.reply` becomes "Trả lời…" / "Reply…".
   - The pane chips' times use `var(--font-data)`.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `terminal_follows_the_theme` (S-VI-7): both themes, and with overrides
   - `light_ansi_palette_meets_the_floor` (S-VI-16)
   - `details_tabs_are_a_centred_segmented_control` (S-VI-19)
   - `split_pane_selection_is_the_ring_only` (S-VI-11)
   - `no_dictionary_value_has_a_chevron` (S-VI-4): the exception is gone
   - Then rewrite the old pins for the terminal, the Details pane and the split view.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/terminal src/features/details src/features/grid src/i18n src/styles/tokens.test.ts`
   - the full UI gate
   - shots of Terminal, Split view, Details (Thay đổi and Chi tiết) and Database, dark and light
+
+> NOTE (CEO 16:58): The duplicate `.details` look in `layout.css` and the final Details shots after T30 MERGED
+> are carried to CXC's first item next session as `fix(M20-T32)`. After both merges the duplicate rules hold the
+> same `--background` and left `--border` values, so this carry changes nothing visible.
+>
+> Verification (02/12/2026): the pre-review UI gate passed 341 files / 4061 tests, 18 script tests, typecheck,
+> version and traceability. The cursor-text correction passed all 144 terminal tests in 10 files after RED.
+> The first 42 FakeApi screenshots were measured and individually viewed; final Details images remain carried above.
+>
+> NOTE (W3, 02/12/2026), `fix(M20-T32)`, branch `fix/m20-t32-details-duplicate`: the carried item is done. The `.details` rule of
+> `layout.css` no longer repeats the background or the left border. `details.css` owns both; `layout.css` keeps the grid cell,
+> `min-height`, `overflow` and T30's top line, and the floating rule is untouched. `details_look_has_one_owner` (S-VI-19) went
+> RED on the repeated background and GREEN after the change; putting `border-left` back alone turns it red again.
+> Shots of Chi tiết, Thay đổi and Tệp at 1440 and 960, dark and light, vi and en, before and after the change (24 pairs):
+> the pane's own picture is byte-identical in all 24, and its computed fill and lines equal the tokens in every one (also in
+> the shape of the error fallback). The full pages differ by 184 to 726 px each, all of it outside the pane; in the two pairs
+> traced cell by cell the differences sit on the animated state glyphs and the composer's running timer.
+> Targeted run: 61 files, 912 tests, typecheck clean.
 
 **Benchmark:**
 - Terminal.app and VS Code: the terminal follows the theme.
@@ -3147,30 +3189,191 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
 > "Phiên …" (the tooltip has the full title). This pass decides between a larger minimum for the selected tab and
 > dropping the agent icon below 140 px.
 
-- [ ] **Failing tests** (`// S-VI-9`, `// S-GL-9`):
+**Execution plan (W3, 02/12/2026).** Measured on main 32b239d4 with FakeApi (pictures in
+`agent-console-files/screenshots/2026-12-02/m20-t20-n5/`, scripts in the dossier `work/w3/`). No code is written before the CEO's
+ruling; the two items marked RULING ask for one.
+
+1. **Measure first (no code).** One picture per Appendix E screen in light at 1440×900 and 960×600, its dark twin beside it, read
+   against demo 3 (`chat-light.png`, `terminal-light.png` and the light skin of `demo-3.html`); a DOM probe at 960 for sideways scroll
+   and clipped controls. Every defect is listed with its file and line before a test is written.
+2. **Failing tests first**, each run RED for the stated reason (an assertion, not a compile error).
+3. **The smallest root fix per test**, in the owner's file; the commit message names every file outside the Files list.
+4. **Closure:** the full set of Appendix E pictures, three self-reviews, CEO review, VERIFIED NOTE, TRACE.
+
+**Found while preparing (measured; every item is fixed, see the NOTE after this list).**
+
+- **N5, the selected tab (RULING).** At 960 the strip can be at most 485 px wide in vi (450 in en). 2 tabs are 168 px, 3 tabs 160 (149 in
+  en); from the 4th every tab is at the 120 px minimum and the strip scrolls. At 1440 the same holds with 8 tabs (strip 700 px, 665 in
+  en). A tab at 120 px leaves the selected title 40 px: 120 − 20 padding − 24 for the state glyph and the agent icon − 12 gaps − 24
+  kept for the ×. In the tab's font (12px Inter) "Phiên mới" is 55.7 px wide, "New session" 72.2, "TICKET-12" 59.6 and
+  "Sửa lỗi đơn hàng" 94.9, so "Phiên mới" reads "Phiên…".
+  - **A. A larger minimum for the selected tab only: rejected.** S-SH-4 says every tab has the same width (the user's 02/12 request),
+    so a selected tab that grows would move its neighbours.
+  - **B. Below 140 px every tab hides its agent icon (recommended).** The rule is the same for all tabs, the minimum stays 120 px and
+    the strip holds as many tabs as today. The selected title gets 60 px (the others 84): "Phiên mới" fits whole, "New session"
+    reads "New sess…", longer titles are still cut. S-SH-4's list reads "state glyph, agent icon (hidden below 140 px), title, and ×".
+    Test: `session_tab_hides_the_agent_icon_below_140px` (a container query on the tab).
+  - **C. A minimum of 140 px for all tabs.** The selected title also gets 60 px and the icon stays, but the strip scrolls one tab
+    earlier (at 1440, with a strip of 665 to 700 px: 4 tabs fit, not 5).
+  - A room of 80 px (the title "Sửa lỗi đơn" needs about that) takes tabs of 160 px: 3 tabs at 960 in vi, 2 in en. Neither B nor C
+    gets there; it is the trade between title length and the number of tabs, and it stays the user's.
+- **S-GL-9: the Mac fills are not among the contrast pairs (RULING).** S-GL-9 names "selected, hovered and tinted rows", but the
+  `SURFACES` list of `a11y.test.tsx` has no `--selection-fill`, `--tab-on`, `--segment-on` or `--field` (`--fill` is covered through
+  `--hover-fill`, which has its value). From `tokens.css`: dark, `--muted-foreground` / `--meta-foreground` on `--selection-fill` 3.51 /
+  3.52, on `--segment-on` 3.40 / 3.41, on `--tab-on` 4.38 / 4.39; light, `--meta-foreground` on `--selection-fill` 4.20. Every other
+  pair is 4.5 or more. A real case: the time of the selected sidebar row is `--muted-foreground` on `--selection-fill`
+  (`cards.css:25`, 3.51:1 in dark). The RED run lists the other texts drawn on these fills.
+  - **Proposal (a):** add the four fills to `SURFACES`, run RED to list the failing pairs, then draw the secondary text of a selected row
+    in `--foreground` (6.48 dark, 10.51 light). No token changes: Appendix G stays.
+  - **(b)** One new token for secondary text on the selection fill (about `#bfc1c8` dark, 4.9:1, and `#4d5057` light, 5.5:1): it keeps the
+    two levels of demo 3 and adds a line to Appendix G.
+  - *Not chosen:* lifting `--muted-foreground` and `--meta-foreground` in dark: it changes every secondary text, not the few places that fail.
+- **Wallpaper.** `scrim_keeps_text_contrast_on_white_and_black_images` takes the existing S-BG-5 loop (theme × plate × black and white
+  pixel) and adds, on each plate, the opaque fills that sit on it. They do not depend on the image, so they fail with the same pairs
+  as above. The plates, the `bg-panel` formulas, the 93 / 97 % defaults and the transparency limit stay.
+- **Files filter (S-VI-9, found in the Details shots).** The search icon sits on the first letter of the placeholder in all four
+  variants. `.input[type="search"]` (`ui/primitives.css:111`, specificity 0,2,0, `padding-inline`) outranks `.fl-search input`
+  (`files/files.css:7`, 0,1,1, `padding-left: 28px`). Fix in `files.css`; the pass looks for the same pattern in the other fields
+  that carry an icon (Settings search, palette, sidebar filter). Test: a CSS pin that the field's left padding rule is not outranked.
+- **960 rail (S-VI-9).** In the collapsed rail the count badges overlap the icon or the monogram next to them (the needs-you pill at
+  the top, the project counts "1" and "2"): `sidebar.css:168` sets `top: 0; right: 0; width: 32px`. Fix in `sidebar.css`: a small
+  badge on the corner. Test: a CSS pin.
+- **N1.** `.settings-search-result[aria-selected="true"]` still fills with `--sidebar-accent`: it becomes `--selection-fill`.
+
+> NOTE (W3, 02/12/2026): T20 is done. Every item was RED first; each RED commit holds its failing assertion. Pictures: `agent-console-files/screenshots/2026-12-02/m20-t20-final/`,
+> the whole of Appendix E (68 screen-and-size pairs × 2 themes × 2 languages = 272; 0 page errors, 0 console errors) with `probe.jsonl`, which holds for each picture: how far the page
+> scrolls sideways, every box that scrolls sideways, the controls and text fields that are cut, text cut without an ellipsis, text under 4.5:1 over an opaque layer, the rail's badges and the
+> composer's height.
+> - **S-GL-9 (ruling a).** The Mac fills are not appended to `SURFACES`: no pair of muted ink on `--selection-fill` can pass (3.51:1) however the CSS is written, so a literal
+>   `SURFACES` entry could never go GREEN. `a11y.test.tsx` models them per ink drawn on them instead (`MAC_PAIRS`, `SELECTED_ROW_TEXT`, `ACCEPTED_GLYPHS`). RED 169034ef ("… 3.51:1, needs
+>   4.5:1"; light badges 4.19–4.24) → GREEN 81d26ec1: on a selected fill all text is `--foreground` (session card and its badges, palette row, Settings search result, Needs-you current
+>   row). N1 done. W3 recorded five state-glyph contrast gaps (light needs-you 2.81, sleeping 2.82; dark failed 2.74, sleeping 2.36 and 2.94). CEO rejected those gaps on 03/12; the contextual ink fix and proof below supersede this finding.
+> - **Background image (S-BG-5).** RED 9f473cad → GREEN f0aa1ff5: with a picture on, `--sidebar-accent` is opaque (`--hover-fill`); the see-through tint lay on the picture too. The plates,
+>   the `bg-panel` formulas, the 93 / 97 % defaults and the limit are unchanged. Not covered: the pressed fill `--active-fill` over a picture.
+> - **N5 = B (S-SH-4).** RED 5b2cfedb → GREEN 37755bdc: below 140 px every tab hides its agent icon; the tooltip and the accessible name are "title · agent". A container query removes the
+>   tab's content width, which would have shrunk the strip to 120 px tabs, so `contain-intrinsic-inline-size: 186px` keeps what a tab asks of the strip: with room every tab is 186 px (before:
+>   as wide as its content, up to 186); a full strip is unchanged. SPEC S-SH-4 says so.
+> - **Found by the pass, each RED first.** The Files filter's icon sat on its text (bc76ae17 → c984ac53). In the rail the count badges covered their icon (9c542397 → 802321c3); that fix
+>   cut the first row's badge and let the list scroll sideways by 6 px (36 px of room, 42 of content, measured), so the list takes back the rail's padding (4e7f3616 → 0a0e59a7). The dot in a turn
+>   receipt was `--separator`, 1.57:1 light and 1.45:1 dark on the card (→ 0b7a56e5; the dot now takes the receipt's ink). The Create dialog's "Nâng cao" toggle was pulled 10 px out of the body and cut: the old "text on the label edge" pin
+>   was written for a transparent ghost button, which now draws `--fill` (→ 309a24d4). The font picker's switch beside its field left 127 px in Vietnamese and "JetBrains Mono" read "JetBrains
+>   Monc" (ba80049b → c223a104).
+> - **960×600 (S-VI-9), probe over all 272 pictures.** No page scrolls sideways at 1440, 1280 or 960; the only box that did, the rail's list, is fixed (the database result grid scrolls inside its
+>   own frame, as a grid does); no control is cut and no text is cut without an ellipsis (the About page's long data-folder path is an input that ends in one); no text on an opaque layer is under
+>   4.5:1 (0 entries); the composer is 128 px at every chat size (the budget); the rail's badges cover 5–9 % of their icon (the test allows 15 %) and stay inside the 60 px rail. The Settings
+>   search and the palette field keep their text clear of their icons.
+> - **Noticed, not changed.** A selected "branch-only" card shows its redundant branch on the title's line and gives it half the width ("Đẩy n…"): `cards.css:44-46`, both themes, older than M20.
+
+- [x] **Failing tests** (`// S-VI-9`, `// S-GL-9`):
   - `scrim_keeps_text_contrast_on_white_and_black_images`, in both themes;
   - PAIRS for the light tints over an image.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/background src/a11y.test.tsx`
   - `npm run check`
   - the full screenshot set of Appendix E, next to demo 3
+
+> VERIFIED NOTE (CXB, 03/12/2026): code `ec543e2b`, CEO APPROVED round 1 (`work/reviews/M20-T20-review-r1.md`). Fresh UI-only gate: 341/341 tracked files, 4095 tests, 18 script checks, typecheck, version and TRACE all PASS (`work/cxb/t20-final-ui-gate.log`). The full merge gate belongs to CEO; no Rust or real agent ran in this lane.
+> - Every one of 396 final FakeApi images was viewed beside demo 3: 332 Appendix E/state frames, 40 five-state frames, 16 pressed-picture frames and 8 focus frames, in `agent-console-files/screenshots/03-12/M20/T20/`. Both themes/languages, 1440x900 and 960x600, plus relevant 1280x720 views, empty/loading/error/long text, all Settings panes and forced colours are covered. The viewed ledger and manifests are in `work/cxb/`; invalid harness captures were replaced and excluded.
+> - Two additional contrast defects, each RED first: `10bc7e04` → `39bdea35` makes the picture's pressed fill opaque using the existing hover fill; `ed597129` → `ec543e2b` strengthens only attention, failed and sleeping marks on selected cards/tabs with the same state hue mixed with foreground. All 80 browser-measured selected marks hold at least 3.15:1; forced-colour CanvasText still wins. Appendix G fills, base glyphs, plate formulas and 93/97% defaults stay as specified. The old five-gap acceptance and pressed-fill exclusion above are superseded.
+> - The four CEO rulings are pinned: N5=B hides the agent icon below 140px and names the agent in the tooltip/access name; actual selected-row ink holds 4.5:1; the Files filter clears its icon; rail badges stay inside 60px and overlap only 5–9% of the icon. Removing the selected-text override reproduces 3.51:1, then byte-restoration and the full gate pass. `MAC_PAIRS`/`SELECTED_ROW_TEXT` cover actual ink; the selected-glyph test now reads CSS ink and accepts no low pair.
+> - Browser probes: 0 page/console errors, 0 page horizontal overflow, 0 unallowed clipping and 0 low-contrast text flags, including pressed white/black pictures. Database results scroll only inside their grid. Composer height remains 128px. Keyboard focus/return, dialog Tab trap, synthetic IME no-send, Shift+Enter newline and reduced motion PASS in eight variants. Three code/wording/UX self-reviews are recorded in `work/cxb/M20-T20-dev.md`.
+> - Native IME, screen-reader speech, real PTY/agent/backend and performance were not checked. The existing branch-only title truncation and CXC's Details followup are outside T20. Details moving to the title bar is T33. No new dependency.
 
 **Benchmark:** macOS Sonoma in light (Finder, Notes) keeps the same structure as in dark.
 
 ---
 
 
+### Task M20-T33 (U): The Details toggle moves to the title bar (added 03/12/2026)
+
+> Asked by the user on 02/12/2026 21:42, with a picture of the reference app's title bar: an icon-only toggle at the
+> right end, left of the window controls, that opens and collapses the right pane. CEO decision 03/12/2026 (the user
+> delegated the choice): it ships in 0.3.0, and the toggle is **disabled, not hidden**, while no chat session is open, so
+> the group never shifts. Draft by W3 (02/12/2026), kept here.
+
+**Files:**
+- `ui/src/features/bar/DetailsToggle.tsx` (new), modelled on `SidebarToggle.tsx`, and its test;
+- `ui/src/ui/Icon.tsx`: `sidebarRight` (outlined rectangle, divider at x = 15) and `sidebarRightOn` (the strip
+  x 15..21 filled);
+- `ui/src/app/TitleBar.tsx` and `ui/src/app/titlebar.css` (spacing; the Command pill keeps its 8 px);
+- `ui/src/features/chat/ChatHeader.tsx` (`:159-164`) and `chat.css`: the header's Details button and
+  `.ch-details[aria-pressed="true"]` go (`.ch-details` stays: it is the class of every header action);
+- the tests that clicked the header's button: `ChatView.test.tsx` (`["Cho ngủ", "Chi tiết"]` → `["Cho ngủ"]`),
+  `DetailsPane.test.tsx`, `ChatHeader.look09.test.tsx`, `P3Shell.test.tsx`, `changesShortcut.test.tsx` (each checked;
+  the commit names them with the reason);
+- `docs/product/SPEC.md`: S-SH-1 lists the toggle; S-CH-1 drops "Details toggle" from the header buttons, and so does
+  the header line near `SPEC.md:665`; S-DT-2 says the pane opens and collapses from the title bar.
+
+**Depends:** T20 merged (same title bar and theme files).
+
+**Interfaces:**
+- Accessible name and tooltip: `t("chat.details")` ("Chi tiết" / "Details"), so `getByRole("button", { name: "Chi tiết" })`
+  keeps working wherever the title bar is mounted.
+- `aria-pressed` = the pane is showing (`showDetails` in `App.tsx:201`: `detailsOpen && view === "chat"` with a session
+  open), not the raw `detailsOpen`.
+- Click → `useUi.getState().setDetailsOpen(!detailsOpen)`.
+- Disabled when no chat session is open (split view, database, home).
+
+- [x] **Failing tests** (`// S-SH-1`, `// S-CH-1`, `// S-DT-2`), each RED for its stated reason:
+  - `details_toggle_sits_between_the_command_pill_and_the_window_controls` (DOM order in `.titlebar`);
+  - `details_toggle_opens_and_collapses_the_pane` (click flips `detailsOpen`, `aria-pressed` follows, the pane mounts
+    and unmounts);
+  - `details_toggle_is_disabled_without_an_open_chat_session`;
+  - `chat_header_has_no_details_button`.
+- [x] **Code** as in Files and Interfaces; no new dependency.
+- [x] **Spec and traceability:** the SPEC lines above, then `node scripts/traceability.mjs` and `--check`.
+- [x] **Verify:**
+  - `npm --prefix ui test`, `npm --prefix ui run typecheck`, `npm run check`;
+  - pictures on the lane's own Vite port: chat with the pane open and closed, a view without a session (toggle
+    disabled), 1440×900 and 960×600, dark and light, vi and en; every picture viewed.
+
+> VERIFIED (03/12/2026, CEO APPROVED round 1): the four required assertions failed before code in `1f5c0368`,
+> then passed with `a261f65f`; T20 `a59adcaf` integrated cleanly as `2caac783`. The approved UI/docs-only gate
+> replaces `npm run check` for this lane: 342/342 UI files, 4099/4099 tests, 18 script checks, typecheck, version
+> and TRACE (336 requirements, 0 missing) PASS. All 56 pictures (seven states, two sizes, both themes/languages)
+> individually viewed against demo 3; fixed toggle geometry, tooltips, keyboard/forced-color focus and overlay
+> Escape/composing-Escape verified. Native IME, screen-reader audio, Tauri window dragging and Rust not run.
+> Generated TRACE refreshed after approval; no accepted gap exists for S-SH-1, S-CH-1 or S-DT-2. CEO merge gate pending.
+
+Not in scope unless asked: a palette or ··· action "Ẩn / hiện chi tiết", a keyboard shortcut.
+
+---
+
 ### Task M20-T21: Close the milestone
+
+- QA1 (02/12/2026): QA-01 (m20/qa1-chevrons)
+- QA2 (03/12/2026): QA-02, QA-03 (m20/qa2-overlay-placeholder)
 
 **Files:** `docs/product/TRACEABILITY.md`, `docs/plans/ROADMAP.md`, `docs/design/DESIGN_SYSTEM.md` (C10 after-images), the M18 and M21 plan files (NOTEs only), this plan.
 
 > NOTE (02/12/2026): the mocks are now demo 3 (`docs/design/identity/mac/`, S-VI-19, "The Mac look" above); B3/B4 are history.
 
-- [ ] **Screenshots:** the full set of Appendix E, next to the mocks; the differences are listed in the NOTE.
-- [ ] **Traceability:** no accepted gap is left for S-VI-1..15.
-- [ ] **Later UI tasks:** every open M15 and M18 UI task that touches a restyled file gets a NOTE naming the M20 piece it must use (`StateGlyph`, `PromptLine`, `.section-label`, the ledger). That is M18-T01..T05, T07, T08, T10, T11, T13–T16, the M21 lane R UI tasks still open (T04a, T04b, T05c), T21 and T22.
-- [ ] **Score:** the C1 scores (layout, colour, settings layout, wording, consistency) are measured again and written in the NOTE.
-- [ ] **Checks:** `npm run check` and `node scripts/traceability.mjs --check` pass.
+> NOTE (03/12/2026, T21 closure): Appendix E evidence is outside the repo at `Desktop\agent-console-files\screenshots\03-12\M20\T21\`: 442 pictures on base `2ad170e5`, with `comparison.html` beside the demo 3 mocks. The main screens cover 1440×900, 1280×720 and 960×600, light/dark and vi/en; all 20 Settings panes have top/bottom captures where needed. CEO accepted the pictures and scores at 12:39. QA2 re-shots at `Desktop\agent-console-files\screenshots\03-12\M20\QA2\` add 36 before/after/field pictures and their own `comparison.html`; QA2 merged in `3ac75605`. The eight differences from demo 3 are:
+>
+> 1. The app has more title-bar actions and session tabs than the mock; T33 puts Details beside the window controls instead of in the chat header (`chat-working-dark-vi-1440x900.png`).
+> 2. The right user bubble, rounded sheet and interface-font metadata follow the Mac direction; the fixture has denser text and different tool cards (`chat-working-light-en-1440x900.png`).
+> 3. The sidebar becomes a rail at 960; Details docks at 1440 and overlays chat at 1280/960, whereas the mock shows it docked (`details-facts-light-en-960x600.png`).
+> 4. Terminal follows the theme with fake shell output; Split uses fewer columns as space narrows, and Database has its own tree/editor/results layout (`terminal-light-en-960x600.png`, `split-dark-vi-1280x720.png`, `db-result-light-en-960x600.png`).
+> 5. Permission, palette, New session and needs-you states use the same tokens but have no matching Mac mock; needs-you sits at the status bar's right (`chat-permission-light-vi-960x600.png`, `palette-dark-en-960x600.png`).
+> 6. Wallpaper adds a light tint absent from the mock. QA2 makes floating Details opaque so chat no longer shows through, while keeping the docked plate; see QA2's before/after `wallpaper-light-en-960x600.png` (the T21 wallpaper pictures preserve the earlier state).
+> 7. Settings uses a full-page navigation/content layout and more grouped rows, with no dedicated Mac Settings mock; QA2 also shortens both English root-path hints (`settings-general-light-en-960x600.png`, `settings-git-light-en-960x600.png`; corrected fields are in QA2).
+> 8. Session titles, accounts, storage, versions, elapsed times and transcript language come from FakeApi and differ from the mock; they prove neither native behaviour nor a release version (`settings-about-light-en-960x600.png`).
+>
+> C1 (26/11) → now, out of 10: these are a reviewer's scores on FakeApi data, accepted by the CEO, not measurements of native behaviour or performance:
+>
+> - Layout: 7 → 8 — clearer chrome, compact composer and responsive rail/Details; the live UI remains denser than the mock (`chat-working-dark-vi-1440x900.png`).
+> - Colour: 5 → 8.5 — neutral plates, restrained cyan and orange, and a light terminal; QA2 corrects the wallpaper overlay without changing the score (`terminal-light-en-960x600.png`).
+> - Settings layout: 5 → 8 — consistent label/help/control groups; long navigation and the shared ledger model's placement remain later work (`settings-repo-c-light-vi-1440x900-bottom.png`).
+> - Wording: 6.5 → 8 — clearer consequences and disabled reasons in both languages; some technical terms remain (`settings-session-search-light-en-960x600.png`).
+> - Consistency: 5 → 8 — shared type, shapes and controls across screens; watchdog controls still differ (`settings-hosts-dark-en-960x600-bottom.png`).
+>
+> S-VI-5/10/12's planned gaps are retired using the merged T07/T09/T17/T18 tests. Only two S-VI exceptions remain: S-VI-11 native PTY rendering, IME and screen-reader behaviour were not checked (the existing T12 CEO R2 acceptance); S-VI-15's Codex subagents remain planned in M23-T01 while Claude grouping is covered. The 15 open M18 tasks below receive updated Mac NOTEs plus the three Settings follow-ups after 0.3.0. M21-T04a, T04b and T05c are already ticked in ROADMAP, so need no NOTE; M15 was dropped on 26/11, so needs none. Long Settings pages were captured at their top and bottom; this does not claim every middle row, dropdown or Advanced state was inspected. No new native, screen-reader, IME or performance check is claimed.
+
+- [x] **Screenshots:** the full set of Appendix E, next to the mocks; the differences are listed in the NOTE.
+- [x] **Traceability:** S-VI-1..15 are covered except the two explicitly accepted verification/scope gaps named in the NOTE (S-VI-11 and the Codex half of S-VI-15).
+- [x] **Later UI tasks:** the 15 open M18 tasks T01..T05, T07, T08, T10, T11, T13–T16, T21 and T22 have NOTEs naming the M20 pieces they must reuse; the M15/M21 exclusions are recorded above.
+- [x] **Score:** the C1 scores (layout, colour, settings layout, wording, consistency) are measured again and written in the NOTE.
+- [x] **Checks:** COMMON §5 UI/docs gate passes (344 test files, 4103 tests, 18 script tests and typecheck); `node scripts/traceability.mjs --check` passes (336 requirements, zero missing). The CEO owns the merge gate under the UI/docs fast-gate policy; CXC did not run the full Rust `npm run check`.
 
 ---
 

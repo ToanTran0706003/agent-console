@@ -435,7 +435,7 @@ test("a running terminal session's pane types the line into its terminal", async
   api.sessions.find(s => s.id === "s-sleep")!.state = "waiting_input";
   const { user } = await renderGrid(api);
   const box = within(paneOf(await panes(), "s-sleep")).getByRole("textbox");
-  expect(box).toHaveAttribute("placeholder", "› Trả lời…");
+  expect(box).toHaveAttribute("placeholder", "Trả lời…");
   await user.click(box);
   expect(box).toHaveAttribute("placeholder", "Gõ vào terminal…");
   await user.type(box, "ls -la{Enter}");
@@ -487,6 +487,56 @@ test("a pane learns of a new event 300 ms after it, not before", async () => {
   expect(peeks()).toBe(before + 1); // the burst of events (the answer, the state change) made one read
   expect(within(pane).queryByText("git push")).toBeNull();
   expect(within(pane).queryByRole("button", { name: "Cho phép" })).toBeNull();
+});
+
+/** A grid of one running shell terminal ("term") and one running chat session ("chat"), on fake timers, with the first reads done. */
+async function renderTailGrid() {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  const base = api.sessions.find(s => s.id === "s-run")!;
+  api.sessions.splice(0, api.sessions.length,
+    { ...base, id: "term", title: "Term", mode: "terminal", state: "working" },
+    { ...base, id: "chat", title: "Chat", mode: "chat", state: "working" },
+  );
+  renderWithApi(<SplitView />, api);
+  await act(async () => {
+    await useSessions.getState().load(api);
+  });
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  const reads = (id: string) => api.calls.filter(c => c.name === "sessionPeek" && c.args[0] === id).length;
+  return { api, reads };
+}
+
+// S-RS-11
+test("a_visible_terminal_pane_rereads_its_tail_without_events", async () => {
+  const { reads } = await renderTailGrid();
+  expect(reads("term")).toBe(1);
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  expect(reads("term")).toBeGreaterThanOrEqual(4); // one a second, no event
+  expect(reads("chat")).toBe(1); // a chat session reads on events only
+});
+
+// S-RS-11
+test("a_terminal_pane_stops_rereading_when_its_session_stops", async () => {
+  const { reads } = await renderTailGrid();
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(reads("term")).toBeGreaterThan(1); // it was reading while it ran
+  const term = useSessions.getState().byId["term"]!;
+  act(() => useSessions.getState().upsert({ ...term, state: "exited", updated_at: "2099-01-01T00:00:00Z" })); // the store only: no event, no read of its own
+  const before = reads("term");
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  expect(reads("term")).toBe(before);
+});
+
+// S-RS-11
+test("a_terminal_pane_stops_rereading_when_it_leaves_view", async () => {
+  const { reads } = await renderTailGrid();
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  const before = reads("term");
+  expect(before).toBeGreaterThan(1);
+  act(() => useUi.getState().setHostFilter("wsl:Ubuntu")); // neither session is on this host
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  expect(reads("term")).toBe(before);
 });
 
 test("events of a session that has no pane read nothing", async () => {

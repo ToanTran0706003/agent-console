@@ -1,4 +1,4 @@
-/* M20 Appendix A palette. applyTheme resolves system on <html data-theme>. */
+/* M20 Appendices A and G palette. applyTheme resolves system on <html data-theme>. */
 :root,
 [data-theme="light"] {
   color-scheme: light;
@@ -7,53 +7,54 @@
   --bg-alpha-card: 97%;
   /* surfaces */
   --background: #ffffff;
-  --foreground: #0f1115;
-  --card: #f3f4f6;
-  --card-foreground: #0f1115;
+  --foreground: #242427;
+  --card: #f7f7f8;
+  --card-foreground: #242427;
   --popover: #ffffff;
-  --popover-foreground: #0f1115;
-  --sidebar: #f6f7f9;
-  --sidebar-foreground: #0f1115;
-  --sidebar-accent: rgb(8 108 143 / 0.07);
+  --popover-foreground: #242427;
+  --sidebar: #e8e8eb;
+  --sidebar-foreground: #242427;
+  --sidebar-accent: rgb(0 0 0 / 0.05);
   --sidebar-accent-foreground: var(--foreground);
-  --sidebar-border: #e3e6ea;
+  --sidebar-border: #e4e4e7;
   /* actions */
   --primary: #2bb5e0;
   --primary-foreground: #04161d;
-  --secondary: #eaedf0;
+  --secondary: #dcdce1;
   --secondary-foreground: var(--foreground);
-  --muted: #eaedf0;
-  --muted-foreground: #4a515b;
-  --accent: #eaedf0;
+  --muted: #dcdce1;
+  --muted-foreground: #55575e;
+  --accent: #dcdce1;
   --accent-foreground: var(--foreground);
-  --hover-fill: #eaedf0;
+  --hover-fill: #dcdce1;
   --active-fill: rgb(0 0 0 / 0.08);          /* pressed / menu focus (Orca black/8) */
   /* lines and rings */
-  --border: #e3e6ea;
-  --input: #d0d5db;
-  --control-border: #838383;
+  --border: #e4e4e7;
+  --input: #cfd0d6;
+  --control-border: #7d7d7d;
   --ring: #086c8f;
   --ring-halo: rgb(8 108 143 / 0.35);
-  --split-divider: #e3e6ea;
+  --split-divider: #e4e4e7;
   /* state */
   --destructive: #bc2020;
   --destructive-foreground: #ffffff;
   --destructive-text: #bc2020;
-  --status-success: #14713a;
+  --status-success: #137039;
   --status-warning: #9a5d06;
-  --status-warning-text: #9a5d06;
-  --agent-working: #9a5d06;
-  --agent-question: #e7570b;
-  --agent-question-text: #be3f0b;
-  --link: #086c8f;
+  --status-warning-text: #8f5200;
+  --agent-working: #975a03;
+  --agent-question: #dc4c00;
+  --agent-question-text: #b33400;
+  --link: #05698c;
   /* chat */
-  --chat-user-bg: color-mix(in srgb, var(--foreground) 4%, var(--background));
+  --chat-user-bg: #f0f0f2;
   --chat-user-border: color-mix(in srgb, var(--foreground) 7%, transparent);
   --chat-composer-border: #d0d5db;
   --diff-add-bg: rgb(21 128 61 / 0.08);
   --diff-del-bg: rgb(220 38 38 / 0.06);
-  --terminal-bg: #0b0c0f;
-  --terminal-fg: #d7dae0;
+  --terminal-bg: #ffffff;
+  --terminal-fg: #1d1d1f;
+  --terminal-selection: rgb(8 108 143 / 0.18);
   /* overlays and elevation */
   --overlay: rgb(0 0 0 / 0.55);
   --dialog-surface: #ffffff;
@@ -62,12 +63,12 @@
   --shadow-menu: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.08);
   --shadow-floating: 0 4px 16px rgba(15,17,21,.06);
   --shadow-dialog: 0 20px 60px rgb(0 0 0 / 0.28);
-  --menu-border: #e3e6ea;
-  --dialog-border: #e3e6ea;
+  --menu-border: #e4e4e7;
+  --dialog-border: #e4e4e7;
   --focus-fill-menu: rgb(0 0 0 / 0.08);
-  --chrome: #eef0f3;
-  --code-surface: #f7f8fa;
-  --meta-foreground: #626974;
+  --chrome: #e8e8eb;
+  --code-surface: #f5f5f7;
+  --meta-foreground: #5f6168;
   --separator: #c3c8cf;
   --selection-mark: #086c8f;
   --need-fill: #fb923c;
@@ -76,9 +77,25 @@
   --need-border: rgb(234 88 12 / 0.45);
   --need-border-soft: rgb(234 88 12 / 0.30);
   --need-track: rgb(234 88 12 / 0.14);
-  --agent-sleeping: #7b828e;
-  --kbd-bg: rgb(15 17 21 / 0.04);
-  --kbd-border: rgb(15 17 21 / 0.14);
+  --agent-sleeping: #767d89;
+  --kbd-bg: #f0f0f2;
+  --kbd-border: #cfd0d6;
+  --panel-line: #d6d6db;
+  --project-sage: #747f5c;
+  --project-slate: #5a5d6c;
+  --project-blue: #7179a6;
+  --project-indigo: #6249a4;
+  --project-orchid: #ab5daf;
+  --project-mauve: #8e4273;
+  --fill: #dcdce1;
+  --field: #dcdce0;
+  --field-raised: #f4f4f6;
+  --selection-fill: #c9d7de;
+  --tab-on: #ffffff;
+  --tab-shadow: 0 1px 2px rgb(0 0 0 / 0.1), 0 0 0 1px #d6d6db;
+  --segment-on: #ffffff;
+  --composer-bg: #ffffff;
+  --composer-shadow: 0 8px 24px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.06);
 }
 
 [data-theme="dark"] {
@@ -86,36 +103,36 @@
   --bg-alpha-canvas: 93%;
   --bg-alpha-shell: 93%;
   --bg-alpha-card: 93%;
-  --background: #101114;
-  --foreground: #e6e8eb;
-  --card: #16181c;
-  --card-foreground: #e6e8eb;
-  --popover: #16181c;
-  --popover-foreground: #e6e8eb;
-  --sidebar: #0d0e11;
-  --sidebar-foreground: #e6e8eb;
-  --sidebar-accent: rgb(76 201 240 / 0.09);
+  --background: #1d1e21;
+  --foreground: #dcdcdf;
+  --card: #242528;
+  --card-foreground: #dcdcdf;
+  --popover: #2a2b2f;
+  --popover-foreground: #dcdcdf;
+  --sidebar: #2a2b2f;
+  --sidebar-foreground: #dcdcdf;
+  --sidebar-accent: rgb(255 255 255 / 0.06);
   --sidebar-accent-foreground: var(--foreground);
-  --sidebar-border: #1f2227;
+  --sidebar-border: #303236;
   --primary: #4cc9f0;
   --primary-foreground: #04161d;
-  --secondary: #1b1d22;
+  --secondary: #36383d;
   --secondary-foreground: var(--foreground);
-  --muted: #1b1d22;
-  --muted-foreground: #a1a7b1;
-  --accent: #1b1d22;
+  --muted: #36383d;
+  --muted-foreground: #a1a3a9;
+  --accent: #36383d;
   --accent-foreground: var(--foreground);
-  --hover-fill: #1b1d22;
+  --hover-fill: #36383d;
   --active-fill: rgb(255 255 255 / 0.14);                    /* Orca white/14 */
-  --border: #1f2227;
-  --input: #2c3038;
-  --control-border: #737373;
+  --border: #303236;
+  --input: #3d3f45;
+  --control-border: #818181;
   --ring: #4cc9f0;
   --ring-halo: rgb(76 201 240 / 0.30);
-  --split-divider: #1f2227;
+  --split-divider: #303236;
   --destructive: #f45b5b;
   --destructive-foreground: #1f0606;
-  --destructive-text: #f45b5b;
+  --destructive-text: #ff7a7a;
   --status-success: #3fcf8e;
   --status-warning: #f2b84b;
   --status-warning-text: #f2b84b;
@@ -123,26 +140,27 @@
   --agent-question: #ff8a3d;
   --agent-question-text: #ff8a3d;
   --link: #8adcf6;
-  --chat-user-bg: color-mix(in srgb, var(--foreground) 4%, var(--background));
+  --chat-user-bg: #2e3034;
   --chat-user-border: color-mix(in srgb, var(--foreground) 7%, transparent);
   --chat-composer-border: #2c3038;
   --diff-add-bg: rgb(63 207 142 / 0.07);
   --diff-del-bg: rgb(244 91 91 / 0.07);
-  --terminal-bg: #0b0c0f;
-  --terminal-fg: #d7dae0;
+  --terminal-bg: #111113;
+  --terminal-fg: #d9d9d9;
+  --terminal-selection: rgb(76 201 240 / 0.25);
   --overlay: rgb(0 0 0 / 0.55);
-  --dialog-surface: #16181c;
+  --dialog-surface: #2a2b2f;
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-sm: 0 1px 3px rgb(0 0 0 / 0.5), 0 1px 2px -1px rgb(0 0 0 / 0.5);
   --shadow-menu: 0 12px 32px rgb(0 0 0 / 0.45);
   --shadow-floating: 0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.035);
   --shadow-dialog: 0 24px 72px rgb(0 0 0 / 0.55);
-  --menu-border: #1f2227;
-  --dialog-border: #1f2227;
+  --menu-border: #303236;
+  --dialog-border: #303236;
   --focus-fill-menu: rgb(255 255 255 / 0.14);
-  --chrome: #0a0b0d;
-  --code-surface: #0b0c0f;
-  --meta-foreground: #888f9a;
+  --chrome: #2a2b2f;
+  --code-surface: #26272b;
+  --meta-foreground: #a1a3ac;
   --separator: #3a3f48;
   --selection-mark: #4cc9f0;
   --need-fill: #ff8a3d;
@@ -151,9 +169,25 @@
   --need-border: rgb(255 138 61 / 0.50);
   --need-border-soft: rgb(255 138 61 / 0.35);
   --need-track: rgb(255 138 61 / 0.14);
-  --agent-sleeping: #6c727d;
-  --kbd-bg: rgb(255 255 255 / 0.06);
-  --kbd-border: rgb(255 255 255 / 0.12);
+  --agent-sleeping: #7e848f;
+  --kbd-bg: #35373c;
+  --kbd-border: #45474d;
+  --panel-line: #36383d;
+  --project-sage: #98a282;
+  --project-slate: #7d808e;
+  --project-blue: #959dc8;
+  --project-indigo: #846fc5;
+  --project-orchid: #cf86d1;
+  --project-mauve: #b06895;
+  --fill: #36383d;
+  --field: #35373c;
+  --field-raised: #26272b;
+  --selection-fill: #324e59;
+  --tab-on: #3a3c41;
+  --tab-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+  --segment-on: #4a4c52;
+  --composer-bg: #26272b;
+  --composer-shadow: 0 10px 28px rgb(0 0 0 / 0.35);
 }
 
 :root {
@@ -166,8 +200,10 @@
   --window-close-hover: #e81123;
   --window-close-foreground: #ffffff;
   /* font */
-  --font-sans: "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --font-data: var(--font-sans);
+  --radius-bubble: 18px;
   /* radius (Orca: --radius .625rem and calc multipliers) */
   --radius: 10px;
   --radius-sm: 6px;   /* 0.6 x */

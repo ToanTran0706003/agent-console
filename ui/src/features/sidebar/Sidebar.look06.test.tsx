@@ -6,7 +6,7 @@ import { renderWithApi } from "../../test/render";
 import cardsCss from "./cards.css?raw";
 import sidebarCss from "./sidebar.css?raw";
 import tokens from "../../styles/tokens.css?raw";
-import { PROJECT_SWATCHES } from "./colors";
+import { PROJECT_SWATCHES, projectInk } from "./colors";
 import { useUi } from "../../state/ui";
 import { mkSession } from "../../test/factories";
 import { SessionCard } from "./SessionCard";
@@ -76,8 +76,8 @@ test("hosts_collapse_save_error_keeps_the_list_and_preferences", async () => {
   expect(screen.getByRole("button", { name: /^Máy này/ })).toBeInTheDocument();
 });
 
-// S-VI-4: the active session has a non-colour mark in either saved layout.
-test.each(["compact", "detailed"] as const)("selected_session_has_the_mark_%s", async layout => {
+// S-VI-4: the active session has a selected fill and keeps its current-state semantics in either saved layout.
+test.each(["compact", "detailed"] as const)("selected_session_has_the_fill_%s", async layout => {
   const api = new FakeApi();
   api.seed.settings.sidebar.layout = layout;
   api.sessions.find(s => s.id === "s-run")!.ticket = "T06-123";
@@ -93,14 +93,13 @@ test.each(["compact", "detailed"] as const)("selected_session_has_the_mark_%s", 
   await view.user.click(row!);
   expect(row!).toHaveAttribute("aria-current", "true");
   const mark = row!.querySelector(".session-selection-mark");
-  expect(mark).toHaveTextContent("›");
-  expect(mark).toHaveAttribute("aria-hidden", "true");
-  expect(cardsCss).toMatch(/\.session-selection-mark\s*\{[^}]*color:\s*var\(--selection-mark\)/);
+  expect(mark).toBeNull();
+  expect(cardsCss).toMatch(/\.ns\.on\s*\{[^}]*background:\s*var\(--selection-fill\)/);
   const time = row!.querySelector(".w1 time");
   expect(time?.textContent).toMatch(/^\d{2}:\d{2}$/);
   expect(time).toHaveAttribute("dateTime", api.sessions.find(s => s.id === "s-run")!.updated_at);
   expect(row!).toHaveAccessibleDescription(new RegExp(`Cập nhật .*${time!.textContent}`));
-  expect(cardsCss).toMatch(/\.session-time\s*\{[^}]*font-family:\s*var\(--font-mono\)/);
+  expect(cardsCss).toMatch(/\.session-time\s*\{[^}]*font-family:\s*var\(--font-data\)/);
   expect(row!.classList.contains("has-meta")).toBe(layout === "detailed");
 });
 
@@ -134,7 +133,7 @@ test("project_monogram_letters_meet_AA_in_both_themes", () => {
     // M20-T18: the letter is drawn with a swatch of the new palette (a legacy colour maps to one), never with the stored value.
     for (const color of [...PROJECT_SWATCHES, palette["--muted-foreground"]!]) {
       const text = color === palette["--muted-foreground"] ? rgb(color)
-        : rgb(color).map((v, i) => v * weight + rgb(palette["--foreground"]!)[i]! * (1 - weight));
+        : rgb(palette[projectInk(color).slice(4, -1)]!).map((v, i) => v * weight + rgb(palette["--foreground"]!)[i]! * (1 - weight));
       const light = luminance(text);
       expect((Math.max(light, background) + 0.05) / (Math.min(light, background) + 0.05), `${mode} ${color}`).toBeGreaterThanOrEqual(4.5);
     }

@@ -5,6 +5,10 @@
 .state-glyph[data-visual="fail"] { color: var(--destructive); }
 .state-glyph[data-visual="done"] { color: var(--status-success); }
 .state-glyph[data-visual="idle"] { color: var(--agent-sleeping); }
+/* Selected fills need stronger state ink; keep every other glyph and the five state hues. */
+:where(.ns.on, .session-tab.selected) .state-glyph[data-visual="attention"] { color: color-mix(in srgb, var(--agent-question) 80%, var(--foreground)); }
+:where(.ns.on, .session-tab.selected) .state-glyph[data-visual="fail"] { color: color-mix(in srgb, var(--destructive) 80%, var(--foreground)); }
+:where(.ns.on, .session-tab.selected) .state-glyph[data-visual="idle"] { color: color-mix(in srgb, var(--agent-sleeping) 70%, var(--foreground)); }
 @keyframes state-glyph-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   .state-glyph[data-visual="work"] { animation: none; }

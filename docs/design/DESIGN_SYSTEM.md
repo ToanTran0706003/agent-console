@@ -1,4 +1,74 @@
-# Design system — Termplex (identity B "Terminal")
+# Design system — Termplex (the Mac look)
+
+## Mac values (02/12/2026, S-VI-3, S-VI-19)
+
+These values and the current type rules in DESIGN.md supersede the historical sections below. T29 changes foundation only; terminal rows below belong to T32.
+
+Values come from demo 3, `.stage.mac.dark` / `.light` with the `.t3` text colours. When a token is not listed here,
+its current value stays. The same applies to the state colours, `--primary`, `--link`, `--ring`, `--selection-mark`,
+the `--need-*` tokens, the diff tokens, the shadows of menus and dialogs, `--overlay` and the window-close tokens.
+
+| Token | Dark | Light |
+|---|---|---|
+| `--background` (the sheet) | `#1d1e21` | `#ffffff` |
+| `--chrome`, `--sidebar` | `#2a2b2f` | `#e8e8eb` |
+| `--card` | `#242528` | `#f7f7f8` |
+| `--popover`, `--dialog-surface` | `#2a2b2f` | `#ffffff` |
+| `--code-surface` | `#26272b` | `#f5f5f7` |
+| `--foreground` (and the `*-foreground` that follow it) | `#dcdcdf` | `#242427` |
+| `--muted-foreground` | `#a1a3a9` | `#55575e` |
+| `--meta-foreground` | `#9597a0` | `#66686f` |
+| `--border` (and the borders that follow it) | `#303236` | `#e4e4e7` |
+| `--panel-line` (new) | `#36383d` | `#d6d6db` |
+| `--input` | `#3d3f45` | `#cfd0d6` |
+| `--fill` (new); `--secondary`, `--muted`, `--accent`, `--hover-fill` take its value | `#36383d` | `#dcdce1` |
+| `--sidebar-accent` (row hover) | `rgb(255 255 255 / 0.06)` | `rgb(0 0 0 / 0.05)` |
+| `--field` (new; search and filter) | `#35373c` | `#dcdce0` |
+| `--field-raised` (new; inputs, text areas) | `#26272b` | `#f4f4f6` |
+| `--selection-fill` (new) | `#324e59` | `#c9d7de` |
+| `--tab-on` (new) | `#3a3c41` | `#ffffff` |
+| `--tab-shadow` (new) | `0 1px 2px rgb(0 0 0 / 0.35)` | `0 1px 2px rgb(0 0 0 / 0.1), 0 0 0 1px #d6d6db` |
+| `--segment-on` (new) | `#4a4c52` | `#ffffff` |
+| `--chat-user-bg` | `#2e3034` | `#f0f0f2` |
+| `--composer-bg` (new) | `#26272b` | `#ffffff` |
+| `--composer-shadow` (new) | `0 10px 28px rgb(0 0 0 / 0.35)` | `0 8px 24px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.06)` |
+| `--kbd-bg` / `--kbd-border` | `#35373c` / `#45474d` | `#f0f0f2` / `#cfd0d6` |
+| `--terminal-bg` / `--terminal-fg` (T32) | `#111113` / `#d9d9d9` | `#ffffff` / `#1d1d1f` |
+| `--terminal-selection` (T32) | `rgb(76 201 240 / 0.25)` | `rgb(8 108 143 / 0.18)` |
+
+These two are the same in both themes: `--radius-bubble: 18px` and `--font-data: var(--font-sans)`.
+
+
+**T29 measured contrast NOTE (02/12/2026).** The table above preserves Appendix G. These ink/edge exceptions use the first passing uniform 8-bit RGB step toward white (dark) or black (light), clamping at 0/255; one smaller step fails. All text floors stay 4.5:1 and mark/edge floors 3:1. The checks include the twelve opaque surfaces and default wallpaper plates at both extreme pixels. Backgrounds and terminal tokens stay as planned.
+
+| Theme | Token | Planned | Verified | Minimum ratio |
+|---|---|---|---|---|
+| dark | `--meta-foreground` | `#9597a0` | `#a1a3ac` | 4.528099:1 |
+| dark | `--destructive-text` | `#f45b5b` | `#ff7a7a` | 4.510117:1 |
+| dark | `--agent-sleeping` | `#6c727d` | `#7e848f` | 3.028275:1 |
+| dark | `--control-border` | `#737373` | `#818181` | 3.011621:1 |
+| light | `--meta-foreground` | `#66686f` | `#5f6168` | 4.524754:1 |
+| light | `--agent-question-text` | `#be3f0b` | `#b33400` | 4.509371:1 |
+| light | `--status-warning-text` | `#9a5d06` | `#8f5200` | 4.553589:1 |
+| light | `--link` | `#086c8f` | `#05698c` | 4.512238:1 |
+| light | `--agent-question` | `#e7570b` | `#dc4c00` | 3.026973:1 |
+| light | `--agent-sleeping` | `#7b828e` | `#767d89` | 3.034097:1 |
+| light | `--status-success` | `#14713a` | `#137039` | 4.514006:1 |
+| light | `--agent-working` | `#9a5d06` | `#975a03` | 4.543667:1 |
+| light | `--control-border` | `#838383` | `#7d7d7d` | 3.012336:1 |
+
+**Project inks (CEO 02/12/2026).** Stored project colours remain unchanged. `projectInk` maps their display swatch to a semantic ink token; the monogram keeps its 60% ink / 40% foreground mix. Each theme passes AA for letters, 3:1 for swatches, state-hue separation ≥30°, saturation ≤46% and pairwise OKLab distance ≥0.1.
+
+| Token | Dark | Light |
+|---|---|---|
+| `--project-sage` | `#98a282` | `#747f5c` |
+| `--project-slate` | `#7d808e` | `#5a5d6c` |
+| `--project-blue` | `#959dc8` | `#7179a6` |
+| `--project-indigo` | `#846fc5` | `#6249a4` |
+| `--project-orchid` | `#cf86d1` | `#ab5daf` |
+| `--project-mauve` | `#b06895` | `#8e4273` |
+
+## Historical decisions and implementation record
 
 > **27/11/2026:** identity B "Terminal" (approved 26/11/2026) replaces the reference-modelled values below wherever they
 > differ. The values come from Appendix A of `docs/plans/M20-new-look.md` and the images in `identity/`, not from the reference app;
@@ -37,6 +107,8 @@ The user's verdict on the shipped UI: "values that don't match the competitor, n
 | C8 | **Dangerous = colour + icon + text, same shape.** Bypass/destructive states use `--destructive-text` text and `--destructive` icon (and at most the soft destructive fill), same box as the neutral chip. | `color-not-only`, `destructive-emphasis` | probe C2 |
 | C9 | **States on every interactive element:** hover fill `--hover-fill`, pressed, `:focus-visible` ring (`--ring` + 2 px halo on ordinary fields, 3 px on other primitives), disabled (.5, no pointer events), selected. 150–200 ms colour transitions only; nothing animates size. | `focus-states`, `state-transition`, `transform-performance` | a11y test + Tab sweep screenshot |
 | C10 | **Every package ships before/after screenshots** of its screens in light and dark at 1440×900 and 960×600 (`docs/design/audit/after-*.png`), and the CEO compares them with the matching image in `docs/design/identity/` before merge. | pre-delivery checklist | CEO review |
+
+> C10 NOTE (03/12/2026, CEO): From M20 on, after-images live outside the public repo in `agent-console-files\screenshots\<dd-mm>\<milestone>\` because the pictures are large; the review files name them.
 
 ### Enforcement: `ui/src/styles/scale.test.ts`
 P1 creates it; each later package adds the CSS files it migrated to its `MIGRATED` list (so unmigrated files do not fail yet; P9 replaces the list with "all files"). For every declaration in a migrated file it fails when: `font-size`/`line-height` not in the §4 scale; `border-radius` not in {0, 4, 6, 8, 10, 12, 14, 9999px, 50%} or a `--radius-*` var; `height`/`min-height` of a control-like selector not in {24, 28, 32, 36}px or a var; any `#hex`/`rgb(`/`hsl(` literal; `z-index` not a `--z-*` var; margin/padding/gap px values not multiples of 2 (and not > 4 unless multiple of 4). Allowed exceptions are listed inline in the test with a reason.

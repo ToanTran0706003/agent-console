@@ -1,6 +1,6 @@
 import type { FontInfo } from "../../bindings/FontInfo";
 
-export const BUNDLED = { terminal: "JetBrains Mono", ui: "Geist" } as const;
+export const BUNDLED = { terminal: "JetBrains Mono", ui: "Inter" } as const;
 export type FontKind = keyof typeof BUNDLED;
 const GENERIC = new Set(["monospace", "ui-monospace", "sans-serif", "serif", "system-ui", "ui-sans-serif"]);
 
@@ -32,5 +32,5 @@ export function groupFonts(fonts: FontInfo[], kind: FontKind, showAll: boolean, 
 
 let bundledFonts: Promise<void> | undefined;
 export function preloadBundledFonts(): Promise<void> {
-  return bundledFonts ??= Promise.resolve().then(() => document.fonts?.load('13px "JetBrains Mono"', "aĂẪ")).then(() => {}, () => {});
+  return bundledFonts ??= Promise.resolve().then(() => Promise.all([document.fonts?.load('13px "JetBrains Mono"', "aĂẪ"), document.fonts?.load('14px "Inter"', "aĂẪ")])).then(() => {}, () => {});
 }

@@ -251,7 +251,7 @@ test("notices are grey centred lines, an exit says so, an error is red and its k
   expect(screen.getByText("Renamed branch a → b")).toBeInTheDocument();
   expect(screen.getByText("Process exited (code 3)")).toBeInTheDocument();
   expect(screen.getByText("Process exited")).toBeInTheDocument();
-  expect(screen.getByText("Agent CLI not found. Install it, or choose its path in Settings › Agents.").closest(".tr-sys")).toHaveClass("err");
+  expect(screen.getByText("Agent CLI not found. Install it, or choose its path in Settings > Agents.").closest(".tr-sys")).toHaveClass("err");
   expect(screen.getByText("boom").closest(".tr-sys")).toHaveClass("err");
 });
 

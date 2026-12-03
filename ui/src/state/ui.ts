@@ -13,6 +13,7 @@ import { anyOpen } from "../ui/overlay";
 import { resetters } from "./registry";
 import { useSessions } from "./sessions";
 import { useTabs } from "./tabs";
+import { useNav } from "./nav";
 import { useTranscript } from "./transcript";
 import { flushDrafts } from "./unsent";
 
@@ -215,6 +216,7 @@ export const useUi = create<UiState>()((set, get) => ({
       .catch(e => flash(describeError(e)));
     // S-SH-4: every way to open a session ends here, so every way opens or selects its tab and saves which one has the focus
     useTabs.getState().open(id);
+    useNav.getState().push(id);
     useTabs.getState().save(id);
   },
   closeTab: id => {

@@ -32,14 +32,14 @@ Out of scope for v1 (do not build, do not leave stubs): running Chat-form sessio
 
 ## 2. Window shell
 
-- **S-SH-1** Custom title bar (42 px): app logo + name left; centred search pill showing "Ctrl K" that opens the palette; theme button; minimize / maximize / close buttons that work. The bar is a drag region. The language switch lives in Settings › Chung and the Ctrl K palette (decision D4).
+- **S-SH-1** Custom title bar (42 px): app logo + name left; centred search pill showing "Ctrl K" that opens the palette; theme button; minimize / maximize / close buttons that work. The bar is a drag region. The language switch lives in Settings › Chung and the Ctrl K palette (decision D4). The icon-only Details toggle (S-DT-2) sits between Command and the window controls and stays disabled without an open session.
 - **S-SH-2** Layout: sidebar (272 px, collapses to 60 px icon rail) | main area | optional details pane (340 px). Status bar (24 px) at the bottom.
 - **S-SH-3** Window size and position persist between runs.
-- **S-SH-4** Session tabs. The title bar (S-SH-1) shows the sessions you opened as tabs: state glyph, agent icon, title, and × on the selected, hovered or keyboard-focused tab. Opening a session by any route opens or selects its tab. Closing a tab (×, middle-click, Delete, or "Đóng tab") puts the session to sleep as Sleep does (S-CH-1, S-SE-10) and removes the tab; deleting a session removes it. The open tabs, their order and the focused tab are kept by the core and restored at launch, which opens the focused tab. Ctrl Shift ] and [ switch tabs; Ctrl Tab and Ctrl Shift Tab go to the previous and the least recent tab outside a terminal (S-GL-6 keeps them for leaving a terminal). Many tabs shrink, then scroll; the empty part of the bar drags the window.
-- **S-SH-5** Navigation history (M20-T28). Back and forward buttons in the title bar move between the sessions you visited whose tabs are open, skipping closed tabs and deleted sessions; the history keeps 50 entries and is not kept across launches. The mouse's back and forward buttons do the same outside a terminal.
-- **S-SH-6** Tab omnibox (M20-T28). "+" opens one search field over the open tabs, the sessions that have none, the files of the open session and new agents (Claude, Codex, terminal), with "Phiên mới..." last. A session that has a tab appears as that tab and never twice. Ctrl N still opens the Create dialog.
-- **S-SH-7** Tab details (M20-T28). A tab's right-click menu offers close, close others, close to the right, close all, pin, move left and right, show in the sidebar, and copy path. Pinned tabs sit first, are compact, have no ×, and are kept by the bulk closes; the core keeps which tabs are pinned. Tabs can be reordered by dragging within their group. Closing several tabs asks once about the running turns (S-SE-10) and once about a lead's workers (S-TEAM-9).
-- **S-SH-8** Bar menu and sidebar toggle (M20-T28). The ··· button opens a menu of the application's actions (new session, add project, Split view, Database, Settings, reload, quit) with their live keys, from the same list as the palette. The toggle shows and hides the sidebar as Ctrl B does.
+- **S-SH-4** Session tabs. The title bar (S-SH-1) shows the sessions you opened as tabs: state glyph, agent icon (hidden below 140 px), title, and × on the selected, hovered or keyboard-focused tab. A tab's tooltip and accessible name are its title and its agent's name. Opening a session by any route opens or selects its tab. Closing a tab (×, middle-click, Delete, or "Đóng tab") puts the session to sleep as Sleep does (S-CH-1, S-SE-10) and removes the tab; deleting a session removes it. Deleting the open session selects its neighbour tab, or the home screen if none remain; deleting a project removes all of its tabs before choosing the neighbour. The open tabs, their order and the focused tab are kept by the core and restored at launch, which opens the focused tab. Ctrl Shift ] and [ switch tabs; Ctrl Tab and Ctrl Shift Tab go to the previous and the least recent tab outside a terminal (S-GL-6 keeps them for leaving a terminal). Every tab has the same width (186 px while the strip has room); many tabs shrink together to 120 px, then scroll. A thin line separates two neighbouring tabs, except beside the selected or the hovered tab. The empty part of the bar drags the window.
+- **S-SH-5** Navigation history (M20-T28a). Back and forward buttons in the title bar move between the sessions you visited whose tabs are open, skipping closed tabs and deleted sessions; the history keeps 50 entries and is not kept across launches. The mouse's back and forward buttons do the same outside a terminal. In Settings, Back closes Settings, returning to its opener, and Forward does nothing; neither consumes tab history.
+- **S-SH-6** Tab omnibox (M23-T03, after 0.3.0). "+" opens one search field over the open tabs, the sessions that have none, the files of the open session and new agents (Claude, Codex, terminal), with "Phiên mới..." last. A session that has a tab appears as that tab and never twice. Ctrl N still opens the Create dialog.
+- **S-SH-7** Tab details (M23-T03, after 0.3.0). A tab's right-click menu offers close, close others, close to the right, close all, pin, move left and right, show in the sidebar, and copy path. Pinned tabs sit first, are compact, have no ×, and are kept by the bulk closes; the core keeps which tabs are pinned. Tabs can be reordered by dragging within their group. Closing several tabs asks once about the running turns (S-SE-10) and once about a lead's workers (S-TEAM-9).
+- **S-SH-8** Bar menu and sidebar toggle (M20-T28a). The ··· button opens a menu of the application's actions (new session, add project, Split view, Database, Settings, reload, quit) with their live keys, from the same list as the palette. The toggle shows and hides the sidebar as Ctrl B does.
 
 ## 3. Sidebar
 
@@ -85,7 +85,7 @@ Out of scope for v1 (do not build, do not leave stubs): running Chat-form sessio
 
 ## 6. Chat view (one session)
 
-- **S-CH-1** Header: avatar, title, state chip (S-GL-7), branch pill (tooltip: worktree path and "from <base>"), agent pill when not the default, buttons: Sleep / Wake (ends or resumes the agent process; worktree and transcript stay), Details toggle. Stopping the running turn lives in the composer (S-CH-5). **No tab strip** (user decision 17/11/2026, replacing the Chat · Terminal · Changes tabs): the body is only what the session was created as, the conversation with the message box for a chat session, the terminal for a terminal session; Changes moved into the Details pane (S-DT-2) and a file's diff opens in the main area (S-DT-3).
+- **S-CH-1** Header: avatar, title, state chip (S-GL-7), branch pill (tooltip: worktree path and "from <base>"), agent pill when not the default, buttons: Sleep / Wake (ends or resumes the agent process; worktree and transcript stay). Stopping the running turn lives in the composer (S-CH-5). **No tab strip** (user decision 17/11/2026, replacing the Chat · Terminal · Changes tabs): the body is only what the session was created as, the conversation with the message box for a chat session, the terminal for a terminal session; Changes moved into the Details pane (S-DT-2) and a file's diff opens in the main area (S-DT-3).
 - **S-CH-2** Transcript: user bubbles right, agent bubbles left; consecutive tool runs collapse into one line "Ran 3 commands, edited 2 files" that expands; Thinking shows "Thought" collapsed; FileChanged shows path + add/modify/delete with diff expandable; Notice lines centred grey; Error lines red with the message; TurnCompleted shows nothing except updating usage. Markdown in agent text (code blocks with copy button). Streaming deltas render live and are replaced by the final AssistantText.
 - **S-CH-3** Auto-scroll when at bottom; "Jump to latest" pill otherwise. Pressing the pill, or the last "Show N earlier messages", gives the focus to the transcript as the button goes away, not to the page (UI_AUDIT_4). The pill counts messages that arrived while the reader was scrolled up and shows 99+ above 99.
 - **S-CH-4** Composer: attach button (file dialog; drag and drop onto the composer; chips with remove), input (placeholder "Message <agent>…"; multiline with Shift Enter), Send button. Pasting an image or files copied in Explorer attaches them; text pastes as text. Typing `@` at the start of a word searches the session's files by path in the same list as slash commands; ↑ ↓ move, Enter or Tab inserts the selected path (quoted if it has spaces) and a trailing space at the caret without sending, a click picks one, and Esc closes the list with the draft intact.
@@ -140,7 +140,7 @@ The Changes tab of the Details pane (S-DT-2); until 17/11/2026 a tab of the chat
 
 - **S-DT-1** Shows: project, repo, worktree path (copy), branch, base, host, agent, account, ticket, created time, note (editable), parent/children links. Buttons: Open in VS Code, Open folder. This is the pane's **Details** tab.
   - *M16 (23/11/2026):* the note is saved after a pause in typing, on leaving the field and when the pane closes (S-CH-16).
-- **S-DT-2** The pane has tabs **Details | Changes | Files** (S-DT-4; user decision 17/11/2026: Changes moved here from the chat view's tab strip, as the reference app keeps Source Control in its right panel). The Changes tab carries the number of changed files (distinct paths of `git status`) in a badge, shown whichever tab is open and hidden at 0; its status is loaded when the pane opens, not when the tab does. **Ctrl Shift G** (the reference app's Source Control key) opens the pane on the Changes tab for the open session, also while typing; pressing it again changes nothing.
+- **S-DT-2** The title bar's Details toggle opens and collapses the pane. The pane has tabs **Details | Changes | Files** (S-DT-4; user decision 17/11/2026: Changes moved here from the chat view's tab strip, as the reference app keeps Source Control in its right panel). The Changes tab carries the number of changed files (distinct paths of `git status`) in a badge, shown whichever tab is open and hidden at 0; its status is loaded when the pane opens, not when the tab does. **Ctrl Shift G** (the reference app's Source Control key) opens the pane on the Changes tab for the open session, also while typing; pressing it again changes nothing.
 - **S-DT-3** A file picked in the Changes tab opens its diff in the **main area**, in place of the chat or terminal, under the session's header: a bar with "← Back to chat" ("← Back to terminal" for a terminal session) and the file's status letter and path, then the diff (S-CG-2). The row of the open diff is marked. The diff follows the file when it is staged (Changes → Staged) and is read again with every new status; it closes by itself when the file is no longer changed (committed, discarded, put back) and when any session is opened, the same one included. While it is open the chat is not on screen, so A and D do not answer a permission request (S-CH-7).
 - **S-DT-4** The pane's third tab, **Files** (user decision 17/11/2026, the reference app's Explorer): the session's folder as a tree, that is its worktree, or the project's folder for a session of a folder project. Folders first, then files, each by name ignoring case. `.git` and what git ignores (`.gitignore`, `.git/info/exclude`, the global ignore file) are not listed, a tracked file always is; outside a repository nothing but `.git` is left out. A folder is read when it is **opened**, not before; the open folders are read again by the refresh button and when the worktree's changed files are no longer the same ones (one second after an agent file change, S-CG-4), and they stay open when the user changes tab or session. The tab is built only while it is open, so the other tabs ask for no files. An empty folder says so; a folder that cannot be read shows why in the tab. A folder shows its first 500 entries; a last row "Show N more files" adds 500 at a time and is a tree item like the others (UI_AUDIT_3).
 - **S-DT-5** A changed file shows its status letter and colour as in the Changes tab (S-CG-1), and a folder with a change somewhere inside it is marked. The **filter box** above the tree filters by name over the whole folder, not only the folders that are open: it shows the files whose path contains the text (ignoring case; at most 300, and it says so when there are more), as a tree with their folders open, asking the core once the typing has paused (200 ms). Clearing the box (or its clear button) brings the tree back as it was.
@@ -590,12 +590,15 @@ after-plan demo D1–D8), the Settings reorganisation and one glossary; on 27/11
 `docs/plans/M20-new-look.md`; rules `docs/design/DESIGN.md`; words `docs/design/GLOSSARY.md`; reference images
 `docs/design/identity/`. An item that changes an earlier one names it.
 
-- **S-VI-1** Colour roles.
+The Mac look was approved for now on 02/12/2026 (S-VI-19); its dated amendments below supersede the older visual rules.
+
+- **S-VI-1** Colour roles (amended 02/12/2026).
   - Orange (`--agent-question`, `--need-*`) means only "needs you".
   - Cyan (`--primary`, `--link`, `--selection-mark`, `--ring`) means only the primary action, a link, the selection or the focus.
   - Red, green and amber appear only as small state marks, diff lines, danger controls and warning text.
   - Everything else is grey.
-  - No segment, chip or tag has a tinted background, except the one solid "◆ n cần bạn" block.
+  - No segment, chip or tag has a tinted background, except the one solid "◆ n cần bạn" block and the selection fill.
+  - The selection fill `--selection-fill` is the only tinted background besides the needs-you block.
   - Project colours avoid the state hues and cyan.
 - **S-VI-2** Every session state is drawn by `StateGlyph` with a shape, a colour and a label:
   - spinner = working;
@@ -605,29 +608,42 @@ after-plan demo D1–D8), the Settings reorganisation and one glossary; on 27/11
   - ○ = starting, sleeping, exited, waiting (seen), or reconnecting by itself.
 
   It is the same everywhere (sidebar, header, split pane, queue, palette, status bar). The shape alone tells the state, so it still reads under forced colours or colour blindness.
-- **S-VI-3** Mono.
-  - Paths, branches, commands, hosts, times, counts, sizes, tokens and money are mono.
-  - Code ligatures are off everywhere.
-  - Section labels are mono 11px uppercase with room above for Vietnamese marks (S-GL-11).
-  - Prose is Geist.
-- **S-VI-4** The "›" marks only these:
-  - the logo;
-  - the selected row (sidebar session, settings nav, palette option, split pane);
-  - the user's prompt in the transcript;
-  - the composer caret.
-- **S-VI-5** Prompt line.
-  - Every session body ends with one mono line "host · folder · branch".
+- **S-VI-3** Type (replaced 02/12/2026, the Mac look).
+  - **Interface font:** Inter, bundled, at 400.
+  - **Heavier weights:**
+    - 500 for the primary button and the selected segment;
+    - 600 for titles, section labels, counts, badges and the needs-you block.
+  - **Mono:** JetBrains Mono at 400, with ligatures off everywhere. It is used only for:
+    - code, commands and the terminal;
+    - fields where a path or a command is typed.
+  - **Data:** paths, branches, hosts, times, counts, sizes, tokens and money use the interface font with tabular
+    figures.
+  - **Section labels:** 11px semibold, in sentence case, with room above for Vietnamese marks (S-GL-11).
+- **S-VI-4** (replaced 02/12/2026). "›" is only the logo's glyph.
+  - A selected row has the selection fill: a sidebar row, a settings nav item, a palette option.
+  - The selected split pane has the cyan ring.
+  - The user's message is a bubble (S-CH-2), and the composer has no caret mark.
+  - A settings path in text is written with ">", as in "Cài đặt > Chung".
+- **S-VI-5** (amended 02/12/2026). The prompt line becomes the context line.
+  - It shows the host, the folder and the branch, each with its icon.
+  - It uses the interface font with tabular figures, at 12px in the meta colour.
+  - "·" is no longer drawn.
+  - Everything else in S-VI-5 holds.
   - In Chat it is the first line of the composer; in Terminal it is under the terminal.
   - Its right side shows the live activity, a state message, or the context use.
   - In Terminal its right side shows "Tìm Ctrl+F", which opens find. A state message (reconnecting, exited, a key not sent, a frozen process, the clear-history confirmation, a terminal that did not open) takes its place, one at a time, with at most two buttons. Nothing is drawn as a band above or under the terminal. *(30/11/2026, M20-T10)*
   - Every turn ends with a receipt line: duration, commands, files, tokens, and cost when the agent reports it.
-- **S-VI-6** Status ledger.
-  - The status bar is one mono line of segments.
+- **S-VI-6** (amended 02/12/2026).
+  - The status bar is one line of segments, in the interface font at 11px with tabular figures.
+  - The segment order is unchanged.
+  - The needs-you block is a solid pill, 20px tall.
   - Left: provider usage.
   - Right: keep-awake, then this computer's CPU and RAM, then the S-UX-9 count buttons, then the solid needs-you block.
   - A segment with nothing to show is hidden.
-- **S-VI-7** Terminal colours.
-  - The terminal is dark in both themes, with the palette of Appendix A.
+- **S-VI-7** (amended 02/12/2026).
+  - The terminal follows the theme: dark in the dark theme, light in the light theme.
+  - Its palettes are in the M20 plan: Appendix A (dark) and Appendix G (light).
+  - The `file:line` links are unchanged.
   - `file:line` in the output of a terminal session is a link that opens VS Code at that line (Ctrl+click): on this computer with `code -g`; on a WSL, SSH or Docker host with VS Code Remote, for a file in the host's work folder (S-VM-13; Docker best effort). *(amended 30/11/2026, M20-T11)*
 - **S-VI-8** Words.
   - The interface uses the terms in `docs/design/GLOSSARY.md`.
@@ -644,15 +660,15 @@ after-plan demo D1–D8), the Settings reorganisation and one glossary; on 27/11
   - The Details pane opens over the content when the main column would be narrower than 760px.
   - Split view uses fewer columns rather than make a pane narrower than 340px.
   - At 960×600 nothing scrolls sideways.
-- **S-VI-10** Session header.
-  - One 48px header for Chat and Terminal: glyph, title, mono meta.
-  - On the right: "VS Code", the session's dev-server links and the Details toggle.
+- **S-VI-10** (amended 02/12/2026). The header's meta uses the interface font with tabular figures.
+  - One 48px header for Chat and Terminal: glyph, title, interface-font meta.
+  - On the right: "VS Code" and the session's dev-server links.
   - The needs-you text sits in this header, not in a separate band.
   - The Details pane opens on Thay đổi.
-- **S-VI-11** Split view.
+- **S-VI-11** (amended 02/12/2026).
+  - The selected pane has the cyan ring and no "›".
+  - The other panes show one dim "Trả lời…" line that becomes the input on focus.
   - Panes are cells divided by lines.
-  - The selected pane is marked "›" with a cyan ring.
-  - Only the selected pane frames its reply input; the others show one dim "› Trả lời…" line that becomes the input on focus.
   - A Terminal pane shows its last three lines.
   - *Accepted verification gap (M20-T12, CEO R2 01/12/2026):* read-only shell backlog/receipt behaviour has Rust and UI coverage plus personally reviewed FakeApi browser images. Native PTY rendering, IME and screen-reader behaviour remain unverified; no real app or agent CLI was run. See the T12 VERIFIED NOTE and CEO R2 review.
 - **S-VI-12** Settings.
@@ -691,29 +707,47 @@ after-plan demo D1–D8), the Settings reorganisation and one glossary; on 27/11
   - The contrast floor is 4.5:1 in both themes unless the user set one. The cursor never blinks under reduced motion.
   - Nothing tints, rings or covers the terminal to show a state. Needs-you shows in the header, the sidebar and the status bar.
   - Claude Code keeps its own colour theme; the app never changes the user's Claude settings for it.
-- **S-VI-17** Font picker with Vietnamese first (asked 30/11/2026).
+- **S-VI-17** (amended 02/12/2026). The bundled app font is Inter, which replaces Geist.
   - The app font (Giao diện) and the terminal font (Terminal) are picked from the fonts installed on this PC. A typed name still works and is saved as typed.
   - Fonts that have all 134 Vietnamese letters come first; the others sit under "Thiếu dấu tiếng Việt".
   - The terminal list shows monospace fonts only, unless "Hiện mọi phông" is on.
-  - The bundled font (JetBrains Mono for the terminal, Geist for the app) is listed first, marked "Đi kèm app", and always follows the chosen font as its fallback: a missing letter shows in the bundled font, never as a box.
+  - The bundled font (JetBrains Mono for the terminal, Inter for the app) is listed first, marked "Đi kèm app", and always follows the chosen font as its fallback: a missing letter shows in the bundled font, never as a box.
   - A preview shows "Ẫ ỗ ữ ặ" and "0O 1lI" in the chosen font, size and line height, at the terminal's row height.
   - A font that lacks letters, or a typed name that is not installed, shows one line naming the fallback.
 - **S-VI-18** New terminal font defaults (asked 30/11/2026).
   - Defaults: JetBrains Mono, 13px, and a line height that gives 20px rows at 100 % scaling.
   - A terminal block stored before this change is upgraded once: "Cascadia Mono, Consolas, monospace" becomes JetBrains Mono, and line height 1.0 becomes the new default. Every other value is kept. After the upgrade, an explicit choice of the old values is kept.
 
+- **S-VI-19** The Mac look (approved for now by the user on 02/12/2026; reference `docs/design/identity/mac/`).
+  - **Surfaces:** solid. No glass and no transparency, except the user's background image.
+  - **Sidebar:** runs the full height of the window, with the logo and "Termplex" at its top. The title bar and the
+    status bar start at its edge.
+  - **Chrome and sheet:** the sidebar, the title bar and the status bar share the chrome colour. The main column is a
+    sheet with a 12px top-left corner and a 1px line.
+  - **Session tabs:** 28px pills. The selected tab is raised (a fill and a 1px shadow), with no underline.
+  - **Controls:**
+    - rows are 28px with an 8px radius;
+    - fields are filled;
+    - cards have a 12px radius;
+    - the composer is a soft rounded frame with a shadow;
+    - a chip that opens a menu is a pop-up button with an up/down chevron;
+    - the stop button is round.
+  - **Details pane:** switches its tabs with a centred segmented control.
+
 Amended by this section:
-- S-SH-1: the title bar of M20-T27 (it replaces M20-T05's): 40px; the logo glyph; the session tabs (S-SH-4); "+" for a new session; the Command button ("Lệnh", Ctrl+K opens the palette); on the right only the window controls. Settings is the sidebar's and the needs queue the status bar's; the theme is changed in Settings › Giao diện and the palette.
+- **S-SH-1** (amended 02/12/2026). The logo moves from the title bar to the top of the sidebar. The rest of the title
+  bar stays as M20-T28 left it.
+- S-SH-1: the title bar of M20-T27 (it replaces M20-T05's): 40px; the logo glyph; the session tabs (S-SH-4); "+" for a new session; the Command button ("Lệnh", Ctrl+K opens the palette); the Details toggle (M20-T33), then the window controls. Settings is the sidebar's and the needs queue the status bar's; the theme is changed in Settings › Giao diện and the palette.
 - S-SH-2: the top bar is 40px.
 - S-TEAM-4: the queue opens from the status bar and reads 'n cần bạn' (the words of S-VI-6); the title bar has no pill (M20-T27).
 - S-GL-4: Ctrl Shift ] / [ go to the next / previous session tab (S-SH-4), wrapping, matched on the physical bracket keys; Ctrl Tab / Ctrl Shift Tab go to the previous / the least recent tab outside a terminal; "Đóng tab" has no default key (Ctrl W stays the shell's). The three are rows of Settings › Phím tắt (M20-T27).
 - S-GL-6: Ctrl Tab and Ctrl Shift Tab leave a terminal only inside one; outside it they are the tab keys of S-GL-4 (M20-T27).
-- S-SH-1 (M20-T28): the bar also has the ··· menu, the sidebar toggle and back / forward before the strip, and "+" opens the tab omnibox (S-SH-6, S-SH-8).
-- S-GL-4 (M20-T28): six more rows in Settings › Phím tắt, all unbound by default: back, forward, pin tab, move tab left, move tab right, new tab (the omnibox).
+- S-SH-1 (M20-T28a): the bar also has the ··· menu, the sidebar toggle and back / forward before the strip (S-SH-5, S-SH-8). "+" still opens the New session dialog and follows the last tab; Lệnh is fixed at the right end, followed by the Details toggle and the window controls. The omnibox is M23-T03.
+- S-GL-4 (M20-T28a): two more rows in Settings › Phím tắt, both unbound by default: back and forward between visited tabs. The four tab-detail rows wait for M23-T03.
 - S-GL-7: the glyphs of S-VI-2; grey while a lost connection reconnects by itself (M20-T10); a guessed state says so in its tooltip (M20-T24).
 - S-CH-1: the header of S-VI-10.
-- S-CH-2:
-  - the prompt block replaces "user bubbles right";
+- **S-CH-2** (amended again 02/12/2026). The user's message is a bubble on the right, at most 78 % wide. It replaces
+  M20's prompt block.
   - a collapsed tool line names its first command or file;
   - TurnCompleted shows the receipt.
 - S-CH-8: key hints only while typing; state messages in the prompt line.

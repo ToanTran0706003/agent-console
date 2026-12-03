@@ -9,21 +9,20 @@
   height: 28px;
   padding: 0 var(--space-2);
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: 8px;
   background: transparent;
   color: var(--sidebar-foreground);
   font-size: 13px;
   line-height: 18px;
-  font-weight: 500;
+  font-weight: 400;
   text-align: left;
   cursor: pointer;
   transition: color var(--dur-base) var(--ease-standard), background-color var(--dur-base) var(--ease-standard), box-shadow var(--dur-base) var(--ease-standard);
 }
 .ns:hover { background: var(--sidebar-accent); }
 .ns:active { background: var(--active-fill); }
-.ns.on { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); font-weight: 600; }
-.session-selection-mark { position: absolute; left: 1px; color: var(--selection-mark); font-size: 15px; line-height: 18px; }
-.session-time { flex: none; margin-left: auto; color: var(--muted-foreground); font-family: var(--font-mono); font-size: 11px; line-height: 14px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.ns.on { background: var(--selection-fill); color: var(--foreground); font-weight: 400; }
+.session-time { flex: none; margin-left: auto; color: var(--muted-foreground); font-family: var(--font-data); font-size: 11px; line-height: 14px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .ns[aria-pressed="true"] { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); }
 .ns[aria-pressed="true"]:active { background: var(--active-fill); }
 .session-selection-check { display: grid; place-items: center; flex: none; width: var(--space-3); }
@@ -35,8 +34,8 @@
 .w1 .i { color: var(--muted-foreground); }
 .wt { overflow-x: clip; min-width: 0; font-size: 13px; line-height: 18px; font-weight: inherit; text-overflow: ellipsis; white-space: nowrap; }
 .ns.unread .wt { font-weight: 600; }
-.w2 { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: clip; color: var(--muted-foreground); font-size: 11px; line-height: 14px; white-space: nowrap; }
-.wbr { flex: 1; min-width: 0; overflow-x: clip; font-family: var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.w2 { font-family: var(--font-data); font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: clip; color: var(--muted-foreground); font-size: 11px; line-height: 14px; white-space: nowrap; }
+.wbr { flex: 1; min-width: 0; overflow-x: clip; font-family: var(--font-data); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .wbr.redundant { display: none; }
 .ns:is(:hover, :focus-visible, .on) .wbr.redundant { display: inline; }
 .ns.branch-only .w2 { display: none; }
@@ -45,7 +44,7 @@
 .ns.branch-only:is(:hover, :focus-visible, .on) .wtx { flex-direction: row; align-items: center; gap: 4px; }
 .ns.branch-only:is(:hover, :focus-visible, .on) .w1 { flex: 1; }
 .ns.branch-only .w2 { flex: 1; }
-.wmeta { min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
+.wmeta { min-width: 0; overflow-x: clip; font-family: var(--font-data); font-variant-numeric: tabular-nums; text-overflow: ellipsis; }
 .wpj { flex: 1; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
 /* a lead's "n worker · m cần bạn": the branch beside it gives way first (it has flex: 1 from a zero basis), then this ellipsizes */
 .wteam { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
@@ -57,27 +56,30 @@
 .team-fold.btn { width: calc(100% - var(--thread-depth) * 12px); margin-left: calc(var(--thread-depth) * 12px); justify-content: flex-start; padding-left: var(--space-6); font-weight: 400; color: var(--muted-foreground); }
 .team-fold.btn:hover { color: var(--foreground); }
 .srx { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-.wgh { display: flex; align-items: center; gap: 4px; height: 24px; padding-inline: 8px; }
-.wgh b { width: 24px; overflow: hidden; font-weight: 500; font-variant-numeric: tabular-nums; }
+.wgh { display: flex; align-items: center; gap: 4px; height: 24px; margin-top: 16px; padding-inline: 10px; }
+.wgh b { width: 24px; overflow: hidden; font-family: var(--font-data); font-weight: 600; font-variant-numeric: tabular-nums; }
 .sd-fields { display: flex; flex-direction: column; gap: 16px; }
 .sd-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.sd-field label { color: var(--muted-foreground); font-size: 12px; line-height: 16px; font-weight: 500; }
+.sd-field label { color: var(--muted-foreground); font-size: 12px; line-height: 16px; font-weight: 400; }
 .sd-input { width: 100%; min-width: 0; }
 .sd-ta { min-height: 36px; resize: vertical; }
 /* The badge keeps its whole text and its place after the title. `.sidebar .tooltip-trigger` has min-width: 0, so without this the Tooltip's
    wrapper shrinks under the badge and the badge (flex: none) overflows onto its neighbours; now the title is what gives way (`.wt` ellipsis). */
 .w1 > .tooltip-trigger:has(> .wbp) { flex: none; }
-.wbp { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--destructive-text); font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.wbp { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--destructive-text); font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap; }
 .cache-timer-slot { width: 5ch; flex: none; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
-.cache-timer { display: inline-block; width: 5ch; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: 12px; line-height: 16px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.cache-timer { display: inline-block; width: 5ch; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-family: var(--font-data); font-size: 12px; line-height: 16px; font-weight: 400; font-variant-numeric: tabular-nums; }
 
 /* S-UB-10/11: frozen and over-limit chips sit with the bypass badge on the title line. */
-.wlimit, .wfrozen { flex: none; font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.wlimit, .wfrozen { flex: none; font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap; }
 .wlimit { color: var(--status-warning-text); }
 /* S-OPS-11: the dev server chip opens its page; it reads as a link inside the card. */
 .w1 > .tooltip-trigger:has(> .wdev), .w2 > .tooltip-trigger:has(> .wdev) { flex: none; }
-.wdev { flex: none; color: var(--link); font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.wdev { flex: none; color: var(--link); font-size: 11px; line-height: 16px; font-weight: 400; white-space: nowrap; cursor: pointer; }
 .wdev:hover { text-decoration: underline; }
 /* Beside the chip the host keeps its name (up to 40% of the line); the ticket and other metadata give way first. */
 .w2 > .whost { flex-shrink: 0; max-width: 40%; }
 .wfrozen { color: var(--link); }
+/* S-GL-9: the selection tint is not a pane (muted ink is 3.51:1 on it in dark, the badge inks 4.2:1 in light): on the selected card every text is --foreground, icons keep their colour. */
+.ns.on .session-time, .ns.on .w2, .ns.on .wpj, .ns.on .cache-timer, .ns.on .wbp, .ns.on .wlimit, .ns.on .wfrozen, .ns.on .wdev { color: var(--foreground); }
+.ns.on .wdev { text-decoration: underline; }
