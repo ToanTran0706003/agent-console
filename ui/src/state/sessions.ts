@@ -32,6 +32,15 @@ function isNewerTimestamp(a: string, b: string): boolean {
   return Number(a.match(/\.\d+/)?.[0] ?? 0) > Number(b.match(/\.\d+/)?.[0] ?? 0);
 }
 
+// Sessions come from IPC as plain JSON (Option fields are null), so this is enough.
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every(k => k in b && sameJson((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
 export const sessionsListReady = (s: SessionsState) => s.loaded && !s.loading && s.error === null;
 
 export const useSessions = create<SessionsState>()(set => ({
@@ -63,6 +72,8 @@ export const useSessions = create<SessionsState>()(set => ({
     }
   },
   upsert: s => {
+    // S-RS-11: an event that changes nothing wakes nobody and leaves no replay entry; the store already holds that record.
+    if (sameJson(useSessions.getState().byId[s.id], s)) return;
     pendingChanges?.push((sessions, base) => {
       const saved = base.get(s.id);
       // Compare with the snapshot's own record: on a tie it wins (it already holds this event). Events newer
