@@ -44,7 +44,7 @@ test("collapsed_group_names_the_first_file", () => {
   expect(chatCss).toMatch(/\.tg-path\s*\{[^}]*font-variant-numeric:\s*tabular-nums/);
 });
 
-// S-VI-3, S-CH-2
+// S-VI-3, S-CH-2, S-VI-5
 test("receipt_after_every_turn", () => {
   const blocks = groupTranscript(rows(tool("a", "Bash", { command: "echo ok" }), change, done, done), true);
   expect(blocks.map(b => b.kind)).toEqual(["tools", "turn-diff", "receipt", "receipt"]);

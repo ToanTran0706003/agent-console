@@ -93,6 +93,7 @@ test("no_dev_server_no_link", async () => {
   expect(container.querySelector(".ch-dev")).toBeNull();
 });
 
+// S-VI-10, S-DT-2: the title-bar toggle opens Changes and preserves a picked tab.
 test("details_opens_on_changes_and_preserves_a_picked_tab", async () => {
   const session = mkSession();
   const { user } = renderWithApi(<DetailsToggle />);
@@ -135,6 +136,7 @@ test.each([
   expect(vi.getTimerCount()).toBe(0);
 });
 
+// S-VI-10, S-CH-1: one header row keeps metadata in the interface font with tabular figures.
 test("header_has_one_row_of_glyph_title_and_data_agent_model", () => {
   const { container } = renderWithApi(<ChatHeader session={mkSession({ model: "sonnet-test" })} />);
   expect(container.querySelector(".cst")).toHaveTextContent(/Claude.*sonnet-test/);
