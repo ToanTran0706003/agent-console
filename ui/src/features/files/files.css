@@ -4,7 +4,8 @@
 .fl-head { display: flex; flex: none; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .fl-search { position: relative; flex: 1; min-width: 0; color: var(--muted-foreground); }
 .fl-search > .i { position: absolute; top: 6px; left: 8px; pointer-events: none; }
-.fl-search input { padding-left: 28px; padding-right: 32px; }
+/* The icon sits on the field's first 28 px and the clear button on its last 32: this padding must outrank the primitive's `.input[type="search"]` (ui/primitives.css), which gives every search field 8 px. */
+.fl-search > input.input[type="search"] { padding-inline: 28px 32px; }
 .fl-search input::-webkit-search-cancel-button { display: none; }
 .fl-clear { position: absolute; top: 2px; right: 4px; }
 .fl-body { flex: 1; min-width: 0; min-height: 0; padding: 4px 8px 12px; overflow-y: auto; }

@@ -3189,13 +3189,95 @@ every screen with a solid Mac-style look: no glass, no transparency, Inter type.
 > "Phiên …" (the tooltip has the full title). This pass decides between a larger minimum for the selected tab and
 > dropping the agent icon below 140 px.
 
-- [ ] **Failing tests** (`// S-VI-9`, `// S-GL-9`):
+**Execution plan (W3, 02/12/2026).** Measured on main 32b239d4 with FakeApi (pictures in
+`agent-console-files/screenshots/2026-12-02/m20-t20-n5/`, scripts in the dossier `work/w3/`). No code is written before the CEO's
+ruling; the two items marked RULING ask for one.
+
+1. **Measure first (no code).** One picture per Appendix E screen in light at 1440×900 and 960×600, its dark twin beside it, read
+   against demo 3 (`chat-light.png`, `terminal-light.png` and the light skin of `demo-3.html`); a DOM probe at 960 for sideways scroll
+   and clipped controls. Every defect is listed with its file and line before a test is written.
+2. **Failing tests first**, each run RED for the stated reason (an assertion, not a compile error).
+3. **The smallest root fix per test**, in the owner's file; the commit message names every file outside the Files list.
+4. **Closure:** the full set of Appendix E pictures, three self-reviews, CEO review, VERIFIED NOTE, TRACE.
+
+**Found while preparing (measured; every item is fixed, see the NOTE after this list).**
+
+- **N5, the selected tab (RULING).** At 960 the strip can be at most 485 px wide in vi (450 in en). 2 tabs are 168 px, 3 tabs 160 (149 in
+  en); from the 4th every tab is at the 120 px minimum and the strip scrolls. At 1440 the same holds with 8 tabs (strip 700 px, 665 in
+  en). A tab at 120 px leaves the selected title 40 px: 120 − 20 padding − 24 for the state glyph and the agent icon − 12 gaps − 24
+  kept for the ×. In the tab's font (12px Inter) "Phiên mới" is 55.7 px wide, "New session" 72.2, "TICKET-12" 59.6 and
+  "Sửa lỗi đơn hàng" 94.9, so "Phiên mới" reads "Phiên…".
+  - **A. A larger minimum for the selected tab only: rejected.** S-SH-4 says every tab has the same width (the user's 02/12 request),
+    so a selected tab that grows would move its neighbours.
+  - **B. Below 140 px every tab hides its agent icon (recommended).** The rule is the same for all tabs, the minimum stays 120 px and
+    the strip holds as many tabs as today. The selected title gets 60 px (the others 84): "Phiên mới" fits whole, "New session"
+    reads "New sess…", longer titles are still cut. S-SH-4's list reads "state glyph, agent icon (hidden below 140 px), title, and ×".
+    Test: `session_tab_hides_the_agent_icon_below_140px` (a container query on the tab).
+  - **C. A minimum of 140 px for all tabs.** The selected title also gets 60 px and the icon stays, but the strip scrolls one tab
+    earlier (at 1440, with a strip of 665 to 700 px: 4 tabs fit, not 5).
+  - A room of 80 px (the title "Sửa lỗi đơn" needs about that) takes tabs of 160 px: 3 tabs at 960 in vi, 2 in en. Neither B nor C
+    gets there; it is the trade between title length and the number of tabs, and it stays the user's.
+- **S-GL-9: the Mac fills are not among the contrast pairs (RULING).** S-GL-9 names "selected, hovered and tinted rows", but the
+  `SURFACES` list of `a11y.test.tsx` has no `--selection-fill`, `--tab-on`, `--segment-on` or `--field` (`--fill` is covered through
+  `--hover-fill`, which has its value). From `tokens.css`: dark, `--muted-foreground` / `--meta-foreground` on `--selection-fill` 3.51 /
+  3.52, on `--segment-on` 3.40 / 3.41, on `--tab-on` 4.38 / 4.39; light, `--meta-foreground` on `--selection-fill` 4.20. Every other
+  pair is 4.5 or more. A real case: the time of the selected sidebar row is `--muted-foreground` on `--selection-fill`
+  (`cards.css:25`, 3.51:1 in dark). The RED run lists the other texts drawn on these fills.
+  - **Proposal (a):** add the four fills to `SURFACES`, run RED to list the failing pairs, then draw the secondary text of a selected row
+    in `--foreground` (6.48 dark, 10.51 light). No token changes: Appendix G stays.
+  - **(b)** One new token for secondary text on the selection fill (about `#bfc1c8` dark, 4.9:1, and `#4d5057` light, 5.5:1): it keeps the
+    two levels of demo 3 and adds a line to Appendix G.
+  - *Not chosen:* lifting `--muted-foreground` and `--meta-foreground` in dark: it changes every secondary text, not the few places that fail.
+- **Wallpaper.** `scrim_keeps_text_contrast_on_white_and_black_images` takes the existing S-BG-5 loop (theme × plate × black and white
+  pixel) and adds, on each plate, the opaque fills that sit on it. They do not depend on the image, so they fail with the same pairs
+  as above. The plates, the `bg-panel` formulas, the 93 / 97 % defaults and the transparency limit stay.
+- **Files filter (S-VI-9, found in the Details shots).** The search icon sits on the first letter of the placeholder in all four
+  variants. `.input[type="search"]` (`ui/primitives.css:111`, specificity 0,2,0, `padding-inline`) outranks `.fl-search input`
+  (`files/files.css:7`, 0,1,1, `padding-left: 28px`). Fix in `files.css`; the pass looks for the same pattern in the other fields
+  that carry an icon (Settings search, palette, sidebar filter). Test: a CSS pin that the field's left padding rule is not outranked.
+- **960 rail (S-VI-9).** In the collapsed rail the count badges overlap the icon or the monogram next to them (the needs-you pill at
+  the top, the project counts "1" and "2"): `sidebar.css:168` sets `top: 0; right: 0; width: 32px`. Fix in `sidebar.css`: a small
+  badge on the corner. Test: a CSS pin.
+- **N1.** `.settings-search-result[aria-selected="true"]` still fills with `--sidebar-accent`: it becomes `--selection-fill`.
+
+> NOTE (W3, 02/12/2026): T20 is done. Every item was RED first; each RED commit holds its failing assertion. Pictures: `agent-console-files/screenshots/2026-12-02/m20-t20-final/`,
+> the whole of Appendix E (68 screen-and-size pairs × 2 themes × 2 languages = 272; 0 page errors, 0 console errors) with `probe.jsonl`, which holds for each picture: how far the page
+> scrolls sideways, every box that scrolls sideways, the controls and text fields that are cut, text cut without an ellipsis, text under 4.5:1 over an opaque layer, the rail's badges and the
+> composer's height.
+> - **S-GL-9 (ruling a).** The Mac fills are not appended to `SURFACES`: no pair of muted ink on `--selection-fill` can pass (3.51:1) however the CSS is written, so a literal
+>   `SURFACES` entry could never go GREEN. `a11y.test.tsx` models them per ink drawn on them instead (`MAC_PAIRS`, `SELECTED_ROW_TEXT`, `ACCEPTED_GLYPHS`). RED 169034ef ("… 3.51:1, needs
+>   4.5:1"; light badges 4.19–4.24) → GREEN 81d26ec1: on a selected fill all text is `--foreground` (session card and its badges, palette row, Settings search result, Needs-you current
+>   row). N1 done. W3 recorded five state-glyph contrast gaps (light needs-you 2.81, sleeping 2.82; dark failed 2.74, sleeping 2.36 and 2.94). CEO rejected those gaps on 03/12; the contextual ink fix and proof below supersede this finding.
+> - **Background image (S-BG-5).** RED 9f473cad → GREEN f0aa1ff5: with a picture on, `--sidebar-accent` is opaque (`--hover-fill`); the see-through tint lay on the picture too. The plates,
+>   the `bg-panel` formulas, the 93 / 97 % defaults and the limit are unchanged. Not covered: the pressed fill `--active-fill` over a picture.
+> - **N5 = B (S-SH-4).** RED 5b2cfedb → GREEN 37755bdc: below 140 px every tab hides its agent icon; the tooltip and the accessible name are "title · agent". A container query removes the
+>   tab's content width, which would have shrunk the strip to 120 px tabs, so `contain-intrinsic-inline-size: 186px` keeps what a tab asks of the strip: with room every tab is 186 px (before:
+>   as wide as its content, up to 186); a full strip is unchanged. SPEC S-SH-4 says so.
+> - **Found by the pass, each RED first.** The Files filter's icon sat on its text (bc76ae17 → c984ac53). In the rail the count badges covered their icon (9c542397 → 802321c3); that fix
+>   cut the first row's badge and let the list scroll sideways by 6 px (36 px of room, 42 of content, measured), so the list takes back the rail's padding (4e7f3616 → 0a0e59a7). The dot in a turn
+>   receipt was `--separator`, 1.57:1 light and 1.45:1 dark on the card (→ 0b7a56e5; the dot now takes the receipt's ink). The Create dialog's "Nâng cao" toggle was pulled 10 px out of the body and cut: the old "text on the label edge" pin
+>   was written for a transparent ghost button, which now draws `--fill` (→ 309a24d4). The font picker's switch beside its field left 127 px in Vietnamese and "JetBrains Mono" read "JetBrains
+>   Monc" (ba80049b → c223a104).
+> - **960×600 (S-VI-9), probe over all 272 pictures.** No page scrolls sideways at 1440, 1280 or 960; the only box that did, the rail's list, is fixed (the database result grid scrolls inside its
+>   own frame, as a grid does); no control is cut and no text is cut without an ellipsis (the About page's long data-folder path is an input that ends in one); no text on an opaque layer is under
+>   4.5:1 (0 entries); the composer is 128 px at every chat size (the budget); the rail's badges cover 5–9 % of their icon (the test allows 15 %) and stay inside the 60 px rail. The Settings
+>   search and the palette field keep their text clear of their icons.
+> - **Noticed, not changed.** A selected "branch-only" card shows its redundant branch on the title's line and gives it half the width ("Đẩy n…"): `cards.css:44-46`, both themes, older than M20.
+
+- [x] **Failing tests** (`// S-VI-9`, `// S-GL-9`):
   - `scrim_keeps_text_contrast_on_white_and_black_images`, in both themes;
   - PAIRS for the light tints over an image.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `npm --prefix ui test -- src/features/background src/a11y.test.tsx`
   - `npm run check`
   - the full screenshot set of Appendix E, next to demo 3
+
+> VERIFIED NOTE (CXB, 03/12/2026): code `ec543e2b`, CEO APPROVED round 1 (`work/reviews/M20-T20-review-r1.md`). Fresh UI-only gate: 341/341 tracked files, 4095 tests, 18 script checks, typecheck, version and TRACE all PASS (`work/cxb/t20-final-ui-gate.log`). The full merge gate belongs to CEO; no Rust or real agent ran in this lane.
+> - Every one of 396 final FakeApi images was viewed beside demo 3: 332 Appendix E/state frames, 40 five-state frames, 16 pressed-picture frames and 8 focus frames, in `agent-console-files/screenshots/03-12/M20/T20/`. Both themes/languages, 1440x900 and 960x600, plus relevant 1280x720 views, empty/loading/error/long text, all Settings panes and forced colours are covered. The viewed ledger and manifests are in `work/cxb/`; invalid harness captures were replaced and excluded.
+> - Two additional contrast defects, each RED first: `10bc7e04` → `39bdea35` makes the picture's pressed fill opaque using the existing hover fill; `ed597129` → `ec543e2b` strengthens only attention, failed and sleeping marks on selected cards/tabs with the same state hue mixed with foreground. All 80 browser-measured selected marks hold at least 3.15:1; forced-colour CanvasText still wins. Appendix G fills, base glyphs, plate formulas and 93/97% defaults stay as specified. The old five-gap acceptance and pressed-fill exclusion above are superseded.
+> - The four CEO rulings are pinned: N5=B hides the agent icon below 140px and names the agent in the tooltip/access name; actual selected-row ink holds 4.5:1; the Files filter clears its icon; rail badges stay inside 60px and overlap only 5–9% of the icon. Removing the selected-text override reproduces 3.51:1, then byte-restoration and the full gate pass. `MAC_PAIRS`/`SELECTED_ROW_TEXT` cover actual ink; the selected-glyph test now reads CSS ink and accepts no low pair.
+> - Browser probes: 0 page/console errors, 0 page horizontal overflow, 0 unallowed clipping and 0 low-contrast text flags, including pressed white/black pictures. Database results scroll only inside their grid. Composer height remains 128px. Keyboard focus/return, dialog Tab trap, synthetic IME no-send, Shift+Enter newline and reduced motion PASS in eight variants. Three code/wording/UX self-reviews are recorded in `work/cxb/M20-T20-dev.md`.
+> - Native IME, screen-reader speech, real PTY/agent/backend and performance were not checked. The existing branch-only title truncation and CXC's Details followup are outside T20. Details moving to the title bar is T33. No new dependency.
 
 **Benchmark:** macOS Sonoma in light (Finder, Notes) keeps the same structure as in dark.
 
