@@ -89,6 +89,14 @@ impl SessionEvents {
         let mut last = slot.lock().unwrap_or_else(PoisonError::into_inner);
         self.set_watchdog_flag(&mut session);
         let now = clock();
+        // M24 rank 1b: a card equal in every field to the last one announced tells the window nothing, so it is not
+        // sent. A forced one keeps its time: a direct event still restarts the window of activity-only changes.
+        if last.as_ref().is_some_and(|(_, card)| *card == session) {
+            if force {
+                *last = Some((now, session));
+            }
+            return;
+        }
         let quiet = last.as_ref().is_some_and(|(at, card)| {
             now.duration_since(*at) < ACTIVITY_EMIT_EVERY
                 && Session {
@@ -308,6 +316,11 @@ impl RuntimeReporter for SessionService {
                 return Ok(None);
             }
             let conn = self.db.conn();
+            // M24 rank 1b: a ConPTY title ends with a BEL, so a busy terminal sends one with almost every chunk. A
+            // row that is unread already gets no write and no announcement.
+            if queries::get(&conn, session_id)?.unread {
+                return Ok(None);
+            }
             queries::mark_read(&conn, session_id, true)?;
             Ok(Some(queries::get(&conn, session_id)?))
         })();
