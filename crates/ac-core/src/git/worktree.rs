@@ -423,6 +423,15 @@ pub fn delete_branch(repo: &Path, branch: &str) -> Result<bool, GitError> {
     }
 }
 
+pub fn delete_branch_if_at(repo: &Path, branch: &str, commit: &str) -> Result<(), GitError> {
+    super::validate_ref_argument(branch)?;
+    run_git(
+        repo,
+        &["update-ref", "-d", &format!("refs/heads/{branch}"), commit],
+    )
+    .map(|_| ())
+}
+
 /// The worktree (the main one included) that has `branch` checked out, as an OS path: git refuses a second one on it.
 pub fn checked_out_at(repo: &Path, branch: &str) -> Result<Option<String>, GitError> {
     checked_out_at_with_runner(&super::Runner::Local, repo, branch)
