@@ -59,13 +59,15 @@ Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 | M24 | **Chống đơ đợt 2** (người dùng yêu cầu 01/12/2026: app cạnh tranh đơ quá nhiều, Termplex phải tối ưu để thắng): mở lại 5 ngân sách tốc độ S-RS-11 mà M21-T10b chưa đạt (phím trong ô soạn tin dưới 16 ms, khung hình giữa ≤ 17 ms, chữ của agent p95 ≤ 50 ms, `settings_get` và `sessions_list` p95 ≤ 100 ms) trong soak "đơ" 60 phút; đo lại trên máy mới cùng bộ đo cũ, lấy hồ sơ CPU của cửa sổ, sửa từng bước có test đỏ trước và một lần đo sau, không số nào xấu đi; không thêm tính năng | M21 (đã đóng), M20-T12 (đã merge) | với M20, việc nặng chỉ chạy khi cổng gộp rảnh | [M24-no-freeze-2.md](M24-no-freeze-2.md) |
 | M22 | Phát hành bản đầu Termplex 0.3.0: số phiên bản, bộ cài NSIS chưa ký số, kiểm bản build trên dữ liệu riêng, bạn thử bộ cài thật, GitHub Release (nháp trước, bạn duyệt rồi mới công bố) | M21, M20, M24 (đã đóng) | – | [M22-first-release.md](M22-first-release.md) |
 | M25 | **Lịch sử phiên** (CEO duyệt 02/12/2026 theo hướng người dùng 01/12: "làm như app tham chiếu, bằng Rust, nhanh hơn"): xem mọi hội thoại Claude Code và Codex đã lưu trên máy, kể cả hội thoại mở ngoài Termplex (tìm, sắp xếp, nhóm, xem lời nhắn đầu), và Tiếp tục một hội thoại thành phiên Termplex bình thường đúng thư mục và tài khoản của nó; chỉ đọc tệp của CLI, không bao giờ mở tệp đăng nhập; chỉ mục SQLite đọc phần mới, quét nền ưu tiên thấp | M24 (giữ ưu tiên), thời điểm phát hành do người dùng chốt | – | [M25-session-history.md](M25-session-history.md) |
+| M26 | **Lệnh chạy nền trong chat** (người dùng chốt 03/12/2026: làm đầu tiên sau 0.3.0): lệnh shell agent chạy nền hiện thành thẻ "đang chạy" phía trên ô soạn tin, nút "N lệnh nền", Dừng từng lệnh | M22 | – | [M26-background-commands.md](M26-background-commands.md) |
+| M27 | **Thanh bên theo worktree**: mỗi worktree một thẻ (thẻ nhà cho bản checkout chính), nhóm "N agent" trong thẻ, ẩn worktree tự tìm thấy; giai đoạn B ("Agent mới ở đây") chờ người dùng duyệt bản mẫu | M22, M26 | – | [M27-sidebar-worktrees.md](M27-sidebar-worktrees.md) |
 
 ## Thứ tự hiện tại (03/12/2026)
 
 Thứ tự này thắng quy tắc "milestone thấp nhất còn mở" của AGENTS.md (người dùng chốt: phát hành trước).
 
 1. **Bản 0.3.0:** M20-T20, M20-T33 và M20-T21 đã xong (06/12/2026). Còn lại: M24-T04 (bản sửa chống đơ thứ năm) và các bản sửa nhỏ (`fix/…`), rồi M22-T01 → T05.
-2. **Ngay sau 0.3.0:** M23 (gồm M20-T24, chuyển sang ngày 03/12/2026), M24-T10 và T11, rồi M25.
+2. **Ngay sau 0.3.0 (0.4.0):** M26 (việc đầu tiên, người dùng chốt 03/12/2026) → M27 (M27-T00 chờ người dùng duyệt bản mẫu) → M25. M23 (gồm M20-T24) chạy khi người dùng cho phép WSL. M24-T10 và T11 để đợt chống đơ sau (người dùng chốt 02/12/2026).
 3. **Về sau:** M18, M12. Các task BLOCKED của M11, M13 và M14 chờ máy dùng một lần.
 4. **M15 đã bỏ (26/11/2026):** các ô còn lại của M15 không làm.
 
@@ -529,6 +531,28 @@ CEO duyệt 02/12/2026 (theo hướng người dùng 01/12/2026). Plan: `docs/pl
 - [ ] M25-T04 Tiếp tục: đúng tài khoản, đúng thư mục, phiên trên thư mục có sẵn không bao giờ bị xoá (R)
 - [ ] M25-T05 Bảng Lịch sử: danh sách ảo, tìm, phạm vi, sắp xếp, nhóm, chi tiết, các nút (U)
 - [ ] M25-T06 Đo tốc độ và đóng milestone (R+U)
+
+### M26 — Lệnh chạy nền trong chat
+Duyệt 03/12/2026; bắt đầu sau bản 0.3.0. Plan: `docs/plans/M26-background-commands.md`.
+- [ ] M26-T01 Ghi fixture lệnh nền thật, yêu cầu Dừng và hành vi khi rảnh; chỉ sau khi phát hành 0.3.0 (R)
+- [ ] M26-T02 Lõi: Dừng từng lệnh, trang đầu chứa lệnh còn chạy, khôi phục đúng theo tiến trình agent (R)
+- [ ] M26-T03 Giao diện: thẻ trên ô soạn, nút đếm, danh sách và Dừng, Api và FakeApi (U)
+- [ ] M26-T04 Đóng milestone: SPEC, PROTOCOLS, ROADMAP, truy vết (L)
+
+### M27 — Thanh bên theo worktree
+Duyệt 03/12/2026. Plan: `docs/plans/M27-sidebar-worktrees.md`. T00 chờ người dùng duyệt bản mẫu; giai đoạn B chờ lời đồng ý tại bản mẫu.
+- [ ] M27-T00 Đặc tả, bản mẫu và người dùng duyệt trước khi viết mã (L+U)
+- [ ] M27-T01 Danh mục worktree, khóa đường dẫn dùng chung, bộ nhớ đệm và sự kiện (R)
+- [ ] M27-T02 Lưu trạng thái hiện/ẩn, bỏ qua và khóa đường dẫn duy nhất (R)
+- [ ] M27-T03 Trạng thái cửa sổ, Api và FakeApi, đồng hồ dùng chung (U)
+- [ ] M27-T04 Hàm thuần nhóm agent theo worktree (U)
+- [ ] M27-T05 Thẻ worktree, nhóm agent và dòng agent (U)
+- [ ] M27-T06 Dòng worktree tìm thấy đang ẩn, Hiện, Giữ ẩn và Bỏ qua (U)
+- [ ] M27-T07 Menu, chọn nhiều dòng và bàn phím (U)
+- [ ] M27-T08 Áp dụng vào thanh bên, cập nhật test và kiểm toàn bộ (U)
+- [ ] M27-T09 Giai đoạn B: thêm agent vào worktree có sẵn, quy tắc xóa và khôi phục (R)
+- [ ] M27-T10 Giai đoạn B: Agent mới tại đây, hộp tạo và xác nhận xóa (U)
+- [ ] M27-T11 Tùy chọn P2: nhảy tới worktree trong Ctrl K, sau khi người dùng xem thẻ (U)
 
 ## Sau v1 (chưa lập plan)
 
