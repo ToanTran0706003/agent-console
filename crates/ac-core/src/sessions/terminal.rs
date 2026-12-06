@@ -512,6 +512,52 @@ fn remote_terminal_argv(
     Ok((program, args))
 }
 
+fn quick_terminal_argv(host: &Host, id: uuid::Uuid) -> Result<(PathBuf, Vec<OsString>)> {
+    let cwd = host.work_root.as_deref().ok_or_else(remote_refused)?;
+    if crate::git::posix_path(cwd)? != cwd {
+        return Err(remote_refused());
+    }
+    let script = format!(
+        "{}\ntrusted_work_root \"$1\" || exit 97\ncd -- \"$1\" || exit 97\nshift\nexec sh -c \"$@\"",
+        crate::git::TRUSTED_WORK_ROOT
+    );
+    let socket = format!("ac-{id}");
+    let name = format!("ac-{}", &id.simple().to_string()[24..]);
+    let mut argv = vec![
+        "-c",
+        &script,
+        "sh",
+        cwd,
+        NATIVE_EXEC,
+        "sh",
+        "tmux",
+        "-L",
+        &socket,
+        "-f",
+        "/dev/null",
+    ];
+    argv.extend(TMUX_NEW_OPTIONS);
+    // The quick panel owns the attached client. Closing it also removes this private tmux session.
+    argv.extend([
+        "set-option",
+        "-g",
+        "destroy-unattached",
+        "on",
+        ";",
+        "new-session",
+        "-s",
+        &name,
+        "sh",
+        "-c",
+        NATIVE_EXEC,
+        "sh",
+        "shell",
+    ]);
+    let (program, mut args) = crate::hosts::exec::host_argv(host, None, "sh", &argv)?;
+    interactive_transport(host, RemoteTerminalAction::Attach, &mut args);
+    Ok((program, args))
+}
+
 fn remote_terminal_exit_state(host: HostKind, code: Option<i32>) -> SessionState {
     if code.is_none()
         || (host == HostKind::Ssh && code == Some(255))
@@ -2478,12 +2524,7 @@ impl TerminalRuntime {
             _ => return Err(remote_refused()),
         }
         let preflight = transport.preflight(&context.host)?;
-        if !preflight.ok
-            || match session.agent {
-                AgentKind::Blank => false,
-                AgentKind::Claude => preflight.claude.is_none(),
-                AgentKind::Codex => preflight.codex.is_none(),
-            }
+        if !preflight.ok || crate::hosts::preflight::agent_ready(&preflight, session.agent).is_err()
         {
             return Err(remote_refused());
         }
@@ -2731,11 +2772,7 @@ impl TerminalRuntime {
                 crate::hosts::preflight::preflight(&context.host)?
             };
             if !preflight.ok
-                || match session.agent {
-                    AgentKind::Blank => false,
-                    AgentKind::Claude => preflight.claude.is_none(),
-                    AgentKind::Codex => preflight.codex.is_none(),
-                }
+                || crate::hosts::preflight::agent_ready(&preflight, session.agent).is_err()
             {
                 return Err(remote_refused());
             }
@@ -2943,7 +2980,7 @@ impl TerminalRuntime {
     }
 
     /// T22 opens this returned PTY key in its host panel and closes it with pty_kill.
-    /// It is a direct interactive shell: no worktree, durable session, or tmux server.
+    /// Run the Blank login shell in a private tmux session, without creating a durable app session.
     /// Core's PTY shutdown kills the transport and its local job.
     pub fn host_quick_terminal(
         &self,
@@ -2984,22 +3021,13 @@ impl TerminalRuntime {
         {
             return Err(remote_refused());
         }
-        let cwd = host.work_root.as_deref().ok_or_else(remote_refused)?;
-        if crate::git::posix_path(cwd)? != cwd {
-            return Err(remote_refused());
-        }
-        let script = format!(
-            "{}\ntrusted_work_root \"$1\" || exit 97\ncd -- \"$1\" || exit 97\nexec /bin/sh -i",
-            crate::git::TRUSTED_WORK_ROOT
-        );
-        let (program, mut args) =
-            crate::hosts::exec::host_argv(host, None, "sh", &["-c", &script, "sh", cwd])?;
-        interactive_transport(host, RemoteTerminalAction::Attach, &mut args);
+        let uuid = uuid::Uuid::new_v4();
+        let (program, args) = quick_terminal_argv(host, uuid)?;
         let program = program
             .to_str()
             .and_then(crate::proc::resolve_program)
             .ok_or_else(remote_refused)?;
-        let id = format!("host-quick:{}", uuid::Uuid::new_v4());
+        let id = format!("host-quick:{uuid}");
         let spec = PtySpec {
             program: program.to_string_lossy().into_owned(),
             args: args
@@ -5713,6 +5741,7 @@ printf '%s\n' 'printf "fallback\n"' | sh -c "$T_NATIVE" sh shell"#,
         expire: &'static str,
         up: std::cell::Cell<Option<bool>>,
         preflight_ok: bool,
+        preflight_stdout: Option<&'static str>,
         present: bool,
         found: Option<String>,
         calls: std::cell::RefCell<Vec<&'static str>>,
@@ -5726,6 +5755,7 @@ printf '%s\n' 'printf "fallback\n"' | sh -c "$T_NATIVE" sh shell"#,
                 expire: "",
                 up: std::cell::Cell::new(Some(true)),
                 preflight_ok: true,
+                preflight_stdout: None,
                 present: false,
                 found: None,
                 calls: Default::default(),
@@ -5780,9 +5810,16 @@ printf '%s\n' 'printf "fallback\n"' | sh -c "$T_NATIVE" sh shell"#,
                     Err(CoreError::DeadlineExceeded)
                 });
             }
+            if let Some(stdout) = self.preflight_stdout {
+                return Ok(crate::hosts::preflight::parse_preflight_output(stdout));
+            }
             Ok(crate::monitor::Preflight {
                 ok: self.preflight_ok,
                 claude: Some("demo".into()),
+                signed_in: crate::monitor::SignedIn {
+                    claude: Some(true),
+                    codex: None,
+                },
                 ..Default::default()
             })
         }
@@ -5907,6 +5944,29 @@ printf '%s\n' 'printf "fallback\n"' | sh -c "$T_NATIVE" sh shell"#,
             transport.calls.borrow().is_empty(),
             "foreign worktree rejected before transport"
         );
+    }
+
+    #[test]
+    fn restore_blank_when_codex_is_signed_out() {
+        let f = restore_fixture();
+        f.db.conn()
+            .execute("UPDATE sessions SET agent='blank' WHERE id=?1", [&f.id])
+            .unwrap();
+        let transport = PretendRestore {
+            preflight_stdout: Some(concat!(
+                "preflight=1\nwork.exists=1\n",
+                "git.found=1\ngit.version=git 2.34\ntmux.found=1\ntmux.version=tmux 3.2\n",
+                "codex.found=1\ncodex.version=1.0\ncodex.auth_exit=1\n",
+            )),
+            ..Default::default()
+        };
+        assert_eq!(
+            f.runtime
+                .restore_remote_with(&f.sessions, &f.id, true, &transport)
+                .unwrap(),
+            crate::recovery::RestoreOutcome::Restored
+        );
+        assert_eq!(*transport.calls.borrow(), ["preflight", "has", "create"]);
     }
 
     pub(crate) fn assert_restore_reattaches_when_tmux_still_there() {
@@ -6513,6 +6573,50 @@ echo "$T_ALT $T_MODE"
         assert!(
             matches!(error, CoreError::Coded { code: ErrorCode::RemoteTerminalRefused, ref detail } if detail == "Remote terminal operation refused")
         );
+    }
+
+    #[test]
+    fn quick_terminal_argv_uses_blank_login_shell() {
+        use crate::hosts::exec::rows::{ssh, wsl};
+        use crate::model::HostKind;
+
+        let id = uuid::Uuid::parse_str("019a9c20-1234-7000-8000-12345678abcd").unwrap();
+        let root = "/srv/work folder";
+        let hosts = [wsl("FixtureDistro"), ssh("fixture")].map(|mut host| {
+            host.work_root = Some(root.into());
+            let (program, args) = quick_terminal_argv(&host, id).unwrap();
+            (host.kind, program, args)
+        });
+        assert_eq!(
+            hosts.each_ref().map(|(_, _, args)| args
+                .iter()
+                .any(|arg| arg.to_string_lossy().contains("new-session"))),
+            [true, true],
+            "WSL and SSH quick terminals must start attached tmux sessions"
+        );
+        for (kind, program, args) in hosts {
+            let command = args
+                .iter()
+                .map(|arg| arg.to_str().unwrap())
+                .collect::<Vec<_>>();
+            let command_line = command.join(" ");
+            assert!(command_line.contains("ac-019a9c20-1234-7000-8000-12345678abcd"));
+            assert!(command_line.contains("destroy-unattached"));
+            assert!(command_line.contains("getent passwd"));
+            assert!(command_line.contains("exec \"$s\" -l"));
+            assert!(command_line.contains("trusted_work_root"));
+            assert!(command_line.contains(root));
+            if kind == HostKind::Wsl {
+                assert_eq!(program, Path::new("wsl.exe"));
+                assert_eq!(command[0..3], ["-d", "FixtureDistro", "--exec"]);
+                assert_eq!(command.last(), Some(&"shell"));
+                assert!(command.contains(&root));
+            } else {
+                assert_eq!(program, Path::new("ssh.exe"));
+                assert_eq!(command.first(), Some(&"-tt"));
+                assert!(command.last().unwrap().ends_with("'shell'"));
+            }
+        }
     }
 
     // S-VM-11. Pure builder only: no transport, shell, PTY or real host is started.

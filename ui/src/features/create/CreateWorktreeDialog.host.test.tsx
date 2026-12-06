@@ -283,6 +283,28 @@ test("failed preflight shows its translated reason without creating", async () =
   expect(creations).not.toHaveBeenCalled();
 });
 
+test.each(["blank", "claude"] as const)("remote Create checks only the selected agent's sign-in: %s", async agent => {
+  const api = remoteApi();
+  await api.hostSetRepoPath(hostId, "a-api", "/srv/repos/api");
+  api.seed.hostPreflight = {
+    ...api.seed.hostPreflight,
+    ok: true, reason: null, codex: "codex-cli 1.0",
+    signed_in: { claude: false, codex: false },
+  };
+  const creations = vi.spyOn(api, "sessionCreate");
+  const { user } = await openDialog(api);
+  await user.selectOptions(screen.getByLabelText(/Chạy trên/), hostId);
+  await user.selectOptions(screen.getByLabelText("Agent"), agent);
+  await waitFor(() => expect(create()).toBeEnabled());
+  await user.click(create());
+  if (agent === "blank") {
+    await waitFor(() => expect(creations).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ host_id: hostId, agent })));
+  } else {
+    expect(await screen.findByRole("alert")).toHaveTextContent("Hãy đăng nhập Claude trên máy.");
+    expect(creations).not.toHaveBeenCalled();
+  }
+});
+
 test("remote warnings use the selected snapshot and new alerts disarm confirmation", async () => {
   const api = remoteApi();
   await api.hostSetRepoPath(hostId, "a-api", "/srv/repos/api");

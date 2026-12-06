@@ -31,5 +31,9 @@ export default {
   "vm21.failure.workMissing": "Create the work folder on the host.",
   "vm21.failure.noGit": "Install Git on the host.",
   "vm21.failure.noTmux": "Install tmux on the host.",
+  "vm21.failure.claudeNotSignedIn": "Sign in to Claude on the host.",
+  "vm21.failure.codexNotSignedIn": "Sign in to Codex on the host.",
+  "vm21.failure.claudeSignInUnknown": "Could not confirm Claude sign-in on the host.",
+  "vm21.failure.codexSignInUnknown": "Could not confirm Codex sign-in on the host.",
   "vm21.failure.unknown": "The host is not ready.",
 } as const;

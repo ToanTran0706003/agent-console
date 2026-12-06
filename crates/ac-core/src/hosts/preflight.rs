@@ -16,15 +16,17 @@ use std::time::Duration;
 
 use super::exec::host_argv;
 use super::{valid_work_root, HostService};
-use crate::model::{Host, HostKind};
+use crate::model::{AgentKind, Host, HostKind};
 use crate::monitor::{local, DiskUsage, Preflight, SignedIn};
+use crate::ops::wsl::{distro_base, LXSS_KEY};
+use crate::ops::{OpsRunner, ProcRunner};
 use crate::proc::{self, Captured};
 use crate::Result;
 
 /// How long the preflight command may run before it fails closed (`timeout`). It must outlast a cold start of a stopped
-/// WSL distro (2.2 s, PROTOCOLS answer 1) and ssh's own `ConnectTimeout=8`, with room to spare for `claude --version`
-/// and `codex --version` (a Node start each, and at most 5 s each: see [`PREFLIGHT_SCRIPT`]).
-pub const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(20);
+/// WSL distro (2.2 s, PROTOCOLS answer 1), ssh's own `ConnectTimeout=8`, and the version and status checks
+/// (up to 5 s each for Claude and Codex: see [`PREFLIGHT_SCRIPT`]).
+pub const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The preflight script, run as `sh -c <this> sh <work folder>`. It prints some of the lines of the spike's recorded
 /// outputs (`fixtures/protocol/remote/wsl-ubuntu-*/preflight-work-*.txt`, which hold more keys: the parser ignores an
@@ -38,9 +40,9 @@ pub const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(20);
 ///   so it counts as missing). `$HOME/.local/bin` is looked at first because the PATH of `wsl.exe --exec` has no
 ///   `.local/bin` (the folder of the native `claude` installer, PROTOCOLS answer 3). Then `work.exists` (`1` or `0`) and,
 ///   for a folder that is there, `work.free_kb` from `df -Pk`.
-/// - It creates no file. `--version` of `claude` and `codex` starts those programs (a Node start each), on the user's
-///   action, under `timeout 5` when the host has `timeout` (`$3` of `tool`, left unquoted on purpose: it is `timeout 5` or
-///   nothing): a CLI that hangs cannot use up [`PREFLIGHT_TIMEOUT`], and a version it did not print reads as missing.
+/// - Claude and Codex version and sign-in checks run under `timeout 5` when available (`$3` of `tool` is left
+///   unquoted to pass both words). A missing version counts as a missing CLI. Sign-in checks discard both streams
+///   and print only `<tool>.auth_exit`.
 /// - Its text has no backslash: ssh refuses a word with one (the login shell may not be POSIX, `hosts::exec`), so `put`
 ///   prints a newline kept in a variable and not a `\n` escape. It is built from lines written with `\n` escapes, so the
 ///   line endings of this source file cannot reach `sh`.
@@ -67,13 +69,18 @@ pub const PREFLIGHT_SCRIPT: &str = concat!(
     "/mnt/*) put \"$1.found\" windows-interop; return;;\n",
     "esac\n",
     "put \"$1.found\" 1\n",
-    "put \"$1.version\" \"$($3 \"$f\" \"$2\" 2>/dev/null | head -n 1)\"\n",
+    "v=$($3 \"$f\" \"$2\" 2>/dev/null | head -n 1)\n",
+    "put \"$1.version\" \"$v\"\n",
+    "if [ -n \"$4\" ] && [ -n \"$v\" ]; then\n",
+    "$3 \"$f\" \"$4\" status </dev/null >/dev/null 2>&1\n",
+    "put \"$1.auth_exit\" \"$?\"\n",
+    "fi\n",
     "}\n",
     "put preflight 1\n",
     "tool git --version\n",
     "tool tmux -V\n",
-    "tool claude --version \"$tm\"\n",
-    "tool codex --version \"$tm\"\n",
+    "tool claude --version \"$tm\" auth\n",
+    "tool codex --version \"$tm\" login\n",
     "if [ -d \"$w\" ]; then put work.exists 1; put work.free_kb \"$(df -Pk -- \"$w\" 2>/dev/null | { read -r h; read -r f t u a r; printf %s \"$a\"; })\"; else put work.exists 0; fi\n",
 );
 
@@ -96,17 +103,15 @@ fn failed(reachable: bool, reason: &str) -> Preflight {
 ///
 /// - No `preflight=1` line: not the script's answer, `bad_output` (and not `reachable`). The same when `work.exists` is
 ///   not `0` or `1`: the answer stopped short.
-/// - `ok` is `git` and `tmux` found natively and the work folder there. A missing `claude` or `codex` does not fail it:
-///   the agent of a session is checked when the session is created. `reason` is the first of `work_missing`, `no_git`,
-///   `no_tmux` that applies.
+/// - `ok` requires the work folder, native Git and tmux. `reason` reports the first failed host requirement.
+///   [`agent_ready`] checks the selected CLI and its sign-in when a session needs an agent.
 /// - A tool counts when its `found` is `1` and its `version` is not empty; `windows-interop` and any other word are
 ///   missing. A version is cut to [`MAX_VERSION_CHARS`] and has no control character.
 /// - `free_disk_gb` is `work.free_kb` (KiB) in GiB, of a folder that is there. [`preflight_with`], which knows the kind
 ///   of the host, corrects it for WSL.
 ///
-/// ponytail: `signed_in` is always `{ claude: None, codex: None }`. Sign-in was not measured (PROTOCOLS answer 3: no
-/// `claude` or `codex` ran inside a distro); run `claude auth status` and `codex login status` here once a distro has
-/// the CLIs and their output on Linux is recorded.
+/// - An installed CLI's status exit code 0 means signed in, 1 means signed out (PROTOCOLS §5), and other results
+///   mean its sign-in could not be confirmed.
 pub fn parse_preflight_output(stdout: &str) -> Preflight {
     let lines: HashMap<&str, &str> = stdout
         .lines()
@@ -136,6 +141,16 @@ pub fn parse_preflight_output(stdout: &str) -> Preflight {
         (!version.is_empty()).then(|| version.to_owned())
     };
     let (git, tmux) = (tool("git"), tool("tmux"));
+    let (claude, codex) = (tool("claude"), tool("codex"));
+    let sign_in = |exit_key: &str| match lines.get(exit_key).copied() {
+        Some("0") => Some(true),
+        Some("1") => Some(false),
+        _ => None,
+    };
+    let signed_in = SignedIn {
+        claude: claude.as_ref().and_then(|_| sign_in("claude.auth_exit")),
+        codex: codex.as_ref().and_then(|_| sign_in("codex.auth_exit")),
+    };
     let reason = if !work_exists {
         Some("work_missing")
     } else if git.is_none() {
@@ -154,34 +169,79 @@ pub fn parse_preflight_output(stdout: &str) -> Preflight {
         ok: reason.is_none(),
         reachable: true,
         git,
-        claude: tool("claude"),
-        codex: tool("codex"),
-        signed_in: SignedIn::default(),
+        claude,
+        codex,
+        signed_in,
         tmux,
         free_disk_gb,
         reason: reason.map(String::from),
     }
 }
 
+/// Checks the session's agent after the host requirements passed.
+pub(crate) fn agent_ready(
+    p: &Preflight,
+    agent: AgentKind,
+) -> std::result::Result<(), &'static str> {
+    let (installed, status, missing, signed_out, unknown) = match agent {
+        AgentKind::Blank => return Ok(()),
+        AgentKind::Claude => (
+            p.claude.is_some(),
+            p.signed_in.claude,
+            "no_claude",
+            "claude_not_signed_in",
+            "claude_sign_in_unknown",
+        ),
+        AgentKind::Codex => (
+            p.codex.is_some(),
+            p.signed_in.codex,
+            "no_codex",
+            "codex_not_signed_in",
+            "codex_sign_in_unknown",
+        ),
+    };
+    if !installed {
+        return Err(missing);
+    }
+    match status {
+        Some(true) => Ok(()),
+        Some(false) => Err(signed_out),
+        None => Err(unknown),
+    }
+}
+
 /// The free GiB of the drive that `path` (a Windows path like `C:\Users\x`) is on, among the disks of this computer
 /// (`mount` is `"C:"`). A path without a drive letter (a UNC path, a relative one) names no disk.
 fn drive_free_gb(path: &str, disks: &[DiskUsage]) -> Option<f32> {
-    let drive = path.get(..2)?;
+    let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+    if !matches!(
+        path.as_bytes(),
+        [b'A'..=b'Z' | b'a'..=b'z', b':', b'\\' | b'/', ..]
+    ) {
+        return None;
+    }
+    let drive = &path[..2];
     disks
         .iter()
         .find(|disk| disk.mount.eq_ignore_ascii_case(drive))
         .map(|disk| disk.free_gb)
 }
 
-/// The room left on the Windows drive that holds the disk of a WSL distro.
-///
-/// ponytail: the drive of `%LOCALAPPDATA%`, where the disk of a distro from the Store lives (believed, not measured). An
-/// imported distro (`wsl --import` to another drive) is measured on the wrong drive. Upgrade: read `Lxss\<guid>\BasePath`
-/// (believed to sit under `HKCU\Software\Microsoft\Windows\CurrentVersion`, not read here); this crate has no registry
-/// feature of windows-sys, and `reg.exe query` is what `monitor::info` uses.
-fn windows_drive_free_gb() -> Option<f32> {
-    let appdata = std::env::var_os("LOCALAPPDATA")?;
-    drive_free_gb(&appdata.to_string_lossy(), &local::disks())
+/// Reads the selected WSL distro's registered BasePath without starting the distro.
+fn windows_drive_free_gb(host: &Host) -> Option<f32> {
+    let distro = host.distro.as_deref()?;
+    let registry = ProcRunner
+        .local(
+            Path::new("reg.exe"),
+            &["query".into(), LXSS_KEY.into(), "/s".into()],
+            Duration::from_secs(3),
+        )
+        .ok()?;
+    if !registry.success {
+        return None;
+    }
+    let base = distro_base(&registry.stdout, distro)?;
+    drive_free_gb(base.to_str()?, &local::disks())
 }
 
 /// Starts `program args` and waits for it for at most [`PREFLIGHT_TIMEOUT`]; `Ok(None)` when it does not start or does
@@ -264,7 +324,7 @@ fn preflight_with(
 
 /// Asks `host` what it has to offer a session (S-VM-9): runs [`PREFLIGHT_SCRIPT`] on it.
 ///
-/// Blocking, for up to [`PREFLIGHT_TIMEOUT`]: call it off the UI thread. It starts a process (`wsl.exe`, `docker`,
+/// Blocking: call it off the UI thread. The remote probe is bounded by [`PREFLIGHT_TIMEOUT`]. It starts a process (`wsl.exe`, `docker`,
 /// `ssh.exe`), and `wsl.exe -d` BOOTS a stopped distro, so it runs on the user's action only (enable a host, create a
 /// session), never from the monitor. A failed preflight is an answer (`ok: false` and a reason code), not an error; an
 /// error is a row that `host_argv` refuses.
@@ -295,7 +355,7 @@ pub(crate) fn preflight_via(
             }
             other => other.ok().flatten(),
         },
-        windows_drive_free_gb,
+        || windows_drive_free_gb(host),
     )?;
     if deadline_is_error && spent.get() {
         return Err(crate::CoreError::DeadlineExceeded);
@@ -515,27 +575,148 @@ mod tests {
     }
 
     // S-VM-9
-    // `claude` and `codex` count when they run natively on the host: found (1) and a version. Sign-in is not checked.
+    // `claude` and `codex` count when they run natively on the host: found (1) and a version. Only native tools have a sign-in result.
     #[test]
     fn parse_preflight_output_reads_native_agents_only() {
         let head = "preflight=1\ngit.found=1\ngit.version=git version 2.34.1\ntmux.found=1\ntmux.version=tmux 3.2a\nwork.exists=1\n";
         let with = |lines: &str| super::parse_preflight_output(&format!("{head}{lines}"));
 
         let got = with(
-            "claude.found=1\nclaude.version=2.1.326 (Claude Code)\ncodex.found=1\ncodex.version=codex-cli 0.166.0\n",
+            "claude.found=1\nclaude.version=2.1.326 (Claude Code)\nclaude.auth_exit=0\ncodex.found=1\ncodex.version=codex-cli 0.166.0\ncodex.auth_exit=0\n",
         );
         assert_eq!(got.claude.as_deref(), Some("2.1.326 (Claude Code)"));
         assert_eq!(got.codex.as_deref(), Some("codex-cli 0.166.0"));
         assert!(got.ok, "{got:?}");
-        // never signed in or out: nothing measured it
-        assert_eq!(got.signed_in, SignedIn::default());
+        assert_eq!(got.signed_in.claude, Some(true));
+        assert_eq!(got.signed_in.codex, Some(true));
 
         // a Windows program seen through WSL interop is missing, and so is one that printed no version (a hung one)
         let got = with(
-            "claude.found=windows-interop\nclaude.version=2.1.0\ncodex.found=1\ncodex.version=\n",
+            "claude.found=windows-interop\nclaude.version=2.1.0\nclaude.auth_exit=1\ncodex.found=1\ncodex.version=\ncodex.auth_exit=1\n",
         );
         assert_eq!((got.claude, got.codex), (None, None));
         assert!(got.ok);
+    }
+
+    #[test]
+    fn preflight_checks_remote_sign_in() {
+        let [_, host, _] = remote_hosts(Some("/srv/w"));
+        let base = "preflight=1\ngit.found=1\ngit.version=git 2.34\ntmux.found=1\ntmux.version=tmux 3.2\nwork.exists=1\n";
+        let cli = |name: &str, status: Option<u8>| {
+            status
+                .map(|exit| {
+                    format!("{name}.found=1\n{name}.version=1.0\n{name}.auth_exit={exit}\n")
+                })
+                .unwrap_or_default()
+        };
+        let cases = [
+            (Some(0), Some(0), Some(true), Some(true)),
+            (Some(1), Some(0), Some(false), Some(true)),
+            (Some(0), Some(1), Some(true), Some(false)),
+            (None, None, None, None),
+            (Some(124), Some(0), None, Some(true)),
+            (Some(0), Some(2), Some(true), None),
+        ];
+        for (claude, codex, want_claude, want_codex) in cases {
+            let stdout = format!("{base}{}{}", cli("claude", claude), cli("codex", codex));
+            let got = preflight_with(&host, |_, _| Some(answer(&stdout)), || None).unwrap();
+            assert_eq!(
+                (
+                    got.ok,
+                    got.signed_in.claude,
+                    got.signed_in.codex,
+                    got.reason.as_deref()
+                ),
+                (true, want_claude, want_codex, None),
+                "status codes: Claude {claude:?}, Codex {codex:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn agent_ready_checks_only_the_selected_agent() {
+        use crate::model::AgentKind;
+
+        for (agent, missing, signed_out, unknown) in [
+            (
+                AgentKind::Claude,
+                "no_claude",
+                "claude_not_signed_in",
+                "claude_sign_in_unknown",
+            ),
+            (
+                AgentKind::Codex,
+                "no_codex",
+                "codex_not_signed_in",
+                "codex_sign_in_unknown",
+            ),
+        ] {
+            for (installed, status, want) in [
+                (true, Some(true), Ok(())),
+                (true, Some(false), Err(signed_out)),
+                (true, None, Err(unknown)),
+                (false, Some(true), Err(missing)),
+            ] {
+                let mut preflight = Preflight {
+                    claude: Some("Claude 1.0".into()),
+                    codex: Some("Codex 1.0".into()),
+                    signed_in: SignedIn {
+                        claude: Some(false),
+                        codex: Some(false),
+                    },
+                    ..Preflight::default()
+                };
+                match agent {
+                    AgentKind::Claude => {
+                        preflight.claude = installed.then(|| "Claude 1.0".into());
+                        preflight.signed_in.claude = status;
+                    }
+                    AgentKind::Codex => {
+                        preflight.codex = installed.then(|| "Codex 1.0".into());
+                        preflight.signed_in.codex = status;
+                    }
+                    AgentKind::Blank => unreachable!(),
+                }
+                assert_eq!(agent_ready(&preflight, agent), want, "{agent:?}");
+                assert_eq!(agent_ready(&preflight, AgentKind::Blank), Ok(()));
+            }
+        }
+    }
+
+    #[test]
+    fn preflight_script_discards_sign_in_output() {
+        let home = tempfile::tempdir().unwrap();
+        let wrapper = r#"
+mkdir -p "$HOME/.local/bin" || exit 2
+for cli in git tmux claude codex; do
+    cat >"$HOME/.local/bin/$cli" <<'FAKE'
+#!/bin/sh
+case "${0##*/}:$1:$2" in
+    *:--version:|tmux:-V:) printf '%s\n' 'fixture 1.0'; exit 0 ;;
+    claude:auth:status|codex:login:status)
+        echo fake-private-stdout
+        echo fake-private-stderr >&2
+        [ "${0##*/}" = codex ]
+        ;;
+    *) exit 2 ;;
+esac
+FAKE
+    chmod +x "$HOME/.local/bin/$cli" || exit 2
+done
+exec sh -c "$T_PREFLIGHT" sh "$HOME"
+"#;
+        let result = crate::hosts::conversation::tests::run_sh(
+            home.path(),
+            wrapper,
+            &[("T_PREFLIGHT", PREFLIGHT_SCRIPT)],
+        );
+        assert!(result.status.success());
+        let stdout = String::from_utf8(result.stdout).unwrap();
+        assert!(!stdout.contains("fake-private-stdout"));
+        assert!(!String::from_utf8_lossy(&result.stderr).contains("fake-private-stderr"));
+        let got = super::parse_preflight_output(&stdout);
+        assert_eq!(got.signed_in.claude, Some(false));
+        assert_eq!(got.signed_in.codex, Some(true));
     }
 
     // S-VM-9
@@ -807,7 +988,7 @@ mod tests {
     }
 
     // S-VM-9
-    // The drive that holds a Store distro's disk is the drive of `%LOCALAPPDATA%`.
+    // Distro BasePath can use another drive or a verbatim Windows prefix.
     #[test]
     fn windows_drive_of_a_path() {
         let disk = |mount: &str, free_gb| DiskUsage {
@@ -819,6 +1000,8 @@ mod tests {
         let table = [
             (r"C:\Users\demo\AppData\Local", Some(25.2)),
             (r"d:\wsl", Some(49.0)),
+            (r"\\?\D:\WSL imported", Some(49.0)),
+            (r"D:relative", None),
             (r"E:\x", None),
             (r"\\server\share\x", None),
         ];
