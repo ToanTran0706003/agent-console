@@ -935,6 +935,8 @@ exec sh -c "$T_PREFLIGHT" sh "$HOME"
         let table = [
             (r"C:\Users\demo\AppData\Local", Some(25.2)),
             (r"d:\wsl", Some(49.0)),
+            (r"\\?\D:\WSL imported", Some(49.0)),
+            (r"D:relative", None),
             (r"E:\x", None),
             (r"\\server\share\x", None),
         ];
