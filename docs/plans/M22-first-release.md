@@ -150,6 +150,29 @@ visibility-only exception in `crates/ac-core/src/ops/wsl.rs` to reuse its regist
 
 **Scope excludes:** the remote Changes mutation and cleanup sweep gaps (K3/K4).
 
+### Task M22-T01f (U): The auto-reconnect switch in Settings › Hosts
+
+**Depends:** M22-T01d. **Size:** S.
+
+> NOTE: found 06/12/2026: S-UB-13 names a switch no screen had.
+
+**Change:** Settings › Hosts exposes the saved auto-reconnect preference, on by default. Reuse the existing switch
+and pane save/error pattern. A help sentence explains retries after 5, 15, 30 and 60 seconds, then every 60 seconds
+for up to 30 minutes; turning it off leaves a dropped session waiting for the user. Preserve watchdog settings when
+saving the hosts-operations block. A rejected save shows the pane's existing error and retains the saved switch value.
+
+**Files:** this plan, `docs/plans/ROADMAP.md`, `ui/src/features/settings/panes/hosts/index.tsx`,
+`ui/src/features/settings/panes/hosts/AutoReconnect.test.tsx`, `ui/src/i18n/settings/vm21.{vi,en}.ts`;
+`docs/product/TRACEABILITY.md` only when regenerated. No core, binding, FakeApi or shared primitive changes.
+
+- [ ] S-UB-13: `auto_reconnect_is_on_by_default_in_%s` names the switch in vi/en and verifies the default is on.
+- [ ] S-UB-13: `auto_reconnect_save_preserves_watchdog` verifies the complete hosts-operations patch, persisted value
+  and unchanged watchdog configuration.
+- [ ] S-UB-13: `refused_auto_reconnect_save_keeps_saved_value_%s` verifies the existing error feedback and saved value
+  after a rejected save, for both initial values.
+- [ ] Capture the Hosts pane in Vietnamese, dark/light, at 1536x816 CSS px and device scale 1.25 on FakeApi.
+- [ ] Full UI tests, typecheck, traceability, public history/PR hygiene and Windows PR CI pass before review.
+
 ### Task M22-T02 (CEO): Build the installer
 
 **Depends:** T01. **Disk:** at least 15 GiB free on C: (a release build needs about 6 GB).
