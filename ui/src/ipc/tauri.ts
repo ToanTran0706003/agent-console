@@ -653,15 +653,32 @@ export class TauriApi implements Api {
     if (!this.batchListener) {
       const listener = { active: true, pending: Promise.resolve(() => {}) };
       this.batchListener = listener;
-      listener.pending = listen<WindowEvent[]>("window-events", message => {
-        if (!listener.active) return;
-        for (const entry of message.payload) {
-          for (const subscriber of [...(this.batchHandlers.get(entry.name) ?? [])]) {
-            try { subscriber(entry.payload); }
-            catch (error) { window.reportError(error); }
+      // One shared listener carries every batched event, so a rejected listen is reported and retried (twice at most);
+      // after the last failure the next on() registers afresh. Events sent before a retry succeeds are lost.
+      const register = (attempt: number): void => {
+        listener.pending = listen<WindowEvent[]>("window-events", message => {
+          if (!listener.active) return;
+          for (const entry of message.payload) {
+            for (const subscriber of [...(this.batchHandlers.get(entry.name) ?? [])]) {
+              try { subscriber(entry.payload); }
+              catch (error) { window.reportError(error); }
+            }
           }
-        }
-      });
+        }).catch((error: unknown) => {
+          window.reportError(error);
+          if (this.batchListener === listener && listener.active) {
+            if (attempt < 3) {
+              setTimeout(() => {
+                if (this.batchListener === listener && listener.active) register(attempt + 1);
+              }, [250, 1000][attempt - 1]);
+            } else {
+              this.batchListener = undefined;
+            }
+          }
+          return () => {};
+        });
+      };
+      register(1);
     }
     return () => {
       if (cancelled) return;
