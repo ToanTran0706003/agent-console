@@ -69,7 +69,7 @@ function NavButton(props: { icon: IconName; label: string; active?: boolean; bad
       aria-describedby={props.healthIssues ? healthId : props.badge ? badgeId : undefined}
       onClick={props.onClick}
     >
-      <Icon name={props.icon} size={16} />
+      <Icon name={props.icon} />
       <span className="nl">{props.label}</span>
       {props.healthIssues ? <><span className="sd settings-health" data-testid="settings-health-dot" aria-hidden="true" /><span id={healthId} hidden>{t(props.healthIssues === 1 ? "settings.health.issue" : "settings.health.issues", { n: props.healthIssues })}</span></> : null}
       {props.badge ? (

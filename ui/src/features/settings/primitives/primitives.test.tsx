@@ -41,9 +41,9 @@ it("S-SE-2 Disclosure has its own full-width header on the label edge and keeps 
   expect(style.width).toBe("100%");
   expect(style.padding).toBe("12px 0px");
   expect(style.gap).toBe("8px");
-  expect(style.fontSize).toBe("14px");
-  expect(style.lineHeight).toBe("20px");
-  expect(style.fontWeight).toBe("600");
+  expect(style.fontSize).toBe("13px");
+  expect(style.lineHeight).toBe("18px");
+  expect(style.fontWeight).toBe("500");
   expect(toggle.querySelector("svg")).toHaveAttribute("width", "14");
   const body = container.querySelector(".settings-disclosure-body")!;
   expect(body.id).toBe(toggle.getAttribute("aria-controls"));

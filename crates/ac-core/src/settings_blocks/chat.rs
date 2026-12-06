@@ -30,7 +30,7 @@ impl Default for ChatSettings {
         Self {
             contrast: 100,
             font_family: String::new(),
-            font_size: 14,
+            font_size: 13,
             code_font_size: 12,
             width: ChatWidth::Comfortable,
             turn_diffs: true,
@@ -69,7 +69,7 @@ mod tests {
     // S-SE-7
     #[test]
     fn se_chat_defaults_round_trip_and_missing_keys() {
-        let expected = json!({"contrast":100,"font_family":"","font_size":14,"code_font_size":12,"width":"comfortable","turn_diffs":true,"enter_queues":true,"scroll_on_send":true,"mark_new":true});
+        let expected = json!({"contrast":100,"font_family":"","font_size":13,"code_font_size":12,"width":"comfortable","turn_diffs":true,"enter_queues":true,"scroll_on_send":true,"mark_new":true});
         let defaults = ChatSettings::default();
         assert_eq!(serde_json::to_value(&defaults).unwrap(), expected);
         assert!(defaults.validate().is_ok());
@@ -81,6 +81,8 @@ mod tests {
         }
         let empty: ChatSettings = serde_json::from_str("{}").unwrap();
         assert_eq!(empty, defaults);
+        let saved: ChatSettings = serde_json::from_str(r#"{"font_size":14}"#).unwrap();
+        assert_eq!(saved.font_size, 14);
         for value in json!([{"contrast":50,"font_size":12,"code_font_size":10},{"contrast":150,"font_size":20,"code_font_size":18,"width":"wide"},{"width":"full"}]).as_array().unwrap() {
             let settings: ChatSettings = serde_json::from_value(value.clone()).unwrap();
             assert!(settings.validate().is_ok(), "{value}");

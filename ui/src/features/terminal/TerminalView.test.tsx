@@ -82,7 +82,7 @@ beforeEach(() => {
 const terminalSession = (partial: Partial<Session> = {}) => mkSession({ id: "s1", mode: "terminal", ...partial });
 const exitItem = (seq: number, code: number | null): TranscriptItem => ({ seq, at: "t", event: { type: "exited", code } });
 
-// S-VI-17: the first mount must await the Vietnamese subset; a disposed mount must not clear the atlas. T29: the preload also loads Inter.
+// S-VI-17: the first mount must await the Vietnamese subset; a disposed mount must not clear the atlas. T29: the preload also loads the interface font.
 test("terminal_redraws_after_bundled_font_loads", async () => {
   const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
   const finishes: (() => void)[] = [];
@@ -92,7 +92,7 @@ test("terminal_redraws_after_bundled_font_loads", async () => {
     const first = renderWithApi(<TerminalView session={terminalSession()} />);
     await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
     expect(load).toHaveBeenCalledWith('13px "JetBrains Mono"', "aĂẪ");
-    expect(load).toHaveBeenCalledWith('14px "Inter"', "aĂẪ");
+    expect(load).toHaveBeenCalledWith('13px "Geist"', "aĂẪ");
     expect(term.clearTextureAtlas).not.toHaveBeenCalled();
     first.unmount();
     renderWithApi(<TerminalView session={terminalSession()} />);

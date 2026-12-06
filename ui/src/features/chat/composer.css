@@ -35,7 +35,7 @@
   border-radius: 0;
   background: transparent;
   color: var(--foreground);
-  font: 400 var(--chat-size, 14px)/calc(var(--chat-size, 14px) + 6px) var(--chat-font, var(--font-sans));
+  font: 400 var(--chat-size, var(--text-interface))/calc(var(--chat-size, var(--text-interface)) + 6px) var(--chat-font, var(--font-sans));
   resize: none;
   field-sizing: content;
 }
@@ -159,7 +159,7 @@
   min-height: 28px;
   padding: 4px 10px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: var(--text-dense);
   line-height: 16px;
   cursor: pointer;
   transition: background-color var(--dur-base) var(--ease-standard);

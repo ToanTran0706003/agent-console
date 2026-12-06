@@ -25,11 +25,12 @@ afterEach(() => {
 });
 
 // S-VI-3, S-GL-11
-test("section_label_is_sentence_case_semibold_sans", () => {
+test("section labels use the caption size, medium weight and sentence case", () => {
   render(<div className="section-label">Ứng dụng</div>);
   const style = getComputedStyle(screen.getByText("Ứng dụng"));
-  expect(style.fontFamily).toContain("Inter");
-  expect(style.fontWeight).toBe("600");
+  expect(style.fontFamily).toMatch(/^"?Geist"?,/);
+  expect(style.fontSize).toBe("11px");
+  expect(style.fontWeight).toBe("500");
   expect(style.textTransform).toBe("none");
   expect(css).toMatch(/\.section-label\s*\{[^}]*letter-spacing:\s*0?\.005em/);
 });
@@ -37,8 +38,8 @@ test("section_label_is_sentence_case_semibold_sans", () => {
 // S-VI-3
 test("kbd_and_badge_use_the_interface_font", () => {
   render(<><kbd className="kbd">Ctrl</kbd><span className="badge">Bundled</span></>);
-  for (const name of ["Ctrl", "Bundled"]) expect(getComputedStyle(screen.getByText(name)).fontFamily).toContain("Inter");
-  expect(getComputedStyle(screen.getByText("Bundled")).fontSize).toBe("10px");
+  for (const name of ["Ctrl", "Bundled"]) expect(getComputedStyle(screen.getByText(name)).fontFamily).toMatch(/^"?Geist"?,/);
+  expect(getComputedStyle(screen.getByText("Bundled")).fontSize).toBe("11px");
 });
 
 // S-VI-3
@@ -284,6 +285,14 @@ test("loading replaces the existing icon with a spinner while keeping the label 
   expect(getComputedStyle(icon).animation).toContain("primitive-spin");
   expect(getComputedStyle(icon).borderRightColor).toBe("rgba(0, 0, 0, 0)");
   expect(getComputedStyle(screen.getByText("Copy path")).visibility).toBe("visible");
+});
+
+test("a shared icon defaults to 14 px with the regular lucide stroke", () => {
+  render(<Icon name="copy" title="Copy" />);
+  const icon = screen.getByRole("img", { name: "Copy" });
+  expect(icon).toHaveAttribute("width", "14");
+  expect(icon).toHaveAttribute("height", "14");
+  expect(icon).toHaveAttribute("stroke-width", "2");
 });
 
 test("S-VI-3 Inter loads from the bundled variable font and the new icons use the shared Lucide surface", () => {

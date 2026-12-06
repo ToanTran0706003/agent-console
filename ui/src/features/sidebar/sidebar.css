@@ -61,8 +61,8 @@
   border-radius: 8px;
   background: transparent;
   color: var(--sidebar-foreground);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: var(--text-dense);
+  line-height: 16px;
   font-weight: 400;
   text-align: left;
   cursor: pointer;
@@ -70,6 +70,7 @@
 }
 .nv:hover { background: var(--sidebar-accent); }
 .nv:active { background: var(--active-fill); }
+.nv > .setup-progress-ring { width: 14px; height: 14px; }
 .nv.on { background: var(--selection-fill); color: var(--foreground); font-weight: 400; }
 /* A project that only CONTAINS the open session is not itself selected: one selected row per list (the session). */
 .nv.np.on { background: transparent; box-shadow: none; }
@@ -129,10 +130,10 @@
 .sidebar-load-warning .btn > .i { color: var(--destructive); }
 .nprow { position: relative; }
 .nprow > .tooltip-trigger { display: flex; width: 100%; }
-.mono { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: color-mix(in srgb, var(--project-color, var(--muted-foreground)) 16%, var(--sidebar)); border: 1px solid var(--border); color: var(--foreground); font-size: 11px; line-height: 16px; font-weight: 600; }
+.mono { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: color-mix(in srgb, var(--project-color, var(--muted-foreground)) 16%, var(--sidebar)); border: 1px solid var(--border); color: var(--foreground); font-size: 11px; line-height: 16px; font-weight: 500; }
 .sidebar .mono { background: var(--hover-fill); color: var(--muted-foreground); }
 .sidebar .mono.has-project-color { color: color-mix(in srgb, var(--project-color) 60%, var(--foreground)); }
-.nv.np .nn { flex: none; width: 24px; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; border-radius: 6px; background: var(--fill); color: var(--muted-foreground); font-family: var(--font-data); font-size: 11px; line-height: 14px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
+.nv.np .nn { flex: none; width: 24px; overflow-x: clip; min-width: 0; text-overflow: ellipsis; white-space: nowrap; border-radius: 6px; background: var(--fill); color: var(--muted-foreground); font-family: var(--font-data); font-size: 11px; line-height: 14px; font-weight: 500; font-variant-numeric: tabular-nums; text-align: center; }
 .nv.np .car { position: absolute; right: 4px; top: 4px; display: grid; place-items: center; width: 20px; height: 24px; background: var(--sidebar-accent); color: var(--muted-foreground); opacity: 0; }
 .nv.np.open .car .i { transform: rotate(90deg); }
 .project-actions { position: absolute; right: 24px; top: 4px; display: flex; gap: 4px; background: var(--sidebar-accent); opacity: 0; pointer-events: none; transition: opacity var(--dur-base) var(--ease-standard); }
@@ -166,7 +167,7 @@
 .sidebar-collapsed .nv.nh .hc, .sidebar-collapsed .project-actions, .sidebar-collapsed .nss,
 .sidebar-collapsed .nhid { display: none; }
 .sidebar-collapsed .wsh { flex-direction: column; height: auto; gap: 4px; padding: 4px 0; }
-.sidebar-collapsed .ncount { /* S-VI-9: a small badge on the corner of the icon, as wide as its number; the open sidebar's 32 px pill covered the icon and the monogram */ position: absolute; top: -5px; right: -6px; width: auto; min-width: 18px; max-width: 24px; height: 18px; padding: 0 4px; gap: 2px; font-size: 10px; line-height: 14px; text-align: center; }
+.sidebar-collapsed .ncount { /* S-VI-9: a small badge on the corner of the icon, as wide as its number; the open sidebar's 32 px pill covered the icon and the monogram */ position: absolute; top: -5px; right: -6px; width: auto; min-width: 18px; max-width: 24px; height: 18px; padding: 0 4px; gap: 2px; font-size: var(--text-caption); line-height: 14px; text-align: center; }
 .sidebar-collapsed .ncount .state-glyph { width: 8px; height: 8px; }
 /* S-SB-12: the drag handle is a grid item that straddles the seam between the sidebar and the main area. */
 .sidebar-resize { grid-column: 1; grid-row: 1 / -1; position: relative; z-index: 1; justify-self: end; width: 8px; margin-right: -4px; cursor: col-resize; touch-action: none; }

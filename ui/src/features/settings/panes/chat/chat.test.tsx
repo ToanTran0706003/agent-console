@@ -128,7 +128,7 @@ describe("S-SE-7 Chat settings", () => {
     const reset = screen.getByRole("button", { name: "Reset" });
     expect(reset).toHaveClass("btn", "btn-ghost");
     await user.click(reset);
-    await waitFor(() => expect(useSettings.getState().settings?.chat).toEqual({ ...before, contrast: 100, font_family: "", font_size: 14, code_font_size: 12, width: "comfortable" }));
+    await waitFor(() => expect(useSettings.getState().settings?.chat).toEqual({ ...before, contrast: 100, font_family: "", font_size: 13, code_font_size: 12, width: "comfortable" }));
     expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
   });
 

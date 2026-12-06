@@ -246,9 +246,9 @@
 .bub {
   max-width: 100%;
   color: var(--foreground);
-  font-size: var(--chat-size, 14px);
-  /* the text's size plus 8: 22 at the default 14, 28 at 20, where a fixed 22 let a capital's marks (Ẫ) meet the dot below (Ặ) of the line above (UI_AUDIT_4) */
-  line-height: calc(var(--chat-size, 14px) + 8px);
+  font-size: var(--chat-size, var(--text-interface));
+  /* Keep room for stacked Vietnamese marks when the reader increases the font size. */
+  line-height: var(--leading-chat);
   overflow-wrap: anywhere;
 }
 .tr-row.mine .bub {
@@ -322,7 +322,7 @@
   margin: 12px 0 4px;
   font-size: 15px;
   line-height: 20px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .md code {
   padding: 0 4px;
@@ -364,7 +364,7 @@
   background: var(--muted);
   font-size: 12px;
   line-height: 16px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .code {
   max-width: 100%;
@@ -405,7 +405,7 @@
   margin-top: 12px;
   max-width: 100%;
   color: var(--muted-foreground);
-  --chat-activity-size: calc(var(--chat-size, 14px) - 2px);
+  --chat-activity-size: max(var(--text-dense), calc(var(--chat-size, var(--text-interface)) - 2px));
   font-size: var(--chat-activity-size, 12px);
   line-height: calc(var(--chat-activity-size, 12px) + 4px);
 }
@@ -508,7 +508,7 @@
   color: var(--muted-foreground);
 }
 .tg-name {
-  font-weight: 600;
+  font-weight: 500;
 }
 .tg-in {
   display: block;
@@ -669,7 +669,7 @@
 }
 .task-title {
   color: var(--foreground);
-  font-weight: 600;
+  font-weight: 500;
 }
 .task-chip {
   color: var(--muted-foreground);
@@ -821,7 +821,7 @@
   border-bottom: 1px solid var(--border);
   font-size: 12px;
   line-height: 16px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .turn-diff ul {
   margin: 0;

@@ -81,10 +81,10 @@ test("clicking_inside_the_list_keeps_it_open", async () => {
   const commit = vi.fn();
   const { user } = renderWithApi(<FontPicker {...props} kind="ui" value="" onCommit={commit} />);
   const input = await open();
-  expect(input).toHaveValue("Inter");
+  expect(input).toHaveValue("Geist");
   expect(screen.getByRole("option", { name: "Arial" })).toBeInTheDocument();
   expect(screen.queryByRole("switch")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("option", { name: /Inter.*Bundled/ }));
+  await user.click(screen.getByRole("option", { name: /Geist.*Bundled/ }));
   expect(commit).toHaveBeenCalledWith("");
  });
 // S-VI-17

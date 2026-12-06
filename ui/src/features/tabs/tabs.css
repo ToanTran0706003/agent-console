@@ -23,7 +23,7 @@
 .session-tab-title { flex: 1; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 /* The x floats over the end of the title, so a tab that is only 120 px wide keeps its title until the x is wanted. The selected tab always shows it, so its title leaves room. */
 .session-tab.selected .session-tab-title { padding-right: 24px; }
-.session-tab.unread .session-tab-title { color: var(--foreground); font-weight: 600; }
+.session-tab.unread .session-tab-title { color: var(--foreground); font-weight: 500; }
 .session-tab-close { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-sm); background: var(--hover-fill); color: var(--muted-foreground); visibility: hidden; }
 .session-tab.selected .session-tab-close { background: var(--tab-on); }
 .session-tab.selected .session-tab-close, .session-tab:hover .session-tab-close, .session-tab:focus-visible .session-tab-close { visibility: visible; }

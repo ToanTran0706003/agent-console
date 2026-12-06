@@ -142,7 +142,7 @@ export function Modal(props: {
             {closeLabel ? (
               <Tooltip content={closeLabel}>
                 <button type="button" className="btn btn-ghost btn-icon-xs modal-x" aria-label={closeLabel} disabled={props.closeDisabled} onClick={() => requestClose.current()}>
-                  <Icon name="x" size={16} />
+                  <Icon name="x" />
                 </button>
               </Tooltip>
             ) : null}

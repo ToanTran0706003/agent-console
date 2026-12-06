@@ -50,7 +50,7 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
   network: { proxy_url: null, proxy_bypass: null },
   agents_launch: { claude: { args: "", env: [] }, codex: { args: "", env: [] }, trust_workspace: true },
   chat: {
-    contrast: 100, font_family: "", font_size: 14, code_font_size: 12, width: "comfortable", turn_diffs: true,
+    contrast: 100, font_family: "", font_size: 13, code_font_size: 12, width: "comfortable", turn_diffs: true,
     enter_queues: true, scroll_on_send: true, mark_new: true,
   },
   appearance: { app_font_family: "", show_git_ignored: true, show_pinned_in_groups: false, cache_timer: false, cache_timer_ttl_secs: 300, minimize_to_tray_on_close: false },

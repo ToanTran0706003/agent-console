@@ -200,9 +200,17 @@
   --window-close-hover: #e81123;
   --window-close-foreground: #ffffff;
   /* font */
-  --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Geist", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
   --font-data: var(--font-sans);
+  --text-interface: 13px;
+  --text-dense: 12px;
+  --text-caption: 11px;
+  --text-settings-heading: 15px;
+  --leading-settings-heading: 1.4;
+  --text-settings-detail: 12.5px;
+  --leading-settings-detail: 1.35;
+  --leading-chat: 1.6;
   --radius-bubble: 18px;
   /* radius (Orca: --radius .625rem and calc multipliers) */
   --radius: 10px;

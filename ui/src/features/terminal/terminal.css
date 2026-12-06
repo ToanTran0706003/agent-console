@@ -98,6 +98,7 @@
 .term-line-note > button, .term-line-note > svg { flex: none }
 .term-line-note > button, .term-line-find { height: 24px }
 .term-line-find { gap: 6px }
+.term-line-find.btn-sm .i { width: 14px; height: 14px; }
 @container (max-width: 720px) {
   .term-line-find > span, .term-line-find > kbd { display: none }
 }

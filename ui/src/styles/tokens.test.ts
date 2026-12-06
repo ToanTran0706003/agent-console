@@ -46,8 +46,13 @@ test("mac_tokens_match_appendix_g", () => {
 });
 
 // S-VI-3
-test("font_sans_is_bundled_inter", () => {
-  expect(themes.light["--font-sans"]).toBe('"Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif');
+test("bundled Geist is the interface font in both themes, with Inter as the first fallback", () => {
+  for (const theme of Object.values(themes)) {
+    expect(theme["--font-sans"]).toBe('"Geist", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif');
+    expect(theme["--text-interface"]).toBe("13px");
+    expect(theme["--text-dense"]).toBe("12px");
+    expect(theme["--text-caption"]).toBe("11px");
+  }
   expect(base).toMatch(/html\s*\{[^}]*font-optical-sizing:\s*auto/);
 });
 
@@ -69,9 +74,14 @@ test("inter_subsets_and_licence_are_bundled", () => {
 });
 
 // S-VI-3
-test("geist_is_gone", () => {
-  expect(fonts).not.toContain("Geist");
-  expect(Object.keys(import.meta.glob("../assets/fonts/{Geist*,OFL.txt}"))).toEqual([]);
+test("Geist is loaded from its bundled variable face and OFL license", () => {
+  const assets = import.meta.glob<string>("../assets/fonts/{Geist-Variable.woff2,OFL.txt}", { query: "?raw", import: "default", eager: true });
+  expect(assets["../assets/fonts/Geist-Variable.woff2"]?.slice(0, 4)).toBe("wOF2");
+  expect(assets["../assets/fonts/OFL.txt"]).toContain("SIL OPEN FONT LICENSE");
+  const face = fonts.split("@font-face").find(block => block.includes("Geist-Variable.woff2")) ?? "";
+  expect(face).toMatch(/font-family:\s*"Geist"/);
+  expect(face).toMatch(/font-weight:\s*100 900/);
+  expect(face).toMatch(/font-display:\s*swap/);
 });
 
 describe("P1 design-system palette and compatibility", () => {
@@ -134,7 +144,7 @@ describe("P1 design-system palette and compatibility", () => {
   });
 
   test("body, placeholders, selection and global focus use accessible semantic colours", () => {
-    expect(base).toMatch(/font:\s*400 14px\/20px var\(--font-sans\)/);
+    expect(base).toMatch(/font:\s*400 var\(--text-interface\)\/18px var\(--font-sans\)/);
     expect(base).toMatch(/letter-spacing:\s*0\.01em/);
     expect(base).toMatch(/::placeholder\s*\{[^}]*color:\s*var\(--muted-foreground\)/);
     expect(base).toMatch(/outline:\s*2px solid var\(--ring\)/);

@@ -14,7 +14,7 @@ test.each(["hover", "active"])("S-GL modal close keeps its %s fill after primiti
   expect(modalCss.split("\n")[0]).toBe("/* @scale-checked */");
   const rule = modalCss.match(new RegExp(`\\.modal-x:${state}\\s*\\{([^}]+)\\}`))?.[1];
   expect(rule?.match(/background:\s*([^;]+);/)?.[1]).toBe(`var(--${state === "hover" ? "hover" : "active"}-fill)`);
-  expect(modalCss).toMatch(/\.modal \.modal-x\.btn-icon-xs \.i\s*\{[^}]*width: 16px; height: 16px;/);
+  expect(modalCss).toMatch(/\.modal \.modal-x\.btn-icon-xs \.i\s*\{[^}]*width: 14px; height: 14px;/);
 });
 
 // S-GL-4, S-GL-6
@@ -95,12 +95,12 @@ test("P7 overlay surfaces use the ordered z tokens and dialog geometry", () => {
   expect(modalCss).toContain("box-shadow: var(--shadow-floating)");
 });
 
-test("P7 close uses the 24px ghost primitive and a 16px icon without a native tooltip", () => {
+test("P7 close uses the 24px ghost primitive and a 14px icon without a native tooltip", () => {
   render(<Modal title="T" closeLabel="Close" onClose={() => {}}>Body</Modal>);
   const close = screen.getByRole("button", { name: "Close" });
   expect(close).toHaveClass("btn", "btn-ghost", "btn-icon-xs");
   expect(close).not.toHaveAttribute("title");
-  expect(close.querySelector("svg")).toHaveAttribute("width", "16");
+  expect(close.querySelector("svg")).toHaveAttribute("width", "14");
 });
 
 test.each([["confirm", 420], ["form", 480], ["list", 520]] as const)("P7 %s dialog has a stable width", (size, width) => {

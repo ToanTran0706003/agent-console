@@ -95,7 +95,7 @@ function HostRow({ h, lost }: { h: Host; lost: number }) {
           aria-label={label}
           onClick={() => useUi.getState().setHostFilter(on ? null : h.id)}
         >
-          <span className="host-icon"><Icon name={h.kind === "local" ? "monitor" : "terminal"} size={16} />
+          <span className="host-icon"><Icon name={h.kind === "local" ? "monitor" : "terminal"} />
             <span className={`sd${snapshot?.state === "running" ? " ok" : ""}`} aria-hidden="true" />
           </span>
           <span className="nl">

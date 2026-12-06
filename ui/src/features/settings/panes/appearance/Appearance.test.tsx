@@ -20,13 +20,13 @@ it("ui_font_stack_appends_inter_and_preloads_bundled", async () => {
   Object.defineProperty(document, "fonts", { configurable: true, value: { load } });
   try {
     const api = new FakeApi();
-    api.seed.settings.appearance.app_font_family = "Arial, Inter, Arial";
+    api.seed.settings.appearance.app_font_family = "Arial, Arial";
     const view = renderWithApi(<><SettingsEffects /><SettingsPage initialSection="appearance" /></>, api);
     await screen.findByLabelText(t("settings.u.font"));
-    await waitFor(() => expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe('"Arial", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif'));
+    await waitFor(() => expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe('"Arial", "Geist", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif'));
     expect(load).toHaveBeenCalledTimes(2);
     expect(load).toHaveBeenCalledWith('13px "JetBrains Mono"', "aĂẪ");
-    expect(load).toHaveBeenCalledWith('14px "Inter"', "aĂẪ");
+    expect(load).toHaveBeenCalledWith('13px "Geist"', "aĂẪ");
     act(() => useSettings.getState().set({ ...api.seed.settings, appearance: { ...api.seed.settings.appearance, app_font_family: "" } }));
     expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe("");
     view.unmount();
@@ -37,11 +37,11 @@ it("ui_font_stack_appends_inter_and_preloads_bundled", async () => {
 });
 
 // S-VI-17, T29: the default font help and search metadata name the bundled face.
-it.each(["en", "vi"] as const)("names Inter in the default font copy (%s)", language => {
+it.each(["en", "vi"] as const)("names Geist in the default font copy (%s)", language => {
   setLanguage(language);
-  expect(t("settings.u.fontDescription")).toContain("Inter");
-  expect(t("settings.u.defaultFont")).toContain("Inter");
-  expect(pane.entries.find(entry => entry.id === "appearance.font")?.keywords).toContain("Inter");
+  expect(t("settings.u.fontDescription")).toContain("Geist");
+  expect(t("settings.u.defaultFont")).toContain("Geist");
+  expect(pane.entries.find(entry => entry.id === "appearance.font")?.keywords).toContain("Geist");
 });
 
 // S-SE-8

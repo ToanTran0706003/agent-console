@@ -16,6 +16,7 @@ import { useSettingsBlock } from "./useSettingsBlock";
 import { useSettings } from "../../state/settings";
 import css from "./settings.css?raw";
 import primitiveCss from "../../ui/primitives.css?raw";
+import tokens from "../../styles/tokens.css?raw";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { Segmented } from "./primitives/Segmented";
 
@@ -31,7 +32,7 @@ it("settings_radio_reuses_the_segmented_primitive", () => {
 
 // S-SE-2
 it("S-SE-2 grouped nav rows are full-width left-aligned buttons without tooltips or a selected marker", async () => {
-  renderWithApi(<><style>{primitiveCss}{css}</style><SettingsPage /></>);
+  renderWithApi(<><style>{tokens}{primitiveCss}{css}</style><SettingsPage /></>);
   await screen.findByLabelText("Permission timeout");
   const nav = screen.getByRole("navigation", { name: "Settings" });
   const row = screen.getByRole("button", { name: "General" });
@@ -40,7 +41,7 @@ it("S-SE-2 grouped nav rows are full-width left-aligned buttons without tooltips
   expect(screen.getByRole("button", { name: "Get started" })).toHaveClass("settings-nav-item");
   expect(row).not.toHaveClass("btn");
   expect(row.parentElement).toHaveClass("settings-nav-group");
-  expect(row.querySelector("svg")).toHaveAttribute("width", "16");
+  expect(row.querySelector("svg")).toHaveAttribute("width", "14");
   expect(row.querySelector("span")).toHaveTextContent("General");
   const style = getComputedStyle(row);
   expect(style.display).toBe("flex");
@@ -50,8 +51,8 @@ it("S-SE-2 grouped nav rows are full-width left-aligned buttons without tooltips
   expect(style.padding).toBe("0px 8px");
   expect(style.gap).toBe("8px");
   expect(style.borderRadius).toBe("8px");
-  expect(style.fontSize).toBe("13px");
-  expect(style.lineHeight).toBe("18px");
+  expect(style.fontSize).toBe("12px");
+  expect(style.lineHeight).toBe("16px");
   expect(style.fontWeight).toBe("400");
   expect(style.boxShadow).not.toContain("inset");
   expect(css).toMatch(/\.settings-nav-item:hover\s*\{[^}]*background:\s*var\(--hover-fill\)/);
@@ -62,7 +63,7 @@ it("S-SE-2 grouped nav rows are full-width left-aligned buttons without tooltips
 
 // S-SE-2
 it("S-SE-2 search rows align left at 40px and expose the keyboard-active descendant", async () => {
-  const { user } = renderWithApi(<><style>{primitiveCss}{css}</style><SettingsPage /></>);
+  const { user } = renderWithApi(<><style>{tokens}{primitiveCss}{css}</style><SettingsPage /></>);
   const search = screen.getByRole("combobox", { name: "Search settings" });
   await user.type(search, "notification");
   await user.keyboard("{ArrowDown}");
@@ -70,9 +71,9 @@ it("S-SE-2 search rows align left at 40px and expose the keyboard-active descend
   expect(row).not.toHaveClass("btn");
   expect(getComputedStyle(row).justifyContent).toBe("flex-start");
   expect(getComputedStyle(row).height).toBe("40px");
-  expect(row.querySelector("svg")).toHaveAttribute("width", "16");
-  expect(getComputedStyle(row.querySelector("b")!).fontSize).toBe("13px");
-  expect(getComputedStyle(row.querySelector("b")!).lineHeight).toBe("18px");
+  expect(row.querySelector("svg")).toHaveAttribute("width", "14");
+  expect(getComputedStyle(row.querySelector("b")!).fontSize).toBe("12px");
+  expect(getComputedStyle(row.querySelector("b")!).lineHeight).toBe("16px");
   // the pane name shows only when it differs from the title, so check it on a row that has one
   const small = screen.getAllByRole("option").map(o => o.querySelector("small")).find(Boolean)!;
   expect(getComputedStyle(small).fontSize).toBe("12px");

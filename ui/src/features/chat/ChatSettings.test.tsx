@@ -105,7 +105,7 @@ describe("S-SE-7 Chat consumers", () => {
     const root = container.querySelector<HTMLElement>(".chat")!;
     expect(root.style.getPropertyValue("--chat-contrast")).toBe("1");
     expect(root.style.getPropertyValue("--chat-font")).toBe("var(--font-sans)");
-    expect(root.style.getPropertyValue("--chat-size")).toBe("14px");
+    expect(root.style.getPropertyValue("--chat-size")).toBe("13px");
     expect(root.style.getPropertyValue("--chat-code-size")).toBe("12px");
     expect(root.style.getPropertyValue("--chat-width")).toBe("var(--chat-max)");
     act(() => {
@@ -117,7 +117,8 @@ describe("S-SE-7 Chat consumers", () => {
     expect(root.style.getPropertyValue("--chat-size")).toBe("18px");
     expect(root.style.getPropertyValue("--chat-code-size")).toBe("16px");
     expect(root.style.getPropertyValue("--chat-width")).not.toBe("var(--chat-max)");
-    expect(chatCss).toContain("var(--chat-size, 14px)");
+    expect(chatCss).toContain("var(--chat-size, var(--text-interface))");
+    expect(chatCss).toContain("line-height: var(--leading-chat)");
     expect(chatCss).toContain("var(--chat-code-size, 12px)");
     expect(chatCss).toContain("var(--chat-width, var(--chat-max))");
     expect(chatCss).toContain("var(--chat-contrast, 1)");

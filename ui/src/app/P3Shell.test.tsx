@@ -76,9 +76,14 @@ test("main_is_a_sheet_with_a_rounded_corner", () => {
   expect(layout).toContain("top: 88px");
 });
 
-// S-VI-3, S-VI-19: 500 belongs to the shared primary/selected-segment primitives.
+// S-VI-3, S-VI-19: ordinary navigation and selected sessions remain regular.
 test("chrome_uses_regular_type_and_data_metadata", () => {
-  for (const css of [sidebar, cards, tabs, statusbar, needs, palette, settings]) {
+  expect(sidebar).toMatch(/\.nv\s*\{[^}]*font-weight:\s*400/);
+  expect(cards).toMatch(/\.ns\.on\s*\{[^}]*font-weight:\s*400/);
+  expect(cards).toMatch(/\.ns\.unread \.wt\s*\{[^}]*font-weight:\s*500/);
+  expect(tabs).toMatch(/\.session-tab\s*\{[^}]*font-weight:\s*400/);
+  expect(settings).toMatch(/\.settings-nav-item\s*\{[^}]*font-weight:\s*400/);
+  for (const css of [statusbar, needs, palette]) {
     expect(css).not.toMatch(/font-weight:\s*500\b|font:\s*500\b/);
   }
   for (const selector of ["session-time", "wbr"]) {
