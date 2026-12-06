@@ -538,6 +538,101 @@ mod tests {
         assert!(got.ok);
     }
 
+    #[test]
+    fn preflight_checks_remote_sign_in() {
+        let [_, host, _] = remote_hosts(Some("/srv/w"));
+        let base = "preflight=1\ngit.found=1\ngit.version=git 2.34\ntmux.found=1\ntmux.version=tmux 3.2\nwork.exists=1\n";
+        let cli = |name: &str, status: Option<u8>| {
+            status
+                .map(|exit| {
+                    format!("{name}.found=1\n{name}.version=1.0\n{name}.auth_exit={exit}\n")
+                })
+                .unwrap_or_default()
+        };
+        let cases = [
+            (Some(0), Some(0), Some(true), Some(true), None),
+            (
+                Some(1),
+                Some(0),
+                Some(false),
+                Some(true),
+                Some("claude_not_signed_in"),
+            ),
+            (
+                Some(0),
+                Some(1),
+                Some(true),
+                Some(false),
+                Some("codex_not_signed_in"),
+            ),
+            (None, None, None, None, None),
+            (
+                Some(124),
+                Some(0),
+                None,
+                Some(true),
+                Some("claude_sign_in_unknown"),
+            ),
+            (
+                Some(0),
+                Some(2),
+                Some(true),
+                None,
+                Some("codex_sign_in_unknown"),
+            ),
+        ];
+        for (claude, codex, want_claude, want_codex, want_reason) in cases {
+            let stdout = format!("{base}{}{}", cli("claude", claude), cli("codex", codex));
+            let got = preflight_with(&host, |_, _| Some(answer(&stdout)), || None).unwrap();
+            assert_eq!(
+                (
+                    got.ok,
+                    got.signed_in.claude,
+                    got.signed_in.codex,
+                    got.reason.as_deref()
+                ),
+                (want_reason.is_none(), want_claude, want_codex, want_reason),
+                "status codes: Claude {claude:?}, Codex {codex:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn preflight_script_discards_sign_in_output() {
+        let home = tempfile::tempdir().unwrap();
+        let wrapper = r#"
+mkdir -p "$HOME/.local/bin" || exit 2
+for cli in git tmux claude codex; do
+    cat >"$HOME/.local/bin/$cli" <<'FAKE'
+#!/bin/sh
+case "${0##*/}:$1:$2" in
+    *:--version:|tmux:-V:) printf '%s\n' 'fixture 1.0'; exit 0 ;;
+    claude:auth:status|codex:login:status)
+        echo fake-private-stdout
+        echo fake-private-stderr >&2
+        [ "${0##*/}" = codex ]
+        ;;
+    *) exit 2 ;;
+esac
+FAKE
+    chmod +x "$HOME/.local/bin/$cli" || exit 2
+done
+exec sh -c "$T_PREFLIGHT" sh "$HOME"
+"#;
+        let result = crate::hosts::conversation::tests::run_sh(
+            home.path(),
+            wrapper,
+            &[("T_PREFLIGHT", PREFLIGHT_SCRIPT)],
+        );
+        assert!(result.status.success());
+        let stdout = String::from_utf8(result.stdout).unwrap();
+        assert!(!stdout.contains("fake-private-stdout"));
+        assert!(!String::from_utf8_lossy(&result.stderr).contains("fake-private-stderr"));
+        let got = super::parse_preflight_output(&stdout);
+        assert_eq!(got.signed_in.claude, Some(false));
+        assert_eq!(got.signed_in.codex, Some(true));
+    }
+
     // S-VM-9
     // Anything that is not the answer of the preflight script is `bad_output`.
     #[test]
