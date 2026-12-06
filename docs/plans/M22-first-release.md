@@ -73,7 +73,7 @@ shares its data folder with the "Agent Console" beta and with a development buil
 - `README.md`: an "Install" section: download from the Release, the SmartScreen steps ("More info" → "Run anyway";
   vi: "Thông tin bổ sung" → "Vẫn chạy"), and how to check the SHA-256 (`Get-FileHash`).
 
-- [x] **Verify:** `node scripts/check-version.mjs`; the merge gate (full, because `Cargo.toml` changes) is green. (Version check run by W2; the FULL gate is the CEO's, at merge.)
+- [ ] **Verify:** `node scripts/check-version.mjs`; the merge gate (full, because `Cargo.toml` changes) is green. Done (W2, 06/12/2026): `check-version`, the light checks (greps, lock diff, `cargo metadata --locked --offline`, TRACE check). Pending: the FULL gate, until the CEO's MERGED line.
 - [ ] The NOTE records the release SHA: the `MERGED` commit of this task.
 
 ### Task M22-T02 (CEO): Build the installer

@@ -13,8 +13,8 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
 - **Session tabs in the title bar.** Each open session is a tab; closing a tab puts the session to sleep. A ··· menu, a
   button that hides or shows the sidebar, and back and forward between the tabs you opened sit beside them. The Details
   button sits next to the window buttons and is dimmed when there is no chat session.
-- **Settings in five groups.** Every field saves when you leave it or press Enter, including the Git message recipes;
-  the Stats page counts one period everywhere.
+- **Settings in five groups.** Your changes save by themselves (text fields when you leave them or press Enter),
+  including the Git message recipes; the Stats page counts one period everywhere.
 - **A database screen with one side panel.** The environment is plain text (PROD, STAGING), the filter sits under the
   connection's name, and an empty screen offers its next step.
 - **Claude's subagents as one compact group** instead of one large card each.
@@ -22,7 +22,7 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
   worktree and the branch it made are removed.
 - **Recovery from a hang.** If the window stops answering, a dialog offers **Reload window**; your sessions keep
   running. Terminal output reconnects by itself, and a chat whose agent has said nothing for five minutes says so.
-- **Quicker under load.** Five changes keep the window responsive when many agents stream at once: the window ignores
+- **Quicker under load.** Five changes reduce the work the window does when many agents stream at once: the window ignores
   a session update that changes nothing; the core announces an unchanged session only once; a visible terminal pane
   refreshes its last lines by itself once a second; an agent's state is applied once per event; and a flush of events
   reaches the window as one message. In our own measurement with simulated agents on one machine, the 95th-percentile
@@ -31,7 +31,7 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
 
 ## Known limits
 
-- The installer is not code-signed, so Windows SmartScreen asks once before the first run (see Install in the README).
+- The installer is not code-signed, so Windows SmartScreen may warn before the first run (see Install in the README).
 - Termplex and a development build (`npm run tauri dev`) share one data folder and one window: close one before you
   start the other.
 - An older Termplex refuses to open data that a newer build changed, and it leaves that data as it is.
@@ -92,7 +92,7 @@ Run these checks in the installed Termplex using a throwaway local Git repositor
 10. In Settings › Hosts, confirm the Add host area displays Experimental / Thử nghiệm. Add a disposable test host, then confirm it appears in the list. Use a test target and leave unrelated remote systems alone.
 11. Change the default permissions in Settings › Agents, create a new session, and verify it uses that default. Restore the original default afterward.
 12. Verify Termplex appears in Windows Settings › Apps.
-13. On a clean Windows user account (a standard user, not an administrator, Developer Mode off), install the per-user build, start one Chat and one Terminal session, run a git action (Commit or Sync): no console window flashes at any point, and nothing fails for lack of symbolic-link rights.
+13. On a clean Windows user account (a standard user, not an administrator, Developer Mode off), install the per-user build, start one Chat and one Terminal session, stage a file and Commit: no console window flashes at any point, and nothing fails for lack of symbolic-link rights.
 14. Keep a chat open for 10 minutes while an agent streams. Scroll, type in the composer and switch sessions: the window stays responsive and the streamed reply keeps arriving.
 15. In a Terminal session, type a short command: each key appears at once and the command runs normally.
 16. Stop a running agent: Termplex responds within one second and shows that the stop was requested. This measures the response to the click, not the time a child process takes to finish shutting down.

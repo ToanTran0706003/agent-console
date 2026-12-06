@@ -64,7 +64,7 @@ Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 
 Thứ tự này thắng quy tắc "milestone thấp nhất còn mở" của AGENTS.md (người dùng chốt: phát hành trước).
 
-1. **Bản 0.3.0:** M20-T20, M20-T33 và M20-T21 đã xong (06/12/2026). Còn lại: bước cuối của M24-T03 (M24-T04, bản sửa chống đơ thứ năm) và các bản sửa nhỏ (`fix/…`), rồi M22-T01 → T05.
+1. **Bản 0.3.0:** M20-T20, M20-T33 và M20-T21 đã xong (06/12/2026). Còn lại: M24-T04 (bản sửa chống đơ thứ năm) và các bản sửa nhỏ (`fix/…`), rồi M22-T01 → T05.
 2. **Ngay sau 0.3.0:** M23 (gồm M20-T24, chuyển sang ngày 03/12/2026), M24-T10 và T11, rồi M25.
 3. **Về sau:** M18, M12. Các task BLOCKED của M11, M13 và M14 chờ máy dùng một lần.
 4. **M15 đã bỏ (26/11/2026):** các ô còn lại của M15 không làm.
@@ -507,7 +507,7 @@ Người dùng yêu cầu 01/12/2026: app cạnh tranh đơ quá nhiều, Termpl
 
 ### M22 — Phát hành bản đầu (Termplex 0.3.0)
 Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHub Release trong repo hiện tại. Bắt đầu khi M21, M20 và M24 đã đóng.
-- [x] M22-T01 Commit phát hành: số phiên bản 0.3.0, `docs/RELEASE.md` và phần Cài đặt trong README (SmartScreen, gỡ bản beta mà giữ dữ liệu)
+- [ ] M22-T01 Commit phát hành: số phiên bản 0.3.0, `docs/RELEASE.md` và phần Cài đặt trong README (SmartScreen, gỡ bản beta mà giữ dữ liệu) — đã chạy kiểm nhẹ; cổng FULL chờ CEO (sau M24-T04)
 - [ ] M22-T02 Build bộ cài từ commit phát hành, ghi tên, dung lượng, SHA-256, tên tệp exe
 - [ ] M22-T03 Kiểm bản build trên dữ liệu riêng (E2E, soak 3 phút, ảnh)
 - [ ] M22-T04 Bạn thử bộ cài thật theo danh sách trong `docs/RELEASE.md`
