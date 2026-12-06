@@ -60,7 +60,7 @@
 .cchip.context-warning {
   color: var(--status-warning-text);
 }
-@container composer (max-width: 479px) {
+@container composer (width < 480px) {
   .ctools { padding-bottom: 4px; }
   .ctools-spacer { display: none; }
   .ctools-trailing { flex: 1 1 100%; justify-content: flex-end; }

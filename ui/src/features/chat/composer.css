@@ -50,11 +50,11 @@
 .prompt-elapsed { min-width: 5ch; font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 .pending-send-status [role="status"] { flex: 1; min-width: 0; }
 .pending-send-status button { flex: none; }
-@container composer (max-width: 479px) {
+@container composer (width < 480px) {
   .composer-location .prompt-line { flex-wrap: wrap; gap: 4px; }
   .composer-location .prompt-location { flex-basis: 100%; }
 }
-@container chat (max-width: 479px) {
+@container chat (width < 480px) {
   .composer { width: calc(100% - 24px); }
 }
 .compose textarea::placeholder {

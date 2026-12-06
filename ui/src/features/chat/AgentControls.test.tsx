@@ -87,16 +87,41 @@ test("the catalog limits efforts and changing model clears an unsupported effort
   await act(() => useSessions.getState().load(api));
   await screen.findByRole("button", { name: "Model: Fast; reasoning: Medium" });
   await user.click(screen.getByRole("button", { name: "Model: Fast; reasoning: Medium" }));
-  expect(within(screen.getByRole("menu", { name: "Model and reasoning" })).getAllByRole("menuitemradio").map(e => e.textContent)).toEqual(["Default", "Fast", "Deep", "Default", "Low", "Medium"]);
+  expect(within(screen.getByRole("menu", { name: "Model and reasoning" })).getAllByRole("menuitemradio").map(e => e.textContent)).toEqual(["Default model", "Fast", "Deep", "Default effort", "Low", "Medium"]);
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: "Model: Fast; reasoning: Medium" }));
   await user.click(screen.getByRole("menuitemradio", { name: "Deep" }));
   expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", "deep", null]);
   await screen.findByRole("button", { name: "Model: Deep; reasoning: High" });
   await user.click(screen.getByRole("button", { name: "Model: Deep; reasoning: High" }));
-  expect(within(screen.getByRole("menu", { name: "Model and reasoning" })).getAllByRole("menuitemradio").map(e => e.textContent)).toEqual(["Default", "Fast", "Deep", "Default", "High"]);
+  expect(within(screen.getByRole("menu", { name: "Model and reasoning" })).getAllByRole("menuitemradio").map(e => e.textContent)).toEqual(["Default model", "Fast", "Deep", "Default effort", "High"]);
   await user.click(screen.getByRole("menuitemradio", { name: "High" }));
   await screen.findByRole("button", { name: "Model: Deep; reasoning: High" });
+});
+
+// S-MD-1: keyboard users can distinguish the two reset actions and their effects.
+test.each([
+  ["vi", "Model mặc định", "Suy luận mặc định"],
+  ["en", "Default model", "Default effort"],
+] as const)("default actions have distinct names and saves in %s", async (language, modelDefault, effortDefault) => {
+  setLanguage(language);
+  const api = new FakeApi();
+  Object.assign(api.sessions.find(s => s.id === "s-wait")!, { model: "fast", effort: "medium" });
+  api.seed.modelsBySession = { "s-wait": [
+    { value: "fast", display_name: "Fast", supported_efforts: ["low", "medium"], default_effort: "low", is_default: true },
+  ] };
+  const { user } = renderWithApi(<Controls />, api);
+  off = wireStores(api);
+  await act(() => useSessions.getState().load(api));
+  await user.click(await screen.findByRole("button", { name: /^Model: Fast;/ }));
+  const menu = within(screen.getByRole("menu"));
+  expect(menu.getByRole("menuitemradio", { name: modelDefault })).toHaveTextContent(modelDefault);
+  expect(menu.getByRole("menuitemradio", { name: effortDefault })).toHaveTextContent(effortDefault);
+  await user.click(menu.getByRole("menuitemradio", { name: effortDefault }));
+  expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", "fast", null]);
+  await user.click(screen.getByRole("button", { name: /^Model: Fast;/ }));
+  await user.click(screen.getByRole("menuitemradio", { name: modelDefault }));
+  expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", null, null]);
 });
 
 // S-MD-1: an unset model/effort shows what the CLI will actually use, never two chips reading "Default"

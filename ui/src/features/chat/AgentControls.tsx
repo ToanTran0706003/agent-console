@@ -49,7 +49,6 @@ export function ModelChips({ session }: { session: Session }) {
   const models = catalog.id === session.id ? catalog.models : [];
   const selected = models.find(m => session.model === null ? m.is_default : m.value === session.model);
   const save = (model: string | null, effort: string | null) => void api.sessionSetModelSettings(session.id, model, effort).catch(e => flash(describeError(e)));
-  const defaultLabel = t("controls.default");
   const modelName = (value: string) => value.replace(/\s*\(recommended\)/gi, "").trim();
   const effortName = (value: string) => {
     switch (value) {
@@ -71,13 +70,13 @@ export function ModelChips({ session }: { session: Session }) {
   const summary = hasEffort ? t("composer.settings.summary", { model: modelValue, effort: effortValue }) : `${t("controls.model")}: ${modelValue}`;
   const items: MenuItem[] = [
       { kind: "head", label: t("controls.model") },
-      { kind: "item", label: defaultLabel, checked: session.model === null, onSelect: () => save(null, null) },
+      { kind: "item", label: t("controls.modelDefault"), checked: session.model === null, onSelect: () => save(null, null) },
       ...models.map((m): MenuItem => ({ kind: "item", label: m.display_name, checked: m.value === session.model,
         onSelect: () => save(m.value, session.effort !== null && m.supported_efforts.includes(session.effort) ? session.effort : null) })),
       ...(hasEffort ? [
       { kind: "sep" as const },
       { kind: "head" as const, label: t("controls.effort") },
-      { kind: "item" as const, label: defaultLabel, checked: session.effort === null, onSelect: () => save(session.model, null) },
+      { kind: "item" as const, label: t("controls.effortDefault"), checked: session.effort === null, onSelect: () => save(session.model, null) },
       ...(selected?.supported_efforts ?? []).map((effort): MenuItem => ({ kind: "item", label: effortName(effort), checked: session.effort === effort, onSelect: () => save(session.model, effort) })),
       ] : []),
   ];
