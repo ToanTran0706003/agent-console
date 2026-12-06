@@ -76,6 +76,43 @@ shares its data folder with the "Agent Console" beta and with a development buil
 - [ ] **Verify:** `node scripts/check-version.mjs`; the merge gate (full, because `Cargo.toml` changes) is green. Done (W2, 06/12/2026): `check-version`, the light checks (greps, lock diff, `cargo metadata --locked --offline`, TRACE check). Pending: the FULL gate, until the CEO's MERGED line.
 - [ ] The NOTE records the release SHA: the `MERGED` commit of this task.
 
+### Task M22-T01c (U): Composer layout
+
+**Depends:** T01. **Size:** M.
+
+> NOTE: owner order 06/12/2026: the composer's layout is redone before 0.3.0.
+
+**Design:** message first in the existing soft card; a leading + attachment button, an icon-only permission-mode
+button, one plain ghost model-and-reasoning trigger (model name, muted effort, small down chevron), and round 32px
+Send/Stop. Each mode has a distinct shield-family icon, an accessible name and tooltip; bypass is visibly destructive
+and still requires two confirmations in the menu. Put host/folder/branch below the card and transient status above it.
+Below 480px composer width, controls wrap rather than scroll sideways. Use existing tokens, textarea, menus, catalogs
+and APIs. Compare hierarchy with the reference app, retaining our own visual identity.
+
+**Files:** `ui/src/features/chat/{Composer.tsx,composer.css,ComposerToolbar.tsx,toolbar.css,AgentControls.tsx,ModeChip.tsx,HintLine.tsx}`;
+`ui/src/i18n/{vi.ts,en.ts}`; `ui/src/features/chat/{Composer.look08.test.tsx,Composer.test.tsx,AgentControls.test.tsx,ModeChip.test.tsx}`
+and a new adjacent test if needed; `ui/src/ui/Icon.tsx` (four additive original shield icons only); this plan and ROADMAP.
+No new dependency, shared menu change, generated binding, IPC, Rust, terminal, sidebar or statusbar change.
+
+- [ ] AC1: at 1440x900, default chat font, empty resting composer <=128px including its location footer; message
+  begins the card, attach first, one model/reasoning trigger; mode distinguishable by icon, bypass flagged by colour.
+- [ ] AC2: at 960x600 with Details open/closed and available pane widths 480/360/280px in vi/en, no composer/page
+  horizontal scroll; actions wrap and all settings remain keyboard reachable; full location titles and usage available.
+- [ ] AC3: working empty shows Stop, working draft shows Send with existing hints; long permission/error/pending-send
+  text and recovery actions remain readable above the frame; one status owner; tool clock cleans up on unmount.
+- [ ] AC4: preserve slash/@ selection, IME, text/image/file paste/drop/removal, queue edit/resend safeguards, saved
+  model/effort/defaults, unsupported-effort reset, two-step bypass and API rejection, draft/session isolation and
+  keep-awake in the statusbar. Cover these with targeted regression tests.
+- [ ] AC5: before/after FakeApi page screenshots at 1440x900 and 960x600, zoom100%, Vietnamese, dark/light, matching
+  fixtures/Details/font: empty, four-line draft with image/file, working empty/draft, long error/permission, narrow
+  model/reasoning menu. Record actual region height and scrollWidth/clientWidth, not CSS arithmetic alone.
+- [ ] AC6: independent review of screenshots confirms fewer persistent controls, input-first hierarchy, equal round
+  primary actions, clear contrast/focus/bypass warning, and no cropped actions. Source comparison with the reference
+  app is evidence for hierarchy only; no claim of a live pixel comparison.
+- [ ] AC7: targeted red assertion evidence precedes code; full UI tests, typecheck, TRACE and version check pass;
+  no dependency/core/binding change. Docs commit: version, Node script tests and TRACE checks. Intentional red test
+  commit is allowed; Rust checks are excluded for this UI-only task (CEO decision 06/12/2026).
+
 ### Task M22-T02 (CEO): Build the installer
 
 **Depends:** T01. **Disk:** at least 15 GiB free on C: (a release build needs about 6 GB).
