@@ -512,17 +512,48 @@ fn remote_terminal_argv(
     Ok((program, args))
 }
 
-fn quick_terminal_argv(host: &Host, _id: uuid::Uuid) -> Result<(PathBuf, Vec<OsString>)> {
+fn quick_terminal_argv(host: &Host, id: uuid::Uuid) -> Result<(PathBuf, Vec<OsString>)> {
     let cwd = host.work_root.as_deref().ok_or_else(remote_refused)?;
     if crate::git::posix_path(cwd)? != cwd {
         return Err(remote_refused());
     }
     let script = format!(
-        "{}\ntrusted_work_root \"$1\" || exit 97\ncd -- \"$1\" || exit 97\nexec /bin/sh -i",
+        "{}\ntrusted_work_root \"$1\" || exit 97\ncd -- \"$1\" || exit 97\nshift\nexec sh -c \"$@\"",
         crate::git::TRUSTED_WORK_ROOT
     );
-    let (program, mut args) =
-        crate::hosts::exec::host_argv(host, None, "sh", &["-c", &script, "sh", cwd])?;
+    let socket = format!("ac-{id}");
+    let name = format!("ac-{}", &id.simple().to_string()[24..]);
+    let mut argv = vec![
+        "-c",
+        &script,
+        "sh",
+        cwd,
+        NATIVE_EXEC,
+        "sh",
+        "tmux",
+        "-L",
+        &socket,
+        "-f",
+        "/dev/null",
+    ];
+    argv.extend(TMUX_NEW_OPTIONS);
+    // The quick panel owns the attached client. Closing it also removes this private tmux session.
+    argv.extend([
+        "set-option",
+        "-g",
+        "destroy-unattached",
+        "on",
+        ";",
+        "new-session",
+        "-s",
+        &name,
+        "sh",
+        "-c",
+        NATIVE_EXEC,
+        "sh",
+        "shell",
+    ]);
+    let (program, mut args) = crate::hosts::exec::host_argv(host, None, "sh", &argv)?;
     interactive_transport(host, RemoteTerminalAction::Attach, &mut args);
     Ok((program, args))
 }
@@ -2958,7 +2989,7 @@ impl TerminalRuntime {
     }
 
     /// T22 opens this returned PTY key in its host panel and closes it with pty_kill.
-    /// It is a direct interactive shell: no worktree, durable session, or tmux server.
+    /// Run the Blank login shell in a private tmux session, without creating a durable app session.
     /// Core's PTY shutdown kills the transport and its local job.
     pub fn host_quick_terminal(
         &self,
