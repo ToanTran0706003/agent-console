@@ -326,8 +326,8 @@ reload is drilled by W1 in the delta run on the release build (the app is not ru
 
 - [x] CHANGELOG.md (Vietnamese) and docs/RELEASE.md (English) describe, in user words and without task ids: the composer
   layout (T01c), the three remote-host fixes (T01d), the window re-create on **Tải lại cửa sổ** (T01e) and the
-  **Tự kết nối lại** switch (T01f). The T01e and T01f lines carry an HTML comment `<!-- needs M22-T01e merged -->` or
-  `<!-- needs M22-T01f merged -->`; if one task does not land, its line is deleted before the release.
+  **Tự kết nối lại** switch (T01f). Both tasks landed (f2e6eca9, 835b8a48), so the "needs … merged" markers the two
+  lines carried are removed.
 - [x] Known limits say: remote Changes is read-only (stage, unstage, discard, commit refused); no sweep of leftover
   worktrees or branches on a remote host; a Docker container Terminal session does not reconnect by itself after a drop
   (`remote_terminal_exit_state` and `transport_dropped` in `crates/ac-core/src/sessions/terminal.rs` cover SSH exit 255 and a
