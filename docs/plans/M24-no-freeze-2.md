@@ -498,6 +498,101 @@ each identical announcement until T03b merges.
 > known 16 ms platform floor (the T01 baseline NOTE), not a regression. Ruling: not worse than main on any statistic, merge the five (PM-08 done).
 > The PERF.md table of these numbers belongs to T10's closing measurements.
 
+### Task M24-T04 (R+U): One window message per bridge flush (R-a)
+
+**Depends:** T02a/T02b measured; CEO approval of this paragraph before code. Compare only after T03a, T03c and
+T03b merge. Merge that main into this branch and retain the paragraphs in order T03a, T03b, T04.
+
+**Cost and target.** PERF.md "Ranked list for the CEO", rank 1, and "Update: the counts retry" (lines 1059–1069,
+1113–1168): 690.1 window events/s, including 383.9 transcript rows/s; the unique-id profile spends 60.7% in React flushes.
+The 16 ms windows contain median 11 events, p95 17, max 49 (these are window processing-time bins, not measured native
+flush sizes). T03a/T03b remove redundant session announcements; the transcript messages remain. Remove the separate
+script task / React scheduling boundary per delivered event, sharing one task per bridge flush. Expected: fewer window
+messages and React flushes per delivered event; agent text p95 and settings_get/sessions_list p95 should fall. These
+are hypotheses, not measured gains. The closed-loop load increases when the window speeds up ("How the load is driven").
+
+**Files (three product files):** `crates/ac-core/src/events.rs`, `src-tauri/src/bridge.rs`, `ui/src/ipc/tauri.ts`.
+`ui/src/bindings/WindowEvent.ts` is generated, never handwritten. UI tests: new `ui/src/ipc/tauri.batch.test.ts`;
+Rust tests stay in bridge.rs. No dependency, command or user-facing string is added.
+
+**Transport.** Name: `window-events`. Payload: an ordered array of `WindowEvent { name: String, payload:
+serde_json::Value }`, defined in events.rs with Serialize and `#[derive(TS)]` / `#[ts(export)]`; the payload field has
+`#[ts(type = "unknown")]`. Export through `cargo test -p ac-core --all-features export_bindings`. The bridge constructs
+each entry from the existing CoreEvent::name()/payload(); this preserves every existing payload, including null.
+TauriApi imports that generated envelope and narrows payloads at its existing typed registration boundary using
+`EventPayload[E]` from api.ts; it declares no handwritten IPC envelope or payload union. EventPayload and Api.on() retain
+their current signatures. WindowSink::send accepts the whole nonempty batch and TauriSink makes exactly one app.emit.
+Both the timed flush and the immediate leading-edge path use it; an empty batch emits nothing.
+`window-resync` remains a separate null event. Events outside this bridge (including ui-ping, window-visible,
+pty-lost, app://quit-requested, open-session and terminal channels) retain their direct delivery.
+
+**Order, failure and resync (S-RS-1).** Convert Queue::take's output without sorting, regrouping or another merge.
+Already-merged deltas retain their exact slot before the row that ends the draft; snapshots retain the existing
+move-to-end rule. One refused batch loses batch.len() logical events, plus everything pending when Queue::sent
+calls drop_all, not one event and not the count of original delta tokens. Keep one `could not emit` warning per broken
+streak and its dropped-event total: the soak's failed_emits still counts warning occurrences, not individual lost rows.
+Keep MAX_PENDING, broken-state dropping, retry schedule, resync acknowledgement and wire.ts rereads unchanged.
+The emit result only acknowledges transport acceptance, as today; it is not a receipt from each UI handler.
+
+**Window dispatch.** One shared window-events listener per TauriApi instance, rather than one per Api.on subscription;
+route entries sequentially in the received array order and handlers in registration order, synchronously in that callback.
+Keep direct listen for events that do not come through the bridge. Retain synchronous cancellation flags: unsubscribe
+immediately suppresses a handler even during a dispatch and before async listen resolves; unlisten once registration
+settles, with no leaked listener on final cancellation or subscribe/unsubscribe overlap. A subscriber added during a
+batch starts with later entries; snapshot the handlers for each entry and check cancellation before calling each.
+Today on() calls handler without a catch, and installed @tauri-apps/api/event.js listen passes it through transformCallback:
+a throw escapes that callback; subsequent separately delivered event callbacks are independent. Catch each subscriber's
+throw in the batch, report it through window.reportError (preserving global error reporting/S-RS-21), and continue the
+other subscribers and remaining entries. Never silently swallow it. No timer, microtask queue, rAF or flushSync is added;
+React's normal batching shares the callback turn. wire.ts and FakeApi are unchanged.
+
+**No visible behaviour changes.** Open-chat streamed text still arrives within 50 ms. When a hidden session is shown,
+its transcript, draft, unread count, needs-you state, notification and resync behaviour stay exactly as before (Review
+Focus 4); notifications remain outside transport batching. No row is dropped except on the existing resync path.
+Queue flushing still uses FLUSH/EVENT_GAP at 16 ms and keeps the immediate quiet path. No added latency timer.
+Out of scope: store selectors, hidden-session work, grouping, session-state fixes, terminal scheduling and budget changes.
+
+**Tests (each new test carries `// S-RS-11`, plus S-RS-1 where relevant):**
+- bridge module: `one_window_message_per_flush_preserves_event_order` (one transport call, ordered mixed rows/deltas/
+  snapshots, merged delta in its slot); `refused_batch_counts_every_event_and_resyncs` (whole batch + pending lost,
+  no stale send, existing retry and recovery); `quiet_flush_sends_one_message_without_waiting` (immediate path and
+  empty-batch suppression). Keep all existing bridge tests and adapt TestWindow to record messages as well as entries.
+- tauri.batch.test.ts: `one_batch_dispatches_in_order_in_one_callback` (multiple names/subscribers, one transport listener,
+  synchronous delivery); `unsubscribe_stops_during_batch_and_pending_listen` (including last-off/new-on overlap);
+  `throwing_handler_reports_error_and_does_not_stop_batch`; `resync_and_non_bridge_events_stay_direct`.
+
+**Tools and measurement.** tools/e2e-soak.mjs is byte-identical: it uses invoke and logs, not these event subscriptions.
+Keep its SHA-256 D645E101EAF1037AE95ABD168E00FD0C3E816C482733C9E0D198F3C4C12CD298.
+Accepted diagnostic limit: tools/e2e-profile.mjs remains unchanged in this step; its message-name counts see
+window-events, not the logical names inside it, so neither its event-name rates nor unchanged-session percentages are
+comparable to pre-batch counts. It still sees other direct names. Message reduction alone is not an acceptance test;
+use the unchanged soak for latency and the profile for React/main-thread costs. Updating that tool is a separate decision.
+CEO measures ABAB against main after T03a/T03c/T03b, same hour/window/fake agent/load, initially 3 minutes per run;
+repeat with 10-minute runs if close. Improvement must exceed baseline spread (settings p95 11.5 ms, sessions p95
+14.4 ms, agent p95 21 ms), with no other statistic worse than the baseline's worst run, no answer over 2 s, no failed
+emit, and preserved 50 ms open-chat text. Record closed-loop turns/s as context. CEO owns release builds and measurements.
+
+**Alternatives.** Keep per-event delivery: minimal but retains the measured scheduling cost. Add a UI queue: rejected,
+because rank 1 estimates 32 ms or more added to every event. Chosen: batch at the existing bridge flush, with no new wait.
+
+**Commits and verification:**
+- [ ] `docs(M24-T04): the step paragraph`; CEO REVIEW M24-T04 paragraph: APPROVED before code.
+- [ ] `test(M24-T04): one message per flush` after `cargo test -p agent-console bridge` and focused UI tests fail by
+  assertion for the stated transport/dispatch costs, not compilation/import errors.
+- [ ] `feat(M24-T04): send and dispatch one ordered batch per flush`; targeted Rust/UI tests green, generated bindings
+  exported, cargo clippy -p agent-console and -p ac-core --all-targets -- -D warnings, cargo fmt --all -- --check,
+  plus the common UI gate. All Cargo commands use the CXA target/env and all heavy work follows BOARD/memory slots.
+- [ ] CEO REVIEW code, then PARKED for CEO ABAB M24-T04: PASS. FAIL stops this step for the CEO's decision.
+- [ ] `docs(M24-T04)` copies the exact CEO ABAB numbers into PERF.md, closes the approved task/traceability, then READY.
+
+> NOTE (r3, 06/12/2026, after the independent review): the one shared `window-events` listener could lose every batched
+> event for the life of the window if its `listen` call was rejected, while the direct `ui-ping` kept the hang detector
+> quiet. `TauriApi.on()` now catches the rejection, reports it with `window.reportError`, and retries the registration
+> at most twice (after 250 ms and after 1000 ms, only while the listener is still wanted); after the third failure the
+> next `on()` registers afresh. Accepted gap: events sent between a failed registration and its successful retry are
+> lost; the stores do not re-read on recovery. Tests: `a_rejected_batch_listen_is_retried_and_events_arrive_after`,
+> `a_batch_listen_that_fails_three_times_lets_the_next_on_register_again`, `no_retry_after_the_last_subscriber_left`.
+
 ### Task M24-T10 (U): Closing soaks
 
 **Files:** `docs/reviews/PERF.md` ("M24 closing measurements"). No product code.
@@ -518,6 +613,8 @@ each identical announcement until T03b merges.
 - [ ] ROADMAP ticks; M22-T03's NOTE of 30/11 replaced: under the freeze load the budgets now hold, so the 3-minute check
   is judged against them.
 - [ ] `docs/ideas/IDEAS.md`: the "Speed | Profile the heavy freeze load" line is removed (done here).
+- [ ] Follow-ups from the T04 review: "re-read after a recovered window-events listener" (the stores re-read what a lost
+  window left stale), and an emitter-boundary test (one `emit("window-events")` call: names and order).
 - [ ] `npm run check` is green.
 
 ## Appendix A: files other work also touches
