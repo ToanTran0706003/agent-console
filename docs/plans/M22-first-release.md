@@ -280,19 +280,19 @@ the stated reason, then implement):
 dialog's `asking` flag with no other change; this plan and ROADMAP. No change in `crates/ac-core`.
 
 **Red-first tests** (each `// S-RS-22`; first run against stubs that keep the old behaviour, so they fail by assertion):
-- [ ] `exit_is_blocked_only_while_recreating_without_a_code` (replaces `exit_is_blocked_only_while_recreating`):
+- [x] `exit_is_blocked_only_while_recreating_without_a_code` (replaces `exit_is_blocked_only_while_recreating`):
   `exit_blocked(true, None)` blocks; `exit_blocked(true, Some(0))` and `exit_blocked(false, None)` do not.
-- [ ] `minimised_window_keeps_the_plugin_place`: a minimised window, and a position with x or y below -30000, give no saved
+- [x] `minimised_window_keeps_the_plugin_place`: a minimised window, and a position with x or y below -30000, give no saved
   geometry (so `placement` is `Config`); a normal and a maximised window keep theirs.
-- [ ] `recreating_flag_is_cleared_after_a_panic`: the flag set through the guard is false after a panic caught with
+- [x] `recreating_flag_is_cleared_after_a_panic`: the flag set through the guard is false after a panic caught with
   `std::panic::catch_unwind`.
 
 **Verify:** `cargo test -p agent-console --all-features`; `cargo clippy --workspace --all-targets -- -D warnings`;
 `cargo fmt --all -- --check`; `node scripts/traceability.mjs --check`; `node scripts/check-version.mjs`. The minimised
 reload is drilled by W1 in the delta run on the release build (the app is not run for this task).
 
-- [ ] Red tests written and seen failing by assertion.
-- [ ] Implementation; tests green.
+- [x] Red tests written and seen failing by assertion.
+- [x] Implementation; tests green.
 - [ ] Minimised reload drilled in the delta run (window on screen, same size).
 
 ### Task M22-T02 (CEO): Build the installer
