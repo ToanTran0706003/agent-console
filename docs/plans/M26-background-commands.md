@@ -34,7 +34,7 @@ message box. The card has a spinner, the command's description in bold, "Running
 - The command's output. The CLI writes it to `output_file`. Showing it is a later step.
 - A desktop notification when a background command ends.
 
-## Current implementation (proved, `origin/main` 7cf250af)
+## 1. What we already have (proved, `origin/main` 7cf250af)
 
 The brief's sentence "a background shell's `task_notification` is ignored today" is out of date. M3 (S-CH-12, commit
 `9a63b0a6`, 18/11) already turned background shells into tasks:
@@ -64,7 +64,7 @@ The brief's sentence "a background shell's `task_notification` is ignored today"
 - (f) The CLI's own task id (`task_id`, for example `"bwnhk66m8"`) is dropped. Only `tool_use_id` is kept, and
   `stop_task` most likely needs the former (belief).
 
-## CLI events (Claude)
+## 2. CLI events (Claude)
 
 | CLI line | Today | After M26 | Evidence |
 |---|---|---|---|
@@ -84,7 +84,7 @@ The brief's sentence "a background shell's `task_notification` is ignored today"
 does not opt into experimental methods. Codex is out of M26: `stop_task` answers `TaskStopUnavailable`, and the pill
 never shows. A later Codex step needs its own spike.
 
-## Design
+## 3. Design
 
 ```
  claude CLI ── task_started(bg) ──► ClaudeParseState: tasks {tool_use_id → task_id} ──► TaskStarted ─► transcript row
@@ -126,7 +126,7 @@ Decisions (each has a test in §6):
   - The age text updates every 30 s by one timer, and only while the pill or the card is shown.
   - No new core event, so the M24 freeze work is untouched.
 
-## Interfaces
+## 4. Interfaces
 
 **Rust (ac-core):**
 ```rust
@@ -203,7 +203,7 @@ sessionStopTask(id: string, taskId: string): Promise<void>; // invoke("session_s
 The two `error.code.*` keys follow the existing mapping: `ui/src/ipc/errorText.ts` maps the snake_case code to its
 key, and `errorText.test.ts` lists every code, so both files gain the two codes in T02.
 
-## UI
+## 5. UI
 
 - **The card**, for the newest running command:
   - one row above the message box, as wide as it;
@@ -226,7 +226,7 @@ key, and `errorText.test.ts` lists every code, so both files gain the two codes 
   the list opens over the transcript, never over the message box.
 - **Keyboard:** Tab reaches the card's `Dừng`, then the pill. In the list, the arrows move between rows.
 
-## Tasks
+## 6. Tasks
 
 | Task | Lane | Size | Depends |
 |---|---|---|---|
@@ -333,7 +333,7 @@ key, and `errorText.test.ts` lists every code, so both files gain the two codes 
   `--check`.
 
 
-## Decisions
+## 7. Decisions
 
 - Q1: the transcript is the source of the list.
 - Q2: the pill counts shell commands only; subagents keep their existing cards.
@@ -342,7 +342,7 @@ key, and `errorText.test.ts` lists every code, so both files gain the two codes 
 - Q5: T01's AC_LIVE recording is approved only after the 0.3.0 Release is published; keep it to a few haiku turns.
 - D3: restore closes running background tasks only when the chat agent process is not running, regardless of session state.
 
-## Sizes and risks
+## 8. Sizes and risks
 
 - T01: S; two scenarios, two recordings, one PROTOCOLS section. T02: M; about 10 Rust tests and the shared error code checks. T03: M; component, Api, tests and screenshots. T04: S.
 - A different stop request field or reply is caught by T01 before implementation.
