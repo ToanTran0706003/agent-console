@@ -17,7 +17,7 @@ answer a different question first: *which worktrees do I have, and what are the 
 4. The core tells the window the truth about worktrees through **one new catalog IPC** (Interfaces C1–C8, confirmed against the core on 03/12/2026).
 
 **Not in this plan:** tabs per worktree, panes and splits (a later milestone), drag to reorder cards, a daemon, remote-host catalogs beyond what Q9 says.
-"Jump to worktree" in the palette (OC-021) is an optional last task (T11, P2).
+"Jump to worktree" in the palette is an optional last task (T11, P2).
 
 **What a user gets, in order of release:**
 - **Stage A (T00–T08), display only.** Cards per worktree, the home card, the agents group, the discovered line. No session behaviour changes: creating a
@@ -154,7 +154,7 @@ docs), and then changes nothing visible.
 - **R4** a prunable entry is hidden and not counted in `hidden_count`;
 - **R5** the hint is dismissed while `hidden_count <= dismissed_count`; dismissing stores the current `hidden_count`, so a new discovered worktree raises
   the line again and a removed one does not.
-**C6. In-flight creation (OC-095)** (confirmed 03/12/2026): `SessionService.worktrees: Mutex<()>` (`sessions/mod.rs:153`) is already held across `git worktree add` and the insert,
+**C6. In-flight creation** (confirmed 03/12/2026): `SessionService.worktrees: Mutex<()>` (`sessions/mod.rs:153`) is already held across `git worktree add` and the insert,
 and removal shares it (`:628-633`). The in-memory set of target paths is filled and cleared **inside that scope**; the catalog skips those paths and never caches a
 list read while the set is non-empty. The catalog **must not take that mutex** (a 3 s listing would block session creation). Test: a catalog read during a create
 returns no entry for the new path.
@@ -447,7 +447,7 @@ FakeApi, `i18n` fragment `wt01` (`newAgentHere` "Agent mới tại đây" / "New
   - `a_second_agent_joins_the_group_and_the_count_changes` (S-SB-15).
 - [ ] **Verify:** `npm run check`, shots of the two dialogs.
 
-### Task M27-T11 (U, optional P2): jump to a worktree in Ctrl K (OC-021)
+### Task M27-T11 (U, optional P2): jump to a worktree in Ctrl K
 
 Only after the user has seen the cards. A palette group "Worktrees" lists visible cards by branch and folder; Enter opens the card's most recent agent (or the
 home card's Details when it has none). Failing tests `palette_lists_worktrees_by_branch_and_folder` and `enter_opens_the_most_recent_agent` (S-GL-4). Files:
