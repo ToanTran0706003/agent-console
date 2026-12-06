@@ -1,0 +1,221 @@
+//! S-RS-22: what "Tải lại cửa sổ" does. `window.reload()` is the native `ICoreWebView2::Reload()`, which cannot
+//! commit a navigation in a renderer stuck in JavaScript (M22-T03 AC8), so the main window is destroyed and built
+//! again from its configuration, at the place it was. Sessions and PTYs belong to the core and are not touched.
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+use tauri::{
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WebviewWindowBuilder,
+};
+
+use crate::window_visible;
+
+/// True while the main window is being rebuilt: the run hook must not treat the gap as "the last window closed".
+#[derive(Default)]
+pub struct Recreating(AtomicBool);
+
+impl Recreating {
+    pub fn set(&self, value: bool) {
+        self.0.store(value, Ordering::SeqCst);
+    }
+
+    pub fn get(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// Destroying the only window raises `ExitRequested`; it is refused while the window is being rebuilt.
+pub fn exit_blocked(recreating: bool) -> bool {
+    recreating
+}
+
+/// The main window as it was, in physical pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Geometry {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
+}
+
+/// Where the new window goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    /// Whatever the configured window says (nothing was saved).
+    Config,
+    /// On the monitor the old window was on, maximised: no size of its own.
+    Maximized { x: i32, y: i32 },
+    Normal {
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+    },
+}
+
+pub fn placement(saved: Option<Geometry>) -> Placement {
+    match saved {
+        None => Placement::Config,
+        Some(g) if g.maximized => Placement::Maximized { x: g.x, y: g.y },
+        Some(g) => Placement::Normal {
+            x: g.x,
+            y: g.y,
+            width: g.width,
+            height: g.height,
+        },
+    }
+}
+
+fn saved_geometry(window: &WebviewWindow) -> Option<Geometry> {
+    let position = window.outer_position().ok()?;
+    let size = window.outer_size().ok()?;
+    Some(Geometry {
+        x: position.x,
+        y: position.y,
+        width: size.width,
+        height: size.height,
+        maximized: window.is_maximized().ok()?,
+    })
+}
+
+fn apply_placement(window: &WebviewWindow, placement: Placement) -> tauri::Result<()> {
+    match placement {
+        Placement::Config => {}
+        Placement::Maximized { x, y } => {
+            window.set_position(PhysicalPosition::new(x, y))?;
+            window.maximize()?;
+        }
+        Placement::Normal {
+            x,
+            y,
+            width,
+            height,
+        } => {
+            window.unmaximize()?;
+            window.set_position(PhysicalPosition::new(x, y))?;
+            window.set_size(PhysicalSize::new(width, height))?;
+        }
+    }
+    Ok(())
+}
+
+/// How long the destroyed window may take to give its label back, and how often a failed build is tried again.
+const GONE_WITHIN: Duration = Duration::from_secs(10);
+const BUILD_TRIES: u32 = 3;
+
+/// Destroys the main window and builds it again from the first configured window, at the old place. Call it from a
+/// thread of its own, never from the main thread or from a callback the main thread waits for: the build is sent to
+/// the main thread and waits for it (M22-T01e: the spike built from the dialog's thread and it worked; building from a
+/// blocking main-thread callback can deadlock on Windows). `Recreating` is set for the whole call so the run hook
+/// refuses the exit that destroying the only window raises.
+pub fn recreate_main(app: &AppHandle) -> Result<(), String> {
+    let flag = app.state::<Recreating>();
+    flag.set(true);
+    let result = recreate(app);
+    flag.set(false);
+    result
+}
+
+fn recreate(app: &AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "there is no main window".to_string())?;
+    let config = app
+        .config()
+        .app
+        .windows
+        .first()
+        .cloned()
+        .ok_or_else(|| "no window is configured".to_string())?;
+    let saved = saved_geometry(&window);
+    window.destroy().map_err(|e| e.to_string())?;
+    let deadline = Instant::now() + GONE_WITHIN;
+    while app.get_webview_window("main").is_some() {
+        if Instant::now() >= deadline {
+            return Err("the old window did not go away".to_string());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let mut last = String::new();
+    for attempt in 1..=BUILD_TRIES {
+        // Hidden until it is placed, so it does not flash at the configured place first.
+        match WebviewWindowBuilder::from_config(app, &config)
+            .and_then(|builder| builder.visible(false).build())
+        {
+            Ok(new) => {
+                if let Err(error) = apply_placement(&new, placement(saved)) {
+                    tracing::warn!("could not restore the window place: {error}");
+                }
+                let _ = new.show();
+                let _ = new.set_focus();
+                window_visible::sync(&new.as_ref().window());
+                tracing::info!(attempt, "window-recreate: main window rebuilt");
+                return Ok(());
+            }
+            Err(error) => {
+                last = error.to_string();
+                tracing::warn!(attempt, "window-recreate: build failed: {last}");
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
+    }
+    Err(last)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // S-RS-22
+    #[test]
+    fn exit_is_blocked_only_while_recreating() {
+        assert!(exit_blocked(true));
+        assert!(!exit_blocked(false));
+    }
+
+    // S-RS-22
+    #[test]
+    fn recreating_flag_is_set_and_cleared() {
+        let flag = Recreating::default();
+        assert!(!flag.get());
+        flag.set(true);
+        assert!(flag.get());
+        flag.set(false);
+        assert!(!flag.get());
+    }
+
+    // S-RS-22
+    #[test]
+    fn placement_keeps_the_old_geometry() {
+        let normal = Geometry {
+            x: 120,
+            y: 80,
+            width: 1100,
+            height: 700,
+            maximized: false,
+        };
+        assert_eq!(
+            placement(Some(normal)),
+            Placement::Normal {
+                x: 120,
+                y: 80,
+                width: 1100,
+                height: 700
+            }
+        );
+        // maximised: the position (which monitor) is kept, the size is not
+        let maximized = Geometry {
+            x: -8,
+            y: -8,
+            width: 1552,
+            height: 832,
+            maximized: true,
+        };
+        assert_eq!(
+            placement(Some(maximized)),
+            Placement::Maximized { x: -8, y: -8 }
+        );
+        // nothing saved: the configured window
+        assert_eq!(placement(None), Placement::Config);
+    }
+}

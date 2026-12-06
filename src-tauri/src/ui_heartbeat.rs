@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
-use crate::{notify::APP_NAME, quit, state, window_visible};
+use crate::{notify::APP_NAME, quit, state, window_recreate, window_visible};
 
 pub const PING_EVERY: Duration = Duration::from_secs(5);
 pub const HANG_AFTER: Duration = Duration::from_secs(30);
@@ -24,6 +24,40 @@ impl UiHeartbeat {
     fn restart_clock(&self, now: Instant) {
         self.pong(0, now);
         self.asking.store(false, Ordering::Release);
+    }
+}
+
+/// What the answer to the hung-window dialog does.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// "Tải lại cửa sổ": re-open the main window.
+    Recreate,
+    /// "Chờ thêm", or the app is already quitting: nothing happens.
+    Wait,
+}
+
+pub fn answer_action(reload: bool, quitting: bool) -> Answer {
+    if reload && !quitting {
+        Answer::Recreate
+    } else {
+        Answer::Wait
+    }
+}
+
+/// What the tick loop does when it finds no `main` window.
+#[derive(Debug, PartialEq, Eq)]
+pub enum LostWindow {
+    /// The window is being re-opened: try again at the next tick.
+    Skip,
+    /// The app is quitting: the watchdog ends.
+    Stop,
+}
+
+pub fn lost_window(quitting: bool) -> LostWindow {
+    if quitting {
+        LostWindow::Stop
+    } else {
+        LostWindow::Skip
     }
 }
 
@@ -48,7 +82,11 @@ pub fn start(app: AppHandle) {
         loop {
             std::thread::sleep(PING_EVERY);
             let Some(window) = app.get_webview_window("main") else {
-                break;
+                // The window may be between destroy and build (window_recreate): wait for the next tick.
+                match lost_window(quit::gate(&app).is_quitting()) {
+                    LostWindow::Stop => break,
+                    LostWindow::Skip => continue,
+                }
             };
             let now = Instant::now();
             let heartbeat = app.state::<UiHeartbeat>();
@@ -105,6 +143,23 @@ fn dialog_words(language: Language) -> (&'static str, &'static str, &'static str
     }
 }
 
+/// The native message when the window could not be re-opened: (title, message, the one button). Same word source and
+/// language rule as `dialog_words`.
+pub fn reopen_failed_words(language: Language) -> (&'static str, &'static str, &'static str) {
+    match language {
+        Language::Vi => (
+            APP_NAME,
+            "Không mở lại được cửa sổ. Thoát Termplex rồi mở lại; các phiên đã lưu vẫn còn.",
+            "Thoát",
+        ),
+        _ => (
+            APP_NAME,
+            "The window could not be reopened. Quit Termplex and start it again; your saved sessions are kept.",
+            "Quit",
+        ),
+    }
+}
+
 fn show_dialog(app: &AppHandle) {
     let language = state::core(app)
         .ok()
@@ -143,18 +198,45 @@ fn show_dialog(app: &AppHandle) {
             wait.into(),
         ))
         .show(move |reload| {
-            if reload && !quit::gate(&answer_app).is_quitting() {
-                if let Some(window) = answer_app.get_webview_window("main") {
-                    if let Err(error) = window.reload() {
-                        tracing::warn!("could not reload hung window: {error}");
+            tracing::info!(reload, "ui-heartbeat: dialog answered");
+            let restart = |app: &AppHandle| {
+                app.state::<UiHeartbeat>().restart_clock(Instant::now());
+            };
+            match answer_action(reload, quit::gate(&answer_app).is_quitting()) {
+                Answer::Wait => restart(&answer_app),
+                Answer::Recreate => {
+                    // `window.reload()` is a native call too and cannot commit in a renderer stuck in JavaScript
+                    // (M22-T03 AC8), so the window is re-opened. On a thread of its own: it builds a window and
+                    // waits for the main thread (see `window_recreate::recreate_main`).
+                    let app = answer_app.clone();
+                    let started = std::thread::Builder::new()
+                        .name("window-recreate".into())
+                        .spawn(move || {
+                            if let Err(error) = window_recreate::recreate_main(&app) {
+                                tracing::error!("could not re-open the main window: {error}");
+                                show_reopen_failed(&app, language);
+                            }
+                            restart(&app);
+                        });
+                    if let Err(error) = started {
+                        tracing::error!("could not start the window-recreate thread: {error}");
+                        restart(&answer_app);
                     }
                 }
             }
-            tracing::info!(reload, "ui-heartbeat: dialog answered");
-            answer_app
-                .state::<UiHeartbeat>()
-                .restart_clock(Instant::now());
         });
+}
+
+/// The window could not be built again: say so, with the one thing left to do. The sessions are in the core, so the
+/// app would otherwise run on with no window.
+fn show_reopen_failed(app: &AppHandle, language: Language) {
+    let (title, message, quit_text) = reopen_failed_words(language);
+    let quit_app = app.clone();
+    app.dialog()
+        .message(message)
+        .title(title)
+        .buttons(MessageDialogButtons::OkCustom(quit_text.into()))
+        .show(move |_| quit::request_quit(&quit_app, true));
 }
 
 #[cfg(test)]
@@ -181,6 +263,43 @@ mod tests {
                 "The window hasn't responded for 30 seconds. Your sessions keep running. Reload the window?",
                 "Reload window",
                 "Keep waiting",
+            )
+        );
+    }
+
+    // S-RS-22
+    #[test]
+    fn answer_action_reload_recreates_the_window_once() {
+        assert_eq!(answer_action(true, false), Answer::Recreate);
+        assert_eq!(answer_action(true, true), Answer::Wait);
+        assert_eq!(answer_action(false, false), Answer::Wait);
+        assert_eq!(answer_action(false, true), Answer::Wait);
+    }
+
+    // S-RS-22
+    #[test]
+    fn lost_window_skips_the_tick_unless_quitting() {
+        assert_eq!(lost_window(false), LostWindow::Skip);
+        assert_eq!(lost_window(true), LostWindow::Stop);
+    }
+
+    // S-RS-22
+    #[test]
+    fn reopen_failed_words_match_plan_in_vi_and_en() {
+        assert_eq!(
+            reopen_failed_words(Language::Vi),
+            (
+                "Termplex",
+                "Không mở lại được cửa sổ. Thoát Termplex rồi mở lại; các phiên đã lưu vẫn còn.",
+                "Thoát",
+            )
+        );
+        assert_eq!(
+            reopen_failed_words(Language::En),
+            (
+                "Termplex",
+                "The window could not be reopened. Quit Termplex and start it again; your saved sessions are kept.",
+                "Quit",
             )
         );
     }
