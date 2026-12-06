@@ -89,7 +89,8 @@ agent-console/
     src/commands/db.rs        saved PostgreSQL connections and schema browser IPC
     src/bridge.rs             TauriSink -> app.emit(...); Coalescing paces every window event (S-RS-1): text deltas
                               merged per message every 16 ms, a burst once per 16 ms with snapshots merged, a drop
-                              answered by one window-resync (one posted message per event; the thread queues 10 000)
+                              answered by one window-resync (one `window-events` message per bridge flush, carrying an
+                              ordered WindowEvent[]; the thread queues 10 000)
     tauri.conf.json
     capabilities/default.json
   ui/                         React app (Vite root)
@@ -419,7 +420,12 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `health_check` | – | `HealthReport { git: Option<String>, claude: Option<String>, codex: Option<String>, webview: Option<String> }` (configured agent paths; shell fills WebView2) | M9 |
 | `logs_dir` | – | `String` (absolute OS path from `logging::logs_dir`; UI never joins paths) | M9 |
 
-### 6.2 Events (core → UI, `app.emit(name, payload)`)
+### 6.2 Events (core → UI, one `window-events` message per bridge flush)
+
+The bridge sends one `window-events` message per flush; its payload is an ordered `WindowEvent[]` (`{ name, payload }`),
+and the table below lists each name and payload. The UI listens once and dispatches in order. These events stay separate
+(`DIRECT_EVENTS` in `ui/src/ipc/tauri.ts`): `window-resync`, `ui-ping`, `window-visible`, `pty-lost`,
+`app://quit-requested`, `open-session`.
 
 | Event name | Payload | Emitted when |
 |---|---|---|

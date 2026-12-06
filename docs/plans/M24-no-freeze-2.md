@@ -585,6 +585,14 @@ because rank 1 estimates 32 ms or more added to every event. Chosen: batch at th
 - [ ] CEO REVIEW code, then PARKED for CEO ABAB M24-T04: PASS. FAIL stops this step for the CEO's decision.
 - [ ] `docs(M24-T04)` copies the exact CEO ABAB numbers into PERF.md, closes the approved task/traceability, then READY.
 
+> NOTE (r3, 06/12/2026, after the independent review): the one shared `window-events` listener could lose every batched
+> event for the life of the window if its `listen` call was rejected, while the direct `ui-ping` kept the hang detector
+> quiet. `TauriApi.on()` now catches the rejection, reports it with `window.reportError`, and retries the registration
+> at most twice (after 250 ms and after 1000 ms, only while the listener is still wanted); after the third failure the
+> next `on()` registers afresh. Accepted gap: events sent between a failed registration and its successful retry are
+> lost; the stores do not re-read on recovery. Tests: `a_rejected_batch_listen_is_retried_and_events_arrive_after`,
+> `a_batch_listen_that_fails_three_times_lets_the_next_on_register_again`, `no_retry_after_the_last_subscriber_left`.
+
 ### Task M24-T10 (U): Closing soaks
 
 **Files:** `docs/reviews/PERF.md` ("M24 closing measurements"). No product code.
@@ -605,6 +613,8 @@ because rank 1 estimates 32 ms or more added to every event. Chosen: batch at th
 - [ ] ROADMAP ticks; M22-T03's NOTE of 30/11 replaced: under the freeze load the budgets now hold, so the 3-minute check
   is judged against them.
 - [ ] `docs/ideas/IDEAS.md`: the "Speed | Profile the heavy freeze load" line is removed (done here).
+- [ ] Follow-ups from the T04 review: "re-read after a recovered window-events listener" (the stores re-read what a lost
+  window left stale), and an emitter-boundary test (one `emit("window-events")` call: names and order).
 - [ ] `npm run check` is green.
 
 ## Appendix A: files other work also touches
