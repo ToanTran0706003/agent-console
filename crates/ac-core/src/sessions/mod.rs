@@ -89,6 +89,14 @@ impl SessionEvents {
         let mut last = slot.lock().unwrap_or_else(PoisonError::into_inner);
         self.set_watchdog_flag(&mut session);
         let now = clock();
+        // M24 rank 1b: a card equal in every field to the last one announced tells the window nothing, so it is not
+        // sent. A forced one keeps its time: a direct event still restarts the window of activity-only changes.
+        if last.as_ref().is_some_and(|(_, card)| *card == session) {
+            if force {
+                *last = Some((now, session));
+            }
+            return;
+        }
         let quiet = last.as_ref().is_some_and(|(at, card)| {
             now.duration_since(*at) < ACTIVITY_EMIT_EVERY
                 && Session {
@@ -308,6 +316,11 @@ impl RuntimeReporter for SessionService {
                 return Ok(None);
             }
             let conn = self.db.conn();
+            // M24 rank 1b: a ConPTY title ends with a BEL, so a busy terminal sends one with almost every chunk. A
+            // row that is unread already gets no write and no announcement.
+            if queries::get(&conn, session_id)?.unread {
+                return Ok(None);
+            }
             queries::mark_read(&conn, session_id, true)?;
             Ok(Some(queries::get(&conn, session_id)?))
         })();
@@ -492,6 +505,26 @@ impl SessionService {
         may_start: &dyn Fn(&Session) -> bool,
         inherited: &[crate::hosts::maintenance::OperationPermit],
     ) -> Result<Session> {
+        struct LocalUndo {
+            repo: PathBuf,
+            path: PathBuf,
+            new_branch: Option<(String, String)>,
+        }
+
+        fn undo_local_create(undo: &LocalUndo) {
+            let removed = worktree::remove_worktree(&undo.repo, &undo.path, true).and_then(|()| {
+                if let Some((branch, commit)) = &undo.new_branch {
+                    worktree::delete_branch_if_at(&undo.repo, branch, commit)
+                } else {
+                    Ok(())
+                }
+            });
+            if let Err(error) = removed {
+                tracing::warn!(path = %undo.path.display(), %error,
+                    "could not remove unrecorded local worktree; reconciliation required");
+            }
+        }
+
         let permits = crate::hosts::maintenance::permits_for_hosts(
             [input.host_id.as_deref().unwrap_or("local")],
             inherited,
@@ -661,6 +694,7 @@ impl SessionService {
             .unwrap_or_else(|| creature.clone());
         let mut cwd = project.root_path.clone();
         let mut base_commit = None;
+        let mut local_undo: Option<LocalUndo> = None;
         let worktree = if let (Some((runner, remote_repo)), Some(repo)) = (&remote, repo) {
             let (base_ref, commit) =
                 prepared_base.expect("repository base was resolved before locking");
@@ -719,6 +753,11 @@ impl SessionService {
                 std::fs::create_dir_all(parent)?;
             }
             worktree::add_worktree(repo_path, &path, &branch, &commit, !existing)?;
+            local_undo = Some(LocalUndo {
+                repo: repo_path.to_path_buf(),
+                path: path.clone(),
+                new_branch: (!existing).then(|| (branch.clone(), commit.clone())),
+            });
             base_commit = Some(commit);
             cwd = path.to_string_lossy().into_owned();
             Some(Worktree {
@@ -820,6 +859,9 @@ impl SessionService {
                         worktree_id = %session.worktree.as_ref().expect("remote worktree").id,
                         "could not remove unrecorded remote worktree; reconciliation required");
                 }
+            }
+            if let Some(undo) = &local_undo {
+                undo_local_create(undo);
             }
             return Err(error);
         }

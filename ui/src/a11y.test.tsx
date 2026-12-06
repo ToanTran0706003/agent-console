@@ -334,6 +334,16 @@ describe("colour contrast, computed from tokens.css", () => {
       .find(([, rule]) => rule!.trim() === selector)?.[2] ?? "";
     return new RegExp(`(?:^|;)\\s*${property}:\\s*var\\((--[\\w-]+)\\)`).exec(body)?.[1] ?? `missing ${file}: ${selector} ${property}`;
   };
+  /** The rules of a stylesheet, comments out: [the selectors of its list, the body]. */
+  const rulesOf = (file: string) =>
+    [...sheets[file]!.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, list, body]) => [list!.split(",").map(s => s.trim().replace(/\s+/g, " ")), body!] as const);
+  /** The `--token` the last rule that lists `selector` draws `property` in; "" when no rule does. */
+  const tokenOf = (file: string, selector: string, property: string) =>
+    rulesOf(file)
+      .filter(([list]) => list.includes(selector))
+      .map(([, body]) => new RegExp(`(?:^|;)\\s*${property}:\\s*var\\((--[\\w-]+)\\)`).exec(body)?.[1])
+      .filter((token): token is string => !!token)
+      .at(-1) ?? "";
   /** Every surface text and marks are drawn on: panes, shell, menus, selected rows (sidebar-accent, accent) and hovered rows. */
   const SURFACES = ["--background", "--card", "--popover", "--sidebar", "--sidebar-accent", "--accent", "--muted", "--secondary", "--hover-fill", "--chrome", "--code-surface", "--need-surface"];
   /** What is drawn, the surfaces it is drawn on, and the minimum: text 4.5:1 (WCAG 1.4.3); the focus ring and status marks 3:1 (1.4.11). */
@@ -380,6 +390,77 @@ describe("colour contrast, computed from tokens.css", () => {
         .filter(([, ratio]) => ratio < min)
         .map(([bg, ratio]) => `${fg} on ${bg}: ${ratio.toFixed(2)}:1, needs ${min}:1`),
     );
+    expect(low).toEqual([]);
+  });
+
+  // The Mac fills (M20 Appendix G; M20-T20). They are surfaces too, but not panes: a field, the composer, a user bubble and a key cap carry every ink; the selected
+  // fills (a selected card, palette row or settings page, the selected tab and segment, the current row of Needs you) are tints that muted ink falls under 4.5:1 on
+  // in dark (3.51:1 on --selection-fill), so the text drawn on them is --foreground (S-GL-9) and only marks stay muted.
+  const FIELD_FILLS = ["--field", "--field-raised", "--composer-bg", "--chat-user-bg", "--kbd-bg", "--fill"];
+  const SELECTED_FILLS = ["--selection-fill", "--tab-on", "--segment-on", "--active-fill"];
+  const MAC_PAIRS: [string, string[], number][] = [
+    ["--foreground", [...FIELD_FILLS, ...SELECTED_FILLS], 4.5],
+    ["--muted-foreground", FIELD_FILLS, 4.5], // a placeholder, a label, a key cap
+    ["--meta-foreground", FIELD_FILLS, 4.5],
+    ["--muted-foreground", SELECTED_FILLS, 3], // the icons of a selected row are marks; its text is held to 4.5:1 below
+    ["--ring", [...FIELD_FILLS, ...SELECTED_FILLS], 3],
+  ];
+  it.each(["light", "dark"] as const)("the Mac fills carry their ink: %s", theme => {
+    const vars = themeTokens(theme);
+    for (const token of [...FIELD_FILLS, ...SELECTED_FILLS]) expect(vars[token.slice(2)], token).toBeDefined();
+    const low = MAC_PAIRS.flatMap(([fg, fills, min]) =>
+      fills
+        .map(bg => [bg, contrast(fg, bg, vars)] as const)
+        .filter(([, ratio]) => ratio < min)
+        .map(([bg, ratio]) => `${fg} on ${bg}: ${ratio.toFixed(2)}:1, needs ${min}:1`),
+    );
+    expect(low).toEqual([]);
+  });
+
+  /** [stylesheet, the selected row, the text inside it, the same text outside it, what a see-through fill lies on]. One selector per rule, no `:is()`. */
+  const SELECTED_ROW_TEXT: [string, string, string, string, string?][] = [
+    ["./features/sidebar/cards.css", ".ns.on", ".ns.on .session-time", ".session-time"],
+    ["./features/sidebar/cards.css", ".ns.on", ".ns.on .w2", ".w2"],
+    ["./features/sidebar/cards.css", ".ns.on", ".ns.on .wpj", ".wpj"],
+    ["./features/sidebar/cards.css", ".ns.on", ".ns.on .cache-timer", ".cache-timer"],
+    ["./features/sidebar/cards.css", ".ns.on", ".ns.on .wbp", ".wbp"],
+    ["./features/sidebar/cards.css", ".ns.on", ".ns.on .wlimit", ".wlimit"],
+    ["./features/sidebar/cards.css", ".ns.on", ".ns.on .wfrozen", ".wfrozen"],
+    ["./features/sidebar/cards.css", ".ns.on", ".ns.on .wdev", ".wdev"],
+    ["./features/palette/palette.css", '.palette-row[aria-selected="true"]', '.palette-row[aria-selected="true"] .palette-text small', ".palette-text small"],
+    ["./features/palette/palette.css", ".palette-row:hover", ".palette-row:hover .palette-text small", ".palette-text small"],
+    ["./features/settings/settings.css", '.settings-search-result[aria-selected="true"]', '.settings-search-result[aria-selected="true"] small', ".settings-search-result small"],
+    ["./features/needs/needs.css", '.needs-row[aria-current="true"]', '.needs-row[aria-current="true"] .needs-detail', ".needs-detail", "--popover"],
+  ];
+  it.each(["light", "dark"] as const)("text inside a selected row is drawn in an ink that holds 4.5:1 on the row's fill: %s", theme => {
+    const vars = themeTokens(theme);
+    const low = SELECTED_ROW_TEXT.flatMap(([file, row, inRow, plain, under]) => {
+      const fill = tokenOf(file, row, "background");
+      const ink = tokenOf(file, inRow, "color") || tokenOf(file, plain, "color");
+      expect(fill, `${file}: ${row} background`).toMatch(/^--/);
+      expect(ink, `${file}: ${plain} color`).toMatch(/^--/);
+      const ratio = contrast(ink, fill, under ? { ...vars, card: vars[under.slice(2)]! } : vars);
+      return ratio < 4.5 ? [`${inRow}: ${ink} on ${fill}: ${ratio.toFixed(2)}:1, needs 4.5:1`] : [];
+    });
+    expect(low).toEqual([]);
+  });
+
+  // S-VI-2, S-GL-9: state marks need 3:1 on selected cards and tabs too (CEO ruling 03/12).
+  const GLYPH_VISUALS = ["work", "attention", "done", "fail", "idle"];
+  it.each(["light", "dark"] as const)("the state glyphs on a selected card and tab hold 3:1: %s", theme => {
+    const vars = themeTokens(theme);
+    const low = GLYPH_VISUALS.flatMap(visual => {
+      const glyph = `.state-glyph[data-visual="${visual}"]`;
+      const selectors = [glyph, `:where(.ns.on, .session-tab.selected) ${glyph}`];
+      const ink = [...sheets["./ui/StateGlyph.css"]!.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter(([, selector]) => selectors.includes(selector!.trim()))
+        .map(([, , body]) => /(?:^|;)\s*color:\s*([^;]+)/.exec(body!)?.[1])
+        .filter((value): value is string => !!value).at(-1)!;
+      return ["--selection-fill", "--tab-on"]
+        .map(bg => [bg, contrast(ink, bg, vars)] as const)
+        .filter(([, ratio]) => ratio < 3)
+        .map(([bg, ratio]) => `${visual} on ${bg}: ${ratio.toFixed(2)}:1`);
+    });
     expect(low).toEqual([]);
   });
 });

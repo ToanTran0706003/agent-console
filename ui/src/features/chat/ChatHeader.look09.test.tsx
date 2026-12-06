@@ -5,10 +5,12 @@ import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { useHosts } from "../../state/hosts";
 import { useMonitor } from "../../state/monitor";
+import { useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
 import { mkSession, mkWorktree } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
+import { DetailsToggle } from "../bar/DetailsToggle";
 import { ChatHeader } from "./ChatHeader";
 import css from "./chat.css?raw";
 
@@ -91,8 +93,11 @@ test("no_dev_server_no_link", async () => {
   expect(container.querySelector(".ch-dev")).toBeNull();
 });
 
+// S-VI-10, S-DT-2: the title-bar toggle opens Changes and preserves a picked tab.
 test("details_opens_on_changes_and_preserves_a_picked_tab", async () => {
-  const { user } = renderWithApi(<ChatHeader session={mkSession()} />);
+  const session = mkSession();
+  const { user } = renderWithApi(<DetailsToggle />);
+  act(() => { useSessions.getState().upsert(session); useUi.getState().openSession(session.id); });
   await user.click(screen.getByRole("button", { name: "Details" }));
   expect(useUi.getState()).toMatchObject({ detailsOpen: true, detailsTab: "changes" });
   act(() => useUi.getState().setDetailsTab("files"));
@@ -131,6 +136,7 @@ test.each([
   expect(vi.getTimerCount()).toBe(0);
 });
 
+// S-VI-10, S-CH-1: one header row keeps metadata in the interface font with tabular figures.
 test("header_has_one_row_of_glyph_title_and_data_agent_model", () => {
   const { container } = renderWithApi(<ChatHeader session={mkSession({ model: "sonnet-test" })} />);
   expect(container.querySelector(".cst")).toHaveTextContent(/Claude.*sonnet-test/);

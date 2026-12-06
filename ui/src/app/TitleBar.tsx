@@ -1,5 +1,6 @@
 import { useT } from "../i18n";
 import { AppMenu } from "../features/bar/AppMenu";
+import { DetailsToggle } from "../features/bar/DetailsToggle";
 import { NavButtons } from "../features/bar/NavButtons";
 import { SidebarToggle } from "../features/bar/SidebarToggle";
 import { SessionTabs } from "../features/tabs/SessionTabs";
@@ -11,7 +12,7 @@ import { WindowControls } from "./WindowControls";
 import "./titlebar.css";
 
 /** S-SH-1: the custom window frame holds the application menu, sidebar/navigation buttons, tabs, Create,
- * Command and window controls. Tauri's deep drag region skips buttons, leaving the gaps as drag handles. */
+ * Command, Details and window controls. Tauri's deep drag region skips buttons, leaving the gaps as drag handles. */
 export function TitleBar() {
   const t = useT();
   const setPaletteOpen = useUi(s => s.setPaletteOpen);
@@ -36,6 +37,7 @@ export function TitleBar() {
         <kbd className="kbd">Ctrl+K</kbd>
       </button></Tooltip>
 
+      <DetailsToggle />
       <WindowControls />
     </header>
   );

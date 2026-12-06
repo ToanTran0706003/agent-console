@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { PermissionDecision } from "../../bindings/PermissionDecision";
 import type { Session } from "../../bindings/Session";
 import type { SessionPeek } from "../../bindings/SessionPeek";
+import type { SessionState } from "../../bindings/SessionState";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
@@ -19,10 +20,15 @@ import "./grid.css";
 
 /** How long a burst of events of a session is waited out before its pane reads it again. */
 const PEEK_DELAY_MS = 300;
+/** A running shell terminal sends no `transcript-appended`, so its pane reads its tail this often by itself. */
+const TAIL_EVERY_MS = 1000;
+/** The states in which a session's process runs: the others cannot print, and a state change is an event. */
+const RUNNING: ReadonlySet<SessionState> = new Set(["starting", "working", "needs_permission", "waiting_input"]);
 
 /**
  * What every pane shows: `sessionPeek` of each session in view, read when it comes into view and again 300 ms after the
- * last `transcript-appended` or `session-changed` of that session (the bursts of a running turn make one read).
+ * last `transcript-appended` or `session-changed` of that session (the bursts of a running turn make one read). A pane of
+ * a running terminal session also reads once a second without an event (S-RS-11).
  */
 export function usePeeks(ids: string[]): Record<string, SessionPeek | undefined> {
   const api = useApi();
@@ -58,6 +64,16 @@ export function usePeeks(ids: string[]): Record<string, SessionPeek | undefined>
     },
     [read],
   );
+
+  const byId = useSessions(s => s.byId);
+  const tail = ids.filter(id => byId[id]?.mode === "terminal" && RUNNING.has(byId[id].state)).join("\n");
+  useEffect(() => {
+    if (!tail) return;
+    const every = setInterval(() => {
+      for (const id of tail.split("\n")) if (watched.current.has(id)) read(id); // one interval, all the running terminals
+    }, TAIL_EVERY_MS);
+    return () => clearInterval(every);
+  }, [tail, read]);
 
   const key = ids.join("\n");
   useEffect(() => {

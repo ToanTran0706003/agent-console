@@ -13,6 +13,7 @@ import hosts from "../hosts/host-panel.css?raw";
 import shortcuts from "../settings/panes/shortcuts/shortcuts.css?raw";
 import projects from "../projects/addProject.css?raw";
 
+// S-VI-10, S-DT-2: Details opens on Changes.
 test("details_opens_on_changes", async () => {
   const { api } = renderWithApi(<DetailsPane sessionId="s-run" />);
   await act(async () => useSessions.getState().load(api));

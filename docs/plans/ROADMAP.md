@@ -489,11 +489,11 @@ Nguồn: mẫu B3/B4 và góp ý bố cục B5, bản demo D1–D8, đánh giá 
 - [x] M20-T30 Kiểu Mac, khung: thanh bên cao hết cửa sổ với logo ở đầu, tab dạng viên, thanh trạng thái, bảng lệnh, mục Cài đặt (sau T29 và T28a)
 - [x] M20-T31 Kiểu Mac, chat: tin của bạn thành bong bóng bên phải, khung soạn tin mềm, dòng ngữ cảnh có biểu tượng (sau T29)
 - [x] M20-T32 Kiểu Mac: terminal theo chủ đề sáng/tối, khung Chi tiết, xem song song, đường dẫn bằng phông giao diện (sau T29)
-- [ ] M20-T20 Chủ đề sáng, ảnh nền giữ độ tương phản, cửa sổ 960×600, theo kiểu Mac (sau T29–T32)
+- [x] M20-T20 Chủ đề sáng, ảnh nền giữ độ tương phản, cửa sổ 960×600, theo kiểu Mac (CEO APPROVED R1 03/12; 341 tệp/4095 test, 396 ảnh đã xem)
 - [x] M20-T27 Thanh tiêu đề thành dải tab phiên giống bản tham chiếu, giai đoạn 1: mỗi tab là một phiên đang mở (chấm trạng thái, biểu tượng agent, tiêu đề, ×), đóng tab = cho phiên ngủ, "+" và nút "Lệnh" (Ctrl+K), phải chỉ còn nút cửa sổ; tab và tab đang chọn được lõi Rust nhớ và mở lại; các giai đoạn sau (nhiều tab mỗi phiên, tab loại khác, chia ô, tiến trình nền giữ agent chạy) liệt kê trong kế hoạch (lane C, bạn yêu cầu 01/12 21:35 và sửa 21:50; sau T26, trước T19)
 - [x] M20-T28a Thanh tiêu đề trước bản 0.3.0: menu ··· dùng chung danh sách hành động với bảng lệnh, ẩn/hiện thanh bên, lùi/tiến giữa các tab đã mở (hai dòng phím chưa gán), xoá phiên đang mở chọn tab bên cạnh; + vẫn mở Phiên mới; chỉ UI (CXB, sau T27; người dùng chốt 02/12)
-- [ ] M20-T33 Nút Chi tiết lên thanh tiêu đề, ngay bên trái các nút cửa sổ; header của chat bỏ nút Chi tiết (bạn yêu cầu 02/12/2026; sau T20)
-- [ ] M20-T21 Đóng milestone (ảnh so với mẫu, chấm lại điểm)
+- [x] M20-T33 Nút Chi tiết lên thanh tiêu đề, ngay bên trái các nút cửa sổ; header của chat bỏ nút Chi tiết (CEO APPROVED R1 03/12; 342 tệp/4099 test, 56 ảnh đã xem; sau T20)
+- [x] M20-T21 Đóng milestone (ảnh so với mẫu, chấm lại điểm)
 
 ### M24 — Chống đơ đợt 2
 Người dùng yêu cầu 01/12/2026: app cạnh tranh đơ quá nhiều, Termplex phải tối ưu để thắng. Mở lại 5 ngân sách tốc độ của S-RS-11 mà M21-T10b chưa đạt (bạn đã chấp nhận 30/11, nay rút lại). Làm song song với M20, xong trước M22. Plan: `docs/plans/M24-no-freeze-2.md`. Tên app cạnh tranh và số đo của nó không ghi vào repo.

@@ -23,6 +23,7 @@ test("title_bar_order_tabs_plus_drag_space_command_window_controls", async () =>
     within(banner).getByRole("button", { name: "Phiên mới" }),
     banner.querySelector(".tb-fill")!,
     within(banner).getByRole("button", { name: /Lệnh/ }),
+    within(banner).getByRole("button", { name: "Chi tiết" }),
     banner.querySelector(".winctl")!,
   ];
   for (const part of parts) expect(part).not.toBeNull();
@@ -42,10 +43,13 @@ test("bar_order_logo_menu_sidebar_toggle_back_forward_strip_plus_command_control
     within(banner).getByRole("button", { name: "Phiên mới" }),
     banner.querySelector(".tb-fill")!,
     within(banner).getByRole("button", { name: /Lệnh/ }),
+    within(banner).getByRole("button", { name: "Chi tiết" }),
     banner.querySelector(".winctl")!,
   ];
   for (let i = 1; i < parts.length; i++) expect(follows(parts[i - 1]!, parts[i]!)).toBe(true);
-  expect(banner.querySelector(".tb-command")!.closest(".tooltip-trigger")!.nextElementSibling).toBe(banner.querySelector(".winctl"));
+  const details = within(banner).getByRole("button", { name: "Chi tiết" }).closest(".tooltip-trigger")!;
+  expect(banner.querySelector(".tb-command")!.closest(".tooltip-trigger")!.nextElementSibling).toBe(details);
+  expect(details.nextElementSibling).toBe(banner.querySelector(".winctl"));
   expect(banner.querySelector(".brand")).toBeNull();
 });
 

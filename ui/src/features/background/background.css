@@ -27,7 +27,12 @@ html[data-bg="on"][data-bg-blur="on"] .app-bg {
 
 html[data-bg="on"] :is(.titlebar, .sidebar, .statusbar, .settings-sidebar) { background: var(--bg-panel-shell); }
 html[data-bg="on"] :is(.main, .settings-main, .details) { background: var(--bg-panel-canvas); }
+/* S-BG-5, S-VI-9: floating Details covers chat text, so it needs an opaque popover plate. */
+html[data-bg="on"] .app.details-overlay .details { background: var(--popover); }
 html[data-bg="on"] :is(.app, .chat, .ch, .composer, .split, .vw, .db-panel, .changes, .settings-view-shell) { background: transparent; }
+/* S-BG-5, S-GL-9: a tint that lies on a plate lies on the picture too (muted ink on the sidebar's see-through hover tint is 3.76:1 over a white image in dark).
+   With a picture on, the tint is the opaque fill it stands for, so the picture cannot move it. */
+html[data-bg="on"] { --sidebar-accent: var(--hover-fill); --active-fill: var(--hover-fill); }
 html[data-bg="on"] .chat-column .tr-list,
 html[data-bg="on"] .chat-column .composer { padding-inline: 12px; }
 

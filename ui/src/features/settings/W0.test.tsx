@@ -79,7 +79,8 @@ it("S-SE-2 search rows align left at 40px and expose the keyboard-active descend
   expect(getComputedStyle(small).lineHeight).toBe("16px");
   expect(row).toHaveAttribute("aria-selected", "true");
   expect(search).toHaveAttribute("aria-activedescendant", row.id);
-  expect(css).toMatch(/\.settings-search-result\[aria-selected="true"\]\s*\{[^}]*background:\s*var\(--sidebar-accent\)/);
+  // M20-T20 (N1): the selected result is the Mac selection tint, as every other selected row is
+  expect(css).toMatch(/\.settings-search-result\[aria-selected="true"\]\s*\{[^}]*background:\s*var\(--selection-fill\)/);
 });
 
 // S-SE-2

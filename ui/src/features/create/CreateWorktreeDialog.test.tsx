@@ -374,7 +374,8 @@ test("P7 uses naming tabs, segmented session mode and primitive native fields", 
 });
 
 // S-CW-3; CEO 09:22 #4 and #5: "Tạo từ" has one control (the naming tabs), the base branch is a native select in Advanced,
-// the agent select spans the column like every other select, and the Advanced toggle sits on the label edge.
+// the agent select spans the column like every other select, and the Advanced toggle sits on the label edge. M20-T20: the toggle's FILLED box
+// sits on that edge (a ghost button draws --fill in the Mac look; pulled 10 px out of the column, the dialog body cut its left side).
 test("Tạo từ has one control; the base branch lives in Advanced; widths and edges follow the column", async () => {
   const { user } = await openDialog();
   const label = screen.getByText("Tạo từ").closest(".cw-lab")!;
@@ -387,7 +388,7 @@ test("Tạo từ has one control; the base branch lives in Advanced; widths and 
   expect(base).toHaveValue("develop");
   expect(css).not.toContain(".cw-source");
   expect(css).toMatch(/\.cw-agrow\s*\{[^}]*flex-direction:\s*column/);
-  expect(css).toMatch(/\.cw-adv\s*\{[^}]*margin-inline-start:\s*calc\(var\(--space-2h\) \* -1\)/);
+  expect(/\.cw-adv\s*\{([^}]*)\}/.exec(css)?.[1]).not.toMatch(/margin[\w-]*:\s*(-\d|calc\([^;]*\*\s*-1)/);
   expect(css).toMatch(/\.cw-field > \.cw-tabs\s*\{[^}]*grid-auto-columns:\s*1fr/);
   expect(css).toMatch(/\.cw-submit\s*\{\s*width:\s*224px/);
 });

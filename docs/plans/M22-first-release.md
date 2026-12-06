@@ -116,6 +116,19 @@ The CEO never runs the real installer: it would use the user's `com.agentconsole
   a git action.
 - [ ] Newer data: copy the smoke build's database, set `PRAGMA user_version` one above the latest migration, start the
   smoke build on it: the startup error shows, and the file's bytes are unchanged afterwards (SHA-256 before and after).
+- [ ] Hard stop and reopen (PM-14, added 03/12/2026: the first public release must come back cleanly after a crash).
+  On the smoke build, with two fake-agent chats (one Working, one waiting
+  for you), one terminal and a draft typed in the message box:
+  1. end the smoke process tree with `taskkill /F /T /PID <pid>` (only the smoke build's PID, recorded at start);
+  2. start the smoke build again;
+  3. check:
+     - every session is listed again with its title, transcript and worktree;
+     - the Working one ends in a settled state, with no session stuck "running";
+     - the draft is back (S-RS-17);
+     - no second worktree or branch was made (`git worktree list`, `git branch`);
+     - `PRAGMA integrity_check` returns `ok` on the smoke database.
+
+  Record the result in this task's NOTE. A failure blocks the release and becomes a lane fix task.
 - [ ] Remove the smoke build's data folder (`%APPDATA%\com.agentconsole.smoke`, `%LOCALAPPDATA%\com.agentconsole.smoke`)
   and its exe copies.
 

@@ -122,9 +122,6 @@
 @media (max-width: 1279px) {
   .ch-code .ch-code-label { display: none; }
 }
-.ch-details[aria-pressed="true"] {
-  background: var(--accent);
-}
 @container chat (max-width: 520px) {
   .ch-details {
     width: var(--h-sm);
@@ -472,7 +469,6 @@
   overflow-wrap: anywhere;
 }
 .turn-receipt > .state-glyph { flex: none; }
-.receipt-separator { color: var(--separator); }
 .tr-think > span {
   display: flex;
   align-items: center;
