@@ -78,7 +78,7 @@ Termplex starts the CLIs you already have, signed in with your own accounts. It 
 
 - A Mac-style interface in light and dark, with your open sessions as tabs in the title bar.
 - Quicker under load: five changes reduce the work the window does when many agents stream at once.
-- A new session that cannot be saved leaves no worktree or branch behind.
+- A new session on this computer that cannot be saved leaves no worktree or branch behind.
 - Settings in five groups; changes save by themselves.
 
 The full list is in [docs/RELEASE.md](docs/RELEASE.md#release-scope).

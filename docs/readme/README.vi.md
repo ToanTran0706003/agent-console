@@ -78,7 +78,7 @@ hình nào.
 
 - Giao diện kiểu Mac sáng và tối, các phiên đang mở nằm thành tab trên thanh tiêu đề.
 - Nhẹ hơn khi nhiều agent chạy cùng lúc: năm thay đổi giảm việc cửa sổ phải làm khi nhiều agent chạy cùng lúc.
-- Phiên mới không lưu được thì không để lại worktree hay nhánh nào.
+- Phiên mới trên máy này mà không lưu được thì không để lại worktree hay nhánh nào.
 - Cài đặt chia năm nhóm; thay đổi tự lưu.
 
 Danh sách đầy đủ nằm trong [CHANGELOG](../../CHANGELOG.md) (tiếng Việt) và [docs/RELEASE.md](../RELEASE.md#release-scope) (tiếng Anh).
