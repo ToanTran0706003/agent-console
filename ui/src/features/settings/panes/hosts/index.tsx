@@ -8,12 +8,14 @@ import { useApi } from "../../../../ipc/context";
 import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useHosts } from "../../../../state/hosts";
 import { Icon } from "../../../../ui/Icon";
+import { Switch } from "../../../../ui/Switch";
 import type { SectionProps } from "../../controls";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { SettingsRow } from "../../primitives/SettingsRow";
 import type { SettingsPane } from "../../registry";
 import { HostPanel, type HostTab } from "../../../hosts/HostPanel";
 import { WatchdogRules } from "../../../hosts/Watchdog";
+import { useSettingsBlock } from "../../useSettingsBlock";
 
 type AddKind = "ssh" | "docker";
 type Run = (action: () => Promise<void>) => void;
@@ -105,6 +107,7 @@ export function HostsSection({ visible }: SectionProps) {
   const api = useApi();
   const t = useT();
   const hosts = useHosts(state => state.hosts);
+  const [hostsOps, setHostsOps] = useSettingsBlock("hosts_ops");
   const [error, setError] = useState<string | DescribedError>("");
   const [busy, setBusy] = useState(false);
   const active = useRef(false);
@@ -143,6 +146,12 @@ export function HostsSection({ visible }: SectionProps) {
       onClick={() => run(async () => useHosts.setState({ hosts: await api.hostsDetect() }))}>
       <Icon name="refresh" />{t("settings.a.detect")}
     </button>}>
+    {visible("hosts.auto-reconnect") && <SettingsRow id="hosts.auto-reconnect"
+      label={t("vm21.autoReconnect")} description={t("vm21.autoReconnectDescription")}>
+      <Switch id="hosts.auto-reconnect" aria-label={t("vm21.autoReconnect")}
+        checked={hostsOps.auto_reconnect} disabled={busy}
+        onCheckedChange={auto_reconnect => run(() => setHostsOps({ ...hostsOps, auto_reconnect }))} />
+    </SettingsRow>}
     {visible("hosts.list") && <div data-row="hosts.list" data-settings-section="hosts.list"
       data-settings-search-title={t("settings.hosts.list")} aria-busy={busy}>
       {hosts.map(host => <HostSettings key={host.id} host={host} busy={busy} run={run} />)}
@@ -188,6 +197,7 @@ export const pane = {
   id: "hosts", group: "machines", icon: "server", order: 0,
   titleKey: "settings.section.hosts", descKey: "settings.pane.hosts.description",
   entries: [
+    { id: "hosts.auto-reconnect", titleKey: "vm21.autoReconnect", descKey: "vm21.autoReconnectDescription", keywords: ["reconnect", "retry", "kết nối lại"] },
     { id: "hosts.ssh-keys", titleKey: "ub25.title", descKey: "ub25.description", keywords: ["SSH", "key", "khoá", "ed25519", "authorized_keys", "ssh-keygen"] },
     { id: "hosts.watchdog", titleKey: "ub23.title", descKey: "ub23.rulesDescription", keywords: ["watchdog", "RAM", "CPU", "giám sát", "tiến trình", "process"] },
     { id: "hosts.backups", titleKey: "op16.title", descKey: "op16.description", keywords: ["backup", "restore", "sao lưu", "khôi phục"] },

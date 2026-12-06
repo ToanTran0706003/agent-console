@@ -31,10 +31,8 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
   running. Terminal output reconnects by itself, and a chat whose agent has said nothing for five minutes says so.
 - **Reload window rebuilds the window.** When the page is stuck in JavaScript, the button closes the old window and opens a
   new one at the same place and size (maximised stays maximised), so the page comes back; your sessions keep running.
-  <!-- needs M22-T01e merged -->
 - **An Auto-reconnect switch in Settings › Hosts** (on by default). Switched off, a Terminal session on an SSH or WSL host
   that drops waits for you to press Reconnect instead of reconnecting by itself.
-  <!-- needs M22-T01f merged -->
 - **Quicker under load.** Five changes reduce the work the window does when many agents stream at once: the window ignores
   a session update that changes nothing; the core announces an unchanged session only once; a visible terminal pane
   refreshes its last lines by itself once a second; an agent's state is applied once per event; and a flush of events

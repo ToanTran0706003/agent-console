@@ -1,4 +1,6 @@
 export default {
+  "vm21.autoReconnect": "Tự kết nối lại",
+  "vm21.autoReconnectDescription": "Tự nối lại phiên mất kết nối sau 5, 15, 30 và 60 giây, rồi mỗi 60 giây trong tối đa 30 phút; tắt thì phiên mất kết nối sẽ chờ bạn.",
   "vm21.experimental": "Thử nghiệm",
   "vm21.kind.wsl": "Bản phân phối WSL",
   "vm21.kind.ssh": "Máy chủ SSH",

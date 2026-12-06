@@ -1,4 +1,6 @@
 export default {
+  "vm21.autoReconnect": "Auto-reconnect",
+  "vm21.autoReconnectDescription": "Retries a dropped session after 5, 15, 30 and 60 seconds, then every 60 seconds for up to 30 minutes; when off, a dropped session waits for you.",
   "vm21.experimental": "Experimental",
   "vm21.kind.wsl": "WSL distribution",
   "vm21.kind.ssh": "SSH host",

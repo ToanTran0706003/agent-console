@@ -11,8 +11,8 @@
 - **Sửa ba chỗ với máy từ xa (SSH, WSL):** Terminal nhanh trên máy từ xa mở shell đăng nhập của bạn trong tmux; bước kiểm tra máy đọc việc đăng nhập Claude và Codex và chỉ chặn phiên của agent chưa đăng nhập, không bao giờ chặn Terminal trống; dung lượng đĩa trống của WSL đo ở ổ đĩa chứa distro.
 - **Phiên trên máy này không lưu được thì không để lại gì:** worktree và nhánh vừa tạo được xoá.
 - **Cửa sổ ngừng phản hồi thì hỏi Tải lại cửa sổ,** các phiên vẫn chạy. Terminal tự nối lại, và chat có agent im lặng 5 phút sẽ báo.
-- **Tải lại cửa sổ dựng lại cửa sổ:** khi trang bị kẹt trong JavaScript, nút này đóng cửa sổ cũ và mở cửa sổ mới ở đúng chỗ và cỡ cũ (kể cả khi đang phóng to), nên trang quay lại được; các phiên vẫn chạy. <!-- needs M22-T01e merged -->
-- **Cài đặt › Máy có công tắc Tự kết nối lại** (mặc định bật). Tắt đi thì phiên Terminal trên SSH hoặc WSL bị rớt sẽ không tự nối lại mà chờ bạn bấm Kết nối lại. <!-- needs M22-T01f merged -->
+- **Tải lại cửa sổ dựng lại cửa sổ:** khi trang bị kẹt trong JavaScript, nút này đóng cửa sổ cũ và mở cửa sổ mới ở đúng chỗ và cỡ cũ (kể cả khi đang phóng to), nên trang quay lại được; các phiên vẫn chạy.
+- **Cài đặt › Máy có công tắc Tự kết nối lại** (mặc định bật). Tắt đi thì phiên Terminal trên SSH hoặc WSL bị rớt sẽ không tự nối lại mà chờ bạn bấm Kết nối lại.
 - **Nhẹ hơn khi nhiều agent chạy cùng lúc:** năm thay đổi giảm việc cửa sổ phải làm khi nhiều agent chạy cùng lúc. Theo phép đo riêng với agent giả lập trên một máy, độ trễ p95 của chữ agent giảm từ khoảng 62 ms xuống khoảng 28 ms.
 
 ### Giới hạn đã biết
