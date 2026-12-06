@@ -192,6 +192,9 @@ pub struct ChatRuntime {
     #[cfg(any(test, feature = "testing"))]
     #[allow(clippy::type_complexity)]
     before_handoff: Mutex<Option<Arc<dyn Fn(&str) + Send + Sync>>>,
+    #[cfg(any(test, feature = "testing"))]
+    #[allow(clippy::type_complexity)]
+    before_compact_input: Mutex<Option<Arc<dyn Fn(&str) + Send + Sync>>>,
 }
 
 impl ChatRuntime {
@@ -242,6 +245,8 @@ impl ChatRuntime {
             test_before_ack: Mutex::new(None),
             #[cfg(any(test, feature = "testing"))]
             before_handoff: Mutex::new(None),
+            #[cfg(any(test, feature = "testing"))]
+            before_compact_input: Mutex::new(None),
         });
         runtime.spawn_stall_check();
         runtime
@@ -486,6 +491,13 @@ impl ChatRuntime {
             return Err(CoreError::Invalid(
                 "Context can only be compacted in an idle running chat".into(),
             ));
+        }
+        #[cfg(any(test, feature = "testing"))]
+        {
+            let hook = self.before_compact_input.lock().unwrap().clone();
+            if let Some(hook) = hook {
+                hook(id);
+            }
         }
         sessions.set_state_input(id, StateInput::UserSent)?;
         let result = agent
@@ -1152,8 +1164,7 @@ impl ChatRuntime {
             // A send whose wait a forced stop cut short adds no Error and leaves the state as the stop set it: the
             // generation it was for has ended (S-RS-6).
             if state.active && state.generation == captured {
-                sessions.append_event(id, event.clone())?;
-                sessions.set_state_input(id, StateInput::Agent(&event))?;
+                sessions.append_event(id, event)?;
             }
             // A plain message the agent may have got in part: the user is told it is uncertain, and it leaves the queue so
             // that no drain sends it again or records it as delivered without a word. (Team messages stay uncertain, T10.)
@@ -1739,8 +1750,7 @@ impl ChatRuntime {
                         _ => error.to_string(),
                     },
                 };
-                sessions.append_event(&session.id, event.clone())?;
-                sessions.set_state_input(&session.id, StateInput::Agent(&event))?;
+                sessions.append_event(&session.id, event)?;
                 Err(error)
             }
         }
@@ -2104,8 +2114,7 @@ impl ChatRuntime {
                     message: error.to_string(),
                 };
                 let _state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
-                sessions.append_event(id, event.clone())?;
-                sessions.set_state_input(id, StateInput::Agent(&event))?;
+                sessions.append_event(id, event)?;
             }
         }
         Ok(SwitchResult::Switched {
@@ -2237,6 +2246,11 @@ impl ChatRuntime {
         *self.before_handoff.lock().unwrap() = Some(Arc::new(hook));
     }
 
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_before_compact_input(&self, hook: impl Fn(&str) + Send + Sync + 'static) {
+        *self.before_compact_input.lock().unwrap() = Some(Arc::new(hook));
+    }
+
     fn on_inbound(
         self: &Arc<Self>,
         session_id: &str,
@@ -2293,8 +2307,7 @@ impl ChatRuntime {
                     if let AgentEvent::SessionStarted { agent_ref, .. } = &event {
                         sessions.set_agent_ref(session_id, agent_ref)?;
                     }
-                    sessions.append_event(session_id, event.clone())?;
-                    sessions.set_state_input(session_id, StateInput::Agent(&event))?;
+                    sessions.append_event(session_id, event)?;
                 }
                 Inbound::PermissionAsk {
                     request_id,
