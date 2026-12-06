@@ -33,6 +33,8 @@ export function ModelChips({ session }: { session: Session }) {
   const api = useApi();
   const t = useT();
   const [catalog, setCatalog] = useState<{ id: string; models: AgentModel[] }>({ id: session.id, models: [] });
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     let active = true;
     let reported = false;
@@ -47,7 +49,6 @@ export function ModelChips({ session }: { session: Session }) {
   const models = catalog.id === session.id ? catalog.models : [];
   const selected = models.find(m => session.model === null ? m.is_default : m.value === session.model);
   const save = (model: string | null, effort: string | null) => void api.sessionSetModelSettings(session.id, model, effort).catch(e => flash(describeError(e)));
-  const defaultLabel = t("controls.default");
   const modelName = (value: string) => value.replace(/\s*\(recommended\)/gi, "").trim();
   const effortName = (value: string) => {
     switch (value) {
@@ -65,18 +66,30 @@ export function ModelChips({ session }: { session: Session }) {
     : t("controls.modelDefault");
   const effort = session.effort ?? selected?.default_effort ?? null;
   const effortValue = effort === null ? t("controls.effortDefault") : effortName(effort);
-  return <>
-    <ControlChip kind="model" icon="layers" label={t("controls.model")} value={modelValue} items={[
+  const hasEffort = !selected || selected.supported_efforts.length > 0;
+  const summary = hasEffort ? t("composer.settings.summary", { model: modelValue, effort: effortValue }) : `${t("controls.model")}: ${modelValue}`;
+  const items: MenuItem[] = [
       { kind: "head", label: t("controls.model") },
-      { kind: "item", label: defaultLabel, checked: session.model === null, onSelect: () => save(null, null) },
+      { kind: "item", label: t("controls.modelDefault"), checked: session.model === null, onSelect: () => save(null, null) },
       ...models.map((m): MenuItem => ({ kind: "item", label: m.display_name, checked: m.value === session.model,
         onSelect: () => save(m.value, session.effort !== null && m.supported_efforts.includes(session.effort) ? session.effort : null) })),
-    ]} />
-    {!selected || selected.supported_efforts.length > 0 ? <ControlChip kind="effort" icon="zap" label={t("controls.effort")} value={effortValue} items={[
-      { kind: "head", label: t("controls.effort") },
-      { kind: "item", label: defaultLabel, checked: session.effort === null, onSelect: () => save(session.model, null) },
+      ...(hasEffort ? [
+      { kind: "sep" as const },
+      { kind: "head" as const, label: t("controls.effort") },
+      { kind: "item" as const, label: t("controls.effortDefault"), checked: session.effort === null, onSelect: () => save(session.model, null) },
       ...(selected?.supported_efforts ?? []).map((effort): MenuItem => ({ kind: "item", label: effortName(effort), checked: session.effort === effort, onSelect: () => save(session.model, effort) })),
-    ]} /> : null}
+      ] : []),
+  ];
+  return <>
+    <Tooltip content={summary}>
+      <button ref={anchor} type="button" className="btn btn-ghost btn-xs cchip cchip-model" aria-label={summary}
+        aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        <span className="cchip-model-name">{modelValue}</span>
+        {hasEffort ? <span className="cchip-effort-value">{effortValue}</span> : null}
+        <Icon name="chevd" size={12} />
+      </button>
+    </Tooltip>
+    {open ? <Menu items={items} anchor={anchor.current ?? undefined} placement="above" label={t("composer.settings.label")} onClose={() => setOpen(false)} /> : null}
   </>;
 }
 

@@ -27,7 +27,7 @@ function Hint(props: { tone: "work" | "attention" | "fail"; children: ReactNode 
 }
 
 /**
- * Key hints while typing, or the current permission/error beside the prompt location (S-CH-8).
+ * Key hints while typing, or the current permission/error above the message card (S-CH-8).
  */
 export function HintLine(props: { sessionId: string; kind?: "keys" | "state" }) {
   const t = useT();

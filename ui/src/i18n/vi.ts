@@ -326,6 +326,8 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "composer.send": "Gửi",
   "composer.stop": "Dừng agent (Esc)",
   "composer.attach": "Đính kèm tệp",
+  "composer.settings.label": "Model và suy luận",
+  "composer.settings.summary": "Model: {model}; suy luận: {effort}",
   "composer.remove_attachment": "Bỏ {name}",
   "composer.mention.label": "Tệp trong phiên",
   "composer.mention.prompt": "Gõ để tìm tệp trong phiên này",

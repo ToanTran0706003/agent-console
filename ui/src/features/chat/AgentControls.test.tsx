@@ -9,8 +9,6 @@ import { ComposerToolbar } from "./ComposerToolbar";
 import { ContextChip } from "./AgentControls";
 import { PermissionCard } from "./PermissionCard";
 import toolbarCss from "./toolbar.css?raw";
-import tokensCss from "../../styles/tokens.css?raw";
-import primitivesCss from "../../ui/primitives.css?raw";
 
 function Controls() {
   const session = useSessions(s => s.byId["s-wait"]);
@@ -20,52 +18,19 @@ function Controls() {
 let off: (() => void) | undefined;
 afterEach(() => { off?.(); off = undefined; });
 
-// S-MD-1, S-PM-1: P4 consistency C1/C2/C5, including both ends of changing values.
-test("toolbar values keep fixed boxes, use primitives and show only translated values", async () => {
+// S-MD-1, S-PM-1: settings consume one action, without hiding effective values.
+test("one plain model and reasoning trigger retains translated effective values", async () => {
   setLanguage("vi");
-  const api = new FakeApi();
-  const { container } = renderWithApi(<Controls />, api);
+  const { container, api } = renderWithApi(<Controls />);
   await act(() => useSessions.getState().load(api));
-  const original = useSessions.getState().byId["s-wait"]!;
-  const stylesheet = document.createElement("style");
-  stylesheet.textContent = tokensCss + primitivesCss + toolbarCss;
-  document.head.appendChild(stylesheet);
-  let firstShapes: string[][] | undefined;
-  try {
-  for (const values of [
-    { model: "a", effort: "low", permission_mode: "ask" as const },
-    { model: "a very long CLI model display name (recommended)", effort: "medium", permission_mode: "bypass" as const },
-  ]) {
-    act(() => useSessions.getState().upsert({ ...original, ...values }));
-    const mode = container.querySelector(".cchip-mode")!;
-    const model = container.querySelector(".cchip-model")!;
-    const effort = container.querySelector(".cchip-effort")!;
-    for (const chip of [mode, model, effort]) {
-      expect(chip).not.toBeNull();
-      expect(chip).toHaveClass("cchip", "btn", "btn-ghost", "btn-xs");
-      expect(chip.textContent).not.toContain(":");
-      expect(chip.textContent).not.toContain("(recommended)");
-      expect(chip).toHaveAttribute("aria-label");
-      expect(chip).not.toHaveAttribute("title");
-    }
-    expect(effort).toHaveTextContent(values.effort === "low" ? "Thấp" : "Trung bình");
-    // C1: the box is sized by every option (the `.cchip-sizer` cells), so it is the same whatever value is shown
-    const shapes = [mode, model, effort].map(chip => {
-      const style = getComputedStyle(chip);
-      return [[...chip.querySelectorAll(".cchip-sizer")].map(sizer => sizer.getAttribute("data-option")).join("|"), style.height, style.borderRadius, style.padding, style.fontSize, style.lineHeight, style.fontWeight, style.gap];
-    });
-    expect(shapes.map(shape => shape.slice(1))).toEqual([shapes[0]!.slice(1), shapes[0]!.slice(1), shapes[0]!.slice(1)]);
-    if (firstShapes) expect(shapes.map(s => s.slice(1))).toEqual(firstShapes.map(s => s.slice(1)));
-    if (firstShapes) expect(shapes[0]![0]).toBe(firstShapes[0]![0]); // the mode sizer does not follow the value
-    firstShapes = shapes;
-  }
-  } finally { stylesheet.remove(); }
-  // app-owned labels are never cut (CEO 09:22 #3, "Suy luận mặc đ…"); only the CLI-named model chip is capped
-  for (const name of ["mode", "effort"]) expect(toolbarCss).not.toMatch(new RegExp(`\\.cchip-${name}\\s*\\{[^}]*max-width`));
-  expect(toolbarCss).toMatch(/\.cchip-model\s*\{[^}]*max-width:\s*200px/);
-  expect(toolbarCss).toMatch(/\.cchip-context\s*\{[^}]*width:\s*112px/);
-  expect(primitivesCss).toMatch(/\.cchip-label > \*\s*\{[^}]*grid-area:\s*1 \/ 1/);
-  expect(primitivesCss).toMatch(/\.cchip-sizer::after\s*\{[^}]*content:\s*attr\(data-option\)/);
+  act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-wait"]!, model: "long-model (recommended)", effort: "high" }));
+  const trigger = screen.getByRole("button", { name: "Model: long-model; suy luận: Cao" });
+  expect(trigger).toHaveTextContent("long-model");
+  expect(trigger).toHaveTextContent("Cao");
+  expect(trigger).not.toHaveTextContent("(recommended)");
+  expect(container.querySelector(".cchip-effort")).toBeNull();
+  expect(container.querySelector(".cchip-mode")).toHaveTextContent("");
+  expect(container.querySelector(".cchip-mode")?.textContent).toBe("");
 });
 
 // S-CX-1: P4 C6: no placeholder meter before a real reading, including a zero reading.
@@ -88,8 +53,8 @@ test("the toolbar shows saved model and effort before an agent offers its catalo
   Object.assign(api.sessions.find(s => s.id === "s-wait")!, { model: "saved-model", effort: "high" });
   renderWithApi(<Controls />, api);
   await act(() => useSessions.getState().load(api));
-  expect(screen.getByRole("button", { name: "Model: saved-model" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Effort: High" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Model: saved-model; reasoning: High" })).toBeInTheDocument();
+
 });
 
 // S-PM-4
@@ -120,18 +85,43 @@ test("the catalog limits efforts and changing model clears an unsupported effort
   const { user } = renderWithApi(<Controls />, api);
   off = wireStores(api);
   await act(() => useSessions.getState().load(api));
-  await screen.findByRole("button", { name: "Model: Fast" });
-  await user.click(screen.getByRole("button", { name: "Effort: Medium" }));
-  expect(within(screen.getByRole("menu", { name: "Effort" })).getAllByRole("menuitemradio").map(e => e.textContent)).toEqual(["Default", "Low", "Medium"]);
+  await screen.findByRole("button", { name: "Model: Fast; reasoning: Medium" });
+  await user.click(screen.getByRole("button", { name: "Model: Fast; reasoning: Medium" }));
+  expect(within(screen.getByRole("menu", { name: "Model and reasoning" })).getAllByRole("menuitemradio").map(e => e.textContent)).toEqual(["Default model", "Fast", "Deep", "Default effort", "Low", "Medium"]);
   await user.keyboard("{Escape}");
-  await user.click(screen.getByRole("button", { name: "Model: Fast" }));
+  await user.click(screen.getByRole("button", { name: "Model: Fast; reasoning: Medium" }));
   await user.click(screen.getByRole("menuitemradio", { name: "Deep" }));
   expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", "deep", null]);
-  await screen.findByRole("button", { name: "Effort: High" });
-  await user.click(screen.getByRole("button", { name: "Effort: High" }));
-  expect(within(screen.getByRole("menu", { name: "Effort" })).getAllByRole("menuitemradio").map(e => e.textContent)).toEqual(["Default", "High"]);
+  await screen.findByRole("button", { name: "Model: Deep; reasoning: High" });
+  await user.click(screen.getByRole("button", { name: "Model: Deep; reasoning: High" }));
+  expect(within(screen.getByRole("menu", { name: "Model and reasoning" })).getAllByRole("menuitemradio").map(e => e.textContent)).toEqual(["Default model", "Fast", "Deep", "Default effort", "High"]);
   await user.click(screen.getByRole("menuitemradio", { name: "High" }));
-  await screen.findByRole("button", { name: "Effort: High" });
+  await screen.findByRole("button", { name: "Model: Deep; reasoning: High" });
+});
+
+// S-MD-1: keyboard users can distinguish the two reset actions and their effects.
+test.each([
+  ["vi", "Model mặc định", "Suy luận mặc định"],
+  ["en", "Default model", "Default effort"],
+] as const)("default actions have distinct names and saves in %s", async (language, modelDefault, effortDefault) => {
+  setLanguage(language);
+  const api = new FakeApi();
+  Object.assign(api.sessions.find(s => s.id === "s-wait")!, { model: "fast", effort: "medium" });
+  api.seed.modelsBySession = { "s-wait": [
+    { value: "fast", display_name: "Fast", supported_efforts: ["low", "medium"], default_effort: "low", is_default: true },
+  ] };
+  const { user } = renderWithApi(<Controls />, api);
+  off = wireStores(api);
+  await act(() => useSessions.getState().load(api));
+  await user.click(await screen.findByRole("button", { name: /^Model: Fast;/ }));
+  const menu = within(screen.getByRole("menu"));
+  expect(menu.getByRole("menuitemradio", { name: modelDefault })).toHaveTextContent(modelDefault);
+  expect(menu.getByRole("menuitemradio", { name: effortDefault })).toHaveTextContent(effortDefault);
+  await user.click(menu.getByRole("menuitemradio", { name: effortDefault }));
+  expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", "fast", null]);
+  await user.click(screen.getByRole("button", { name: /^Model: Fast;/ }));
+  await user.click(screen.getByRole("menuitemradio", { name: modelDefault }));
+  expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", null, null]);
 });
 
 // S-MD-1: an unset model/effort shows what the CLI will actually use, never two chips reading "Default"
@@ -141,22 +131,19 @@ test("default model and effort chips name the resolved values", async () => {
   Object.assign(api.sessions.find(s => s.id === "s-wait")!, { model: null, effort: null });
   renderWithApi(<Controls />, api);
   await act(() => useSessions.getState().load(api));
-  // before the agent reports: the control's own name, so the two chips still differ
-  await screen.findByRole("button", { name: "Model: Model mặc định" });
-  screen.getByRole("button", { name: "Mức suy luận: Suy luận mặc định" });
+  // Before the agent reports, both saved defaults remain accessible.
+  await screen.findByRole("button", { name: "Model: Model mặc định; suy luận: Suy luận mặc định" });
   // Claude: the "default" alias resolves to a listed model; effort has no reported default
   await act(async () => api.emit("models-changed", { session_id: "s-wait", models: [
     { value: "default", display_name: "Default (recommended)", supported_efforts: ["low", "medium"], default_effort: null, is_default: true, resolved_model: "claude-opus-5-5" },
     { value: "opus", display_name: "Opus 5.5", supported_efforts: ["low", "medium"], default_effort: null, is_default: false, resolved_model: "claude-opus-5-5" },
   ] }));
-  await screen.findByRole("button", { name: "Model: Opus 5.5" });
-  screen.getByRole("button", { name: "Mức suy luận: Suy luận mặc định" });
+  await screen.findByRole("button", { name: "Model: Opus 5.5; suy luận: Suy luận mặc định" });
   // Codex: the default model is itself listed and carries its default effort
   await act(async () => api.emit("models-changed", { session_id: "s-wait", models: [
     { value: "small", display_name: "Small", supported_efforts: ["low", "medium"], default_effort: "medium", is_default: true },
   ] }));
-  await screen.findByRole("button", { name: "Model: Small" });
-  screen.getByRole("button", { name: "Mức suy luận: Trung bình" });
+  await screen.findByRole("button", { name: "Model: Small; suy luận: Trung bình" });
 });
 
 // S-PM-4
@@ -191,7 +178,10 @@ test("live catalogs hide effort for a model with none, and context below 80 is n
   await act(() => useSessions.getState().load(api));
   await act(async () => api.emit("models-changed", { session_id: "s-wait", models: [{ value: "plain", display_name: "Plain", supported_efforts: [], default_effort: null, is_default: true }] }));
   await screen.findByRole("button", { name: "Model: Plain" });
-  expect(screen.queryByRole("button", { name: /^Effort:/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Model: Plain" }));
+  expect(screen.queryByText("Effort", { selector: ".menu-head" })).toBeNull();
+  expect(screen.queryByRole("menuitemradio", { name: "High" })).toBeNull();
+  await user.keyboard("{Escape}");
   const session = { ...api.sessions.find(s => s.id === "s-wait")!, context_usage: { used_tokens: 790, max_tokens: 1000, percent: 79 } };
   act(() => useSessions.getState().upsert(session));
   const chip = screen.getByRole("button", { name: "Context: 79%" });
@@ -217,20 +207,12 @@ test("context at 80 percent warns, shows estimated cost, and offers compact", as
   expect(api.calls.filter(c => c.name === "sessionCompact")).toHaveLength(1);
 });
 
-// S-VI-19
-test("menu_chips_show_an_up_down_chevron", async () => {
+// S-VI-19: compact permission action and one settings disclosure.
+test("only model settings and usage disclose menus with chevrons", async () => {
   setLanguage("en");
   const { container, api } = renderWithApi(<Controls />);
   await act(() => useSessions.getState().load(api));
-  act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-wait"]!, context_usage: { used_tokens: 410, max_tokens: 1000, percent: 41 } }));
-  for (const kind of ["mode", "model", "effort", "context"]) {
-    const chip = container.querySelector(`.cchip-${kind}`)!;
-    expect(chip).toHaveAttribute("aria-haspopup", "menu");
-    const chevron = chip.querySelector("svg:last-child");
-    expect(chevron).toHaveAttribute("width", "12");
-    expect(chevron?.querySelectorAll("path")).toHaveLength(2);
-  }
-  expect(toolbarCss).toMatch(/\.ctools \.cchip\s*\{[^}]*height:\s*24px/);
-  expect(toolbarCss).toMatch(/\.cchip\s*\{[^}]*border-radius:\s*8px/);
-  expect(toolbarCss).toMatch(/\.cchip\s*\{[^}]*background:\s*var\(--fill\)/);
+  expect(container.querySelector(".cchip-mode")?.querySelectorAll("svg")).toHaveLength(1);
+  expect(container.querySelector(".cchip-model svg:last-child")).toHaveAttribute("width", "12");
+  expect(toolbarCss).not.toMatch(/overflow-x:\s*auto/);
 });

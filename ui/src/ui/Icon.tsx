@@ -1,6 +1,10 @@
 // Path data copied from the mockup's `const ICONS` map (docs/design/mockup.html): 24x24 viewBox, stroke icons.
 // Static markup owned by this file, so injecting it as innerHTML is safe.
 const PATHS = {
+  "shield-ask": '<path d="M12 3 4 6v6c0 4 3 7 8 10 5-3 8-6 8-10V6Z"/><path d="M10 9a2 2 0 0 1 4 0c0 2-2 2-2 4m0 3v.1"/>',
+  "shield-check": '<path d="M12 3 4 6v6c0 4 3 7 8 10 5-3 8-6 8-10V6Z"/><path d="m8 12 3 3 5-6"/>',
+  "shield-plan": '<path d="M12 3 4 6v6c0 4 3 7 8 10 5-3 8-6 8-10V6Z"/><path d="M9 9h6m-6 4h6m-6 4h3"/>',
+  "shield-alert": '<path d="M12 3 4 6v6c0 4 3 7 8 10 5-3 8-6 8-10V6Z"/><path d="M12 8v5m0 3v.1"/>',
   sidebar: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>',
   sidebarRight: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/>',
   sidebarRightOn: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4z" fill="currentColor" stroke="none"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/>',

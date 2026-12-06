@@ -190,7 +190,8 @@ export function Menu(props: {
             className={`menu-item${item.danger ? " danger" : ""}${asking ? " confirm" : ""}`}
             onClick={() => activate(i, item)}
           >
-            {radio ? <span className="ck">{item.checked ? <Icon name="check" size={15} strokeWidth={1.5} /> : null}</span> : item.icon ? <Icon name={item.icon} size={15} strokeWidth={1.5} /> : null}
+            {radio ? <span className="ck">{item.checked ? <Icon name="check" size={15} strokeWidth={1.5} /> : null}</span> : null}
+            {item.icon ? <Icon name={item.icon} size={15} strokeWidth={1.5} /> : null}
             <span className="menu-label">{asking ? item.confirmLabel : item.label}{item.description ? <small>{item.description}</small> : null}</span>
             {item.kbd ? <kbd className="kbd" aria-hidden="true">{item.kbd}</kbd> : null}
           </button>
