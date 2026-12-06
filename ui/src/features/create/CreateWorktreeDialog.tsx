@@ -336,6 +336,8 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
           const keys: Record<string, string> = {
             no_work_root: "noWorkRoot", timeout: "timeout", unreachable: "unreachable",
             bad_output: "badOutput", work_missing: "workMissing", no_git: "noGit", no_tmux: "noTmux",
+            claude_not_signed_in: "claudeNotSignedIn", codex_not_signed_in: "codexNotSignedIn",
+            claude_sign_in_unknown: "claudeSignInUnknown", codex_sign_in_unknown: "codexSignInUnknown",
           };
           setError(t(`vm21.failure.${keys[check.reason ?? ""] ?? "unknown"}`));
           return;

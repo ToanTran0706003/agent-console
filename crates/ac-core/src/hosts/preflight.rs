@@ -22,9 +22,9 @@ use crate::proc::{self, Captured};
 use crate::Result;
 
 /// How long the preflight command may run before it fails closed (`timeout`). It must outlast a cold start of a stopped
-/// WSL distro (2.2 s, PROTOCOLS answer 1) and ssh's own `ConnectTimeout=8`, with room to spare for `claude --version`
-/// and `codex --version` (a Node start each, and at most 5 s each: see [`PREFLIGHT_SCRIPT`]).
-pub const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(20);
+/// WSL distro (2.2 s, PROTOCOLS answer 1), ssh's own `ConnectTimeout=8`, and the version and status checks
+/// (up to 5 s each for Claude and Codex: see [`PREFLIGHT_SCRIPT`]).
+pub const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The preflight script, run as `sh -c <this> sh <work folder>`. It prints some of the lines of the spike's recorded
 /// outputs (`fixtures/protocol/remote/wsl-ubuntu-*/preflight-work-*.txt`, which hold more keys: the parser ignores an
@@ -38,9 +38,9 @@ pub const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(20);
 ///   so it counts as missing). `$HOME/.local/bin` is looked at first because the PATH of `wsl.exe --exec` has no
 ///   `.local/bin` (the folder of the native `claude` installer, PROTOCOLS answer 3). Then `work.exists` (`1` or `0`) and,
 ///   for a folder that is there, `work.free_kb` from `df -Pk`.
-/// - It creates no file. `--version` of `claude` and `codex` starts those programs (a Node start each), on the user's
-///   action, under `timeout 5` when the host has `timeout` (`$3` of `tool`, left unquoted on purpose: it is `timeout 5` or
-///   nothing): a CLI that hangs cannot use up [`PREFLIGHT_TIMEOUT`], and a version it did not print reads as missing.
+/// - Claude and Codex version and sign-in checks run under `timeout 5` when available (`$3` of `tool` is left
+///   unquoted to pass both words). A missing version counts as a missing CLI. Sign-in checks discard both streams
+///   and print only `<tool>.auth_exit`.
 /// - Its text has no backslash: ssh refuses a word with one (the login shell may not be POSIX, `hosts::exec`), so `put`
 ///   prints a newline kept in a variable and not a `\n` escape. It is built from lines written with `\n` escapes, so the
 ///   line endings of this source file cannot reach `sh`.
@@ -67,13 +67,18 @@ pub const PREFLIGHT_SCRIPT: &str = concat!(
     "/mnt/*) put \"$1.found\" windows-interop; return;;\n",
     "esac\n",
     "put \"$1.found\" 1\n",
-    "put \"$1.version\" \"$($3 \"$f\" \"$2\" 2>/dev/null | head -n 1)\"\n",
+    "v=$($3 \"$f\" \"$2\" 2>/dev/null | head -n 1)\n",
+    "put \"$1.version\" \"$v\"\n",
+    "if [ -n \"$4\" ] && [ -n \"$v\" ]; then\n",
+    "$3 \"$f\" \"$4\" status </dev/null >/dev/null 2>&1\n",
+    "put \"$1.auth_exit\" \"$?\"\n",
+    "fi\n",
     "}\n",
     "put preflight 1\n",
     "tool git --version\n",
     "tool tmux -V\n",
-    "tool claude --version \"$tm\"\n",
-    "tool codex --version \"$tm\"\n",
+    "tool claude --version \"$tm\" auth\n",
+    "tool codex --version \"$tm\" login\n",
     "if [ -d \"$w\" ]; then put work.exists 1; put work.free_kb \"$(df -Pk -- \"$w\" 2>/dev/null | { read -r h; read -r f t u a r; printf %s \"$a\"; })\"; else put work.exists 0; fi\n",
 );
 
@@ -96,17 +101,15 @@ fn failed(reachable: bool, reason: &str) -> Preflight {
 ///
 /// - No `preflight=1` line: not the script's answer, `bad_output` (and not `reachable`). The same when `work.exists` is
 ///   not `0` or `1`: the answer stopped short.
-/// - `ok` is `git` and `tmux` found natively and the work folder there. A missing `claude` or `codex` does not fail it:
-///   the agent of a session is checked when the session is created. `reason` is the first of `work_missing`, `no_git`,
-///   `no_tmux` that applies.
+/// - `ok` requires the work folder, native Git and tmux, and confirmed sign-in for each installed agent CLI. A missing
+///   agent CLI is checked when a session selects it. `reason` reports the first failed requirement.
 /// - A tool counts when its `found` is `1` and its `version` is not empty; `windows-interop` and any other word are
 ///   missing. A version is cut to [`MAX_VERSION_CHARS`] and has no control character.
 /// - `free_disk_gb` is `work.free_kb` (KiB) in GiB, of a folder that is there. [`preflight_with`], which knows the kind
 ///   of the host, corrects it for WSL.
 ///
-/// ponytail: `signed_in` is always `{ claude: None, codex: None }`. Sign-in was not measured (PROTOCOLS answer 3: no
-/// `claude` or `codex` ran inside a distro); run `claude auth status` and `codex login status` here once a distro has
-/// the CLIs and their output on Linux is recorded.
+/// - An installed CLI's status exit code 0 means signed in, 1 means signed out (PROTOCOLS §5), and other results
+///   mean its sign-in could not be confirmed.
 pub fn parse_preflight_output(stdout: &str) -> Preflight {
     let lines: HashMap<&str, &str> = stdout
         .lines()
@@ -136,12 +139,30 @@ pub fn parse_preflight_output(stdout: &str) -> Preflight {
         (!version.is_empty()).then(|| version.to_owned())
     };
     let (git, tmux) = (tool("git"), tool("tmux"));
+    let (claude, codex) = (tool("claude"), tool("codex"));
+    let sign_in = |exit_key: &str| match lines.get(exit_key).copied() {
+        Some("0") => Some(true),
+        Some("1") => Some(false),
+        _ => None,
+    };
+    let signed_in = SignedIn {
+        claude: claude.as_ref().and_then(|_| sign_in("claude.auth_exit")),
+        codex: codex.as_ref().and_then(|_| sign_in("codex.auth_exit")),
+    };
     let reason = if !work_exists {
         Some("work_missing")
     } else if git.is_none() {
         Some("no_git")
     } else if tmux.is_none() {
         Some("no_tmux")
+    } else if signed_in.claude == Some(false) {
+        Some("claude_not_signed_in")
+    } else if signed_in.codex == Some(false) {
+        Some("codex_not_signed_in")
+    } else if claude.is_some() && signed_in.claude.is_none() {
+        Some("claude_sign_in_unknown")
+    } else if codex.is_some() && signed_in.codex.is_none() {
+        Some("codex_sign_in_unknown")
     } else {
         None
     };
@@ -154,9 +175,9 @@ pub fn parse_preflight_output(stdout: &str) -> Preflight {
         ok: reason.is_none(),
         reachable: true,
         git,
-        claude: tool("claude"),
-        codex: tool("codex"),
-        signed_in: SignedIn::default(),
+        claude,
+        codex,
+        signed_in,
         tmux,
         free_disk_gb,
         reason: reason.map(String::from),
@@ -515,24 +536,24 @@ mod tests {
     }
 
     // S-VM-9
-    // `claude` and `codex` count when they run natively on the host: found (1) and a version. Sign-in is not checked.
+    // `claude` and `codex` count when they run natively on the host: found (1) and a version. Only native tools have a sign-in result.
     #[test]
     fn parse_preflight_output_reads_native_agents_only() {
         let head = "preflight=1\ngit.found=1\ngit.version=git version 2.34.1\ntmux.found=1\ntmux.version=tmux 3.2a\nwork.exists=1\n";
         let with = |lines: &str| super::parse_preflight_output(&format!("{head}{lines}"));
 
         let got = with(
-            "claude.found=1\nclaude.version=2.1.326 (Claude Code)\ncodex.found=1\ncodex.version=codex-cli 0.166.0\n",
+            "claude.found=1\nclaude.version=2.1.326 (Claude Code)\nclaude.auth_exit=0\ncodex.found=1\ncodex.version=codex-cli 0.166.0\ncodex.auth_exit=0\n",
         );
         assert_eq!(got.claude.as_deref(), Some("2.1.326 (Claude Code)"));
         assert_eq!(got.codex.as_deref(), Some("codex-cli 0.166.0"));
         assert!(got.ok, "{got:?}");
-        // never signed in or out: nothing measured it
-        assert_eq!(got.signed_in, SignedIn::default());
+        assert_eq!(got.signed_in.claude, Some(true));
+        assert_eq!(got.signed_in.codex, Some(true));
 
         // a Windows program seen through WSL interop is missing, and so is one that printed no version (a hung one)
         let got = with(
-            "claude.found=windows-interop\nclaude.version=2.1.0\ncodex.found=1\ncodex.version=\n",
+            "claude.found=windows-interop\nclaude.version=2.1.0\nclaude.auth_exit=1\ncodex.found=1\ncodex.version=\ncodex.auth_exit=1\n",
         );
         assert_eq!((got.claude, got.codex), (None, None));
         assert!(got.ok);

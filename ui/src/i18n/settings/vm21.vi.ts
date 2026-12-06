@@ -31,5 +31,9 @@ export default {
   "vm21.failure.workMissing": "Hãy tạo thư mục làm việc trên máy.",
   "vm21.failure.noGit": "Hãy cài Git trên máy.",
   "vm21.failure.noTmux": "Hãy cài tmux trên máy.",
+  "vm21.failure.claudeNotSignedIn": "Hãy đăng nhập Claude trên máy.",
+  "vm21.failure.codexNotSignedIn": "Hãy đăng nhập Codex trên máy.",
+  "vm21.failure.claudeSignInUnknown": "Không thể xác nhận trạng thái đăng nhập Claude trên máy.",
+  "vm21.failure.codexSignInUnknown": "Không thể xác nhận trạng thái đăng nhập Codex trên máy.",
   "vm21.failure.unknown": "Máy chưa sẵn sàng.",
 } as const;

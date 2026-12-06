@@ -26,6 +26,10 @@ const failureKeys = {
   work_missing: "vm21.failure.workMissing",
   no_git: "vm21.failure.noGit",
   no_tmux: "vm21.failure.noTmux",
+  claude_not_signed_in: "vm21.failure.claudeNotSignedIn",
+  codex_not_signed_in: "vm21.failure.codexNotSignedIn",
+  claude_sign_in_unknown: "vm21.failure.claudeSignInUnknown",
+  codex_sign_in_unknown: "vm21.failure.codexSignInUnknown",
 } as const;
 
 export function HostCheck({ result }: { result: Preflight }) {
