@@ -1,5 +1,23 @@
 # Nhật ký thay đổi
 
+## 0.3.0 — Termplex
+
+- **Tên và giao diện mới:** ứng dụng tên Termplex, giao diện kiểu Mac sáng và tối (phông Inter, thanh bên cao hết cửa sổ, tab dạng viên, tin của bạn thành bong bóng, khung soạn tin bo tròn, terminal theo chủ đề). Có ảnh nền vẫn đọc được chữ, cửa sổ nhỏ tới 960×600, Ctrl + lăn chuột để phóng to hoặc thu nhỏ, và chọn phông chữ giao diện (phông đủ dấu tiếng Việt lên đầu).
+- **Thanh tiêu đề là dải tab phiên:** mỗi phiên đang mở là một tab, đóng tab thì phiên đi ngủ. Có menu ···, nút ẩn hoặc hiện thanh bên, lùi và tiến giữa các tab, và nút Chi tiết ngay cạnh các nút cửa sổ.
+- **Cài đặt chia năm nhóm:** thay đổi tự lưu (ô chữ lưu khi bạn rời ô hoặc nhấn Enter), kể cả công thức Git; trang Thống kê dùng một mốc thời gian.
+- **Màn Cơ sở dữ liệu có một cột bên:** nhãn môi trường là chữ, ô lọc nằm dưới tên kết nối, màn trống có nút cho bước tiếp theo.
+- **Agent phụ của Claude gọn thành một nhóm** thay cho mỗi agent một thẻ lớn.
+- **Phiên không lưu được thì không để lại gì:** worktree và nhánh vừa tạo được xoá.
+- **Cửa sổ ngừng phản hồi thì hỏi Tải lại cửa sổ,** các phiên vẫn chạy. Terminal tự nối lại, và chat có agent im lặng 5 phút sẽ báo.
+- **Nhẹ hơn khi nhiều agent chạy cùng lúc:** năm thay đổi giảm việc cửa sổ phải làm khi nhiều agent chạy cùng lúc. Theo phép đo riêng với agent giả lập trên một máy, độ trễ p95 của chữ agent giảm từ khoảng 62 ms xuống khoảng 28 ms.
+
+### Giới hạn đã biết
+
+- Bộ cài chưa ký số. Windows SmartScreen có thể cảnh báo trước lần chạy đầu.
+- Termplex và bản dev (`npm run tauri dev`) dùng chung một thư mục dữ liệu và một cửa sổ: đóng bản này trước khi mở bản kia.
+- Termplex cũ hơn dữ liệu sẽ không mở dữ liệu đó và để nguyên nó.
+- Bản beta Agent Console vẫn nằm cạnh Termplex cho tới khi bạn gỡ nó; đừng chọn **Delete the application data** khi gỡ.
+
 ## 0.2.0 — Beta
 
 - **M0–M5:** Quản lý dự án Git, tạo worktree riêng cho từng phiên, dùng Claude Code hoặc Codex qua chat và terminal.

@@ -1,3 +1,11 @@
+/// One logical event in the ordered message of a window flush (S-RS-11).
+#[derive(Debug, Clone, serde::Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct WindowEvent {
+    pub name: String,
+    #[ts(type = "unknown")]
+    pub payload: serde_json::Value,
+}
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::model::{
