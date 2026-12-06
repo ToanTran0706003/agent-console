@@ -18,6 +18,7 @@ use super::exec::host_argv;
 use super::{valid_work_root, HostService};
 use crate::model::{Host, HostKind};
 use crate::monitor::{local, DiskUsage, Preflight, SignedIn};
+use crate::ops::wsl::{distro_base, LXSS_KEY};
 use crate::proc::{self, Captured};
 use crate::Result;
 
@@ -187,22 +188,30 @@ pub fn parse_preflight_output(stdout: &str) -> Preflight {
 /// The free GiB of the drive that `path` (a Windows path like `C:\Users\x`) is on, among the disks of this computer
 /// (`mount` is `"C:"`). A path without a drive letter (a UNC path, a relative one) names no disk.
 fn drive_free_gb(path: &str, disks: &[DiskUsage]) -> Option<f32> {
-    let drive = path.get(..2)?;
+    let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+    if !matches!(
+        path.as_bytes(),
+        [b'A'..=b'Z' | b'a'..=b'z', b':', b'\\' | b'/', ..]
+    ) {
+        return None;
+    }
+    let drive = &path[..2];
     disks
         .iter()
         .find(|disk| disk.mount.eq_ignore_ascii_case(drive))
         .map(|disk| disk.free_gb)
 }
 
-/// The room left on the Windows drive that holds the disk of a WSL distro.
-///
-/// ponytail: the drive of `%LOCALAPPDATA%`, where the disk of a distro from the Store lives (believed, not measured). An
-/// imported distro (`wsl --import` to another drive) is measured on the wrong drive. Upgrade: read `Lxss\<guid>\BasePath`
-/// (believed to sit under `HKCU\Software\Microsoft\Windows\CurrentVersion`, not read here); this crate has no registry
-/// feature of windows-sys, and `reg.exe query` is what `monitor::info` uses.
-fn windows_drive_free_gb() -> Option<f32> {
-    let appdata = std::env::var_os("LOCALAPPDATA")?;
-    drive_free_gb(&appdata.to_string_lossy(), &local::disks())
+/// Reads the selected WSL distro's registered BasePath without starting the distro.
+fn windows_drive_free_gb(host: &Host) -> Option<f32> {
+    let distro = host.distro.as_deref()?;
+    let mut command = proc::cmd("reg.exe");
+    command
+        .args(["query", LXSS_KEY, "/s"])
+        .stdin(std::process::Stdio::null());
+    let registry = proc::run_capture(command, Duration::from_secs(3)).filter(|r| r.success)?;
+    let base = distro_base(&registry.stdout, distro)?;
+    drive_free_gb(base.to_str()?, &local::disks())
 }
 
 /// Starts `program args` and waits for it for at most [`PREFLIGHT_TIMEOUT`]; `Ok(None)` when it does not start or does
@@ -316,7 +325,7 @@ pub(crate) fn preflight_via(
             }
             other => other.ok().flatten(),
         },
-        windows_drive_free_gb,
+        || windows_drive_free_gb(host),
     )?;
     if deadline_is_error && spent.get() {
         return Err(crate::CoreError::DeadlineExceeded);
@@ -923,7 +932,7 @@ exec sh -c "$T_PREFLIGHT" sh "$HOME"
     }
 
     // S-VM-9
-    // The drive that holds a Store distro's disk is the drive of `%LOCALAPPDATA%`.
+    // Distro BasePath can use another drive or a verbatim Windows prefix.
     #[test]
     fn windows_drive_of_a_path() {
         let disk = |mount: &str, free_gb| DiskUsage {
