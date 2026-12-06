@@ -586,38 +586,14 @@ mod tests {
                 .unwrap_or_default()
         };
         let cases = [
-            (Some(0), Some(0), Some(true), Some(true), None),
-            (
-                Some(1),
-                Some(0),
-                Some(false),
-                Some(true),
-                Some("claude_not_signed_in"),
-            ),
-            (
-                Some(0),
-                Some(1),
-                Some(true),
-                Some(false),
-                Some("codex_not_signed_in"),
-            ),
-            (None, None, None, None, None),
-            (
-                Some(124),
-                Some(0),
-                None,
-                Some(true),
-                Some("claude_sign_in_unknown"),
-            ),
-            (
-                Some(0),
-                Some(2),
-                Some(true),
-                None,
-                Some("codex_sign_in_unknown"),
-            ),
+            (Some(0), Some(0), Some(true), Some(true)),
+            (Some(1), Some(0), Some(false), Some(true)),
+            (Some(0), Some(1), Some(true), Some(false)),
+            (None, None, None, None),
+            (Some(124), Some(0), None, Some(true)),
+            (Some(0), Some(2), Some(true), None),
         ];
-        for (claude, codex, want_claude, want_codex, want_reason) in cases {
+        for (claude, codex, want_claude, want_codex) in cases {
             let stdout = format!("{base}{}{}", cli("claude", claude), cli("codex", codex));
             let got = preflight_with(&host, |_, _| Some(answer(&stdout)), || None).unwrap();
             assert_eq!(
@@ -627,9 +603,59 @@ mod tests {
                     got.signed_in.codex,
                     got.reason.as_deref()
                 ),
-                (want_reason.is_none(), want_claude, want_codex, want_reason),
+                (true, want_claude, want_codex, None),
                 "status codes: Claude {claude:?}, Codex {codex:?}"
             );
+        }
+    }
+
+    #[test]
+    fn agent_ready_checks_only_the_selected_agent() {
+        use crate::model::AgentKind;
+
+        for (agent, missing, signed_out, unknown) in [
+            (
+                AgentKind::Claude,
+                "no_claude",
+                "claude_not_signed_in",
+                "claude_sign_in_unknown",
+            ),
+            (
+                AgentKind::Codex,
+                "no_codex",
+                "codex_not_signed_in",
+                "codex_sign_in_unknown",
+            ),
+        ] {
+            for (installed, status, want) in [
+                (true, Some(true), Ok(())),
+                (true, Some(false), Err(signed_out)),
+                (true, None, Err(unknown)),
+                (false, Some(true), Err(missing)),
+            ] {
+                let mut preflight = Preflight {
+                    claude: Some("Claude 1.0".into()),
+                    codex: Some("Codex 1.0".into()),
+                    signed_in: SignedIn {
+                        claude: Some(false),
+                        codex: Some(false),
+                    },
+                    ..Preflight::default()
+                };
+                match agent {
+                    AgentKind::Claude => {
+                        preflight.claude = installed.then(|| "Claude 1.0".into());
+                        preflight.signed_in.claude = status;
+                    }
+                    AgentKind::Codex => {
+                        preflight.codex = installed.then(|| "Codex 1.0".into());
+                        preflight.signed_in.codex = status;
+                    }
+                    AgentKind::Blank => unreachable!(),
+                }
+                assert_eq!(agent_ready(&preflight, agent), want, "{agent:?}");
+                assert_eq!(agent_ready(&preflight, AgentKind::Blank), Ok(()));
+            }
         }
     }
 

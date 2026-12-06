@@ -5750,6 +5750,7 @@ printf '%s\n' 'printf "fallback\n"' | sh -c "$T_NATIVE" sh shell"#,
         expire: &'static str,
         up: std::cell::Cell<Option<bool>>,
         preflight_ok: bool,
+        preflight_stdout: Option<&'static str>,
         present: bool,
         found: Option<String>,
         calls: std::cell::RefCell<Vec<&'static str>>,
@@ -5763,6 +5764,7 @@ printf '%s\n' 'printf "fallback\n"' | sh -c "$T_NATIVE" sh shell"#,
                 expire: "",
                 up: std::cell::Cell::new(Some(true)),
                 preflight_ok: true,
+                preflight_stdout: None,
                 present: false,
                 found: None,
                 calls: Default::default(),
@@ -5816,6 +5818,9 @@ printf '%s\n' 'printf "fallback\n"' | sh -c "$T_NATIVE" sh shell"#,
                 return crate::hosts::preflight::preflight_via(host, true, |_, _| {
                     Err(CoreError::DeadlineExceeded)
                 });
+            }
+            if let Some(stdout) = self.preflight_stdout {
+                return Ok(crate::hosts::preflight::parse_preflight_output(stdout));
             }
             Ok(crate::monitor::Preflight {
                 ok: self.preflight_ok,
@@ -5944,6 +5949,29 @@ printf '%s\n' 'printf "fallback\n"' | sh -c "$T_NATIVE" sh shell"#,
             transport.calls.borrow().is_empty(),
             "foreign worktree rejected before transport"
         );
+    }
+
+    #[test]
+    fn restore_blank_when_codex_is_signed_out() {
+        let f = restore_fixture();
+        f.db.conn()
+            .execute("UPDATE sessions SET agent='blank' WHERE id=?1", [&f.id])
+            .unwrap();
+        let transport = PretendRestore {
+            preflight_stdout: Some(concat!(
+                "preflight=1\nwork.exists=1\n",
+                "git.found=1\ngit.version=git 2.34\ntmux.found=1\ntmux.version=tmux 3.2\n",
+                "codex.found=1\ncodex.version=1.0\ncodex.auth_exit=1\n",
+            )),
+            ..Default::default()
+        };
+        assert_eq!(
+            f.runtime
+                .restore_remote_with(&f.sessions, &f.id, false, &transport)
+                .unwrap(),
+            crate::recovery::RestoreOutcome::Restored
+        );
+        assert_eq!(*transport.calls.borrow(), ["preflight", "has", "create"]);
     }
 
     pub(crate) fn assert_restore_reattaches_when_tmux_still_there() {
