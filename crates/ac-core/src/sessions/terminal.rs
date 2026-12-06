@@ -512,6 +512,21 @@ fn remote_terminal_argv(
     Ok((program, args))
 }
 
+fn quick_terminal_argv(host: &Host, _id: uuid::Uuid) -> Result<(PathBuf, Vec<OsString>)> {
+    let cwd = host.work_root.as_deref().ok_or_else(remote_refused)?;
+    if crate::git::posix_path(cwd)? != cwd {
+        return Err(remote_refused());
+    }
+    let script = format!(
+        "{}\ntrusted_work_root \"$1\" || exit 97\ncd -- \"$1\" || exit 97\nexec /bin/sh -i",
+        crate::git::TRUSTED_WORK_ROOT
+    );
+    let (program, mut args) =
+        crate::hosts::exec::host_argv(host, None, "sh", &["-c", &script, "sh", cwd])?;
+    interactive_transport(host, RemoteTerminalAction::Attach, &mut args);
+    Ok((program, args))
+}
+
 fn remote_terminal_exit_state(host: HostKind, code: Option<i32>) -> SessionState {
     if code.is_none()
         || (host == HostKind::Ssh && code == Some(255))
@@ -2984,22 +2999,13 @@ impl TerminalRuntime {
         {
             return Err(remote_refused());
         }
-        let cwd = host.work_root.as_deref().ok_or_else(remote_refused)?;
-        if crate::git::posix_path(cwd)? != cwd {
-            return Err(remote_refused());
-        }
-        let script = format!(
-            "{}\ntrusted_work_root \"$1\" || exit 97\ncd -- \"$1\" || exit 97\nexec /bin/sh -i",
-            crate::git::TRUSTED_WORK_ROOT
-        );
-        let (program, mut args) =
-            crate::hosts::exec::host_argv(host, None, "sh", &["-c", &script, "sh", cwd])?;
-        interactive_transport(host, RemoteTerminalAction::Attach, &mut args);
+        let uuid = uuid::Uuid::new_v4();
+        let (program, args) = quick_terminal_argv(host, uuid)?;
         let program = program
             .to_str()
             .and_then(crate::proc::resolve_program)
             .ok_or_else(remote_refused)?;
-        let id = format!("host-quick:{}", uuid::Uuid::new_v4());
+        let id = format!("host-quick:{uuid}");
         let spec = PtySpec {
             program: program.to_string_lossy().into_owned(),
             args: args
@@ -6513,6 +6519,50 @@ echo "$T_ALT $T_MODE"
         assert!(
             matches!(error, CoreError::Coded { code: ErrorCode::RemoteTerminalRefused, ref detail } if detail == "Remote terminal operation refused")
         );
+    }
+
+    #[test]
+    fn quick_terminal_argv_uses_blank_login_shell() {
+        use crate::hosts::exec::rows::{ssh, wsl};
+        use crate::model::HostKind;
+
+        let id = uuid::Uuid::parse_str("019a9c20-1234-7000-8000-12345678abcd").unwrap();
+        let root = "/srv/work folder";
+        let hosts = [wsl("FixtureDistro"), ssh("fixture")].map(|mut host| {
+            host.work_root = Some(root.into());
+            let (program, args) = quick_terminal_argv(&host, id).unwrap();
+            (host.kind, program, args)
+        });
+        assert_eq!(
+            hosts.each_ref().map(|(_, _, args)| args
+                .iter()
+                .any(|arg| arg.to_string_lossy().contains("new-session"))),
+            [true, true],
+            "WSL and SSH quick terminals must start attached tmux sessions"
+        );
+        for (kind, program, args) in hosts {
+            let command = args
+                .iter()
+                .map(|arg| arg.to_str().unwrap())
+                .collect::<Vec<_>>();
+            let command_line = command.join(" ");
+            assert!(command_line.contains("ac-019a9c20-1234-7000-8000-12345678abcd"));
+            assert!(command_line.contains("destroy-unattached"));
+            assert!(command_line.contains("getent passwd"));
+            assert!(command_line.contains("exec \"$s\" -l"));
+            assert!(command_line.contains("trusted_work_root"));
+            assert!(command_line.contains(root));
+            if kind == HostKind::Wsl {
+                assert_eq!(program, Path::new("wsl.exe"));
+                assert_eq!(command[0..3], ["-d", "FixtureDistro", "--exec"]);
+                assert_eq!(command.last(), Some(&"shell"));
+                assert!(command.contains(&root));
+            } else {
+                assert_eq!(program, Path::new("ssh.exe"));
+                assert_eq!(command.first(), Some(&"-tt"));
+                assert!(command.last().unwrap().ends_with("'shell'"));
+            }
+        }
     }
 
     // S-VM-11. Pure builder only: no transport, shell, PTY or real host is started.
