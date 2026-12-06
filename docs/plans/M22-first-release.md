@@ -76,6 +76,40 @@ shares its data folder with the "Agent Console" beta and with a development buil
 - [ ] **Verify:** `node scripts/check-version.mjs`; the merge gate (full, because `Cargo.toml` changes) is green. Done (W2, 06/12/2026): `check-version`, the light checks (greps, lock diff, `cargo metadata --locked --offline`, TRACE check). Pending: the FULL gate, until the CEO's MERGED line.
 - [ ] The NOTE records the release SHA: the `MERGED` commit of this task.
 
+### Task M22-T01d (R): Remote-host fixes (quick terminal, sign-in preflight, WSL disk)
+
+**Depends:** T01 release baseline at `14b3c651` and CEO approval of this paragraph before implementation.
+
+> NOTE: owner order 06/12/2026: VM Terminal sessions must work before 0.3.0.
+
+- [ ] **K1 (S-RS-26, S-VM-13):** Terminal nhanh opens the user's login shell in the host work folder through the
+  existing Blank Terminal tmux launch path. Reuse its login-shell resolution, fallback, guarded work directory
+  and interactive transport. Keep the current quick panel and PTY lifetime, with an isolated tmux session that
+  ends with the quick terminal. Red first: `quick_terminal_argv_uses_blank_login_shell` for WSL and SSH.
+- [ ] **K2 (S-VM-9):** A host check reports a detected Claude or Codex CLI that needs sign-in using a localized
+  reason. Run `claude auth status` and `codex login status` with the same native executable discovery and
+  `host_argv` transport as preflight, inside the bounded probe. Discard both output streams. Use exit 0 for
+  signed in, 1 for signed out, and leave the result unknown on a timeout or unexpected status. A timeout or
+  unknown sign-in result for a detected CLI fails closed. Missing CLIs keep the existing behavior. Red first:
+  `preflight_checks_remote_sign_in` with signed-in, signed-out, missing, and timeout fixtures.
+- [ ] **K5 (S-VM-9):** A WSL preflight caps its work-folder free space by the free space on the Windows drive
+  that holds the named distro's virtual disk. Read `DistributionName` and `BasePath` from the Lxss registry with
+  the existing read-only `reg.exe query` pattern. Reuse the distro record parser if approved. This uses the
+  existing Windows tools and avoids using the guest's virtual disk capacity as the physical drive's capacity.
+  A missing or unmappable BasePath leaves free space unknown. Red first:
+  `wsl_preflight_uses_distro_base_drive` with D: and C: fixtures, including a verbatim path.
+  [Microsoft WSL disk documentation](https://learn.microsoft.com/en-us/windows/wsl/disk-space#how-to-locate-the-vhdx-file-and-disk-path-for-your-linux-distribution)
+- [ ] **Verify:** fake runners and fixtures only. Run Rust formatting, workspace Clippy, ac-core and agent-console
+  tests. Run the UI checks if reason strings or generated bindings change. The real-host check stays with the CEO.
+
+**Files:** this plan, `docs/plans/ROADMAP.md`, `crates/ac-core/src/sessions/terminal.rs`,
+`crates/ac-core/src/hosts/preflight.rs`, and their tests. K2 uses the existing `Preflight` shape. The reason
+allowlists in `ui/src/features/settings/panes/hosts/index.tsx` and `ui/src/features/create/CreateWorktreeDialog.tsx`
+and the translations in `ui/src/i18n/settings/vm21.{vi,en}.ts` need a reason-only exception. K5 requests a
+visibility-only exception in `crates/ac-core/src/ops/wsl.rs` to reuse its registry lookup pieces.
+
+**Scope excludes:** the remote Changes mutation and cleanup sweep gaps (K3/K4).
+
 ### Task M22-T02 (CEO): Build the installer
 
 **Depends:** T01. **Disk:** at least 15 GiB free on C: (a release build needs about 6 GB).
