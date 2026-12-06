@@ -7,8 +7,12 @@
 - **Cài đặt chia năm nhóm:** thay đổi tự lưu (ô chữ lưu khi bạn rời ô hoặc nhấn Enter), kể cả công thức Git; trang Thống kê dùng một mốc thời gian.
 - **Màn Cơ sở dữ liệu có một cột bên:** nhãn môi trường là chữ, ô lọc nằm dưới tên kết nối, màn trống có nút cho bước tiếp theo.
 - **Agent phụ của Claude gọn thành một nhóm** thay cho mỗi agent một thẻ lớn.
+- **Khung soạn tin gọn hơn:** ô nhập tin nằm trước, nút + để đính kèm, chế độ quyền chỉ còn một biểu tượng (mỗi chế độ một biểu tượng riêng; chế độ bỏ qua quyền vẫn phải xác nhận hai lần), một menu "model và suy luận" thay cho hai nút (có "Model mặc định" và "Suy luận mặc định"), nút Gửi và Dừng tròn, và máy, thư mục, nhánh nằm dưới khung. Cửa sổ hẹp thì các nút xuống dòng, không cuộn ngang.
+- **Sửa ba chỗ với máy từ xa (SSH, WSL):** Terminal nhanh trên máy từ xa mở shell đăng nhập của bạn trong tmux; bước kiểm tra máy đọc việc đăng nhập Claude và Codex và chỉ chặn phiên của agent chưa đăng nhập, không bao giờ chặn Terminal trống; dung lượng đĩa trống của WSL đo ở ổ đĩa chứa distro.
 - **Phiên trên máy này không lưu được thì không để lại gì:** worktree và nhánh vừa tạo được xoá.
 - **Cửa sổ ngừng phản hồi thì hỏi Tải lại cửa sổ,** các phiên vẫn chạy. Terminal tự nối lại, và chat có agent im lặng 5 phút sẽ báo.
+- **Tải lại cửa sổ dựng lại cửa sổ:** khi trang bị kẹt trong JavaScript, nút này đóng cửa sổ cũ và mở cửa sổ mới ở đúng chỗ và cỡ cũ (kể cả khi đang phóng to), nên trang quay lại được; các phiên vẫn chạy. <!-- needs M22-T01e merged -->
+- **Cài đặt › Máy chủ có công tắc Tự kết nối lại** (mặc định bật). Tắt đi thì phiên Terminal trên SSH hoặc WSL bị rớt sẽ không tự nối lại mà chờ bạn bấm Kết nối lại. <!-- needs M22-T01f merged -->
 - **Nhẹ hơn khi nhiều agent chạy cùng lúc:** năm thay đổi giảm việc cửa sổ phải làm khi nhiều agent chạy cùng lúc. Theo phép đo riêng với agent giả lập trên một máy, độ trễ p95 của chữ agent giảm từ khoảng 62 ms xuống khoảng 28 ms.
 
 ### Giới hạn đã biết
@@ -18,6 +22,8 @@
 - Termplex cũ hơn dữ liệu sẽ không mở dữ liệu đó và để nguyên nó.
 - Bản beta Agent Console vẫn nằm cạnh Termplex cho tới khi bạn gỡ nó; đừng chọn **Delete the application data** khi gỡ.
 - Trên máy từ xa (SSH hoặc WSL), phiên không lưu được sẽ bị gỡ worktree nhưng có thể để lại nhánh mới trên máy đó, và lần tạo hỏng giữa chừng có thể để lại một thư mục worktree ở đó. Gỡ chúng bằng `git worktree remove` và `git branch -d` trên máy đó.
+- Trên máy từ xa, tab Thay đổi chỉ để xem trạng thái và diff: stage, bỏ stage, huỷ thay đổi và commit từ đó bị từ chối. Termplex cũng không tự dọn worktree hoặc nhánh còn sót trên máy từ xa; hãy dọn bằng tay.
+- Phiên Terminal trong Docker container không tự nối lại sau khi rớt kết nối; bạn bấm Kết nối lại.
 
 ## 0.2.0 — Beta
 

@@ -150,6 +150,28 @@ visibility-only exception in `crates/ac-core/src/ops/wsl.rs` to reuse its regist
 
 **Scope excludes:** the remote Changes mutation and cleanup sweep gaps (K3/K4).
 
+### Task M22-T01g (D): Release text for the changes after the release commit
+
+**Depends:** T01c, T01d, T01e, T01f (merges last, before the new release sha). **Size:** S.
+
+> NOTE: owner order 06/12/2026: 0.3.0 is on hold; the release text must describe what the build will contain.
+
+- [ ] CHANGELOG.md (Vietnamese) and docs/RELEASE.md (English) describe, in user words and without task ids: the composer
+  layout (T01c), the three remote-host fixes (T01d), the window re-create on **Tải lại cửa sổ** (T01e) and the
+  **Tự kết nối lại** switch (T01f). The T01e and T01f lines carry an HTML comment `<!-- needs M22-T01e merged -->` or
+  `<!-- needs M22-T01f merged -->`; if one task does not land, its line is deleted before the release.
+- [ ] Known limits say: remote Changes is read-only (stage, unstage, discard, commit refused); no sweep of leftover
+  worktrees or branches on a remote host; a Docker container Terminal session does not reconnect by itself after a drop
+  (`remote_terminal_exit_state` and `transport_dropped` in `crates/ac-core/src/sessions/terminal.rs` cover SSH exit 255 and a
+  non-zero WSL exit only; SPEC S-UB-13).
+- [ ] README.md and docs/readme/README.vi.md keep "Terminal sessions on WSL and SSH hosts, kept alive in tmux and
+  reconnected after a drop" (true for SSH and WSL in the code); Docker is added only after the real-host check (T03b).
+- [ ] The GitHub Release notes draft carries the same text (vi + en, `<SHA-256>` kept).
+- [ ] Light checks: `node scripts/check-version.mjs`, `node scripts/traceability.mjs --check`, and a grep of the diff for
+  home paths, user names, e-mail addresses, private ids and the competitor's name.
+
+**Files:** `CHANGELOG.md`, `docs/RELEASE.md`, `README.md`, `docs/readme/README.vi.md`, this plan, `docs/plans/ROADMAP.md`.
+
 ### Task M22-T02 (CEO): Build the installer
 
 **Depends:** T01. **Disk:** at least 15 GiB free on C: (a release build needs about 6 GB).
