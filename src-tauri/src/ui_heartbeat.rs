@@ -212,7 +212,14 @@ fn show_dialog(app: &AppHandle) {
                     let started = std::thread::Builder::new()
                         .name("window-recreate".into())
                         .spawn(move || {
-                            if let Err(error) = window_recreate::recreate_main(&app) {
+                            // A panic in the rebuild counts as a failed rebuild: the window may be gone, so the user
+                            // is told and `restart` still runs (the dialog's `asking` flag must not stay set).
+                            let rebuilt =
+                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                    window_recreate::recreate_main(&app)
+                                }))
+                                .unwrap_or_else(|_| Err("the rebuild panicked".to_string()));
+                            if let Err(error) = rebuilt {
                                 tracing::error!("could not re-open the main window: {error}");
                                 show_reopen_failed(&app, language);
                             }

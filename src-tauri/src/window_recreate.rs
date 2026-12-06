@@ -25,8 +25,8 @@ impl Recreating {
 
 /// Destroying the only window raises `ExitRequested` without an exit code; it is refused while the window is being
 /// rebuilt. A request with a code is an explicit quit (`AppHandle::exit`) and always goes through.
-pub fn exit_blocked(recreating: bool, _code: Option<i32>) -> bool {
-    recreating
+pub fn exit_blocked(recreating: bool, code: Option<i32>) -> bool {
+    recreating && code.is_none()
 }
 
 /// Clears [`Recreating`] when it goes out of scope, even when the rebuild panics.
@@ -40,7 +40,9 @@ impl<'a> RecreatingGuard<'a> {
 }
 
 impl Drop for RecreatingGuard<'_> {
-    fn drop(&mut self) {}
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
 }
 
 /// The main window as it was, in physical pixels.
@@ -93,6 +95,9 @@ pub fn usable_geometry(
     height: u32,
     maximized: bool,
 ) -> Option<Geometry> {
+    if minimised || x < OFF_SCREEN_BELOW || y < OFF_SCREEN_BELOW {
+        return None;
+    }
     Some(Geometry {
         x,
         y,
@@ -146,11 +151,10 @@ const BUILD_TRIES: u32 = 3;
 /// blocking main-thread callback can deadlock on Windows). `Recreating` is set for the whole call so the run hook
 /// refuses the exit that destroying the only window raises.
 pub fn recreate_main(app: &AppHandle) -> Result<(), String> {
+    // released when this returns or unwinds: a stuck flag would refuse every exit for good
     let flag = app.state::<Recreating>();
-    flag.set(true);
-    let result = recreate(app);
-    flag.set(false);
-    result
+    let _recreating = RecreatingGuard::new(&flag);
+    recreate(app)
 }
 
 fn recreate(app: &AppHandle) -> Result<(), String> {
@@ -175,7 +179,8 @@ fn recreate(app: &AppHandle) -> Result<(), String> {
     }
     let mut last = String::new();
     for attempt in 1..=BUILD_TRIES {
-        // Hidden until it is placed, so it does not flash at the configured place first.
+        // Built hidden, but the window-state plugin shows it while it is built (at its own saved place), so it can
+        // flash there before `apply_placement` moves it.
         match WebviewWindowBuilder::from_config(app, &config)
             .and_then(|builder| builder.visible(false).build())
         {

@@ -318,8 +318,12 @@ fn main() {
         .expect("error while building Termplex")
         .run(|app, event| {
             // Destroying the only window (window_recreate) raises ExitRequested: it is not a quit.
-            if let tauri::RunEvent::ExitRequested { api, .. } = &event {
-                if window_recreate::exit_blocked(app.state::<window_recreate::Recreating>().get(), None) {
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = &event {
+                // Only that exit has no code; an explicit quit (`AppHandle::exit`) carries one and goes through.
+                if window_recreate::exit_blocked(
+                    app.state::<window_recreate::Recreating>().get(),
+                    *code,
+                ) {
                     api.prevent_exit();
                     return;
                 }
