@@ -16,7 +16,7 @@ test("direct_events_match_the_shell_emitters", async () => {
 });
 
 const transport = {
-  registrations: [] as { name: string; callback: (event: { payload: unknown }) => void; off: import("vitest").Mock<() => void>; resolve: () => void }[],
+  registrations: [] as { name: string; callback: (event: { payload: unknown }) => void; off: import("vitest").Mock<() => void>; resolve: () => void; reject: (error: Error) => void }[],
 };
 beforeEach(() => {
   transport.registrations = [];
@@ -31,9 +31,11 @@ beforeEach(() => {
         return Promise.resolve();
       }
       if (command !== "plugin:event|listen") throw new Error(command);
-      return new Promise<number>(resolve => {
+      return new Promise<number>((resolve, rejectListen) => {
         const id = transport.registrations.length;
-        transport.registrations.push({ name: args.event, callback: callbacks[args.handler]!, off: vi.fn(), resolve: () => resolve(id) });
+        const off = vi.fn<() => void>();
+        // A rejected listen never delivers: marking it off keeps deliver() from calling its callback.
+        transport.registrations.push({ name: args.event, callback: callbacks[args.handler]!, off, resolve: () => resolve(id), reject: error => { off(); rejectListen(error); } });
       });
     },
   });
@@ -119,4 +121,82 @@ test("resync_and_non_bridge_events_stay_direct", async () => {
   transport.registrations.forEach(r => r.resolve());
   await tick();
   expect(transport.registrations.every(r => r.off.mock.calls.length === 1)).toBe(true);
+});
+
+// S-RS-11 S-RS-1
+test("a_rejected_batch_listen_is_retried_and_events_arrive_after", async () => {
+  vi.useFakeTimers();
+  try {
+    const report = vi.fn();
+    vi.stubGlobal("reportError", report);
+    const api = new TauriApi();
+    const seen: string[] = [];
+    const off = api.on("lost-changed", () => seen.push("early"));
+    const error = new Error("listen failed");
+    transport.registrations[0]!.reject(error);
+    await tick();
+    expect(report).toHaveBeenCalledExactlyOnceWith(error);
+    expect(transport.registrations).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(transport.registrations.map(r => r.name)).toEqual(["window-events", "window-events"]);
+    transport.registrations[1]!.resolve();
+    await tick();
+    deliver("window-events", [{ name: "lost-changed", payload: null }]);
+    expect(seen).toEqual(["early"]);
+    off();
+    await tick();
+    expect(transport.registrations[1]!.off).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// S-RS-11 S-RS-1
+test("a_batch_listen_that_fails_three_times_lets_the_next_on_register_again", async () => {
+  vi.useFakeTimers();
+  try {
+    const report = vi.fn();
+    vi.stubGlobal("reportError", report);
+    const api = new TauriApi();
+    const first = api.on("lost-changed", () => {});
+    transport.registrations[0]!.reject(new Error("one"));
+    await tick();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(transport.registrations).toHaveLength(2);
+    transport.registrations[1]!.reject(new Error("two"));
+    await tick();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(transport.registrations).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(transport.registrations).toHaveLength(3);
+    transport.registrations[2]!.reject(new Error("three"));
+    await tick();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(report).toHaveBeenCalledTimes(3);
+    expect(transport.registrations).toHaveLength(3);
+    const second = api.on("session-removed", () => {});
+    expect(transport.registrations.map(r => r.name)).toEqual(["window-events", "window-events", "window-events", "window-events"]);
+    first(); second();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// S-RS-11 S-RS-1
+test("no_retry_after_the_last_subscriber_left", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal("reportError", vi.fn());
+    const api = new TauriApi();
+    const a = api.on("lost-changed", () => {});
+    const b = api.on("session-removed", () => {});
+    transport.registrations[0]!.reject(new Error("listen failed"));
+    await tick();
+    a(); b();
+    await tick();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(transport.registrations).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
