@@ -387,7 +387,8 @@ async fn cancelling_or_closing_before_polling_run_prevents_inserts() {
         .unwrap()
         .get(0);
     assert_eq!(inserted, 0);
-    assert_eq!(backend_counts(&admin).await, (0, 0));
+    // a closed backend leaves pg_stat_activity a moment after its connection closes
+    wait_for_backends(&admin, (0, 0)).await;
 }
 
 // S-DB-3
@@ -540,7 +541,8 @@ async fn closing_during_a_database_switch_does_not_open_the_replacement() {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(backend_counts(&admin).await, (0, 0));
+        // the switch closed the old connection; Postgres drops it from pg_stat_activity a moment later
+        wait_for_backends(&admin, (0, 0)).await;
         // The close records its intent before awaiting the busy tab's permit.
         let closing = pg.close_tab("tab");
         tokio::pin!(closing);
