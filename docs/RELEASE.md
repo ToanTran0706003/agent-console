@@ -18,10 +18,21 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
 - **A database screen with one side panel.** The environment is plain text (PROD, STAGING), the filter sits under the
   connection's name, and an empty screen offers its next step.
 - **Claude's subagents as one compact group** instead of one large card each.
+- **A tidier composer.** The message box comes first, a + button attaches files, the permission mode is one icon (each mode
+  has its own icon, and bypass still asks for two confirmations), one "model and reasoning" menu replaces two buttons
+  (with "Default model" and "Default effort"), Send and Stop are round, and the host, folder and branch sit below the
+  card. In a narrow window the buttons wrap instead of scrolling sideways.
+- **Three fixes for remote hosts (SSH, WSL).** Quick Terminal on a remote host opens your login shell in tmux; the host
+  check reads the Claude and Codex sign-in and blocks only a session of an agent that is signed out, never a Blank
+  Terminal; the free disk space of a WSL host is read on the drive that holds the distro.
 - **A session on this computer that cannot be saved leaves nothing behind.** If Termplex cannot save a session it just
   created on this computer, the worktree and the branch it made are removed.
 - **Recovery from a hang.** If the window stops answering, a dialog offers **Reload window**; your sessions keep
   running. Terminal output reconnects by itself, and a chat whose agent has said nothing for five minutes says so.
+- **Reload window rebuilds the window.** When the page is stuck in JavaScript, the button closes the old window and opens a
+  new one at the same place and size (maximised stays maximised), so the page comes back; your sessions keep running.
+- **An Auto-reconnect switch in Settings › Hosts** (on by default). Switched off, a Terminal session on an SSH or WSL host
+  that drops waits for you to press Reconnect instead of reconnecting by itself.
 - **Quicker under load.** Five changes reduce the work the window does when many agents stream at once: the window ignores
   a session update that changes nothing; the core announces an unchanged session only once; a visible terminal pane
   refreshes its last lines by itself once a second; an agent's state is applied once per event; and a flush of events
@@ -40,6 +51,9 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
 - On a remote host (SSH or WSL), a session that cannot be saved removes its worktree but may leave the new branch on
   that host, and a create that fails midway can leave a worktree folder there. Remove them with `git worktree remove`
   and `git branch -d` on that host.
+- On a remote host, the Changes tab only shows status and diffs: stage, unstage, discard and commit from there are
+  refused. Termplex does not sweep leftover worktrees or branches on a remote host for you; remove them by hand.
+- A Terminal session in a Docker container does not reconnect by itself after a drop; press Reconnect.
 
 ## Build
 

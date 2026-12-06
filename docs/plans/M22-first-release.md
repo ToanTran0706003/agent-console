@@ -213,13 +213,13 @@ as with any reload).
 
 **Red-first tests** (each `// S-RS-22`; first run each against a stub that returns the old behaviour, so it fails for
 the stated reason, then implement):
-- [ ] `answer_action_reload_recreates_the_window_once`: `answer_action(true, false)` is `Recreate`; `(true, true)` and
+- [x] `answer_action_reload_recreates_the_window_once`: `answer_action(true, false)` is `Recreate`; `(true, true)` and
   `(false, _)` are not (Wait and a quitting app never recreate).
-- [ ] `lost_window_skips_the_tick_unless_quitting`: `lost_window(false)` is `Skip`, `lost_window(true)` is `Stop`.
-- [ ] `exit_is_blocked_only_while_recreating`: `exit_blocked(true)`, not `exit_blocked(false)`.
-- [ ] `placement_keeps_the_old_geometry`: a saved maximised window gives `maximized` and no explicit size; a saved
+- [x] `lost_window_skips_the_tick_unless_quitting`: `lost_window(false)` is `Skip`, `lost_window(true)` is `Stop`.
+- [x] `exit_is_blocked_only_while_recreating`: `exit_blocked(true)`, not `exit_blocked(false)`.
+- [x] `placement_keeps_the_old_geometry`: a saved maximised window gives `maximized` and no explicit size; a saved
   normal window gives its position and size; no saved geometry gives the config window's size.
-- [ ] The existing `dialog_words_match_plan_in_vi_and_en` and `hang_rule_table` stay green.
+- [x] The existing `dialog_words_match_plan_in_vi_and_en` and `hang_rule_table` stay green.
 - [ ] **The real check is the drill** on the smoke build of the new sha (the M22-T03 AC8 drill, both freezes): the page
   answers within 10 s of the click; the same fake-agent processes; the same chat states; `pty_list` answers; the window
   is at the old position and size; no busy WebView2 process afterwards; a second freeze asks again; "Chờ thêm" still
@@ -251,9 +251,9 @@ the stated reason, then implement):
 **Verify:** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`;
 `cargo test -p agent-console` (the new unit tests); the whole `npm run check` before the merge; the drill above.
 
-- [ ] Step 0 paragraph reviewed (CEO).
-- [ ] Red tests written and seen failing.
-- [ ] Implementation; tests green.
+- [x] Step 0 paragraph reviewed (CEO).
+- [x] Red tests written and seen failing.
+- [x] Implementation; tests green.
 - [ ] Drill on the smoke build: every line above PASS (NOTE with the numbers).
 - [ ] S-RS-22 line of TRACEABILITY replaced by the drill result; `node scripts/traceability.mjs` and `--check`.
 
@@ -317,6 +317,28 @@ reload is drilled by W1 in the delta run on the release build (the app is not ru
 - [x] Red tests written and seen failing by assertion.
 - [x] Implementation; tests green.
 - [ ] Minimised reload drilled in the delta run (window on screen, same size).
+
+### Task M22-T01g (D): Release text for the changes after the release commit
+
+**Depends:** T01c, T01d, T01e, T01f (merges last, before the new release sha). **Size:** S.
+
+> NOTE: owner order 06/12/2026: 0.3.0 is on hold; the release text must describe what the build will contain.
+
+- [x] CHANGELOG.md (Vietnamese) and docs/RELEASE.md (English) describe, in user words and without task ids: the composer
+  layout (T01c), the three remote-host fixes (T01d), the window re-create on **Tải lại cửa sổ** (T01e) and the
+  **Tự kết nối lại** switch (T01f). Both tasks landed (f2e6eca9, 835b8a48), so the "needs … merged" markers the two
+  lines carried are removed.
+- [x] Known limits say: remote Changes is read-only (stage, unstage, discard, commit refused); no sweep of leftover
+  worktrees or branches on a remote host; a Docker container Terminal session does not reconnect by itself after a drop
+  (`remote_terminal_exit_state` and `transport_dropped` in `crates/ac-core/src/sessions/terminal.rs` cover SSH exit 255 and a
+  non-zero WSL exit only; SPEC S-UB-13).
+- [x] README.md and docs/readme/README.vi.md keep "Terminal sessions on WSL and SSH hosts, kept alive in tmux and
+  reconnected after a drop" (true for SSH and WSL in the code); Docker is added only after the real-host check (T03b).
+- [x] The GitHub Release notes draft carries the same text (vi + en, `<SHA-256>` kept).
+- [x] Light checks: `node scripts/check-version.mjs`, `node scripts/traceability.mjs --check`, and a grep of the diff for
+  home paths, user names, e-mail addresses, private ids and the competitor's name.
+
+**Files:** `CHANGELOG.md`, `docs/RELEASE.md`, `README.md`, `docs/readme/README.vi.md`, this plan, `docs/plans/ROADMAP.md`.
 
 ### Task M22-T02 (CEO): Build the installer
 
