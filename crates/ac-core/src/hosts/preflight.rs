@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use super::exec::host_argv;
 use super::{valid_work_root, HostService};
-use crate::model::{Host, HostKind};
+use crate::model::{AgentKind, Host, HostKind};
 use crate::monitor::{local, DiskUsage, Preflight, SignedIn};
 use crate::ops::wsl::{distro_base, LXSS_KEY};
 use crate::ops::{OpsRunner, ProcRunner};
@@ -103,8 +103,8 @@ fn failed(reachable: bool, reason: &str) -> Preflight {
 ///
 /// - No `preflight=1` line: not the script's answer, `bad_output` (and not `reachable`). The same when `work.exists` is
 ///   not `0` or `1`: the answer stopped short.
-/// - `ok` requires the work folder, native Git and tmux, and confirmed sign-in for each installed agent CLI. A missing
-///   agent CLI is checked when a session selects it. `reason` reports the first failed requirement.
+/// - `ok` requires the work folder, native Git and tmux. `reason` reports the first failed host requirement.
+///   [`agent_ready`] checks the selected CLI and its sign-in when a session needs an agent.
 /// - A tool counts when its `found` is `1` and its `version` is not empty; `windows-interop` and any other word are
 ///   missing. A version is cut to [`MAX_VERSION_CHARS`] and has no control character.
 /// - `free_disk_gb` is `work.free_kb` (KiB) in GiB, of a folder that is there. [`preflight_with`], which knows the kind
@@ -157,14 +157,6 @@ pub fn parse_preflight_output(stdout: &str) -> Preflight {
         Some("no_git")
     } else if tmux.is_none() {
         Some("no_tmux")
-    } else if signed_in.claude == Some(false) {
-        Some("claude_not_signed_in")
-    } else if signed_in.codex == Some(false) {
-        Some("codex_not_signed_in")
-    } else if claude.is_some() && signed_in.claude.is_none() {
-        Some("claude_sign_in_unknown")
-    } else if codex.is_some() && signed_in.codex.is_none() {
-        Some("codex_sign_in_unknown")
     } else {
         None
     };
@@ -183,6 +175,38 @@ pub fn parse_preflight_output(stdout: &str) -> Preflight {
         tmux,
         free_disk_gb,
         reason: reason.map(String::from),
+    }
+}
+
+/// Checks the session's agent after the host requirements passed.
+pub(crate) fn agent_ready(
+    p: &Preflight,
+    agent: AgentKind,
+) -> std::result::Result<(), &'static str> {
+    let (installed, status, missing, signed_out, unknown) = match agent {
+        AgentKind::Blank => return Ok(()),
+        AgentKind::Claude => (
+            p.claude.is_some(),
+            p.signed_in.claude,
+            "no_claude",
+            "claude_not_signed_in",
+            "claude_sign_in_unknown",
+        ),
+        AgentKind::Codex => (
+            p.codex.is_some(),
+            p.signed_in.codex,
+            "no_codex",
+            "codex_not_signed_in",
+            "codex_sign_in_unknown",
+        ),
+    };
+    if !installed {
+        return Err(missing);
+    }
+    match status {
+        Some(true) => Ok(()),
+        Some(false) => Err(signed_out),
+        None => Err(unknown),
     }
 }
 

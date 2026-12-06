@@ -550,12 +550,9 @@ impl SessionService {
                 ));
             }
             let preflight = crate::hosts::preflight::preflight(host)?;
-            let native = match input.agent {
-                AgentKind::Blank => true,
-                AgentKind::Claude => preflight.claude.is_some(),
-                AgentKind::Codex => preflight.codex.is_some(),
-            };
-            if !preflight.ok || !native {
+            if !preflight.ok
+                || crate::hosts::preflight::agent_ready(&preflight, input.agent).is_err()
+            {
                 let code = if preflight.reason.as_deref() == Some("unreachable") {
                     ErrorCode::HostUnreachable
                 } else {

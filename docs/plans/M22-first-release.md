@@ -86,11 +86,11 @@ shares its data folder with the "Agent Console" beta and with a development buil
   existing Blank Terminal tmux launch path. Reuse its login-shell resolution, fallback, guarded work directory
   and interactive transport. Keep the current quick panel and PTY lifetime, with an isolated tmux session that
   ends with the quick terminal. Red first: `quick_terminal_argv_uses_blank_login_shell` for WSL and SSH.
-- [x] **K2 (S-VM-9):** A host check reports a detected Claude or Codex CLI that needs sign-in using a localized
-  reason. Run `claude auth status` and `codex login status` with the same native executable discovery and
+- [x] **K2 (S-VM-9):** Run `claude auth status` and `codex login status` with the same native executable discovery and
   `host_argv` transport as preflight, inside the bounded probe. Discard both output streams. Use exit 0 for
-  signed in, 1 for signed out, and leave the result unknown on a timeout or unexpected status. A timeout or
-  unknown sign-in result for a detected CLI fails closed. Missing CLIs keep the existing behavior. Red first:
+  signed in, 1 for signed out, and leave the result unknown on a timeout or unexpected status. Sign-in gates only
+  sessions selecting that agent, with localized Create errors for signed-out and unknown results; Blank Terminal skips it.
+  Missing CLIs keep the existing behavior. Red first:
   `preflight_checks_remote_sign_in` with signed-in, signed-out, missing, and timeout fixtures.
 - [x] **K5 (S-VM-9):** A WSL preflight caps its work-folder free space by the free space on the Windows drive
   that holds the named distro's virtual disk. Read `DistributionName` and `BasePath` from the Lxss registry with

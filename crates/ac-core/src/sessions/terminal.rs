@@ -2524,12 +2524,7 @@ impl TerminalRuntime {
             _ => return Err(remote_refused()),
         }
         let preflight = transport.preflight(&context.host)?;
-        if !preflight.ok
-            || match session.agent {
-                AgentKind::Blank => false,
-                AgentKind::Claude => preflight.claude.is_none(),
-                AgentKind::Codex => preflight.codex.is_none(),
-            }
+        if !preflight.ok || crate::hosts::preflight::agent_ready(&preflight, session.agent).is_err()
         {
             return Err(remote_refused());
         }
@@ -2777,11 +2772,7 @@ impl TerminalRuntime {
                 crate::hosts::preflight::preflight(&context.host)?
             };
             if !preflight.ok
-                || match session.agent {
-                    AgentKind::Blank => false,
-                    AgentKind::Claude => preflight.claude.is_none(),
-                    AgentKind::Codex => preflight.codex.is_none(),
-                }
+                || crate::hosts::preflight::agent_ready(&preflight, session.agent).is_err()
             {
                 return Err(remote_refused());
             }
@@ -5825,6 +5816,10 @@ printf '%s\n' 'printf "fallback\n"' | sh -c "$T_NATIVE" sh shell"#,
             Ok(crate::monitor::Preflight {
                 ok: self.preflight_ok,
                 claude: Some("demo".into()),
+                signed_in: crate::monitor::SignedIn {
+                    claude: Some(true),
+                    codex: None,
+                },
                 ..Default::default()
             })
         }
@@ -5967,7 +5962,7 @@ printf '%s\n' 'printf "fallback\n"' | sh -c "$T_NATIVE" sh shell"#,
         };
         assert_eq!(
             f.runtime
-                .restore_remote_with(&f.sessions, &f.id, false, &transport)
+                .restore_remote_with(&f.sessions, &f.id, true, &transport)
                 .unwrap(),
             crate::recovery::RestoreOutcome::Restored
         );

@@ -537,7 +537,7 @@ export function defaultSeed(): Seed {
     },
     hostPreflight: {
       ok: true, reachable: true, git: "git version 2.34.1", claude: "2.1.326 (Claude Code)", codex: null,
-      signed_in: { claude: null, codex: null }, tmux: "tmux 3.2a", free_disk_gb: 25.2, reason: null,
+      signed_in: { claude: true, codex: null }, tmux: "tmux 3.2a", free_disk_gb: 25.2, reason: null,
     },
     hostPorts: [
       { port: 3000, address: "127.0.0.1", process: null },

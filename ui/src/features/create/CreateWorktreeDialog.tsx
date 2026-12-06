@@ -336,15 +336,21 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
           const keys: Record<string, string> = {
             no_work_root: "noWorkRoot", timeout: "timeout", unreachable: "unreachable",
             bad_output: "badOutput", work_missing: "workMissing", no_git: "noGit", no_tmux: "noTmux",
-            claude_not_signed_in: "claudeNotSignedIn", codex_not_signed_in: "codexNotSignedIn",
-            claude_sign_in_unknown: "claudeSignInUnknown", codex_sign_in_unknown: "codexSignInUnknown",
           };
           setError(t(`vm21.failure.${keys[check.reason ?? ""] ?? "unknown"}`));
           return;
         }
-        if (!blank && check[agent === "claude" ? "claude" : "codex"] === null) {
-          setError(t("vm22.missingCli", { agent: t(`agent.${agent}`) }));
-          return;
+        if (!blank) {
+          if (check[agent] === null) {
+            setError(t("vm22.missingCli", { agent: t(`agent.${agent}`) }));
+            return;
+          }
+          const status = check.signed_in[agent];
+          if (status !== true) {
+            const reason = status === false ? "NotSignedIn" : "SignInUnknown";
+            setError(t(`vm21.failure.${agent}${reason}`));
+            return;
+          }
         }
       }
       // The plan may still be on its way (the user was quick): ask now. A taken branch lets them choose first, unless it is
