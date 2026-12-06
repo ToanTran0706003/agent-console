@@ -19,6 +19,7 @@ use super::{valid_work_root, HostService};
 use crate::model::{Host, HostKind};
 use crate::monitor::{local, DiskUsage, Preflight, SignedIn};
 use crate::ops::wsl::{distro_base, LXSS_KEY};
+use crate::ops::{OpsRunner, ProcRunner};
 use crate::proc::{self, Captured};
 use crate::Result;
 
@@ -205,11 +206,16 @@ fn drive_free_gb(path: &str, disks: &[DiskUsage]) -> Option<f32> {
 /// Reads the selected WSL distro's registered BasePath without starting the distro.
 fn windows_drive_free_gb(host: &Host) -> Option<f32> {
     let distro = host.distro.as_deref()?;
-    let mut command = proc::cmd("reg.exe");
-    command
-        .args(["query", LXSS_KEY, "/s"])
-        .stdin(std::process::Stdio::null());
-    let registry = proc::run_capture(command, Duration::from_secs(3)).filter(|r| r.success)?;
+    let registry = ProcRunner
+        .local(
+            Path::new("reg.exe"),
+            &["query".into(), LXSS_KEY.into(), "/s".into()],
+            Duration::from_secs(3),
+        )
+        .ok()?;
+    if !registry.success {
+        return None;
+    }
     let base = distro_base(&registry.stdout, distro)?;
     drive_free_gb(base.to_str()?, &local::disks())
 }
@@ -294,7 +300,7 @@ fn preflight_with(
 
 /// Asks `host` what it has to offer a session (S-VM-9): runs [`PREFLIGHT_SCRIPT`] on it.
 ///
-/// Blocking, for up to [`PREFLIGHT_TIMEOUT`]: call it off the UI thread. It starts a process (`wsl.exe`, `docker`,
+/// Blocking: call it off the UI thread. The remote probe is bounded by [`PREFLIGHT_TIMEOUT`]. It starts a process (`wsl.exe`, `docker`,
 /// `ssh.exe`), and `wsl.exe -d` BOOTS a stopped distro, so it runs on the user's action only (enable a host, create a
 /// session), never from the monitor. A failed preflight is an answer (`ok: false` and a reason code), not an error; an
 /// error is a row that `host_argv` refuses.
