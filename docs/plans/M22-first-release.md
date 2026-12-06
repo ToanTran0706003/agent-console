@@ -165,12 +165,12 @@ saving the hosts-operations block. A rejected save shows the pane's existing err
 `ui/src/features/settings/panes/hosts/AutoReconnect.test.tsx`, `ui/src/i18n/settings/vm21.{vi,en}.ts`;
 `docs/product/TRACEABILITY.md` only when regenerated. No core, binding, FakeApi or shared primitive changes.
 
-- [ ] S-UB-13: `auto_reconnect_is_on_by_default_in_%s` names the switch in vi/en and verifies the default is on.
-- [ ] S-UB-13: `auto_reconnect_save_preserves_watchdog` verifies the complete hosts-operations patch, persisted value
+- [x] S-UB-13: `auto_reconnect_is_on_by_default_in_%s` names the switch in vi/en and verifies the default is on.
+- [x] S-UB-13: `auto_reconnect_save_preserves_watchdog` verifies the complete hosts-operations patch, persisted value
   and unchanged watchdog configuration.
-- [ ] S-UB-13: `refused_auto_reconnect_save_keeps_saved_value_%s` verifies the existing error feedback and saved value
+- [x] S-UB-13: `refused_auto_reconnect_save_keeps_saved_value_%s` verifies the existing error feedback and saved value
   after a rejected save, for both initial values.
-- [ ] Capture the Hosts pane in Vietnamese, dark/light, at 1536x816 CSS px and device scale 1.25 on FakeApi.
+- [x] Capture the Hosts pane in Vietnamese, dark/light, at 1536x816 CSS px and device scale 1.25 on FakeApi.
 - [ ] Full UI tests, typecheck, traceability, public history/PR hygiene and Windows PR CI pass before review.
 
 ### Task M22-T02 (CEO): Build the installer
