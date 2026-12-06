@@ -513,6 +513,7 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 - [ ] M22-T01c Bố cục khung soạn: ô nhập trước, quyền bằng biểu tượng, một menu model/suy luận, ngữ cảnh dưới khung, nút tròn, co hẹp không cuộn ngang (U)
 - [x] M22-T01d Sửa máy từ xa: Terminal nhanh mở shell đăng nhập, kiểm tra đăng nhập CLI, đo đúng ổ đĩa WSL (R)
 - [ ] M22-T01e "Tải lại cửa sổ" cứu được trang bị kẹt trong JavaScript (AC8 của M22-T03 trượt: `window.reload()` là gọi native nhưng trang không commit được): dựng lại cửa sổ `main` (phương án b, đã thử trên bản smoke); T02 và T03 chạy lại sau khi xong
+- [x] M22-T01f Công tắc Tự kết nối lại trong Cài đặt › Máy, giữ cấu hình giám sát khi lưu và báo lỗi khi lưu thất bại (U)
 - [ ] M22-T01h Tải lại cửa sổ, ba góc hẹp: thoát khi đang dựng lại cửa sổ vẫn thoát được, cửa sổ đang thu nhỏ quay lại trên màn hình, cờ đang dựng lại luôn được nhả kể cả khi luồng dựng bị panic (R)
 - [ ] M22-T02 Build bộ cài từ commit phát hành, ghi tên, dung lượng, SHA-256, tên tệp exe
 - [ ] M22-T03 Kiểm bản build trên dữ liệu riêng (E2E, soak 3 phút, ảnh)
