@@ -150,6 +150,113 @@ visibility-only exception in `crates/ac-core/src/ops/wsl.rs` to reuse its regist
 
 **Scope excludes:** the remote Changes mutation and cleanup sweep gaps (K3/K4).
 
+### Task M22-T01e (W1): "Reload window" recovers a page stuck in JavaScript
+
+> NOTE (W1, 06/12/2026, from the M22-T03 hang drill, AC8): on the smoke build of 14b3c651 the page was frozen by an
+> endless loop sent through CDP. The hung-window dialog came at 30 s and "Chờ thêm" worked (the dialog asks again later,
+> nothing reloads by itself), but "Tải lại cửa sổ" did **not** bring the page back: three runs, no answer from the page for
+> 35 s, 90 s and 230 s, and the app asked again 34 s after each Reload. The sessions were not the problem (the core owns them);
+> the window stayed dead. 0.3.0 is on hold until this is fixed (CEO decision 06/12/2026), then T02 and T03 run again on
+> the new sha.
+
+**Why (read from the pinned sources, tauri 2.12.6, tauri-runtime-wry 2.12.4, wry 0.57.2):** `WebviewWindow::reload()` is
+not page JavaScript. It goes `Webview::reload` → `dispatcher.reload()` → `WebviewMessage::Reload` → wry `reload()` =
+`ICoreWebView2::Reload()`, a native call from the core. `navigate(url)` is `ICoreWebView2::Navigate`, the same kind of
+call. Both only ask the browser process to start a navigation; the page is committed by the page's own renderer, whose
+main thread never returns from the loop. So "native reload from the core" is the thing that already fails.
+
+**Step 0 spike (done, 06/12/2026).** A throw-away build of 14b3c651 (worktree outside the repo, not a branch; code in a
+spike module chosen by an environment variable) with the same drill each time: fresh data, three sessions (one chat
+Working with a live fake agent, one chat waiting for permission, one terminal), freeze the page by CDP, wait for the
+dialog, click Reload by sending the dialog its own `TDM_CLICK_BUTTON`, then probe the page (`1+1` through CDP, 3 s
+timeout) every few seconds. The "sleep" freeze is a synchronous XHR to a local socket that never answers: the main
+thread is blocked with no CPU use.
+
+| Option | New crate or feature | Endless-loop freeze | Sleep freeze (no CPU) | Verdict |
+|---|---|---|---|---|
+| a0 `window.reload()` (what ships) | none | no recovery in 3 runs (35 s, 90 s and 230 s of probes; the app asked again each time) | not run | FAIL |
+| a1 `navigate("about:blank")`, 0.5 s, `navigate(app url)` | none | no recovery in 230 s; the app asked again 34 s later | not run | FAIL |
+| b destroy the `main` window and build it again from the config | none | page answers 2 s after the click; same fake-agent processes; chat states unchanged (working, needs_permission, waiting_input); terminal still answers `pty_list`; asked again after a second freeze; no busy WebView2 process left | same: 2 s, same agents, same states | **WINS** |
+| c0 kill the busiest child of the WebView2 browser process (`BrowserProcessId` + Toolhelp snapshot + `TerminateProcess`), then reload | one `windows` feature (`Win32_System_Diagnostics_ToolHelp`, needs approval in ARCHITECTURE §1) | page answers 2 s after the click; renderer was 9 M units of CPU per second, next child 2.5 M, so the margin is thin | **no recovery** (nothing busy, nothing killed) | FAIL on the second freeze; fragile heuristic |
+| c kill the renderer through `webview2-com` (`GetProcessInfos`, or CDP `Page.crash` through `CallDevToolsProtocolMethod`) | **new direct dependency** (`webview2-com 0.39.1` is already in the graph through wry) | not spiked | not spiked | PROPOSAL ONLY: not needed, and it needs the owner's word |
+
+**Decision: option b.** It is the only option that does not depend on the kind of hang: tearing the webview down does
+not need the renderer's cooperation. No new crate and no new feature.
+
+**What the spike showed that the real change must fix:**
+- The new window did not keep the old window's size: 1536×816 before, 1282×802 after (the size of the config window).
+  Read position, size and maximised state before destroying and give them to the builder.
+- Destroying the only window raises `RunEvent::ExitRequested`, and the run hook in `main.rs` calls `shutdown(app)`
+  (stops the agents). While the window is being rebuilt the hook must refuse the exit and not shut down.
+- `ui_heartbeat::start` ends its thread when it finds no `main` window at a tick (`break`). A tick that lands in the
+  gap would silently end the watchdog. It must skip the tick instead, and stop only when the app is quitting.
+
+**Files:**
+- `src-tauri/src/window_recreate.rs` (new): `Recreating` (managed state, an `AtomicBool`), `recreate_main(app)`,
+  `Geometry`, the pure `placement(saved, config_window)`, `exit_blocked(recreating)`.
+- `src-tauri/src/ui_heartbeat.rs`: the answer to the dialog calls `recreate_main` instead of `window.reload()`; the
+  pure `answer_action(reload, quitting)`; the tick loop's `lost_window(quitting)`.
+- `src-tauri/src/main.rs`: `.manage(window_recreate::Recreating::default())`; in the run hook, `ExitRequested` while
+  `Recreating` is set → `api.prevent_exit()` and return before `shutdown`.
+- `docs/product/SPEC.md` (S-RS-22 wording: "Reload" re-opens the window), `docs/product/TRACEABILITY.md` (regenerated),
+  `docs/plans/ROADMAP.md`, this plan.
+
+**Design of `recreate_main`:** (1) set `Recreating`; (2) read the main window's outer position, outer size and
+maximised state; (3) `window.destroy()` (it does not raise `CloseRequested`, so the quit gate is not asked); (4) wait
+until the label `main` is free (poll every 50 ms, at most 10 s); (5) `WebviewWindowBuilder::from_config` with the first
+configured window, then the saved placement; (6) `window_visible::sync`, restart the heartbeat clock; (7) clear
+`Recreating`. If the build fails: retry up to 3 times, 200 ms apart; if it still fails, log the error, clear
+`Recreating`, and show a native message with one button (Quit) in the app's language, because the app would have no
+window. Sessions and PTYs belong to the core, so they are not touched; the open tabs and the draft come back from the
+database exactly as after a restart (S-RS-17 writes a draft 0.5 s after typing, so the last half second may be lost,
+as with any reload).
+
+**Red-first tests** (each `// S-RS-22`; first run each against a stub that returns the old behaviour, so it fails for
+the stated reason, then implement):
+- [ ] `answer_action_reload_recreates_the_window_once`: `answer_action(true, false)` is `Recreate`; `(true, true)` and
+  `(false, _)` are not (Wait and a quitting app never recreate).
+- [ ] `lost_window_skips_the_tick_unless_quitting`: `lost_window(false)` is `Skip`, `lost_window(true)` is `Stop`.
+- [ ] `exit_is_blocked_only_while_recreating`: `exit_blocked(true)`, not `exit_blocked(false)`.
+- [ ] `placement_keeps_the_old_geometry`: a saved maximised window gives `maximized` and no explicit size; a saved
+  normal window gives its position and size; no saved geometry gives the config window's size.
+- [ ] The existing `dialog_words_match_plan_in_vi_and_en` and `hang_rule_table` stay green.
+- [ ] **The real check is the drill** on the smoke build of the new sha (the M22-T03 AC8 drill, both freezes): the page
+  answers within 10 s of the click; the same fake-agent processes; the same chat states; `pty_list` answers; the window
+  is at the old position and size; no busy WebView2 process afterwards; a second freeze asks again; "Chờ thêm" still
+  does nothing and asks again later. Evidence in the NOTE of this task.
+
+> NOTE (W1, 06/12/2026, result): code in 427f4433 (`window_recreate.rs`, `ui_heartbeat.rs`, `main.rs`); 4 unit tests
+> failed first against stubs (answer, lost window, exit guard, placement), then 98 of 98 `agent-console` tests pass,
+> `cargo fmt --check` and `cargo clippy -p agent-console --all-targets -- -D warnings` are clean. **Drill** on a
+> release smoke build of 427f4433 (identifier `com.agentconsole.e2e`, window config maximised), fresh data, window moved
+> to the laptop panel and maximised: 1536x816 CSS at DPR 1.25, three sessions (a chat Working with a live fake agent, a
+> chat waiting for permission, a terminal). For each freeze kind: freeze by CDP; the dialog at about 29 s; **Chờ thêm**
+> clicked: the page stays frozen (probe times out 5 s later) and the dialog comes again 35 s later; **Tải lại cửa sổ**
+> clicked: the page answers `1+1` 2 s later, the same two fake-agent processes, the chat states unchanged (working,
+> needs_permission, waiting_input), `pty_list` 1, the window the same rectangle and maximised, no busy WebView2 process
+> (6 processes, none above 1.5 s of CPU in 3 s), and a second freeze makes the dialog come again 34 s later.
+>
+> | Freeze kind | Recovered after Reload | Agents | States | Window | Second freeze asks again |
+> |---|---|---|---|---|---|
+> | endless JS loop | 2 s | same | same | same rectangle, maximised | yes |
+> | synchronous XHR to a silent socket (no CPU) | 2 s | same | same | same rectangle, maximised | yes |
+>
+> Disclosed: the first drill attempt (window not yet moved to the laptop panel) saw no second dialog within 70 s after
+> the second freeze. That attempt did not probe the page after the second freeze, so I cannot say whether the freeze
+> took; the same step passed in the later diagnosis run and in both drills above (each with a probe that shows the page
+> frozen). Not reproduced; recorded because it was seen. Evidence (drill logs, polls, dialog pictures) is kept in the team's private test records.
+> Not covered: a failed rebuild (the Quit message is unit-tested for wording only); the unsaved last half second of a
+> draft (as with any reload).
+
+**Verify:** `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets -- -D warnings`;
+`cargo test -p agent-console` (the new unit tests); the whole `npm run check` before the merge; the drill above.
+
+- [ ] Step 0 paragraph reviewed (CEO).
+- [ ] Red tests written and seen failing.
+- [ ] Implementation; tests green.
+- [ ] Drill on the smoke build: every line above PASS (NOTE with the numbers).
+- [ ] S-RS-22 line of TRACEABILITY replaced by the drill result; `node scripts/traceability.mjs` and `--check`.
+
 ### Task M22-T01f (U): The auto-reconnect switch in Settings › Hosts
 
 **Depends:** M22-T01d. **Size:** S.
@@ -172,6 +279,44 @@ saving the hosts-operations block. A rejected save shows the pane's existing err
   after a rejected save, for both initial values.
 - [x] Capture the Hosts pane in Vietnamese, dark/light, at 1536x816 CSS px and device scale 1.25 on FakeApi.
 - [x] Full UI tests, typecheck, traceability, public history/PR hygiene and Windows PR CI pass before review.
+
+### Task M22-T01h (R): Reload window edge cases
+
+**Depends:** T01e. **Size:** S.
+
+> NOTE: found 06/12/2026 by an independent review of M22-T01e (the merged window re-create). The release waits for the
+> real-host check anyway, so these three cases are fixed before the release sha.
+
+**What changes for the user:**
+- A quit that arrives while the window is being rebuilt still quits. Today the run hook refuses every exit request while
+  the window is rebuilt, including an explicit quit; the core has already stopped by then, so the app would stay open with
+  a window over a stopped core and no way to close it. Only the exit that destroying the old window raises (no exit code)
+  is refused now.
+- A window that was minimised when **Tải lại cửa sổ** is clicked comes back on screen. A minimised Windows window reports
+  a place far off-screen (about -32000); the rebuilt window is no longer put there, and the place the window-state plugin
+  restores stands.
+- The "rebuilding" flag is released even if the rebuild thread panics, so the app can quit afterwards.
+
+**Files:** `src-tauri/src/window_recreate.rs` (`exit_blocked(recreating, code)`, a pure `usable_geometry` helper used by
+`saved_geometry`, a guard that clears `Recreating` on drop, the "hidden until placed" comment made true),
+`src-tauri/src/main.rs` (the run hook only), `src-tauri/src/ui_heartbeat.rs` only if the guard can also release the
+dialog's `asking` flag with no other change; this plan and ROADMAP. No change in `crates/ac-core`.
+
+**Red-first tests** (each `// S-RS-22`; first run against stubs that keep the old behaviour, so they fail by assertion):
+- [x] `exit_is_blocked_only_while_recreating_without_a_code` (replaces `exit_is_blocked_only_while_recreating`):
+  `exit_blocked(true, None)` blocks; `exit_blocked(true, Some(0))` and `exit_blocked(false, None)` do not.
+- [x] `minimised_window_keeps_the_plugin_place`: a minimised window, and a position with x or y below -30000, give no saved
+  geometry (so `placement` is `Config`); a normal and a maximised window keep theirs.
+- [x] `recreating_flag_is_cleared_after_a_panic`: the flag set through the guard is false after a panic caught with
+  `std::panic::catch_unwind`.
+
+**Verify:** `cargo test -p agent-console --all-features`; `cargo clippy --workspace --all-targets -- -D warnings`;
+`cargo fmt --all -- --check`; `node scripts/traceability.mjs --check`; `node scripts/check-version.mjs`. The minimised
+reload is drilled by W1 in the delta run on the release build (the app is not run for this task).
+
+- [x] Red tests written and seen failing by assertion.
+- [x] Implementation; tests green.
+- [ ] Minimised reload drilled in the delta run (window on screen, same size).
 
 ### Task M22-T02 (CEO): Build the installer
 

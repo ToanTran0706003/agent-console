@@ -841,7 +841,9 @@ the freeze load as well.
 - **S-RS-21** No silent errors. An uncaught interface error or rejected promise shows a toast with **Sao chép chi tiết**
   and **Tải lại cửa sổ**, at most one per 10 s.
 - **S-RS-22** Hung window. When the window has been visible and has not answered the core for 30 s, the app asks in a
-  system dialog: **Tải lại cửa sổ** or **Chờ thêm**. It never reloads or restarts by itself.
+  system dialog: **Tải lại cửa sổ** or **Chờ thêm**. It never reloads or restarts by itself. **Tải lại cửa sổ** closes
+  the window and opens it again at the same place and size (a page stuck in a script cannot be reloaded from outside;
+  M22-T01e, 06/12/2026); the sessions are not touched.
 - **S-RS-23** Keys in a terminal (amends S-SE-6). A key without Ctrl, Alt or Win typed in a terminal, and Ctrl+B
   (tmux's key, added 27/11/2026), always reach the terminal; only the other combinations follow "Phím tắt trong terminal".
 - **S-RS-24** Card focus (amends S-CH-7). A new permission or question takes the cursor from the message box only when

@@ -51,6 +51,46 @@ Vietnamese UI.
 
 The memory used by the E2E app (debug build, dev UI): exe 56 MB plus WebView2 about 480 MB working set over 6 processes.
 
+## Running it against the release build (0.3.0, from M22-T03)
+
+The first runs (18/11) used the debug build with the Vite dev server on port 5320. The release exe serves its page from
+the custom protocol (`http://tauri.localhost/`), draws terminals on a canvas, cleans up on a one-day wait, and its scripted
+agent needs a loop. The script handles all four; `tools/e2e-settings-lib.mjs` holds the parts that need no browser and
+`scripts/e2e-settings.test.mjs` tests them (`node --test scripts/e2e-settings.test.mjs`, also run by `npm run check`).
+
+| What differed | What the script does now |
+|---|---|
+| **Page match.** `url.includes('5320')` never found the release page. | `isAppPageUrl`: `http(s)://tauri.localhost/…`, `tauri://localhost/…`, or the dev server on 5320. Port 1420 (the user's own dev app), DevTools and `about:blank` are never matched. No one-line copy of the script is needed. |
+| **Canvas terminal.** `.xterm-rows` exists only with xterm's DOM renderer; under the default GPU setting (Auto) the release app draws on a canvas. | `t.terminal` sets Settings › Terminal › GPU to **off** for its own terminal (a setting the app already has, no hook added), reads font, cursor, scrollback and shell from the DOM as on 18/11, then puts the setting back. A new record `info.renderer` (always ok) says what the default gives: `canvases` > 0 under Auto when WebGL2 is there. **Scrollback 1234 is now checked in the real app** (`t.scrollback`: oldest kept line against 1234 + viewport rows). |
+| **Cleanup preview.** Since 2c28557b the "unchanged" rule waits 86 400 s (`cleanup.rs` `UNCHANGED_AFTER_SECS`), so a session made minutes ago is kept as `no_rule_matched`. | `wc.preview` expects that for "unchanged", and checks the rule that does act at once: with only "merged" on, a stopped session whose branch has no commit of its own is listed with the reason `merged` (`git branch --merged`). A running session stays `running` throughout. |
+| **Scripted agent.** The fake Claude exits after one turn, so the second `n.switch` turn ended in `error`. | The script passes `AC_FAKE_LOOP=1` with the fixture through Settings › Agents (`agents_launch.claude.env`), as `tools/e2e-soak.mjs` does; nothing is needed in the app's environment. |
+
+Gap: the terminal is read with the GPU renderer off, so the canvas drawing itself (cell size,
+glyphs) is not compared with the DOM one.
+
+### How W1 runs it on the release smoke exe
+
+The smoke exe must use the identifier `com.agentconsole.e2e` (its own data folder, empty at the start), and the machine slot
+is held. In PowerShell, from the repository worktree:
+
+```
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9333'
+$env:CLAUDE_CONFIG_DIR="<fixtures>\claude"; $env:CODEX_HOME="<fixtures>\codex"; $env:APPDATA="<fixtures>\appdata"
+$start = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+Start-Process <smoke>\Termplex.exe          # release exe; no dev server, no 5320
+$env:E2E_DIR="<fixtures>\e2e"; $env:OUT="<out>\e2e-settings.json"; $env:WPN="$PWD\tools\e2e-toasts.py"; $env:APP_START=[string]$start
+node tools\e2e-settings.mjs *> "<out>\e2e-settings.log"
+```
+
+- `E2E_DIR` holds `repo\`, `claude\`, `codex\`, `bin\fake-claude.exe` (a copy of the release `fake-agent.exe`) and
+  `claude-turn.jsonl`; `playwright-core` comes from the npx cache (`NODE_PATH` or a local install), it is not a dependency.
+- Do not set `AC_FAKE_LOOP` in the app's environment; the script does it per launch.
+- PASS = every `rec` line is `PASS` and no `step` error. Expect 15 records: `perf.first_paint`, `info.defaults`,
+  `g2.location`, `g2.prefix_existing_project`, `g2.prefix_new_project`, `t.font_size`, `t.cursor_style`, `t.scrollback`,
+  `t.shell_cmd`, `info.renderer`, `t.max_terminals`, `n.switch`, `e.open_in`, `wc.preview`, `s.usage_opt_in`.
+  `info.renderer` is information: it is always `PASS`; read its `canvases` for the default renderer.
+- The run shows one real "turn finished" toast on the desktop (Windows notification database is read as a copy).
+
 ## Failures found and fixed
 
 1. **Settings › Git › Branch prefix ignored by existing projects (S-SE-5).**
