@@ -257,6 +257,44 @@ the stated reason, then implement):
 - [ ] Drill on the smoke build: every line above PASS (NOTE with the numbers).
 - [ ] S-RS-22 line of TRACEABILITY replaced by the drill result; `node scripts/traceability.mjs` and `--check`.
 
+### Task M22-T01h (R): Reload window edge cases
+
+**Depends:** T01e. **Size:** S.
+
+> NOTE: found 06/12/2026 by an independent review of M22-T01e (the merged window re-create). The release waits for the
+> real-host check anyway, so these three cases are fixed before the release sha.
+
+**What changes for the user:**
+- A quit that arrives while the window is being rebuilt still quits. Today the run hook refuses every exit request while
+  the window is rebuilt, including an explicit quit; the core has already stopped by then, so the app would stay open with
+  a window over a stopped core and no way to close it. Only the exit that destroying the old window raises (no exit code)
+  is refused now.
+- A window that was minimised when **Tải lại cửa sổ** is clicked comes back on screen. A minimised Windows window reports
+  a place far off-screen (about -32000); the rebuilt window is no longer put there, and the place the window-state plugin
+  restores stands.
+- The "rebuilding" flag is released even if the rebuild thread panics, so the app can quit afterwards.
+
+**Files:** `src-tauri/src/window_recreate.rs` (`exit_blocked(recreating, code)`, a pure `usable_geometry` helper used by
+`saved_geometry`, a guard that clears `Recreating` on drop, the "hidden until placed" comment made true),
+`src-tauri/src/main.rs` (the run hook only), `src-tauri/src/ui_heartbeat.rs` only if the guard can also release the
+dialog's `asking` flag with no other change; this plan and ROADMAP. No change in `crates/ac-core`.
+
+**Red-first tests** (each `// S-RS-22`; first run against stubs that keep the old behaviour, so they fail by assertion):
+- [ ] `exit_is_blocked_only_while_recreating_without_a_code` (replaces `exit_is_blocked_only_while_recreating`):
+  `exit_blocked(true, None)` blocks; `exit_blocked(true, Some(0))` and `exit_blocked(false, None)` do not.
+- [ ] `minimised_window_keeps_the_plugin_place`: a minimised window, and a position with x or y below -30000, give no saved
+  geometry (so `placement` is `Config`); a normal and a maximised window keep theirs.
+- [ ] `recreating_flag_is_cleared_after_a_panic`: the flag set through the guard is false after a panic caught with
+  `std::panic::catch_unwind`.
+
+**Verify:** `cargo test -p agent-console --all-features`; `cargo clippy --workspace --all-targets -- -D warnings`;
+`cargo fmt --all -- --check`; `node scripts/traceability.mjs --check`; `node scripts/check-version.mjs`. The minimised
+reload is drilled by W1 in the delta run on the release build (the app is not run for this task).
+
+- [ ] Red tests written and seen failing by assertion.
+- [ ] Implementation; tests green.
+- [ ] Minimised reload drilled in the delta run (window on screen, same size).
+
 ### Task M22-T02 (CEO): Build the installer
 
 **Depends:** T01. **Disk:** at least 15 GiB free on C: (a release build needs about 6 GB).
