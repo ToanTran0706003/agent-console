@@ -100,8 +100,8 @@ test("stop_is_round", async () => {
 // S-VI-9: message-first card, location remains available below it.
 test("message first and attachment first with location outside the card", async () => {
   const { container } = await composer("s-wait");
-  const frame = container.querySelector(".compose")!;
-  const location = container.querySelector(".prompt-line")!;
+  const frame = container.querySelector<HTMLElement>(".compose")!;
+  const location = container.querySelector<HTMLElement>(".prompt-line")!;
   expect(frame).not.toContainElement(location);
   expect(frame.nextElementSibling).toContainElement(location);
   expect(frame.querySelector("textarea")).toBe(screen.getByRole("textbox"));

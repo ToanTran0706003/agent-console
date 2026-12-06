@@ -24,7 +24,7 @@ test("one plain model and reasoning trigger retains translated effective values"
   const { container, api } = renderWithApi(<Controls />);
   await act(() => useSessions.getState().load(api));
   act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-wait"]!, model: "long-model (recommended)", effort: "high" }));
-  const trigger = screen.getByRole("button", { name: "Mô hình: long-model; suy luận: Cao" });
+  const trigger = screen.getByRole("button", { name: "Model: long-model; suy luận: Cao" });
   expect(trigger).toHaveTextContent("long-model");
   expect(trigger).toHaveTextContent("Cao");
   expect(trigger).not.toHaveTextContent("(recommended)");
@@ -107,18 +107,18 @@ test("default model and effort chips name the resolved values", async () => {
   renderWithApi(<Controls />, api);
   await act(() => useSessions.getState().load(api));
   // Before the agent reports, both saved defaults remain accessible.
-  await screen.findByRole("button", { name: "Mô hình: Model mặc định; suy luận: Suy luận mặc định" });
+  await screen.findByRole("button", { name: "Model: Model mặc định; suy luận: Suy luận mặc định" });
   // Claude: the "default" alias resolves to a listed model; effort has no reported default
   await act(async () => api.emit("models-changed", { session_id: "s-wait", models: [
     { value: "default", display_name: "Default (recommended)", supported_efforts: ["low", "medium"], default_effort: null, is_default: true, resolved_model: "claude-opus-5-5" },
     { value: "opus", display_name: "Opus 5.5", supported_efforts: ["low", "medium"], default_effort: null, is_default: false, resolved_model: "claude-opus-5-5" },
   ] }));
-  await screen.findByRole("button", { name: "Mô hình: Opus 5.5; suy luận: Suy luận mặc định" });
+  await screen.findByRole("button", { name: "Model: Opus 5.5; suy luận: Suy luận mặc định" });
   // Codex: the default model is itself listed and carries its default effort
   await act(async () => api.emit("models-changed", { session_id: "s-wait", models: [
     { value: "small", display_name: "Small", supported_efforts: ["low", "medium"], default_effort: "medium", is_default: true },
   ] }));
-  await screen.findByRole("button", { name: "Mô hình: Small; suy luận: Trung bình" });
+  await screen.findByRole("button", { name: "Model: Small; suy luận: Trung bình" });
 });
 
 // S-PM-4

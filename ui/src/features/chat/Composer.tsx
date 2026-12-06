@@ -233,12 +233,11 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
     <div className="composer">
       <PendingSend sessionId={id} placement="queue" />
       <QueueCards sessionId={id} onEdit={edit} />
-      <div className="compose">
-      <PromptLine {...location} right={sending
+      {sending || session?.state === "needs_permission" || session?.state === "error" || session?.state === "working" ? <div className="composer-status">{sending
           ? <PendingSendStatus sessionId={id} busy={busyHint} />
           : session?.state === "needs_permission" || session?.state === "error" ? <HintLine sessionId={id} kind="state" />
-          : session?.state === "working" ? <LiveActivity sessionId={id} />
-          : session ? <ContextChip key={`context-${id}`} session={session} /> : null} />
+          : <LiveActivity sessionId={id} />}</div> : null}
+      <div className="compose">
       {attachments.length > 0 ? (
         <div className="catts">
           {attachments.map(path => (
@@ -293,7 +292,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
           <Tooltip content={t("composer.attach")}>
             <button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("composer.attach")}
               onClick={() => void api.pickFiles().then(files => files.length > 0 && attach(files), e => flash(describeError(e)))}>
-              <Icon name="clip" size={16} />
+              <Icon name="plus" size={16} />
             </button>
           </Tooltip>
         } send={
@@ -304,6 +303,8 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
           </Tooltip>
         } />
       </div>
+      <div className="composer-location"><PromptLine {...location} right={session && !sending && !running && session.state !== "error"
+        ? <ContextChip key={`context-${id}`} session={session} /> : null} /></div>
       {text.trim() && running ? <HintLine sessionId={id} kind="keys" /> : null}
     </div>
   );

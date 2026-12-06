@@ -5,10 +5,13 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
-import { Icon } from "../../ui/Icon";
+import { Icon, type IconName } from "../../ui/Icon";
 import { Menu, type MenuItem } from "../../ui/Menu";
 import { Tooltip } from "../../ui/Tooltip";
-import { ChipLabel } from "../../ui/ChipLabel";
+
+export const modeIcons: Record<PermissionMode, IconName> = {
+  ask: "shield-ask", accept_edits: "shield-check", plan: "shield-plan", bypass: "shield-alert",
+};
 
 /** The modes an agent can be put in (S-PM-1): Codex has no plan mode. */
 export const modesOf = (agent: Session["agent"]): PermissionMode[] => (agent === "claude" ? ["ask", "accept_edits", "plan", "bypass"] : ["ask", "accept_edits", "bypass"]);
@@ -37,6 +40,7 @@ export function ModeChip({ session }: { session: Session }) {
       (m): MenuItem[] => [...(m === "bypass" ? [{ kind: "sep" as const }] : []), {
         kind: "item",
         label: t(`mode.${m}`),
+        icon: modeIcons[m],
         checked: m === mode,
         danger: m === "bypass",
         confirmLabel: m === "bypass" && mode !== "bypass" ? t("mode.bypass.confirm", { agent }) : undefined,
@@ -50,15 +54,13 @@ export function ModeChip({ session }: { session: Session }) {
       <button
         ref={anchor}
         type="button"
-        className={`btn btn-ghost btn-xs cchip cchip-mode mode-${mode}`}
+        className={`btn btn-ghost btn-icon-sm cchip cchip-mode mode-${mode}`}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`${t("mode.label")}: ${t(`mode.${mode}`)}`}
         onClick={() => setOpen(o => !o)}
       >
-        <Icon name={mode === "bypass" ? "alert" : "sliders"} size={14} />
-        <ChipLabel value={t(`mode.${mode}`)} options={modesOf(session.agent).map(m => t(`mode.${m}`))} />
-        <Icon name="chevrons-up-down" size={12} />
+        <Icon name={modeIcons[mode]} size={16} />
       </button>
       </Tooltip>
       {open ? <Menu items={items} anchor={anchor.current ?? undefined} placement="above" label={t("mode.label")} onClose={() => setOpen(false)} /> : null}

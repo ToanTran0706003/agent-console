@@ -3,29 +3,40 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 40px;
-  padding: 0 14px;
+  min-height: 40px;
+  padding: 0 12px;
   min-width: 0;
+  flex-wrap: wrap;
 }
-.ccontrols {
+.ctools-leading, .ctools-trailing {
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 .ctools-spacer {
   flex: 1;
 }
-.ccontrols > .tooltip-trigger, .ctools > .tooltip-trigger {
+.ctools-leading > .tooltip-trigger, .ctools-trailing > .tooltip-trigger {
   flex: none;
 }
-/* C1: each chip is as wide as its widest option (ChipLabel's sizers). App-owned labels (mode, effort) are never cut;
-   only the model chip is capped, since the CLI names models, and its full name is in the tooltip. */
-.cchip-model {
+.ctools-trailing > .tooltip-trigger:first-child { flex: 0 1 auto; min-width: 0; }
+.ctools .cchip-model {
+  flex: 0 1 auto;
   max-width: 200px;
+  min-width: 0;
+  height: var(--h-sm);
+  border: 0;
+  background: transparent;
+  gap: 6px;
 }
+.cchip-model-name, .cchip-effort-value {
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cchip-effort-value { color: var(--muted-foreground); }
 .cchip-context {
   width: 112px;
   padding: 0;
@@ -34,22 +45,23 @@
   font-variant-numeric: tabular-nums;
 }
 .cchip-context .cchip-text { font-weight: 400; }
-.ctools .send { width: 30px; height: 30px; }
-.ctools .send.stop { border-radius: 50%; }
+.ctools .send { width: var(--h-sm); height: var(--h-sm); border-radius: var(--radius-full); }
 .ctools .send.stop .i { width: 10px; height: 10px; }
-.ctools .cchip { height: 24px; background: var(--fill); }
+.ctools .cchip-mode { width: var(--h-sm); height: var(--h-sm); padding: 0; background: transparent; }
+.ctools .cchip-mode:hover, .ctools .cchip-model:hover { background: var(--hover-fill); }
 .cchip { height: 24px; border-radius: 8px; background: var(--fill); font: 400 12px/20px var(--font-sans); }
 .cchip-context { font-family: var(--font-data); }
 .cchip > .i {
   flex: none;
-}
-.cchip > .i:not(:last-child) {
-  width: 14px;
-  height: 14px;
 }
 .cchip.mode-bypass {
   color: var(--destructive-text);
 }
 .cchip.context-warning {
   color: var(--status-warning-text);
+}
+@container composer (max-width: 479px) {
+  .ctools { padding-bottom: 4px; }
+  .ctools-spacer { display: none; }
+  .ctools-trailing { flex: 1 1 100%; justify-content: flex-end; }
 }

@@ -340,6 +340,8 @@ export const en = {
   "composer.send": "Send",
   "composer.stop": "Stop the agent (Esc)",
   "composer.attach": "Attach files",
+  "composer.settings.label": "Model and reasoning",
+  "composer.settings.summary": "Model: {model}; reasoning: {effort}",
   "composer.remove_attachment": "Remove {name}",
   "composer.mention.label": "Files in this session",
   "composer.mention.prompt": "Type to find a file in this session",

@@ -219,7 +219,8 @@ test("composer contains textarea, attachments and toolbar actions in one surface
   expect(container.querySelector(".composer > .cstate")).toBeNull();
   fireEvent.change(box(), { target: { value: "draft" } });
   const hint = container.querySelector(".composer > .cstate")!;
-  expect(compose.nextElementSibling).toBe(hint);
+  expect(compose.nextElementSibling).toHaveClass("composer-location");
+  expect(compose.nextElementSibling?.nextElementSibling).toBe(hint);
   expect(hint.querySelector("i")).toBeNull();
 });
 

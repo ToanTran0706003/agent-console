@@ -91,21 +91,24 @@ and APIs. Compare hierarchy with the reference app, retaining our own visual ide
 
 **Files:** `ui/src/features/chat/{Composer.tsx,composer.css,ComposerToolbar.tsx,toolbar.css,AgentControls.tsx,ModeChip.tsx,HintLine.tsx}`;
 `ui/src/i18n/{vi.ts,en.ts}`; `ui/src/features/chat/{Composer.look08.test.tsx,Composer.test.tsx,AgentControls.test.tsx,ModeChip.test.tsx}`
-and a new adjacent test if needed; `ui/src/ui/Icon.tsx` (four additive original shield icons only); this plan and ROADMAP.
-No new dependency, shared menu change, generated binding, IPC, Rust, terminal, sidebar or statusbar change.
+and a new adjacent test if needed; `ui/src/ui/Icon.tsx` (four additive original shield icons only),
+`ui/src/ui/Menu.tsx` (retain the radio check slot and show a supplied icon after it); this plan and ROADMAP.
+No new dependency, shared API, generated binding, IPC, Rust, terminal, sidebar or statusbar change.
 
-- [ ] AC1: at 1440x900, default chat font, empty resting composer <=128px including its location footer; message
+- [ ] AC1: at 1536x816 CSS px, device scale 1.25, default chat font, empty resting composer <=128px including its location footer; message
   begins the card, attach first, one model/reasoning trigger; mode distinguishable by icon, bypass flagged by colour.
-- [ ] AC2: at 960x600 with Details open/closed and available pane widths 480/360/280px in vi/en, no composer/page
+- [ ] AC2: at 1536x816 and 960x816 CSS px, device scale 1.25, Details closed, and available pane widths 480/360/280px in vi/en, no composer/page
   horizontal scroll; actions wrap and all settings remain keyboard reachable; full location titles and usage available.
 - [ ] AC3: working empty shows Stop, working draft shows Send with existing hints; long permission/error/pending-send
   text and recovery actions remain readable above the frame; one status owner; tool clock cleans up on unmount.
 - [ ] AC4: preserve slash/@ selection, IME, text/image/file paste/drop/removal, queue edit/resend safeguards, saved
   model/effort/defaults, unsupported-effort reset, two-step bypass and API rejection, draft/session isolation and
   keep-awake in the statusbar. Cover these with targeted regression tests.
-- [ ] AC5: before/after FakeApi page screenshots at 1440x900 and 960x600, zoom100%, Vietnamese, dark/light, matching
-  fixtures/Details/font: empty, four-line draft with image/file, working empty/draft, long error/permission, narrow
-  model/reasoning menu. Record actual region height and scrollWidth/clientWidth, not CSS arithmetic alone.
+- [ ] AC5: before/after FakeApi page screenshots at 1536x816 and 960x816 CSS px, device scale 1.25, zoom100%, Vietnamese,
+  dark/light, matching fixtures/Details/font: empty, four-line draft with image/file, working empty/draft, long
+  error/permission, narrow model/reasoning menu. Details stays closed; an extra narrow shot records the existing
+  shell overlay limit. PNGs are 1920x1020 and 1200x1020. Record actual region height and scrollWidth/clientWidth,
+  not CSS arithmetic alone (owner order 06/12/2026: laptop screen).
 - [ ] AC6: independent review of screenshots confirms fewer persistent controls, input-first hierarchy, equal round
   primary actions, clear contrast/focus/bypass warning, and no cropped actions. Source comparison with the reference
   app is evidence for hierarchy only; no claim of a live pixel comparison.
