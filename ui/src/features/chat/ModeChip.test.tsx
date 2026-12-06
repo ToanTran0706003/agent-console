@@ -9,6 +9,8 @@ import { useSettings } from "../../state/settings";
 import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
+import * as ModeControls from "./ModeChip";
+import toolbarCss from "./toolbar.css?raw";
 import { ChatView } from "./ChatView";
 
 let off: (() => void) | undefined;
@@ -128,4 +130,19 @@ test("a terminal session has no message box, so no chip", async () => {
   setLanguage("en");
   const { container } = await renderChat("s-sleep");
   expect(container.querySelector(".ctools")).toBeNull();
+});
+
+// Each mode stays visually identifiable without using text width in the composer.
+test("each mode has its own shield icon and bypass retains destructive ink", async () => {
+  expect((ModeControls as unknown as { modeIcons: Record<string, string> }).modeIcons).toEqual({
+    ask: "shield-ask", accept_edits: "shield-check", plan: "shield-plan", bypass: "shield-alert",
+  });
+  setLanguage("en");
+  const { user } = await renderChat("s-wait");
+  expect(chip("Ask before changes").textContent).toBe("");
+  await user.click(chip("Ask before changes"));
+  const choices = within(menu()).getAllByRole("menuitemradio");
+  expect(new Set(choices.map(row => row.querySelector("svg:last-of-type g")?.innerHTML)).size).toBe(4);
+  expect(choices.at(-1)).toHaveClass("danger");
+  expect(toolbarCss).toMatch(/\.cchip.mode-bypass\s*\{[^}]*var\(--destructive-text\)/);
 });
