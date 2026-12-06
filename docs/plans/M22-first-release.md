@@ -171,7 +171,7 @@ saving the hosts-operations block. A rejected save shows the pane's existing err
 - [x] S-UB-13: `refused_auto_reconnect_save_keeps_saved_value_%s` verifies the existing error feedback and saved value
   after a rejected save, for both initial values.
 - [x] Capture the Hosts pane in Vietnamese, dark/light, at 1536x816 CSS px and device scale 1.25 on FakeApi.
-- [ ] Full UI tests, typecheck, traceability, public history/PR hygiene and Windows PR CI pass before review.
+- [x] Full UI tests, typecheck, traceability, public history/PR hygiene and Windows PR CI pass before review.
 
 ### Task M22-T02 (CEO): Build the installer
 

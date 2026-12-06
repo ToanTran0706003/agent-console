@@ -512,7 +512,7 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 - [ ] M22-T01 Commit phát hành: số phiên bản 0.3.0, `docs/RELEASE.md` và phần Cài đặt trong README (SmartScreen, gỡ bản beta mà giữ dữ liệu) — đã chạy kiểm nhẹ; cổng FULL chờ CEO (sau M24-T04)
 - [ ] M22-T01c Bố cục khung soạn: ô nhập trước, quyền bằng biểu tượng, một menu model/suy luận, ngữ cảnh dưới khung, nút tròn, co hẹp không cuộn ngang (U)
 - [x] M22-T01d Sửa máy từ xa: Terminal nhanh mở shell đăng nhập, kiểm tra đăng nhập CLI, đo đúng ổ đĩa WSL (R)
-- [ ] M22-T01f Công tắc Tự kết nối lại trong Cài đặt › Máy chủ, giữ cấu hình giám sát khi lưu và báo lỗi khi lưu thất bại (U)
+- [x] M22-T01f Công tắc Tự kết nối lại trong Cài đặt › Máy, giữ cấu hình giám sát khi lưu và báo lỗi khi lưu thất bại (U)
 - [ ] M22-T02 Build bộ cài từ commit phát hành, ghi tên, dung lượng, SHA-256, tên tệp exe
 - [ ] M22-T03 Kiểm bản build trên dữ liệu riêng (E2E, soak 3 phút, ảnh)
 - [ ] M22-T03b Kiểm phiên Terminal (Claude, Codex, Blank trong tmux) trên máy thật WSL, SSH và Docker: distro thử riêng ac-test-termplex trên máy Windows thứ hai có WSL, bạn đăng nhập Claude/Codex một lần trong đó, nhóm không mở tệp đăng nhập, gỡ sạch khi xong
