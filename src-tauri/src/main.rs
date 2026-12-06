@@ -319,7 +319,7 @@ fn main() {
         .run(|app, event| {
             // Destroying the only window (window_recreate) raises ExitRequested: it is not a quit.
             if let tauri::RunEvent::ExitRequested { api, .. } = &event {
-                if window_recreate::exit_blocked(app.state::<window_recreate::Recreating>().get()) {
+                if window_recreate::exit_blocked(app.state::<window_recreate::Recreating>().get(), None) {
                     api.prevent_exit();
                     return;
                 }

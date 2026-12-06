@@ -23,9 +23,24 @@ impl Recreating {
     }
 }
 
-/// Destroying the only window raises `ExitRequested`; it is refused while the window is being rebuilt.
-pub fn exit_blocked(recreating: bool) -> bool {
+/// Destroying the only window raises `ExitRequested` without an exit code; it is refused while the window is being
+/// rebuilt. A request with a code is an explicit quit (`AppHandle::exit`) and always goes through.
+pub fn exit_blocked(recreating: bool, _code: Option<i32>) -> bool {
     recreating
+}
+
+/// Clears [`Recreating`] when it goes out of scope, even when the rebuild panics.
+pub struct RecreatingGuard<'a>(&'a Recreating);
+
+impl<'a> RecreatingGuard<'a> {
+    pub fn new(flag: &'a Recreating) -> Self {
+        flag.set(true);
+        Self(flag)
+    }
+}
+
+impl Drop for RecreatingGuard<'_> {
+    fn drop(&mut self) {}
 }
 
 /// The main window as it was, in physical pixels.
@@ -66,16 +81,38 @@ pub fn placement(saved: Option<Geometry>) -> Placement {
     }
 }
 
+/// A minimised Windows window reports a place about (-32000, -32000) and a tiny size; restoring that would put the new
+/// window off-screen. No saved geometry then: the window-state plugin's place stands.
+const OFF_SCREEN_BELOW: i32 = -30_000;
+
+pub fn usable_geometry(
+    minimised: bool,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    maximized: bool,
+) -> Option<Geometry> {
+    Some(Geometry {
+        x,
+        y,
+        width,
+        height,
+        maximized,
+    })
+}
+
 fn saved_geometry(window: &WebviewWindow) -> Option<Geometry> {
     let position = window.outer_position().ok()?;
     let size = window.outer_size().ok()?;
-    Some(Geometry {
-        x: position.x,
-        y: position.y,
-        width: size.width,
-        height: size.height,
-        maximized: window.is_maximized().ok()?,
-    })
+    usable_geometry(
+        window.is_minimized().ok()?,
+        position.x,
+        position.y,
+        size.width,
+        size.height,
+        window.is_maximized().ok()?,
+    )
 }
 
 fn apply_placement(window: &WebviewWindow, placement: Placement) -> tauri::Result<()> {
@@ -168,9 +205,61 @@ mod tests {
 
     // S-RS-22
     #[test]
-    fn exit_is_blocked_only_while_recreating() {
-        assert!(exit_blocked(true));
-        assert!(!exit_blocked(false));
+    fn exit_is_blocked_only_while_recreating_without_a_code() {
+        // the exit that destroying the only window raises has no code
+        assert!(exit_blocked(true, None));
+        // an explicit quit (AppHandle::exit) carries one and must go through
+        assert!(!exit_blocked(true, Some(0)));
+        assert!(!exit_blocked(false, None));
+        assert!(!exit_blocked(false, Some(0)));
+    }
+
+    // S-RS-22
+    #[test]
+    fn minimised_window_keeps_the_plugin_place() {
+        // a minimised Windows window reports about (-32000, -32000) and a tiny size
+        assert_eq!(usable_geometry(true, -32000, -32000, 160, 28, false), None);
+        assert_eq!(usable_geometry(true, 100, 100, 1100, 700, false), None);
+        assert_eq!(usable_geometry(false, -32000, 80, 1100, 700, false), None);
+        assert_eq!(usable_geometry(false, 80, -32000, 1100, 700, false), None);
+        // a window partly left of the primary monitor is a real place
+        assert_eq!(
+            usable_geometry(false, -8, -8, 1552, 832, true),
+            Some(Geometry {
+                x: -8,
+                y: -8,
+                width: 1552,
+                height: 832,
+                maximized: true
+            })
+        );
+        assert_eq!(
+            usable_geometry(false, -1920, 40, 1100, 700, false).map(|g| g.x),
+            Some(-1920)
+        );
+        // and no saved geometry means the configured window
+        assert_eq!(
+            placement(usable_geometry(true, -32000, -32000, 160, 28, false)),
+            Placement::Config
+        );
+    }
+
+    // S-RS-22
+    #[test]
+    fn recreating_flag_is_cleared_after_a_panic() {
+        let flag = Recreating::default();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = RecreatingGuard::new(&flag);
+            assert!(flag.get(), "set while the guard lives");
+            panic!("the rebuild panicked");
+        }));
+        assert!(result.is_err());
+        assert!(!flag.get(), "the guard releases the flag when it unwinds");
+        {
+            let _guard = RecreatingGuard::new(&flag);
+            assert!(flag.get());
+        }
+        assert!(!flag.get(), "and when it ends normally");
     }
 
     // S-RS-22
