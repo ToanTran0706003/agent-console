@@ -1271,3 +1271,40 @@ the window's callbacks map (`work/w1/runs/counts-ids-profile.json`, `report.mess
 
 **Limits.** One 20-second profile inside one 5-minute run, on the new fake agent: the rate a real agent would produce at
 this load, not the as-designed runs of 01/12.
+
+## M24 ABAB batch 2: the five freeze steps (03/12/2026)
+
+**Method.** Five cumulative release builds on this machine, each run three times for three minutes by the kit, in one session,
+the window on the laptop panel, tag `1203-2046` (20:46 to 21:36): A2 = main `7cf250af`; B2 = A2 + step 1a (the window ignores an
+identical `session-changed`); C2 = B2 + 1c (a visible terminal pane re-reads its tail by itself); D2 = C2 + 1b (the core announces an
+unchanged session once, a bell on an unread row writes nothing); E2 = D2 + `fix/state-applied-twice` + T04 (one window message per
+bridge flush). `MODE=freeze CHATS=10 TERMS=3 TOOLS=20 PACE_MS=0`; every run uses A2's fake agent, so the load is one program. The judge
+accepts 12 of 15 runs (A2 3, B2 2, C2 2, D2 3, E2 2): B2 round 3, C2 round 1 and E2 round 3 lost the window's focus. Batch 1 of 02/12
+(`1202-2057`, another monitor) is not pooled.
+
+| Median of the valid runs (budget) | A2 | B2 | C2 | D2 | E2 |
+|---|---|---|---|---|---|
+| agent text p95 (50 ms) | 62 | 41 | 43.5 | 55 | 27.5 |
+| terminal p95 (50 ms) | 20.2 | 10.4 | 23.35 | 10.7 | 10.9 |
+| `settings_get` p95 (100 ms) | 31.4 | 16.25 | 36.75 | 20.1 | 10.85 |
+| `sessions_list` p95 (100 ms) | 37.5 | 17.5 | 42 | 24.1 | 14.45 |
+| frame median (17 ms) | 6.7 | 6.9 | 6.9 | 6.9 | 6.9 |
+| composer fraction (0.05) | 0.911 | 0.956 | 0.944 | 0.956 | 0.989 |
+| send max (100 ms) | 2.8 | 3.05 | 4.05 | 3 | 2.85 |
+| switch max (300 ms) | 126.8 | 62.5 | 97.6 | 87.6 | 73.5 |
+| answers over 2 s, failed emits (0) | 0 | 0 | 0 | 0 | 0 |
+
+**Reading, by the judge's rule** (a step must beat the spread of the first build's rounds):
+- Agent text p95: B2 beats A2 (62 to 41, spread 14); E2 beats D2 (55 to 27.5), and E2 is the first build under the 50 ms budget.
+- Terminal p95: D2 beats C2 (23.35 to 10.7, spread 11.9).
+- `settings_get` and `sessions_list` fall from 31.4 to 10.85 and from 37.5 to 14.45, which is inside the first build's spread (34.8 and
+  36); every build is under their 100 ms budget.
+- Flags the judge raises: C2's terminal p95 is slower than B2 by more than the spread (rounds 34.6 and 12.1; every round of B2, D2 and E2
+  is 11.8 or less, and both of C2's are under 50); C2 and E2 are worse than the first build's worst round on the frame median (6.9 against
+  6.7 to 6.9 as printed). The CEO reads the frame flag as the panel's vsync floor, far under 17 ms: a belief, not a measurement.
+- The composer fraction is 0.9 to 1.0 on every build, A2 included, so no step moved it: the known 16 ms platform floor of the T01 baseline.
+- Ruling of 03/12 21:36: not worse than main on any statistic; the five steps merge.
+
+**Limits.** Simulated agents on one machine. E2 adds two steps at once, so the gain from `fix/state-applied-twice` and from T04 is
+not separated. The composer budget (0.05) stays missed; its own decision is open (T01's NOTE). The closing 60-minute soak (T10) is
+the evidence for the budgets as a whole.

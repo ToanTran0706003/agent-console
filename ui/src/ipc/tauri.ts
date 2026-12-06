@@ -1,3 +1,4 @@
+import type { WindowEvent } from "../bindings/WindowEvent";
 import type { ChatImage } from "../bindings/ChatImage";
 import type { StorageInfo } from "../bindings/StorageInfo";
 import type { CompactResult } from "../bindings/CompactResult";
@@ -90,6 +91,8 @@ import type { SwitchAgentInput } from "../bindings/SwitchAgentInput";
 import type { SwitchResult } from "../bindings/SwitchResult";
 import type { SwitchTarget } from "../bindings/SwitchTarget";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
+
+export const DIRECT_EVENTS = ["window-resync", "ui-ping", "window-visible", "pty-lost", "app://quit-requested", "open-session"] as const;
 
 export class TauriApi implements Api {
   // M13-T16: kept apart from the SSH-key commands.
@@ -626,18 +629,70 @@ export class TauriApi implements Api {
     return invoke<Session>("session_set_account", { sessionId, accountId });
   }
 
+  private batchHandlers = new Map<string, Set<(payload: unknown) => void>>();
+  private batchListener?: { active: boolean; pending: Promise<() => void> };
+
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
     let cancelled = false;
-    const pending = listen<EventPayload[E]>(event, e => {
-      if (!cancelled) handler(e.payload);
-    });
-    // `listen` is async but callers need a synchronous unsubscribe: flag now, unlisten once ready.
+    if (DIRECT_EVENTS.some(direct => direct === event)) {
+      const pending = listen<EventPayload[E]>(event, e => {
+        if (!cancelled) handler(e.payload);
+      });
+      return () => {
+        if (cancelled) return;
+        cancelled = true;
+        void pending.then(unlisten => unlisten());
+      };
+    }
+    const receive = (payload: unknown) => {
+      if (!cancelled) handler(payload as EventPayload[E]);
+    };
+    let handlers = this.batchHandlers.get(event);
+    if (!handlers) this.batchHandlers.set(event, handlers = new Set());
+    handlers.add(receive);
+    if (!this.batchListener) {
+      const listener = { active: true, pending: Promise.resolve(() => {}) };
+      this.batchListener = listener;
+      // One shared listener carries every batched event, so a rejected listen is reported and retried (twice at most);
+      // after the last failure the next on() registers afresh. Events sent before a retry succeeds are lost.
+      const register = (attempt: number): void => {
+        listener.pending = listen<WindowEvent[]>("window-events", message => {
+          if (!listener.active) return;
+          for (const entry of message.payload) {
+            for (const subscriber of [...(this.batchHandlers.get(entry.name) ?? [])]) {
+              try { subscriber(entry.payload); }
+              catch (error) { window.reportError(error); }
+            }
+          }
+        }).catch((error: unknown) => {
+          window.reportError(error);
+          if (this.batchListener === listener && listener.active) {
+            if (attempt < 3) {
+              setTimeout(() => {
+                if (this.batchListener === listener && listener.active) register(attempt + 1);
+              }, [250, 1000][attempt - 1]);
+            } else {
+              this.batchListener = undefined;
+            }
+          }
+          return () => {};
+        });
+      };
+      register(1);
+    }
     return () => {
+      if (cancelled) return;
       cancelled = true;
-      void pending.then(unlisten => unlisten());
+      handlers.delete(receive);
+      if (!handlers.size) this.batchHandlers.delete(event);
+      if (!this.batchHandlers.size && this.batchListener) {
+        const listener = this.batchListener;
+        this.batchListener = undefined;
+        listener.active = false;
+        void listener.pending.then(unlisten => unlisten());
+      }
     };
   }
-
   // ---- M6 / M7 (changes, status bar, notifications, details) ----
   gitStatus(sessionId: string): Promise<GitStatus> {
     return invoke<GitStatus>("git_status", { sessionId });
