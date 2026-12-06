@@ -12,6 +12,7 @@ mod quit;
 mod state;
 mod tray;
 mod ui_heartbeat;
+mod window_recreate;
 mod window_visible;
 
 use std::sync::{Arc, Mutex};
@@ -36,6 +37,7 @@ fn main() {
         .manage(Mutex::new(quit::QuitGate::default()))
         .manage(window_visible::WindowVisible::default())
         .manage(ui_heartbeat::UiHeartbeat::default())
+        .manage(window_recreate::Recreating::default())
         .register_asynchronous_uri_scheme_protocol("acbg", background_scheme::handle)
         .on_window_event(|window, event| {
             if window.label() != "main" {
@@ -315,6 +317,13 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building Termplex")
         .run(|app, event| {
+            // Destroying the only window (window_recreate) raises ExitRequested: it is not a quit.
+            if let tauri::RunEvent::ExitRequested { api, .. } = &event {
+                if window_recreate::exit_blocked(app.state::<window_recreate::Recreating>().get()) {
+                    api.prevent_exit();
+                    return;
+                }
+            }
             // Let OS session-end requests proceed without a confirmation.
             if matches!(
                 event,
