@@ -45,7 +45,8 @@ impl Drop for RecreatingGuard<'_> {
     }
 }
 
-/// The main window as it was, in physical pixels.
+/// The main window as it was, in physical pixels: the outer position (what `set_position` takes) and the inner size
+/// (what `set_size` takes; the outer size would add the shadow border of an undecorated window again on every reload).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Geometry {
     pub x: i32,
@@ -109,7 +110,8 @@ pub fn usable_geometry(
 
 fn saved_geometry(window: &WebviewWindow) -> Option<Geometry> {
     let position = window.outer_position().ok()?;
-    let size = window.outer_size().ok()?;
+    // `set_size` sets the inner size (tao `set_inner_size`, which adds the shadow offsets itself), so read the inner size
+    let size = window.inner_size().ok()?;
     usable_geometry(
         window.is_minimized().ok()?,
         position.x,
