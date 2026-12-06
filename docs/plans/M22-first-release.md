@@ -318,6 +318,29 @@ reload is drilled by W1 in the delta run on the release build (the app is not ru
 - [x] Implementation; tests green.
 - [ ] Minimised reload drilled in the delta run (window on screen, same size).
 
+### Task M22-T01i (R): Reload window keeps the window size
+
+**Depends:** T01e, T01h. **Size:** XS.
+
+> NOTE: found 06/12/2026 in the pre-release drill: a normal (not maximised) window grew about 15 x 8 px with every
+> **Tải lại cửa sổ**. Found first by the independent review of M22-T01e (finding F4: the place is read as an outer
+> rectangle but set as an inner size); the drill measured it.
+
+**What changes for the user:** the window keeps its size across a reload. `saved_geometry` read the outer size (the whole
+window rectangle, with the invisible shadow border of an undecorated Windows window) but `set_size` sets the inner size
+(the client area): tao's `set_inner_size` adds the shadow offsets on top, so each reload added them again. The saved width
+and height are now the inner size; the position stays the outer position, which is what `set_position` takes.
+
+**Files:** `src-tauri/src/window_recreate.rs` (`saved_geometry`, the `Geometry` comment), this plan and ROADMAP. A unit
+test is not possible for the getter pairing (it needs a window); the proof is the delta drill: a normal window, Reload
+twice, the rectangle unchanged.
+
+- [x] Read in the pinned sources (tauri 2.12.6, tauri-runtime-wry 2.12.4, tao 0.37.2): `WindowMessage::SetSize` calls
+  `set_inner_size`; `InnerSize` is `inner_size()` (`GetClientRect`); `OuterSize` is `outer_size()` (`GetWindowRect`);
+  `SetPosition` calls `set_outer_position` and `OuterPosition` reads `GetWindowRect`.
+- [x] `saved_geometry` reads `inner_size()`; clippy, fmt and the `agent-console` tests stay green.
+- [ ] Delta drill: a normal window, Reload twice, the rectangle unchanged.
+
 ### Task M22-T01g (D): Release text for the changes after the release commit
 
 **Depends:** T01c, T01d, T01e, T01f (merges last, before the new release sha). **Size:** S.
