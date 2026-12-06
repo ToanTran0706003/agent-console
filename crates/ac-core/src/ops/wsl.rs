@@ -2,7 +2,7 @@ use super::*;
 use crate::model::SessionState;
 use std::path::{Component, PathBuf};
 
-const LXSS_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss";
+pub(crate) const LXSS_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss";
 const LOG_CAP: u64 = 1024 * 1024;
 #[cfg(test)]
 thread_local! {
@@ -120,7 +120,7 @@ fn needs_space(path: &Path, need: u64) -> Result<()> {
     }
     Ok(())
 }
-fn distro_base(text: &str, name: &str) -> Option<PathBuf> {
+pub(crate) fn distro_base(text: &str, name: &str) -> Option<PathBuf> {
     let mut distribution = None;
     let mut base = None;
     for line in text.lines().chain(std::iter::once("HKEY_")) {

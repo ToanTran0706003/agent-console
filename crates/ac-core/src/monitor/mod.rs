@@ -259,7 +259,7 @@ pub struct Preflight {
     pub claude: Option<String>,
     /// The first line of `codex --version`; absent like `claude`.
     pub codex: Option<String>,
-    /// Not checked yet: both values are absent.
+    /// Native CLI sign-in from preflight: true for signed in, false for signed out, absent when unknown or missing.
     pub signed_in: SignedIn,
     /// The first line of `tmux -V`; absent when the host has no `tmux`.
     pub tmux: Option<String>,

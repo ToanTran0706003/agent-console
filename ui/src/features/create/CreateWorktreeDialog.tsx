@@ -340,9 +340,17 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
           setError(t(`vm21.failure.${keys[check.reason ?? ""] ?? "unknown"}`));
           return;
         }
-        if (!blank && check[agent === "claude" ? "claude" : "codex"] === null) {
-          setError(t("vm22.missingCli", { agent: t(`agent.${agent}`) }));
-          return;
+        if (!blank) {
+          if (check[agent] === null) {
+            setError(t("vm22.missingCli", { agent: t(`agent.${agent}`) }));
+            return;
+          }
+          const status = check.signed_in[agent];
+          if (status !== true) {
+            const reason = status === false ? "NotSignedIn" : "SignInUnknown";
+            setError(t(`vm21.failure.${agent}${reason}`));
+            return;
+          }
         }
       }
       // The plan may still be on its way (the user was quick): ask now. A taken branch lets them choose first, unless it is

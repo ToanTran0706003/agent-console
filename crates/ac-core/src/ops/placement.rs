@@ -43,7 +43,7 @@ pub struct PlacementInput {
     pub state: HostState,
     pub sample: Option<Sample>,
     pub free_disk_gb: Option<f32>,
-    /// The last preflight passed and found the agent (always true for this computer).
+    /// The host passed its last preflight and the selected agent is ready (always true for this computer).
     pub preflight_ok: bool,
     /// The repository has a path on this host (S-VM-10; always true for this computer).
     pub repo_mapped: bool,
@@ -134,11 +134,7 @@ impl crate::Core {
             let snapshot = snapshots.iter().find(|s| s.host_id == host.id);
             let preflight_ok = local
                 || self.hosts.latest_preflight(&host.id)?.is_some_and(|p| {
-                    p.ok && match agent {
-                        crate::model::AgentKind::Claude => p.claude.is_some(),
-                        crate::model::AgentKind::Codex => p.codex.is_some(),
-                        crate::model::AgentKind::Blank => true,
-                    }
+                    p.ok && crate::hosts::preflight::agent_ready(&p, agent).is_ok()
                 });
             let free_disk_gb = if local {
                 crate::admit::free_disk_bytes(std::path::Path::new(&repo.path))

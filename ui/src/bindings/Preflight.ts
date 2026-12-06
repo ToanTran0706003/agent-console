@@ -29,7 +29,7 @@ claude: string | null,
  */
 codex: string | null, 
 /**
- * Not checked yet: both values are absent.
+ * Native CLI sign-in from preflight: true for signed in, false for signed out, absent when unknown or missing.
  */
 signed_in: SignedIn, 
 /**

@@ -128,10 +128,10 @@ test("fake_host_preflight_shape", async () => {
   expect(typeof p.git).toBe("string");
   expect(typeof p.tmux).toBe("string");
   expect(typeof p.free_disk_gb).toBe("number");
-  // the demo host has Claude and no Codex: a version where the agent is there, null where it is not; sign-in is not checked
+  // The demo host has Claude signed in and no native Codex CLI.
   expect(p.claude).toEqual(expect.any(String));
   expect(p.codex).toBeNull();
-  expect(p.signed_in).toEqual({ claude: null, codex: null });
+  expect(p.signed_in).toEqual({ claude: true, codex: null });
 
   // a copy: changing the answer does not change the next one
   p.git = "x";
