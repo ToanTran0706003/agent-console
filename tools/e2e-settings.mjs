@@ -1,5 +1,6 @@
 // Real-app E2E for the settings packages (docs/reviews/E2E_SETTINGS.md). The isolated build (identifier
-// com.agentconsole.e2e, Vite 5320) is started by PowerShell with WebView2's CDP port 9333, CLAUDE_CONFIG_DIR / CODEX_HOME
+// com.agentconsole.e2e; a dev build on Vite 5320, or the release exe, whose page is http://tauri.localhost/) is started by
+// PowerShell with WebView2's CDP port 9333, CLAUDE_CONFIG_DIR / CODEX_HOME
 // pointed at fixtures and APPDATA at an empty fixture folder (so the Orca account import finds nothing); this script only
 // connects, drives it through the UI and the app's own IPC, and writes the results JSON. It never touches the user's app
 // (1420 / com.agentconsole.app) and never signs in or out. Needs playwright-core (not a project dependency), E2E_DIR with
@@ -7,6 +8,7 @@
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cleanupMatches, fakeClaudeEnv, isAppPageUrl, scrollbackVerdict, whereInPreview } from './e2e-settings-lib.mjs';
 
 const E = process.env.E2E_DIR, OUT = process.env.OUT, WPN = process.env.WPN;
 const t0 = Number(process.env.APP_START || Date.now());
@@ -18,7 +20,7 @@ const rec = (id, ok, evidence) => { results.push({ id, ok, evidence }); console.
 let browser;
 for (let i = 0; i < 240 && !browser; i++) { try { browser = await chromium.connectOverCDP('http://127.0.0.1:9333'); } catch { await sleep(250); } }
 const t_cdp = Date.now();
-let page; for (let i = 0; i < 120 && !page; i++) { page = browser.contexts().flatMap(c => c.pages()).find(p => p.url().includes('5320')); if (!page) await sleep(250); }
+let page; for (let i = 0; i < 120 && !page; i++) { page = browser.contexts().flatMap(c => c.pages()).find(p => isAppPageUrl(p.url())); if (!page) await sleep(250); }
 await page.waitForFunction(() => (document.getElementById('root')?.innerText ?? '').trim().length > 0, null, { timeout: 60000 });
 const t_ui = Date.now();
 const paint = await page.evaluate(() => ({ origin: performance.timeOrigin, fcp: performance.getEntriesByType('paint').find(e => e.name === 'first-contentful-paint')?.startTime ?? null, dcl: performance.getEntriesByType('navigation')[0]?.domContentLoadedEventEnd ?? null }));
@@ -68,35 +70,48 @@ await step('g2', async () => {
 });
 
 // --- T: terminal font / cursor / scrollback (+ shell choice), seen in the real xterm ---
+// The release app draws a terminal on a canvas (the GPU renderer, Settings › Terminal › GPU, Auto = on when WebGL2 exists),
+// and a canvas has no `.xterm-rows` to read. The setting is the user's own, so the check turns it off for this terminal
+// (xterm falls back to its DOM renderer, which is what the 18/11 run read) and reads font, cursor, scrollback and shell
+// from the DOM as before. Afterwards it puts the setting back and records which renderer the default setting gives.
 await step('t.terminal', async () => {
   const s = await get();
-  await set({ terminal: { ...s.terminal, font_size: 19, cursor_style: 'bar', scrollback: 1234, shell: { kind: 'cmd' } } });
-  // the shell is chosen when a terminal starts (at session creation), so the check uses a terminal created after the change
-  const xt = await make(project, { name: `xt-${stamp}` });
-  await openInUi(xt.title);
-  await page.waitForSelector('.xterm-rows', { timeout: 20000 });
-  await page.locator('.xterm >> visible=true').first().click(); await sleep(1500);
-  await page.keyboard.type('for /L %i in (1,1,3000) do @echo line%i'); await page.keyboard.press('Enter');
-  await page.waitForFunction(() => /line3000/.test([...document.querySelectorAll('.xterm-rows')].find(r => r.getBoundingClientRect().width > 0)?.textContent ?? ''), null, { timeout: 90000 });
-  await sleep(800);
-  const dom = await page.evaluate(() => {
-    const rows = [...document.querySelectorAll('.xterm-rows')].find(r => r.getBoundingClientRect().width > 0);
-    const cursor = rows?.querySelector('.xterm-cursor');
-    return { fontSize: rows ? getComputedStyle(rows).fontSize : null, cursorClass: cursor?.className ?? null, rows: rows?.children.length ?? 0 };
-  });
-  const read = () => page.evaluate(() => [...[...document.querySelectorAll('.xterm-rows')].find(r => r.getBoundingClientRect().width > 0).children].map(r => r.textContent.trimEnd()));
-  const box = await page.locator('.xterm-screen >> visible=true').first().boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  let top = null, prev = null;
-  for (let round = 0; round < 60; round++) { for (let i = 0; i < 25; i++) await page.mouse.wheel(0, -5000); await sleep(150); top = (await read())[0]; if (top === prev) break; prev = top; }
-  const oldest = Number(/^line(\d+)$/.exec(top ?? '')?.[1] ?? NaN);
-  // lines kept = line<oldest>..line3000 plus the blank line and the prompt under it (1-2 rows): scrollback + viewport rows
-  const kept = 3000 - oldest + 1;
-  rec('t.font_size', dom.fontSize === '19px', { fontSize: dom.fontSize });
-  rec('t.cursor_style', /cursor-bar/.test(dom.cursorClass ?? ''), { cursorClass: dom.cursorClass });
-  rec('t.scrollback', kept <= 1234 + dom.rows && kept >= 1234 + dom.rows - 4, { oldest_line: top, kept_output_lines: kept, viewport_rows: dom.rows, configured: 1234, default_would_keep_all: 'line1' });
-  for (let i = 0; i < 1500; i++) await page.mouse.wheel(0, 5000);
-  rec('t.shell_cmd', true, { note: 'the for /L loop only runs in cmd.exe; reaching line3000 proves the shell choice applied' });
+  await set({ terminal: { ...s.terminal, gpu: 'off', font_size: 19, cursor_style: 'bar', scrollback: 1234, shell: { kind: 'cmd' } } });
+  try {
+    // the shell is chosen when a terminal starts (at session creation), so the check uses a terminal created after the change
+    const xt = await make(project, { name: `xt-${stamp}` });
+    await openInUi(xt.title);
+    await page.waitForSelector('.xterm-rows', { timeout: 20000 });
+    await page.locator('.xterm >> visible=true').first().click(); await sleep(1500);
+    await page.keyboard.type('for /L %i in (1,1,3000) do @echo line%i'); await page.keyboard.press('Enter');
+    await page.waitForFunction(() => /line3000/.test([...document.querySelectorAll('.xterm-rows')].find(r => r.getBoundingClientRect().width > 0)?.textContent ?? ''), null, { timeout: 90000 });
+    await sleep(800);
+    const dom = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.xterm-rows')].find(r => r.getBoundingClientRect().width > 0);
+      const cursor = rows?.querySelector('.xterm-cursor');
+      return { fontSize: rows ? getComputedStyle(rows).fontSize : null, cursorClass: cursor?.className ?? null, rows: rows?.children.length ?? 0, canvases: document.querySelectorAll('.xterm canvas').length };
+    });
+    const read = () => page.evaluate(() => [...[...document.querySelectorAll('.xterm-rows')].find(r => r.getBoundingClientRect().width > 0).children].map(r => r.textContent.trimEnd()));
+    const box = await page.locator('.xterm-screen >> visible=true').first().boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    let top = null, prev = null;
+    for (let round = 0; round < 60; round++) { for (let i = 0; i < 25; i++) await page.mouse.wheel(0, -5000); await sleep(150); top = (await read())[0]; if (top === prev) break; prev = top; }
+    // lines kept = line<oldest>..line3000 plus the blank line and the prompt under it (1-2 rows): scrollback + viewport rows
+    const sb = scrollbackVerdict(top, dom.rows, 1234, 3000);
+    rec('t.font_size', dom.fontSize === '19px', { fontSize: dom.fontSize, renderer: dom.canvases ? 'canvas' : 'dom' });
+    rec('t.cursor_style', /cursor-bar/.test(dom.cursorClass ?? ''), { cursorClass: dom.cursorClass });
+    rec('t.scrollback', sb.ok, { oldest_line: top, kept_output_lines: sb.kept, viewport_rows: dom.rows, configured: 1234, default_would_keep_all: 'line1' });
+    for (let i = 0; i < 1500; i++) await page.mouse.wheel(0, 5000);
+    rec('t.shell_cmd', true, { note: 'the for /L loop only runs in cmd.exe; reaching line3000 proves the shell choice applied' });
+  } finally {
+    // the other checks run on the user's default renderer; a terminal opened from now on follows it
+    await set({ terminal: { ...(await get()).terminal, gpu: s.terminal.gpu } });
+  }
+  // what the default setting gives in this build: a canvas under Auto when WebGL2 exists. Information, not a pass or fail.
+  const def = await make(project, { name: `gpu-${stamp}` });
+  await openInUi(def.title); await sleep(2500);
+  const seen = await page.evaluate(() => ({ canvases: document.querySelectorAll('.xterm canvas').length, domRows: [...document.querySelectorAll('.xterm-rows')].some(r => r.getBoundingClientRect().width > 0) }));
+  rec('info.renderer', true, { gpu_setting: s.terminal.gpu, ...seen });
 });
 
 // --- T: PTY cap ---
@@ -127,7 +142,7 @@ const turn = async name => {
 };
 await step('n.switch', async () => {
   const s = await get();
-  await set({ claude_path: win(`${E}/bin/fake-claude.exe`), agents_launch: { ...s.agents_launch, claude: { args: '', env: [['AC_FAKE_FIXTURE', win(`${E}/claude-turn.jsonl`)]] } }, notify_turn_done: true });
+  await set({ claude_path: win(`${E}/bin/fake-claude.exe`), agents_launch: { ...s.agents_launch, claude: { args: '', env: fakeClaudeEnv(win(`${E}/claude-turn.jsonl`)) } }, notify_turn_done: true });
   await set({ notifications: { enabled: false, suppress_when_focused: false } });
   const off = await turn(`notify-off-${stamp}`);
   await set({ notifications: { enabled: true, suppress_when_focused: false } });
@@ -150,16 +165,21 @@ await step('e.open_in', async () => {
 });
 
 // --- WC: the cleanup preview follows the rules ---
+// A session that has never run is removable at once by "merged" (its branch has no commit of its own, so it is merged into
+// the default branch), but not by "unchanged": that rule waits a day after the last activity (cleanup.rs
+// UNCHANGED_AFTER_SECS = 86 400 since 2c28557b), so 'no_rule_matched' is the designed answer for a session made minutes ago.
 await step('wc.preview', async () => {
   const s = await get();
-  const where = (p, id) => p.remove.find(r => r.session_id === id)?.reasons.join('+') ?? (p.kept.find(k => k.session_id === id)?.cause ?? 'absent');
-  await set({ cleanup: { ...s.cleanup, merged: false, unchanged: false, inactive: false } });
+  const rules = (merged, unchanged) => ({ cleanup: { ...s.cleanup, merged, unchanged, inactive: false } });
+  await set(rules(false, false));
   const none = await inv('cleanup_preview');
-  await set({ cleanup: { ...s.cleanup, merged: false, unchanged: true, inactive: false } });
+  await set(rules(true, false));
+  const merged = await inv('cleanup_preview');
+  await set(rules(false, true));
   const unchanged = await inv('cleanup_preview');
-  const stopped = { rules_off: where(none, capSession.id), unchanged_on: where(unchanged, capSession.id) };
-  const running = { rules_off: where(none, session.id), unchanged_on: where(unchanged, session.id) };
-  rec('wc.preview', stopped.rules_off === 'no_rule_matched' && stopped.unchanged_on === 'unchanged' && running.unchanged_on === 'running', { stopped_session: stopped, running_session: running });
+  const stopped = { rules_off: whereInPreview(none, capSession.id), merged_on: whereInPreview(merged, capSession.id), unchanged_on: whereInPreview(unchanged, capSession.id) };
+  const running = { rules_off: whereInPreview(none, session.id), merged_on: whereInPreview(merged, session.id), unchanged_on: whereInPreview(unchanged, session.id) };
+  rec('wc.preview', cleanupMatches(stopped, running), { stopped_session: stopped, running_session: running });
   await set({ cleanup: { ...s.cleanup } });
 });
 
