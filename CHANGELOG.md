@@ -7,7 +7,7 @@
 - **Cài đặt chia năm nhóm:** thay đổi tự lưu (ô chữ lưu khi bạn rời ô hoặc nhấn Enter), kể cả công thức Git; trang Thống kê dùng một mốc thời gian.
 - **Màn Cơ sở dữ liệu có một cột bên:** nhãn môi trường là chữ, ô lọc nằm dưới tên kết nối, màn trống có nút cho bước tiếp theo.
 - **Agent phụ của Claude gọn thành một nhóm** thay cho mỗi agent một thẻ lớn.
-- **Phiên không lưu được thì không để lại gì:** worktree và nhánh vừa tạo được xoá.
+- **Phiên trên máy này không lưu được thì không để lại gì:** worktree và nhánh vừa tạo được xoá.
 - **Cửa sổ ngừng phản hồi thì hỏi Tải lại cửa sổ,** các phiên vẫn chạy. Terminal tự nối lại, và chat có agent im lặng 5 phút sẽ báo.
 - **Nhẹ hơn khi nhiều agent chạy cùng lúc:** năm thay đổi giảm việc cửa sổ phải làm khi nhiều agent chạy cùng lúc. Theo phép đo riêng với agent giả lập trên một máy, độ trễ p95 của chữ agent giảm từ khoảng 62 ms xuống khoảng 28 ms.
 
@@ -17,6 +17,7 @@
 - Termplex và bản dev (`npm run tauri dev`) dùng chung một thư mục dữ liệu và một cửa sổ: đóng bản này trước khi mở bản kia.
 - Termplex cũ hơn dữ liệu sẽ không mở dữ liệu đó và để nguyên nó.
 - Bản beta Agent Console vẫn nằm cạnh Termplex cho tới khi bạn gỡ nó; đừng chọn **Delete the application data** khi gỡ.
+- Trên máy từ xa (SSH hoặc WSL), phiên không lưu được sẽ bị gỡ worktree nhưng có thể để lại nhánh mới trên máy đó, và lần tạo hỏng giữa chừng có thể để lại một thư mục worktree ở đó. Gỡ chúng bằng `git worktree remove` và `git branch -d` trên máy đó.
 
 ## 0.2.0 — Beta
 

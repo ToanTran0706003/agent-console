@@ -18,8 +18,8 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
 - **A database screen with one side panel.** The environment is plain text (PROD, STAGING), the filter sits under the
   connection's name, and an empty screen offers its next step.
 - **Claude's subagents as one compact group** instead of one large card each.
-- **A session that cannot be saved leaves nothing behind.** If Termplex cannot save a session it just created, the
-  worktree and the branch it made are removed.
+- **A session on this computer that cannot be saved leaves nothing behind.** If Termplex cannot save a session it just
+  created on this computer, the worktree and the branch it made are removed.
 - **Recovery from a hang.** If the window stops answering, a dialog offers **Reload window**; your sessions keep
   running. Terminal output reconnects by itself, and a chat whose agent has said nothing for five minutes says so.
 - **Quicker under load.** Five changes reduce the work the window does when many agents stream at once: the window ignores
@@ -37,6 +37,9 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
 - An older Termplex refuses to open data that a newer build changed, and it leaves that data as it is.
 - The Agent Console beta stays installed beside Termplex until you remove it; leave **Delete the application data**
   unticked when you do.
+- On a remote host (SSH or WSL), a session that cannot be saved removes its worktree but may leave the new branch on
+  that host, and a create that fails midway can leave a worktree folder there. Remove them with `git worktree remove`
+  and `git branch -d` on that host.
 
 ## Build
 
