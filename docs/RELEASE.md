@@ -1,4 +1,44 @@
-# Release 0.2.0 beta — Agent Console
+# Release 0.3.0 — Termplex
+
+This is the first public release of Termplex. Download the Windows x64 installer and `SHA256SUMS.txt` from the
+[public Termplex GitHub Releases page](https://github.com/ToanTran0706003/agent-console/releases); open the 0.3.0 entry.
+No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen and checksum instructions.
+
+## Release scope
+
+- **A new look.** A Mac-style interface in light and dark: Inter type, a full-height sidebar, pill-shaped session tabs,
+  your messages as chat bubbles, a rounded composer, and a terminal that follows the theme. A background picture keeps
+  text readable, and the window works down to 960×600. Ctrl + mouse wheel zooms the whole interface, and you can pick
+  the interface font (fonts with full Vietnamese marks come first).
+- **Session tabs in the title bar.** Each open session is a tab; closing a tab puts the session to sleep. A ··· menu, a
+  button that hides or shows the sidebar, and back and forward between the tabs you opened sit beside them. The Details
+  button sits next to the window buttons and is dimmed when there is no chat session.
+- **Settings in five groups.** Your changes save by themselves (text fields when you leave them or press Enter),
+  including the Git message recipes; the Stats page counts one period everywhere.
+- **A database screen with one side panel.** The environment is plain text (PROD, STAGING), the filter sits under the
+  connection's name, and an empty screen offers its next step.
+- **Claude's subagents as one compact group** instead of one large card each.
+- **A session that cannot be saved leaves nothing behind.** If Termplex cannot save a session it just created, the
+  worktree and the branch it made are removed.
+- **Recovery from a hang.** If the window stops answering, a dialog offers **Reload window**; your sessions keep
+  running. Terminal output reconnects by itself, and a chat whose agent has said nothing for five minutes says so.
+- **Quicker under load.** Five changes reduce the work the window does when many agents stream at once: the window ignores
+  a session update that changes nothing; the core announces an unchanged session only once; a visible terminal pane
+  refreshes its last lines by itself once a second; an agent's state is applied once per event; and a flush of events
+  reaches the window as one message. In our own measurement with simulated agents on one machine, the 95th-percentile
+  delay of agent text fell from about 62 ms to about 28 ms; in the final build, reading settings and listing sessions
+  took about 11 ms and 14 ms at the 95th percentile.
+
+## Known limits
+
+- The installer is not code-signed, so Windows SmartScreen may warn before the first run (see Install in the README).
+- Termplex and a development build (`npm run tauri dev`) share one data folder and one window: close one before you
+  start the other.
+- An older Termplex refuses to open data that a newer build changed, and it leaves that data as it is.
+- The Agent Console beta stays installed beside Termplex until you remove it; leave **Delete the application data**
+  unticked when you do.
+
+## Build
 
 From the repository root on Windows, with the prepared dependencies and NSIS tooling available:
 
@@ -12,7 +52,7 @@ The build runs `npm --prefix ui run build` before bundling. Versions in
 `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` must match;
 `npm run check` checks them first.
 
-Installer: `target/release/bundle/nsis/Agent Console_0.2.0_x64-setup.exe`.
+Installer: `target/release/bundle/nsis/Termplex_0.3.0_x64-setup.exe`.
 The NSIS installer installs for the current user (`com.agentconsole.app`).
 
 To regenerate icons from the source PNG (1024×1024, transparent outside the tile):
@@ -21,9 +61,24 @@ To regenerate icons from the source PNG (1024×1024, transparent outside the til
 npm run tauri -- icon assets/app-icon.png --ios-color "#013036"
 ```
 
+## Before installing over the beta
+
+Close every Termplex and Agent Console window, including any development build
+(`npm run tauri dev`). They share the same application data and single-instance lock.
+
+If the Agent Console beta is installed, remove **Agent Console** in Windows Settings › Apps.
+Leave **Delete the application data** unticked so Termplex can use your existing projects,
+sessions and settings. Then install Termplex. The beta and Termplex have separate install
+entries; installing Termplex does not remove the beta.
+
+Close the installed app before starting a development build, and close the development
+build before starting the installed app. If a newer development build has migrated the
+data beyond what this release supports, Termplex refuses to open it; do not delete the
+data to get past that error.
+
 ## Manual smoke checklist
 
-Run these checks in the installed app using a throwaway local Git repository and its worktrees. Use Claude `haiku`; when using Codex, select `gpt-6.1-sol` with low reasoning effort. Keep this beta installed after smoke testing.
+Run these checks in the installed Termplex using a throwaway local Git repository and its worktrees. Use Claude `haiku`; when using Codex, select `gpt-6.1-sol` with low reasoning effort. Keep Termplex installed after smoke testing.
 
 1. Install the per-user build; the Start menu entry opens the app maximized on its first start. Later starts restore the window state left by the user through the window-state plugin.
 2. Add a project with Browse.
@@ -36,9 +91,18 @@ Run these checks in the installed app using a throwaway local Git repository and
 9. Verify the CPU/RAM chips and Hosts › This computer show live values, including available disk in the machine panel.
 10. In Settings › Hosts, confirm the Add host area displays Experimental / Thử nghiệm. Add a disposable test host, then confirm it appears in the list. Use a test target and leave unrelated remote systems alone.
 11. Change the default permissions in Settings › Agents, create a new session, and verify it uses that default. Restore the original default afterward.
-12. Verify Agent Console appears in Windows Settings › Apps.
-13. On a clean Windows user account (a standard user, not an administrator, Developer Mode off), install the per-user build, start one Chat and one Terminal session, run a git action (Commit or Sync): no console window flashes at any point, and nothing fails for lack of symbolic-link rights (S-HD-3).
+12. Verify Termplex appears in Windows Settings › Apps.
+13. On a clean Windows user account (a standard user, not an administrator, Developer Mode off), install the per-user build, start one Chat and one Terminal session, stage a file and Commit: no console window flashes at any point, and nothing fails for lack of symbolic-link rights.
+14. Keep a chat open for 10 minutes while an agent streams. Scroll, type in the composer and switch sessions: the window stays responsive and the streamed reply keeps arriving.
+15. In a Terminal session, type a short command: each key appears at once and the command runs normally.
+16. Stop a running agent: Termplex responds within one second and shows that the stop was requested. This measures the response to the click, not the time a child process takes to finish shutting down.
+17. Check the new look in dark and light themes: Chat, Terminal, Split view, Settings and Database remain readable, including at a small window size.
+
+**Hang drill on the separate smoke build:** deliberately hang the real window, wait for the hung-window
+dialog, choose **Reload window / Tải lại cửa sổ**, and verify the window returns with every session still running.
+You do not need to make the installed app hang. This drill is run on the separate smoke build before the real-installer
+test.
 
 ## Separate uninstall check
 
-Uninstall from Windows Settings › Apps is a separate manual check. Keep this beta installed after the smoke checklist; do not run the uninstall check during this beta smoke run.
+Uninstalling Termplex from Windows Settings › Apps is a separate manual check. Keep Termplex installed after the smoke checklist; do not run this check during the release smoke run. Removing the old Agent Console beta before installation is the separate preparation described above; leave application-data deletion unticked.

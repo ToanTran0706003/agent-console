@@ -576,14 +576,14 @@ emit, and preserved 50 ms open-chat text. Record closed-loop turns/s as context.
 because rank 1 estimates 32 ms or more added to every event. Chosen: batch at the existing bridge flush, with no new wait.
 
 **Commits and verification:**
-- [ ] `docs(M24-T04): the step paragraph`; CEO REVIEW M24-T04 paragraph: APPROVED before code.
-- [ ] `test(M24-T04): one message per flush` after `cargo test -p agent-console bridge` and focused UI tests fail by
+- [x] `docs(M24-T04): the step paragraph`; CEO REVIEW M24-T04 paragraph: APPROVED before code.
+- [x] `test(M24-T04): one message per flush` after `cargo test -p agent-console bridge` and focused UI tests fail by
   assertion for the stated transport/dispatch costs, not compilation/import errors.
-- [ ] `feat(M24-T04): send and dispatch one ordered batch per flush`; targeted Rust/UI tests green, generated bindings
+- [x] `feat(M24-T04): send and dispatch one ordered batch per flush`; targeted Rust/UI tests green, generated bindings
   exported, cargo clippy -p agent-console and -p ac-core --all-targets -- -D warnings, cargo fmt --all -- --check,
   plus the common UI gate. All Cargo commands use the CXA target/env and all heavy work follows BOARD/memory slots.
-- [ ] CEO REVIEW code, then PARKED for CEO ABAB M24-T04: PASS. FAIL stops this step for the CEO's decision.
-- [ ] `docs(M24-T04)` copies the exact CEO ABAB numbers into PERF.md, closes the approved task/traceability, then READY.
+- [x] CEO REVIEW code, then PARKED for CEO ABAB M24-T04: PASS. FAIL stops this step for the CEO's decision.
+- [x] `docs(M24-T04)` copies the exact CEO ABAB numbers into PERF.md, closes the approved task/traceability, then READY.
 
 > NOTE (r3, 06/12/2026, after the independent review): the one shared `window-events` listener could lose every batched
 > event for the life of the window if its `listen` call was rejected, while the direct `ui-ping` kept the hang detector

@@ -74,10 +74,39 @@ một công cụ chỉ đọc.
 Termplex chạy các CLI bạn đã có, đăng nhập bằng tài khoản của chính bạn. Termplex không kèm và không trung chuyển mô
 hình nào.
 
+## Có gì mới trong 0.3.0
+
+- Giao diện kiểu Mac sáng và tối, các phiên đang mở nằm thành tab trên thanh tiêu đề.
+- Nhẹ hơn khi nhiều agent chạy cùng lúc: năm thay đổi giảm việc cửa sổ phải làm khi nhiều agent chạy cùng lúc.
+- Phiên mới không lưu được thì không để lại worktree hay nhánh nào.
+- Cài đặt chia năm nhóm; thay đổi tự lưu.
+
+Danh sách đầy đủ nằm trong [CHANGELOG](../../CHANGELOG.md) (tiếng Việt) và [docs/RELEASE.md](../RELEASE.md#release-scope) (tiếng Anh).
+
 ## Cài đặt
 
-Bản công khai đầu tiên, Termplex 0.3.0, sắp ra. Đó là bộ cài Windows (x64, cài cho người dùng hiện tại). Bộ cài chưa ký
-số, nên Windows SmartScreen sẽ hỏi một lần trước lần chạy đầu. Trong lúc chờ, bạn có thể dựng từ mã nguồn.
+Tải `Termplex_0.3.0_x64-setup.exe` và `SHA256SUMS.txt` từ
+[trang GitHub Releases công khai của Termplex](https://github.com/ToanTran0706003/agent-console/releases); mở mục 0.3.0.
+Không cần đăng nhập GitHub. Bộ cài Windows (x64) cài cho người dùng hiện tại, không cần quyền quản trị.
+
+Trước khi mở bộ cài, kiểm tra SHA-256 bằng PowerShell, trong thư mục vừa tải về:
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\Termplex_0.3.0_x64-setup.exe
+Get-Content .\SHA256SUMS.txt
+```
+
+Giá trị `Hash` phải khớp với dòng của `Termplex_0.3.0_x64-setup.exe` trong `SHA256SUMS.txt` (không phân biệt chữ hoa,
+chữ thường). Nếu khác, đừng chạy tệp đó; hãy tải lại từ trang Releases.
+
+Bộ cài chưa ký số. Nếu Windows SmartScreen cảnh báo khi bạn mở nó:
+
+- **Tiếng Việt:** chọn **Thông tin bổ sung** → **Vẫn chạy**.
+- **English:** choose **More info** → **Run anyway**.
+
+Nếu bạn đang dùng bản beta Agent Console, làm theo
+[Before installing over the beta](../RELEASE.md#before-installing-over-the-beta) (tiếng Anh) trước: đóng mọi cửa sổ
+ứng dụng và bản dev, gỡ bản beta, và không chọn **Delete the application data** khi gỡ. Rồi chạy bộ cài Termplex.
 
 **Cần có:** Windows 10 hoặc 11 (x64), Git for Windows, và CLI `claude` hoặc `codex` đã đăng nhập. Phiên trên máy khác
 cần thêm WSL hoặc một máy SSH có tmux.
