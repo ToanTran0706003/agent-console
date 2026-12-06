@@ -1,14 +1,42 @@
 # Release 0.3.0 — Termplex
 
 This is the first public release of Termplex. Download the Windows x64 installer and `SHA256SUMS.txt` from the
-[public GitHub Release](https://github.com/ToanTran0706003/agent-console/releases/tag/v0.3.0).
+[public Termplex GitHub Releases page](https://github.com/ToanTran0706003/agent-console/releases); open the 0.3.0 entry.
 No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen and checksum instructions.
 
 ## Release scope
 
-- A Mac-style interface with Inter, a full-height sidebar, pill-shaped session tabs, chat bubbles and a rounded
-  composer. The terminal follows the dark or light theme, and the Details pane uses a segmented tab control.
-- A title bar with an app menu, a sidebar toggle and back/forward navigation between visited session tabs.
+- **A new look.** A Mac-style interface in light and dark: Inter type, a full-height sidebar, pill-shaped session tabs,
+  your messages as chat bubbles, a rounded composer, and a terminal that follows the theme. A background picture keeps
+  text readable, and the window works down to 960×600. Ctrl + mouse wheel zooms the whole interface, and you can pick
+  the interface font (fonts with full Vietnamese marks come first).
+- **Session tabs in the title bar.** Each open session is a tab; closing a tab puts the session to sleep. A ··· menu, a
+  button that hides or shows the sidebar, and back and forward between the tabs you opened sit beside them. The Details
+  button sits next to the window buttons and is dimmed when there is no chat session.
+- **Settings in five groups.** Every field saves when you leave it or press Enter, including the Git message recipes;
+  the Stats page counts one period everywhere.
+- **A database screen with one side panel.** The environment is plain text (PROD, STAGING), the filter sits under the
+  connection's name, and an empty screen offers its next step.
+- **Claude's subagents as one compact group** instead of one large card each.
+- **A session that cannot be saved leaves nothing behind.** If Termplex cannot save a session it just created, the
+  worktree and the branch it made are removed.
+- **Recovery from a hang.** If the window stops answering, a dialog offers **Reload window**; your sessions keep
+  running. Terminal output reconnects by itself, and a chat whose agent has said nothing for five minutes says so.
+- **Quicker under load.** Five changes keep the window responsive when many agents stream at once: the window ignores
+  a session update that changes nothing; the core announces an unchanged session only once; a visible terminal pane
+  refreshes its last lines by itself once a second; an agent's state is applied once per event; and a flush of events
+  reaches the window as one message. In our own measurement with simulated agents on one machine, the 95th-percentile
+  delay of agent text fell from about 62 ms to about 28 ms; reading settings and listing sessions stayed well under
+  100 ms.
+
+## Known limits
+
+- The installer is not code-signed, so Windows SmartScreen asks once before the first run (see Install in the README).
+- Termplex and a development build (`npm run tauri dev`) share one data folder and one window: close one before you
+  start the other.
+- An older Termplex refuses to open data that a newer build changed, and it leaves that data as it is.
+- The Agent Console beta stays installed beside Termplex until you remove it; leave **Delete the application data**
+  unticked when you do.
 
 ## Build
 
@@ -64,16 +92,16 @@ Run these checks in the installed Termplex using a throwaway local Git repositor
 10. In Settings › Hosts, confirm the Add host area displays Experimental / Thử nghiệm. Add a disposable test host, then confirm it appears in the list. Use a test target and leave unrelated remote systems alone.
 11. Change the default permissions in Settings › Agents, create a new session, and verify it uses that default. Restore the original default afterward.
 12. Verify Termplex appears in Windows Settings › Apps.
-13. On a clean Windows user account (a standard user, not an administrator, Developer Mode off), install the per-user build, start one Chat and one Terminal session, run a git action (Commit or Sync): no console window flashes at any point, and nothing fails for lack of symbolic-link rights (S-HD-3).
+13. On a clean Windows user account (a standard user, not an administrator, Developer Mode off), install the per-user build, start one Chat and one Terminal session, run a git action (Commit or Sync): no console window flashes at any point, and nothing fails for lack of symbolic-link rights.
 14. Keep a chat open for 10 minutes while an agent streams. Scroll, type in the composer and switch sessions: the window stays responsive and the streamed reply keeps arriving.
 15. In a Terminal session, type a short command: each key appears at once and the command runs normally.
 16. Stop a running agent: Termplex responds within one second and shows that the stop was requested. This measures the response to the click, not the time a child process takes to finish shutting down.
 17. Check the new look in dark and light themes: Chat, Terminal, Split view, Settings and Database remain readable, including at a small window size.
 
-**CEO check on the separate smoke build (M22-T03):** deliberately hang the real window,
-wait for the hung-window dialog, choose **Reload window / Tải lại cửa sổ**, and verify the
-window returns with every session still running (S-RS-22). The user does not need to make
-the installed app hang. The CEO records this result in T03 before the real-installer test.
+**Hang drill on the separate smoke build:** deliberately hang the real window, wait for the hung-window
+dialog, choose **Reload window / Tải lại cửa sổ**, and verify the window returns with every session still running.
+You do not need to make the installed app hang. This drill is run on the separate smoke build before the real-installer
+test.
 
 ## Separate uninstall check
 

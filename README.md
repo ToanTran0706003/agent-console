@@ -74,10 +74,19 @@ through a read-only tool.
 
 Termplex starts the CLIs you already have, signed in with your own accounts. It does not ship or proxy any model.
 
+## What is new in 0.3.0
+
+- A Mac-style interface in light and dark, with your open sessions as tabs in the title bar.
+- Quicker under load: five changes keep the window responsive when many agents stream at once.
+- A new session that cannot be saved leaves no worktree or branch behind.
+- Settings in five groups; every field saves as you leave it.
+
+The full list is in [docs/RELEASE.md](docs/RELEASE.md#release-scope).
+
 ## Install
 
 Download `Termplex_0.3.0_x64-setup.exe` and `SHA256SUMS.txt` from the
-[public Termplex 0.3.0 GitHub Release](https://github.com/ToanTran0706003/agent-console/releases/tag/v0.3.0).
+[public Termplex GitHub Releases page](https://github.com/ToanTran0706003/agent-console/releases); open the 0.3.0 entry.
 No GitHub sign-in is needed. The Windows x64 installer installs for the current user without administrator rights.
 
 Before opening the installer, check its SHA-256 in PowerShell from the download folder:
