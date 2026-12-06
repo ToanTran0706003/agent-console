@@ -26,8 +26,8 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
   a session update that changes nothing; the core announces an unchanged session only once; a visible terminal pane
   refreshes its last lines by itself once a second; an agent's state is applied once per event; and a flush of events
   reaches the window as one message. In our own measurement with simulated agents on one machine, the 95th-percentile
-  delay of agent text fell from about 62 ms to about 28 ms; reading settings and listing sessions stayed well under
-  100 ms.
+  delay of agent text fell from about 62 ms to about 28 ms; in the final build, reading settings and listing sessions
+  took about 11 ms and 14 ms at the 95th percentile.
 
 ## Known limits
 
