@@ -1,7 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Session } from "../bindings/Session";
-import { ChatHeader } from "../features/chat/ChatHeader";
 import { GridPane } from "../features/grid/GridPane";
 import { NeedsQueue } from "../features/needs/NeedsQueue";
 import { Palette } from "../features/palette/Palette";
@@ -71,15 +70,14 @@ test("glyph_keeps_shape_in_forced_colours", () => {
   expect(css.indexOf("@media (forced-colors: active)")).toBeGreaterThan(css.indexOf("var(--agent-sleeping)"));
 });
 
-// S-VI-2, S-GL-7: all existing state and unread mappings, labels and interaction containers survive.
-for (const consumer of ["card", "header", "pane", "palette"] as const) {
+// S-VI-2, S-GL-7: all existing state and unread mappings, labels and interaction containers survive (the chat header is gone, M22-T01n).
+for (const consumer of ["card", "pane", "palette"] as const) {
   // S-VI-2, S-GL-7
   test.each(states)(`card_header_pane_palette_queue_use_the_glyph: ${consumer} %s unread=%s`, async (state, unread, visual) => {
     const session = mkSession({ id: "glyph-session", title: "Glyph session", state, unread });
     const api = new FakeApi();
     api.sessions.splice(0, api.sessions.length, session);
     const node = consumer === "card" ? <SessionCard session={session} layout="detailed" onOpen={() => {}} onContextMenu={() => {}} />
-      : consumer === "header" ? <ChatHeader session={session} />
       : consumer === "pane" ? <GridPane session={session} peek={undefined} selected={false} onSelect={() => {}} onOpen={() => {}} onAnswer={() => {}} inputRef={null} />
       : <Palette />;
     const view = renderWithApi(node, api);

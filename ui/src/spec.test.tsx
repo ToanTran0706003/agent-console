@@ -49,13 +49,14 @@ describe("the stylesheets", () => {
     expect(bare).toEqual([]);
   });
 
-  it("S-SH-2 lay the window out as 272 px sidebar (60 px rail), main, 340 px details, with 40 px and 24 px bars", () => {
+  it("S-SH-2 lay the window out as 272 px sidebar (60 px rail), main, 340 px details, with 36 px and 24 px bars", () => {
     const css = withoutComments(style("./app/layout.css"));
     // S-SB-12: 272 px is the default of the draggable width, `var(--sidebar-w, 272px)`
     expect(css).toMatch(/\.app\s*\{[^}]*--railw:\s*var\(--sidebar-w,\s*272px\)/);
     expect(css).toMatch(/\.app\.sidebar-collapsed\s*\{[^}]*--railw:\s*60px/);
     expect(css).toMatch(/\.app\.details-open\s*\{[^}]*grid-template-columns:\s*var\(--railw\)\s+minmax\(0,\s*1fr\)\s+340px/);
-    expect(css).toMatch(/\.app\s*\{[^}]*grid-template-rows:\s*40px\s+minmax\(0,\s*1fr\)\s+24px/);
+    expect(css).toMatch(/\.app\s*\{[^}]*--titlebar-height:\s*36px/);
+    expect(css).toMatch(/\.app\s*\{[^}]*grid-template-rows:\s*var\(--titlebar-height\)\s+minmax\(0,\s*1fr\)\s+24px/);
   });
 
   it("S-SV-1 packs panes into rows sized to their content", () => {
@@ -92,7 +93,7 @@ describe("the stylesheets", () => {
 });
 
 describe("the window", () => {
-  it("S-SH-1 has a 40 px bar to drag by: session tabs, new session, Command and window buttons", async () => {
+  it("S-SH-1 has a 36 px bar to drag by: session tabs, new session, the commands menu and window buttons", async () => {
     renderWithApi(<App />);
     await screen.findByText("Xem song song");
     await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
@@ -101,9 +102,13 @@ describe("the window", () => {
     // M20-T27: the logo is a glyph (the name stays in the window title); the search field became the Command button
     // S-VI-19: the logo now belongs to the sidebar's full-height chrome.
     expect(bar.querySelector(".brand")).toBeNull();
-    expect(document.querySelector(".sidebar-top .logo")).toHaveTextContent("›");
+    // M22-T01o: the app icon leads the sidebar while it is open
+    expect(document.querySelector(".sidebar-top img.app-icon")).toHaveAttribute("alt", "Termplex");
+    expect(bar.querySelector("img")).toBeNull();
     expect(bar).not.toHaveTextContent("Termplex");
-    expect(bar.querySelector(".tb-command kbd")).toHaveTextContent("Ctrl+K");
+    // M22-T01m: the Command button became the "…" commands menu after "+"
+    expect(bar.querySelector(".tb-command")).toBeNull();
+    expect(within(bar).getByRole("button", { name: "Thêm lệnh và thao tác" })).toHaveAttribute("aria-haspopup", "menu");
     expect(bar.querySelector(".gsearch")).toBeNull();
     expect(within(bar).getByRole("tablist", { name: "Phiên đang mở" })).toBeInTheDocument();
     const names = [...bar.querySelectorAll("button")].map(b => b.getAttribute("aria-label") ?? b.textContent);
@@ -113,6 +118,5 @@ describe("the window", () => {
     // Settings is the sidebar's, the needs-you queue the status bar's: the bar keeps only the window controls on the right
     expect(names).not.toContain("Cài đặt");
     expect(names.filter(n => /Chủ đề/.test(n ?? ""))).toHaveLength(0);
-    expect(withoutComments(style("./app/layout.css"))).toMatch(/grid-template-rows:\s*40px/);
   });
 });

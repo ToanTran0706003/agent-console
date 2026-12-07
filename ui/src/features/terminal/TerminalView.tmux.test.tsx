@@ -1,7 +1,8 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Session } from "../../bindings/Session";
 import { FakeApi } from "../../ipc/fake";
+import { useHosts } from "../../state/hosts";
 import { useSettings } from "../../state/settings";
 import { mkSession, mkWorktree } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
@@ -130,6 +131,38 @@ test("a dropped remote terminal counts down to the next try, with Thử ngay and
 test("no countdown when the session is not reconnecting", async () => {
   await show(remote({ state: "disconnected", reconnect: null }));
   expect(screen.queryByText(/tự nối lại sau/)).not.toBeInTheDocument();
+});
+
+// S-VM-11 (moved from the session header, M22-T01n): without a retry plan the card says so and reconnects on request only;
+// repeat clicks wait for the request, and a failure lets the user try again
+test("a dropped remote terminal without a retry plan offers Kết nối lại in its card", async () => {
+  const { api } = await show(remote({ state: "disconnected", reconnect: null }));
+  act(() => useHosts.setState({ hosts: [ssh] }));
+  let reject!: (error: Error) => void;
+  const reconnect = vi.spyOn(api, "sessionReconnect").mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; })).mockResolvedValue(undefined);
+  const card = screen.getByText("Mất kết nối").closest(".term-line-note")!;
+  expect(card).toHaveAttribute("role", "status");
+  expect(reconnect).not.toHaveBeenCalled();
+  fireEvent.click(within(card as HTMLElement).getByRole("button", { name: "Kết nối lại" }));
+  expect(screen.getByRole("button", { name: "Đang kết nối…" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Đang kết nối…" }));
+  expect(reconnect).toHaveBeenCalledTimes(1);
+  await act(async () => reject(new Error("Connection unavailable")));
+  fireEvent.click(await screen.findByRole("button", { name: "Kết nối lại" }));
+  await waitFor(() => expect(reconnect).toHaveBeenCalledTimes(2));
+  expect(reconnect).toHaveBeenLastCalledWith("t1");
+});
+
+// S-VM-11 (M22-T01n): a disabled or unknown host cannot be reached; a terminal on this computer has no such card
+test("Kết nối lại waits for an enabled host and is only for remote terminals", async () => {
+  await show(remote({ state: "disconnected", reconnect: null }));
+  expect(screen.getByRole("button", { name: "Kết nối lại" })).toBeDisabled();
+  act(() => useHosts.setState({ hosts: [{ ...ssh, enabled: false }] }));
+  expect(screen.getByRole("button", { name: "Kết nối lại" })).toBeDisabled();
+  act(() => useHosts.setState({ hosts: [ssh] }));
+  expect(screen.getByRole("button", { name: "Kết nối lại" })).toBeEnabled();
+  const local = await show(mkSession({ id: "t2", mode: "terminal", host_id: "local", state: "disconnected", worktree: mkWorktree() }));
+  expect(within(local.host.closest(".term") as HTMLElement).queryByRole("button", { name: "Kết nối lại" })).toBeNull();
 });
 
 // S-UB-12

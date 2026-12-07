@@ -20,11 +20,12 @@ import settings from "../features/settings/settings.css?raw";
 
 afterEach(() => vi.unstubAllGlobals());
 
-// S-VI-19
+// S-VI-19 (M22-T01o: the app icon replaces the glyph and the name)
 test("sidebar_spans_the_window_height_and_shows_the_logo", async () => {
   renderWithApi(<App />);
   const nav = await screen.findByRole("navigation", { name: "Thanh bên" });
-  expect(nav.querySelector(".sidebar-top")).toHaveTextContent("Termplex");
+  expect(within(nav.querySelector<HTMLElement>(".sidebar-top")!).getByRole("img", { name: "Termplex" })).toHaveClass("app-icon");
+  expect(nav.querySelector(".sidebar-top")).not.toHaveTextContent("Termplex");
   expect(nav.querySelector(".sidebar-top")).toHaveAttribute("data-tauri-drag-region");
   expect(sidebar).toMatch(/\.sidebar\s*\{[^}]*grid-row:\s*1\s*\/\s*-1/);
   expect(sidebar).not.toMatch(/\.sidebar\s*\{[^}]*border-right:\s*1px/);
@@ -39,8 +40,8 @@ test("title_bar_has_no_brand_and_starts_after_the_sidebar", async () => {
 });
 
 // S-VI-19, S-SH-4
-test("tabs_are_28px_pills_selected_is_raised", () => {
-  expect(tabs).toMatch(/\.session-tab\s*\{[^}]*height:\s*28px/);
+test("tabs_are_26px_pills_selected_is_raised", () => {
+  expect(tabs).toMatch(/\.session-tab\s*\{[^}]*height:\s*26px/);
   expect(tabs).toMatch(/\.session-tab\s*\{[^}]*border-radius:\s*8px/);
   expect(tabs).toMatch(/\.session-tabs > \.tooltip-trigger\s*\{[^}]*flex:\s*0 1 186px[^}]*min-width:\s*120px/);
   expect(tabs).toMatch(/\.session-tab\.selected\s*\{[^}]*background:\s*var\(--tab-on\)[^}]*box-shadow:\s*var\(--tab-shadow\)/);
@@ -73,7 +74,8 @@ test("main_is_a_sheet_with_a_rounded_corner", () => {
   expect(layout).toMatch(/\.main\s*\{[^}]*border-top:\s*1px solid var\(--panel-line\)/);
   expect(layout).toMatch(/\.main\s*\{[^}]*border-left:\s*1px solid var\(--panel-line\)/);
   expect(layout).toMatch(/\.details\s*\{[^}]*border-top:\s*1px solid var\(--panel-line\)/);
-  expect(layout).toContain("top: 88px");
+  // M22-T01n: no session header under the tabs, so the overlay starts right under the title bar
+  expect(layout).toMatch(/\.app\.details-overlay \.details\s*\{[^}]*top:\s*var\(--titlebar-height\);/);
 });
 
 // S-VI-3, S-VI-19: 500 belongs to the shared primary/selected-segment primitives.
@@ -93,8 +95,9 @@ test("P3 titlebar removes language buttons and palette names the target language
   const bar = await screen.findByRole("banner");
   expect(within(bar).queryByRole("button", { name: "VI" })).toBeNull();
   expect(within(bar).queryByRole("button", { name: "EN" })).toBeNull();
-  await user.click(within(bar).getByRole("button", { name: /^Lệnh\s*Ctrl\+K$/ }));
-  await user.click(screen.getByRole("option", { name: /Chuyển sang tiếng Anh/ }));
+  await user.click(within(bar).getByRole("button", { name: "Thêm lệnh và thao tác" }));
+  await user.click(screen.getByRole("menuitem", { name: "Bảng lệnh" }));
+  await user.click(await screen.findByRole("option", { name: /Chuyển sang tiếng Anh/ }));
   expect(await screen.findByText("Split view")).toBeInTheDocument();
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ language: "en" }] });
 });
@@ -160,9 +163,11 @@ test("P3 empty main offers the same create action as Ctrl N", async () => {
 });
 
 // S-SH-2: fixed shell geometry, density and value-stable counts.
-test("P3 CSS fixes row density, count width, the 40 px flex title bar and responsive Details overlay", () => {
-  // M20-T27: the bar is a flex row (logo, tabs, "+", Command, empty space, window controls), not the old centred-search grid
-  expect(titlebar).toMatch(/\.titlebar\s*\{[^}]*display:\s*flex[^}]*height:\s*40px/);
+test("P3 CSS fixes row density, count width, the 36 px flex title bar and responsive Details overlay", () => {
+  expect(titlebar).toMatch(/\.titlebar\s*\{[^}]*display:\s*flex[^}]*height:\s*var\(--titlebar-height\)/);
+  expect(titlebar).toMatch(/\.titlebar\s*\{[^}]*--h-sm:\s*28px/);
+  expect(titlebar).toMatch(/\.winbtn\s*\{[^}]*width:\s*46px/);
+  expect(sidebar).toMatch(/\.sidebar-top\s*\{[^}]*height:\s*var\(--titlebar-height\)/);
   expect(sidebar).toMatch(/\.nv\s*\{[^}]*height:\s*28px/);
   expect(sidebar).toMatch(/\.ncount\s*\{[^}]*width:\s*32px/);
   expect(sidebar).toContain("mask-image:");

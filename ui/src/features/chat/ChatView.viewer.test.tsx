@@ -33,13 +33,13 @@ const openDiff = (id: string) => act(() => useUi.getState().openViewer({ kind: "
 const answers = (api: FakeApi) => api.calls.filter(c => c.name === "sessionPermission");
 
 // S-DT-3
-test("a diff takes the place of the chat, keeps the header, and Back brings the chat back with what was typed", async () => {
+test("a diff takes the place of the chat inside the session view, and Back brings the chat back with what was typed", async () => {
   const { user } = await renderOpen("s-wait");
   const box = await screen.findByRole("textbox", { name: /nhắn/i });
   await user.type(box, "draft");
   openDiff("s-wait");
   expect(await screen.findByRole("region", { name: "Diff của b.txt" })).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "UAT-95 làm tròn tiền" })).toBeInTheDocument(); // the session's header stays
+  expect(screen.getByRole("region", { name: "UAT-95 làm tròn tiền" })).toBeInTheDocument(); // still the session's view (no header since M22-T01n)
   expect(screen.queryByTestId("chat-body")).toBeNull();
   expect(screen.queryByRole("textbox", { name: /nhắn/i })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Quay lại chat" }));

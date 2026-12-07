@@ -1,11 +1,12 @@
 /* @scale-checked */
 /* S-SH-2: fixed shell dimensions; responsive Details floats above the main pane. */
 .app {
+  --titlebar-height: 36px;
   --railw: var(--sidebar-w, 272px); /* S-SB-12: written by state/ui.ts; 272 is SIDEBAR_WIDTH.default */
   position: relative;
   display: grid;
   grid-template-columns: var(--railw) minmax(0, 1fr);
-  grid-template-rows: 40px minmax(0, 1fr) 24px;
+  grid-template-rows: var(--titlebar-height) minmax(0, 1fr) 24px;
   height: 100%;
   background: var(--chrome);
   color: var(--foreground);
@@ -53,7 +54,7 @@
     position: absolute;
     grid-column: auto;
     grid-row: auto;
-    top: 88px; /* Title bar 40 + session header 48: keep the Details toggle visible. */
+    top: var(--titlebar-height); /* Keep the title bar visible; the chat has no header any more (M22-T01n). */
     right: 0;
     bottom: 24px;
     width: 340px;

@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
+import { useApi } from "../../ipc/context";
+import { describeError } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useTranscript } from "../../state/transcript";
 import { agentError } from "./group";
+import { flash } from "../../ui/flash";
+import { Icon } from "../../ui/Icon";
 import { StateGlyph } from "../../ui/StateGlyph";
 import "./composer.css";
+import "./chat.css";
 
 /** The text of the newest error of a transcript, or `null`. */
 function lastError(items: TranscriptItem[] | undefined): string | null {
@@ -38,9 +43,21 @@ export function HintLine(props: { sessionId: string; kind?: "keys" | "state" }) 
   if (state === "needs_permission") return <Hint tone="attention">{t("hint.permission")}</Hint>;
   if (state === "error") {
     const { title } = agentError(lastError(items) ?? "", t);
-    return <Hint tone="fail">{t("hint.error", { message: title })}</Hint>;
+    return <Hint tone="fail">{t("hint.error", { message: title })}<RestartButton sessionId={props.sessionId} /></Hint>;
   }
   return null;
+}
+
+/** M22-T01n: the Restart the session header had, in the error notice where the error shows (it wakes the agent again). */
+function RestartButton({ sessionId }: { sessionId: string }) {
+  const t = useT();
+  const api = useApi();
+  const [busy, setBusy] = useState(false);
+  return <button type="button" className="btn btn-outline btn-xs cstate-restart" disabled={busy} aria-busy={busy} onClick={() => {
+    setBusy(true);
+    void api.sessionWake(sessionId).then(session => useSessions.getState().upsert(session), e => flash(describeError(e)))
+      .finally(() => setBusy(false));
+  }}><Icon name="refresh" size={12} />{t("a2a.restart")}</button>;
 }
 
 /** Only completed transcript items change the tool selection; clock ticks stay inside ToolClock. */

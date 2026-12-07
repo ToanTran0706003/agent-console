@@ -10,11 +10,9 @@
   color: var(--sidebar-foreground);
   overflow: hidden;
 }
-.sidebar-top { display: flex; flex: none; align-items: center; gap: 8px; height: 40px; margin: 0 -8px; padding: 0 16px; }
-.sidebar-top .logo { display: grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--primary); color: var(--primary-foreground); font: 600 15px/1 var(--font-mono); }
-.sidebar-top-name { font-size: 13px; line-height: 18px; font-weight: 600; }
-.sidebar-collapsed .sidebar-top { justify-content: center; }
-.sidebar-collapsed .sidebar-top-name { display: none; }
+.sidebar-top { display: flex; flex: none; align-items: center; gap: 8px; height: var(--titlebar-height); margin: 0 -8px; padding: 0 16px; }
+/* M22-T01o: collapsed, the rail starts under the title bar, which then holds the app icon, the app menu and the toggle. */
+.app.sidebar-collapsed .sidebar { grid-row: 2 / -1; }
 .side-scroll {
   display: flex;
   flex-direction: column;

@@ -536,46 +536,17 @@ test("an error that is a notice key is translated in the hint", async () => {
   expect(screen.getByText(/Không tìm thấy CLI của agent.* · Gửi tin nhắn để thử lại/)).toBeInTheDocument();
 });
 
-test("header shows sleep or wake by state", async () => {
-  const run = await renderChat("s-run");
-  await run.user.click(screen.getByRole("button", { name: "Cho ngủ" }));
-  await run.user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Dừng và cho ngủ" }));
-  expect(run.api.calls.at(-1)).toEqual({ name: "sessionSleep", args: ["s-run"] });
-  expect(await screen.findByRole("button", { name: "Đánh thức" })).toBeInTheDocument(); // the answer moved the session to sleeping
-  await run.user.click(screen.getByRole("button", { name: "Đánh thức" }));
-  expect(run.api.calls.at(-1)).toEqual({ name: "sessionWake", args: ["s-run"] });
-  run.unmount();
-  const sleep = await renderChat("s-sleep");
-  expect(screen.queryByRole("button", { name: "Cho ngủ" })).toBeNull();
-  await sleep.user.click(screen.getByRole("button", { name: "Đánh thức" }));
-  expect(sleep.api.calls.filter(call => call.name === "sessionWake")).toEqual([{ name: "sessionWake", args: ["s-sleep"] }]);
-});
-
-test("sleep while working or waiting; wake sleeping sessions, restart exited or failed sessions; neither in between", async () => {
+// M22-T01n: the session header is gone. Sleep is in the title bar's commands menu (CommandsMenu.test), Wake in the sidebar's
+// session menu, and the chat view itself offers only Restart, in the error notice of a failed session.
+test("the chat view offers no sleep or wake; only a failed session offers restart, in its error notice", async () => {
   const offered = async (id: string) => {
     const { unmount } = await renderChat(id);
     const found = [screen.queryByRole("button", { name: "Cho ngủ" }) ? "sleep" : "", screen.queryByRole("button", { name: "Đánh thức" }) ? "wake" : "", screen.queryByRole("button", { name: "Khởi động lại" }) ? "restart" : ""].filter(Boolean);
     unmount();
     return found;
   };
-  expect(await offered("s-run")).toEqual(["sleep"]); // working
-  expect(await offered("s-wait")).toEqual(["sleep"]); // waiting_input
-  expect(await offered("s-perm")).toEqual(["sleep"]); // needs_permission
-  expect(await offered("s-sleep")).toEqual(["wake"]); // sleeping
-  expect(await offered("s-exit")).toEqual(["restart"]); // exited
+  for (const id of ["s-run", "s-wait", "s-perm", "s-sleep", "s-exit", "s-start", "s-a3"]) expect(await offered(id), id).toEqual([]);
   expect(await offered("s-a2")).toEqual(["restart"]); // error
-  expect(await offered("s-start")).toEqual([]); // starting
-  expect(await offered("s-a3")).toEqual([]); // done
-});
-
-test("a failed sleep says why and leaves the header as it was", async () => {
-  const api = new FakeApi();
-  const { user } = await renderChat("s-run", { api });
-  api.failNext("sessionSleep", "session service is closed");
-  await user.click(screen.getByRole("button", { name: "Cho ngủ" }));
-  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Dừng và cho ngủ" }));
-  expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "session service is closed" });
-  expect(screen.getByRole("button", { name: "Cho ngủ" })).toBeInTheDocument();
 });
 
 test("a terminal session, and a blank one, have no message box: the agent is not a chat agent", async () => {

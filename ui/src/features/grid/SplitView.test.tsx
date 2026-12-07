@@ -606,7 +606,7 @@ test("the Split view button of the sidebar shows the grid in place of the chat, 
   await user.keyboard("o");
   expect(useUi.getState().view).toBe("chat");
   expect(screen.queryByLabelText(/phiên đang hoạt động cùng lúc/)).toBeNull();
-  expect(await screen.findByRole("heading", { name: "Đẩy nhánh lên remote" })).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: "Đẩy nhánh lên remote" })).toBeInTheDocument();
 });
 
 // ---- M10-T19 (red tests, written before the code): the Split view side of S-TEAM-14 ----
