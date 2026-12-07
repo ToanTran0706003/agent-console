@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { afterEach, expect, test, vi } from "vitest";
@@ -288,6 +288,32 @@ test("fourth_terminal_disposes_least_recent", async () => {
   expect(dispose.mock.contexts).toEqual([oldest]);
   await show(ids[1]!);
   expect(api.calls.filter(c => c.name === "ptyOpen" && c.args[0] === ids[1])).toHaveLength(2);
+});
+
+test("failed_reconnect_reenables_the_remounted_terminal_card", async () => {
+  const { api, show } = await renderTerminals("disconnected");
+  const id = ids[0]!;
+  const session = api.seed.sessions.find(candidate => candidate.id === id)!;
+  session.host_id = "wsl:Ubuntu";
+  act(() => api.emit("session-changed", { ...session }));
+
+  let reject!: (error: Error) => void;
+  vi.spyOn(api, "sessionReconnect").mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+  await show(id);
+  const original = screen.getByRole("button", { name: "Kết nối lại" });
+  expect(original).toBeEnabled();
+  fireEvent.click(original);
+  expect(original).toBeDisabled();
+
+  for (const other of ids.slice(1)) await show(other);
+  expect(original).not.toBeInTheDocument();
+  await show(id);
+  const remounted = screen.getByRole("button", { name: "Đang kết nối…" });
+  expect(remounted).toBeDisabled();
+
+  await act(async () => reject(new Error("connection failed")));
+  expect(remounted).toBeEnabled();
+  expect(remounted).toHaveAccessibleName("Kết nối lại");
 });
 
 // S-TM-5

@@ -5,6 +5,7 @@ import { SearchAddon, type ISearchResultChangeEvent } from "@xterm/addon-search"
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type ITerminalOptions } from "@xterm/xterm";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { create } from "zustand";
 import type { Gpu } from "../../bindings/Gpu";
 import type { Session } from "../../bindings/Session";
 import type { TerminalSettings } from "../../bindings/TerminalSettings";
@@ -141,8 +142,8 @@ const manualReconnect = (session: Session) =>
   session.state === "disconnected" && session.mode === "terminal" && session.host_id !== "local" && !session.reconnect;
 
 /** The sessions whose manual reconnect is under way, so a repeat click waits for the answer (kept across remounts). */
-const reconnectsUnderWay = new Set<string>();
-resetters.push(() => reconnectsUnderWay.clear());
+const useReconnectsUnderWay = create<ReadonlySet<string>>(() => new Set());
+resetters.push(() => useReconnectsUnderWay.setState(new Set(), true));
 
 /**
  * S-UB-13: the countdown to the next automatic reconnect, with Thử ngay and Dừng tự nối. Without a plan (S-VM-11; moved
@@ -154,10 +155,7 @@ function ReconnectNotice({ session }: { session: Session }) {
   const plan = session.reconnect;
   const [left, setLeft] = useState(plan?.next_in_s ?? 0);
   const hostEnabled = useHosts(x => x.hosts.find(h => h.id === session.host_id)?.enabled ?? false);
-  const [pending, setPending] = useState(() => reconnectsUnderWay.has(session.id));
-  const shown = useRef(session.id);
-  shown.current = session.id;
-  useEffect(() => setPending(reconnectsUnderWay.has(session.id)), [session.id]);
+  const pending = useReconnectsUnderWay(ids => ids.has(session.id));
   useEffect(() => {
     if (!plan) return;
     const start = Date.now();
@@ -173,9 +171,14 @@ function ReconnectNotice({ session }: { session: Session }) {
       <StateGlyph visual="idle" size={12} />
       <span>{t("state.disconnected")}</span>
       <button type="button" className="btn btn-default btn-sm" disabled={pending || !hostEnabled} aria-busy={pending} onClick={() => {
-        if (reconnectsUnderWay.has(id)) return;
-        reconnectsUnderWay.add(id); setPending(true);
-        void api.sessionReconnect(id).catch(fail).finally(() => { reconnectsUnderWay.delete(id); if (shown.current === id) setPending(false); });
+        const ids = useReconnectsUnderWay.getState();
+        if (ids.has(id)) return;
+        useReconnectsUnderWay.setState(new Set(ids).add(id), true);
+        void api.sessionReconnect(id).catch(fail).finally(() => {
+          const remaining = new Set(useReconnectsUnderWay.getState());
+          remaining.delete(id);
+          useReconnectsUnderWay.setState(remaining, true);
+        });
       }}><Icon name="refresh" size={12} />{label}</button>
     </div>;
   }

@@ -10,6 +10,14 @@ import { displayCombo } from "../settings/panes/shortcuts/actions";
 /** The toggle moves between the sidebar and the title bar when pressed (M22-T01o); the keyboard focus moves with it. */
 let focusNext = false;
 
+export function toggleSidebar() {
+  focusNext = document.activeElement?.hasAttribute("data-sidebar-toggle") ?? false;
+  const ui = useUi.getState();
+  ui.setSidebarCollapsed(!sidebarIsCollapsed(ui));
+  // The moved toggle takes focus as it mounts in this update. Later mounts never do.
+  setTimeout(() => { focusNext = false; });
+}
+
 export function SidebarToggle() {
   const t = useT();
   const button = useRef<HTMLButtonElement>(null);
@@ -24,13 +32,7 @@ export function SidebarToggle() {
   const name = t("palette.toggleSidebar");
   return <Tooltip content={key ? `${name} (${key})` : name} side="bottom">
     <button ref={button} type="button" className="btn btn-ghost btn-icon-sm" aria-label={name} aria-pressed={!collapsed}
-      onClick={() => {
-        focusNext = document.activeElement === button.current;
-        const ui = useUi.getState();
-        ui.setSidebarCollapsed(!sidebarIsCollapsed(ui));
-        // the moved toggle takes the focus while it mounts, in this same update; later mounts never do
-        setTimeout(() => { focusNext = false; });
-      }}>
+      data-sidebar-toggle onClick={toggleSidebar}>
       <Icon name="sidebar" />
     </button>
   </Tooltip>;

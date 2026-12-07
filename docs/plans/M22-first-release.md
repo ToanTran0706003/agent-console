@@ -454,28 +454,6 @@ and in the title bar when collapsed. The toggle advertises Ctrl+B and the termin
 - [x] Test both placements and reopening the sidebar first.
 - [x] Use the bundled app icon at both resolutions. Verify labels, keyboard access and drag regions.
 
-### Task M22-T01g (D): Release text for the changes after the release commit
-
-**Depends:** T01c, T01d, T01e, T01f (merges last, before the new release sha). **Size:** S.
-
-> NOTE: owner order 06/12/2026: 0.3.0 is on hold; the release text must describe what the build will contain.
-
-- [x] CHANGELOG.md (Vietnamese) and docs/RELEASE.md (English) describe, in user words and without task ids: the composer
-  layout (T01c), the three remote-host fixes (T01d), the window re-create on **Tải lại cửa sổ** (T01e) and the
-  **Tự kết nối lại** switch (T01f). Both tasks landed (f2e6eca9, 835b8a48), so the "needs … merged" markers the two
-  lines carried are removed.
-- [x] Known limits say: remote Changes is read-only (stage, unstage, discard, commit refused); no sweep of leftover
-  worktrees or branches on a remote host; a Docker container Terminal session does not reconnect by itself after a drop
-  (`remote_terminal_exit_state` and `transport_dropped` in `crates/ac-core/src/sessions/terminal.rs` cover SSH exit 255 and a
-  non-zero WSL exit only; SPEC S-UB-13).
-- [x] README.md and docs/readme/README.vi.md keep "Terminal sessions on WSL and SSH hosts, kept alive in tmux and
-  reconnected after a drop" (true for SSH and WSL in the code); Docker is added only after the real-host check (T03b).
-- [x] The GitHub Release notes draft carries the same text (vi + en, `<SHA-256>` kept).
-- [x] Light checks: `node scripts/check-version.mjs`, `node scripts/traceability.mjs --check`, and a grep of the diff for
-  home paths, user names, e-mail addresses, private ids and the competitor's name.
-
-**Files:** `CHANGELOG.md`, `docs/RELEASE.md`, `README.md`, `docs/readme/README.vi.md`, this plan, `docs/plans/ROADMAP.md`.
-
 ### Task M22-T01p (D): Release text for the release-candidate review changes
 
 **Depends:** T01j, T01k, T01l, T01m, T01n, T01o (merges after them, before the new release sha). **Size:** S.
@@ -501,6 +479,46 @@ and in the title bar when collapsed. The toggle advertises Ctrl+B and the termin
   device scale 1.25: the title bar, the … menu, the sidebar top and a chat error.
 - [x] Light checks: `node scripts/check-version.mjs`, `node scripts/traceability.mjs --check`, and a grep of the diff and
   commit messages for home paths, user names, e-mail addresses, private ids and the competitor's name.
+
+**Files:** `CHANGELOG.md`, `docs/RELEASE.md`, `README.md`, `docs/readme/README.vi.md`, this plan, `docs/plans/ROADMAP.md`.
+
+### Task M22-T01q (U): Fixes from the window-chrome review
+
+**Depends:** T01o. **Size:** S.
+
+> NOTE: Found by an independent code review of the window chrome, 07/12/2026.
+
+**Files:** `ui/src/ui/Menu.tsx`, `ui/src/features/bar/{sessionActions.tsx,AppMenu.tsx,CommandsMenu.tsx,CommandsMenu.test.tsx,SidebarToggle.tsx,AppChrome.test.tsx}`,
+`ui/src/app/App.tsx`, `ui/src/features/terminal/{TerminalView.tsx,TerminalStack.test.tsx}`, this plan and ROADMAP.
+
+- [x] Key chrome menu actions by ID and move focus to the menu when a port refresh removes its focused row.
+- [x] Keep a remounted terminal's Reconnect button in sync with the pending request, including failure.
+- [x] Restore focus to the moved sidebar toggle when Ctrl+B starts from the toggle.
+- [x] Close an open chrome menu on Tab or Shift+Tab and restore focus to its trigger.
+- [x] Show the current palette shortcut visually and to assistive technology, omitting the hint when disabled.
+
+**Verify:** Run one failing Vitest regression per finding before its fix, then typecheck, the touched Vitest files,
+and the full UI suite.
+
+### Task M22-T01g (D): Release text for the changes after the release commit
+
+**Depends:** T01c, T01d, T01e, T01f (merges last, before the new release sha). **Size:** S.
+
+> NOTE: owner order 06/12/2026: 0.3.0 is on hold; the release text must describe what the build will contain.
+
+- [x] CHANGELOG.md (Vietnamese) and docs/RELEASE.md (English) describe, in user words and without task ids: the composer
+  layout (T01c), the three remote-host fixes (T01d), the window re-create on **Tải lại cửa sổ** (T01e) and the
+  **Tự kết nối lại** switch (T01f). Both tasks landed (f2e6eca9, 835b8a48), so the "needs … merged" markers the two
+  lines carried are removed.
+- [x] Known limits say: remote Changes is read-only (stage, unstage, discard, commit refused); no sweep of leftover
+  worktrees or branches on a remote host; a Docker container Terminal session does not reconnect by itself after a drop
+  (`remote_terminal_exit_state` and `transport_dropped` in `crates/ac-core/src/sessions/terminal.rs` cover SSH exit 255 and a
+  non-zero WSL exit only; SPEC S-UB-13).
+- [x] README.md and docs/readme/README.vi.md keep "Terminal sessions on WSL and SSH hosts, kept alive in tmux and
+  reconnected after a drop" (true for SSH and WSL in the code); Docker is added only after the real-host check (T03b).
+- [x] The GitHub Release notes draft carries the same text (vi + en, `<SHA-256>` kept).
+- [x] Light checks: `node scripts/check-version.mjs`, `node scripts/traceability.mjs --check`, and a grep of the diff for
+  home paths, user names, e-mail addresses, private ids and the competitor's name.
 
 **Files:** `CHANGELOG.md`, `docs/RELEASE.md`, `README.md`, `docs/readme/README.vi.md`, this plan, `docs/plans/ROADMAP.md`.
 
