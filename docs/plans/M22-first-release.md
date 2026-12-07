@@ -341,6 +341,72 @@ twice, the rectangle unchanged.
 - [x] `saved_geometry` reads `inner_size()`; clippy, fmt and the `agent-console` tests stay green.
 - [ ] Delta drill: a normal window, Reload twice, the rectangle unchanged.
 
+### Task M22-T01l (CX6): Compact title bar
+
+**Depends:** T01i. **Size:** S.
+
+> NOTE: Founder review 07/12/2026, DC-33/DC-34.
+
+**What changes for the user:** the title bar is 36 px high, with 28 px action buttons and 26 px tab pills. Window
+controls keep their width. The layout and floating Details follow the same title-bar height.
+
+**Files:** `ui/src/app/{titlebar.css,layout.css,P3Shell.test.tsx}`, `ui/src/features/{sidebar/sidebar.css,tabs/tabs.css}`,
+`ui/src/spec.test.tsx`, `docs/product/{SPEC.md,TRACEABILITY.md}`, this plan and ROADMAP.
+
+- [ ] Test the shared shell geometry first and see it fail at 40 px.
+- [ ] Set the height, align the controls, and verify the shell and Details offset.
+
+### Task M22-T01m (CX6): Commands and actions beside the tabs
+
+**Depends:** T01l. **Size:** M.
+
+> NOTE: Founder review 07/12/2026, DC-33/DC-34.
+
+**What changes for the user:** the ellipsis after the new-session button runs scoped quick commands and opens their
+existing Add form in place. The palette remains available from the menu with its Ctrl+K hint and shortcut. The session
+action group lands in T01n.
+
+**Files:** `ui/src/app/{TitleBar.tsx,titlebar.css}`, `ui/src/features/bar/CommandsMenu*`,
+`ui/src/features/quick/palette.ts`, the quick-command Settings pane and form, affected palette/shell tests,
+`ui/src/i18n/{en.ts,vi.ts}`, `docs/product/{SPEC.md,TRACEABILITY.md}`, this plan and ROADMAP.
+
+- [ ] Test the trigger, menu and quick-command workflows before implementation.
+- [ ] Reuse command filtering, execution and form persistence. Verify both entry points and Ctrl+K.
+
+### Task M22-T01n (CX6): Move actions out of the session header
+
+**Depends:** T01m. **Size:** M.
+
+> NOTE: Founder review 07/12/2026, DC-33/DC-34.
+
+**What changes for the user:** the chat or terminal begins directly under the tabs. The menu offers the current
+session's editor, open ports and Sleep action. Chat error Restart and remote terminal Reconnect are shown where
+the problem occurs. Session identity remains available in the tab and composer.
+
+**Files:** `ui/src/features/chat/{ChatHeader*,ChatView*,Composer.test.tsx,HintLine.tsx,chat.css}`, `ui/src/features/bar/CommandsMenu*` and
+session action implementation, `ui/src/features/{terminal/TerminalView*,tabs/SessionTab*}`, header-dependent shell, Details and background
+CSS/tests, `ui/src/i18n/{en.ts,vi.ts}` and header-specific translations, `docs/product/{SPEC.md,TRACEABILITY.md}`,
+this plan and ROADMAP.
+
+- [ ] Test the menu actions, chat error Restart, and terminal Reconnect before removing the header.
+- [ ] Move the actions and clean up the header and its selectors. Verify remaining entry points and the Details offset.
+
+### Task M22-T01o (CX6): App icon and sidebar controls
+
+**Depends:** T01n. **Size:** S.
+
+> NOTE: Founder review 07/12/2026, DC-33/DC-34.
+
+**What changes for the user:** the app icon, app menu and sidebar toggle sit together on the sidebar when expanded
+and in the title bar when collapsed. The toggle advertises Ctrl+B and the terminal keeps its existing key handling.
+
+**Files:** `ui/src/assets/{32x32.png,64x64.png}`, `ui/src/features/bar/` app chrome, `ui/src/features/sidebar/{Sidebar.tsx,SidebarTop.tsx,sidebar.css}`,
+`ui/src/app/{App.tsx,TitleBar.tsx,titlebar.css}`, affected shell and sidebar tests, `ui/src/i18n/{en.ts,vi.ts}`,
+`docs/product/{SPEC.md,TRACEABILITY.md}`, this plan and ROADMAP.
+
+- [ ] Test both placements and reopening the sidebar first.
+- [ ] Use the bundled app icon at both resolutions. Verify labels, keyboard access and drag regions.
+
 ### Task M22-T01g (D): Release text for the changes after the release commit
 
 **Depends:** T01c, T01d, T01e, T01f (merges last, before the new release sha). **Size:** S.
