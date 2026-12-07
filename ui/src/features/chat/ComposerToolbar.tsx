@@ -15,7 +15,7 @@ export function ComposerToolbar(props: { sessionId: string; attach?: ReactNode; 
       </div>
       <span className="ctools-spacer" />
       <div className="ctools-trailing">
-        <ModelChips key={session.id} session={session} />
+        <ModelChips key={`${session.id}:${session.agent}`} session={session} />
         {props.send}
       </div>
     </div>

@@ -37,6 +37,82 @@
   white-space: nowrap;
 }
 .cchip-effort-value { color: var(--muted-foreground); }
+.composer-model-menu {
+  width: 384px;
+  min-width: 0;
+}
+.composer-model-menu .menu-custom { padding: 0; }
+.composer-model-search {
+  width: calc(100% - 8px);
+  margin: 4px 4px 6px;
+}
+.composer-model-list {
+  max-height: min(256px, 60vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.menu-item.composer-model-option {
+  height: 32px;
+  min-height: 32px;
+}
+.composer-model-option[data-active="true"], .composer-model-option:hover { background: var(--hover-fill); }
+.composer-model-resolved, .composer-model-empty { color: var(--muted-foreground); }
+.composer-model-empty { padding: 8px; font-size: 13px; }
+.composer-effort {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 8px 2px;
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.composer-effort-slider { position: relative; display: flex; flex: 1; min-width: 72px; }
+.composer-effort-dots {
+  position: absolute;
+  inset: 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.composer-effort-dots::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  border-top: 1px solid var(--muted-foreground);
+}
+.composer-effort-dots span {
+  z-index: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--muted-foreground);
+}
+.composer-effort-slider input {
+  position: relative;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  margin: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+.composer-effort-slider input::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--popover);
+  border-radius: var(--radius-full);
+  background: var(--ring);
+}
+.composer-effort-value { color: var(--muted-foreground); font-size: 12px; }
+@media (forced-colors: active) {
+  .composer-effort-slider input { appearance: auto; }
+  .composer-effort-dots { display: none; }
+}
 .cchip-context {
   width: 112px;
   padding: 0;

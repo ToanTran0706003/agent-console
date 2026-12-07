@@ -353,12 +353,14 @@ arrow navigation, Enter and Escape. About eight dense rows fit before scrolling.
 Default at the left and the selected model's supported effort levels at the remaining stops. Fast and Ultracode
 remain outside this task.
 
-**Files:** `ui/src/features/chat/{AgentControls.tsx,AgentControls.test.tsx,toolbar.css}`, `ui/src/ui/Menu.tsx`,
+**Files:** `ui/src/features/chat/{AgentControls.tsx,AgentControls.test.tsx,Composer.layout.test.tsx,ComposerToolbar.tsx,toolbar.css}`, `ui/src/ui/Menu.tsx`,
 `ui/src/i18n/{en.ts,vi.ts}`, `docs/product/{SPEC.md,TRACEABILITY.md}`, this plan and ROADMAP.
 
-- [ ] Add red tests for the single default, current selection, search and keyboard flow, scrollable list and slider.
-- [ ] Implement with the existing catalog and settings API. Keep model-specific effort validation.
-- [ ] Verify with the targeted and full checks. Capture and review the menu open and filtered in the fake-data UI.
+- [x] Add red tests for the single default, current selection, search and keyboard flow, scrollable list and slider.
+- [x] Implement with the existing catalog and settings API. Keep model-specific effort validation.
+- [x] Verify with the targeted tests, full UI suite and typecheck. Run the release gate with both tasks applied.
+
+**Review evidence:** capture the open and filtered menu in the fake-data UI after T01k.
 
 ### Task M22-T01k (CX5): Context usage ring
 
@@ -377,7 +379,9 @@ this plan and ROADMAP.
 
 - [ ] Add red tests for the ring, hover and focus readout, and the last-response Codex count.
 - [ ] Move the reading into the toolbar and update the Codex parser using the existing event and session shapes.
-- [ ] Verify with the targeted and full checks. Capture and review the ring popover in the fake-data UI.
+- [ ] Verify with the targeted and full checks.
+
+**Review evidence:** capture the ring popover in the fake-data UI alongside both T01j states.
 
 ### Task M22-T01g (D): Release text for the changes after the release commit
 

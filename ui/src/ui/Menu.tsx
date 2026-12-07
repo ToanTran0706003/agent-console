@@ -41,8 +41,11 @@ export function Menu(props: {
   anchor?: HTMLElement;
   /** Under the anchor (the default) or over it, for a button at the bottom of the window such as the status bar's. */
   placement?: "below" | "above";
+  align?: "start" | "end";
   point?: { x: number; y: number };
   label: string;
+  /** A custom surface with form controls uses a dialog instead of menu-item semantics. */
+  role?: "menu" | "dialog";
   /** Component-specific surface, e.g. the status bar's usage popover. */
   className?: string;
 }) {
@@ -75,7 +78,9 @@ export function Menu(props: {
       const desiredHeight = Math.max(el.scrollHeight, el.offsetHeight);
       const above = props.placement === "above" || (below < desiredHeight && aboveSpace > below);
       if (anchored) el.style.maxHeight = `${Math.max(0, above ? aboveSpace : below)}px`;
-      const at = anchored ? { x: rect.left, y: above ? rect.top - el.offsetHeight - 4 : rect.bottom + 4 } : props.point ?? { x: MARGIN, y: MARGIN };
+      const at = anchored
+        ? { x: props.align === "end" ? rect.right - el.offsetWidth : rect.left, y: above ? rect.top - el.offsetHeight - 4 : rect.bottom + 4 }
+        : props.point ?? { x: MARGIN, y: MARGIN };
       el.style.left = `${Math.max(MARGIN, Math.min(at.x, window.innerWidth - el.offsetWidth - MARGIN))}px`;
       el.style.top = `${Math.max(MARGIN, Math.min(at.y, window.innerHeight - el.offsetHeight - MARGIN))}px`;
     }
@@ -162,7 +167,7 @@ export function Menu(props: {
     <div
       ref={root}
       className={`menu menu-surface${props.className ? ` ${props.className}` : ""}`}
-      role="menu"
+      role={props.role ?? "menu"}
       aria-label={label}
       tabIndex={-1}
       onKeyDown={onKeyDown}
