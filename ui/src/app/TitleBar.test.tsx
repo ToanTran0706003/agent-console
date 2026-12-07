@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { FakeApi } from "../ipc/fake";
 import { useSessions } from "../state/sessions";
@@ -14,15 +14,15 @@ async function bar() {
 }
 const follows = (before: Element, after: Element) => (before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
-// S-SH-1, S-SH-4: T30 moves the logo to the sidebar; Command keeps its fixed right-hand place.
-test("title_bar_order_tabs_plus_drag_space_command_window_controls", async () => {
+// S-SH-1, S-SH-4: T30 moves the logo to the sidebar; M22-T01m puts the commands menu right after "+".
+test("title_bar_order_tabs_plus_commands_drag_space_details_window_controls", async () => {
   const { banner } = await bar();
   act(() => useUi.getState().openSession("s-run"));
   const parts = [
     within(banner).getByRole("tablist"),
     within(banner).getByRole("button", { name: "Phiên mới" }),
+    within(banner).getByRole("button", { name: "Thêm lệnh và thao tác" }),
     banner.querySelector(".tb-fill")!,
-    within(banner).getByRole("button", { name: /Lệnh/ }),
     within(banner).getByRole("button", { name: "Chi tiết" }),
     banner.querySelector(".winctl")!,
   ];
@@ -32,7 +32,7 @@ test("title_bar_order_tabs_plus_drag_space_command_window_controls", async () =>
 });
 
 // S-SH-1, S-SH-5, S-SH-8
-test("bar_order_logo_menu_sidebar_toggle_back_forward_strip_plus_command_controls", async () => {
+test("bar_order_menu_sidebar_toggle_back_forward_strip_plus_commands_details_controls", async () => {
   const { banner } = await bar();
   const parts = [
     within(banner).getByRole("button", { name: "Menu" }),
@@ -41,14 +41,14 @@ test("bar_order_logo_menu_sidebar_toggle_back_forward_strip_plus_command_control
     within(banner).getByRole("button", { name: /^Tiến tới/ }),
     within(banner).getByRole("tablist"),
     within(banner).getByRole("button", { name: "Phiên mới" }),
+    within(banner).getByRole("button", { name: "Thêm lệnh và thao tác" }),
     banner.querySelector(".tb-fill")!,
-    within(banner).getByRole("button", { name: /Lệnh/ }),
     within(banner).getByRole("button", { name: "Chi tiết" }),
     banner.querySelector(".winctl")!,
   ];
   for (let i = 1; i < parts.length; i++) expect(follows(parts[i - 1]!, parts[i]!)).toBe(true);
   const details = within(banner).getByRole("button", { name: "Chi tiết" }).closest(".tooltip-trigger")!;
-  expect(banner.querySelector(".tb-command")!.closest(".tooltip-trigger")!.nextElementSibling).toBe(details);
+  expect(banner.querySelector(".tb-fill")!.nextElementSibling).toBe(details);
   expect(details.nextElementSibling).toBe(banner.querySelector(".winctl"));
   expect(banner.querySelector(".brand")).toBeNull();
 });
@@ -70,13 +70,14 @@ test("plus_opens_create_for_the_open_sessions_project", async () => {
   expect(useUi.getState().createDialog).toMatchObject({ open: true, projectId: "a" });
 });
 
-// S-SH-1: the search field is gone; the Command button opens the palette
-test("command_button_opens_the_palette", async () => {
-  const { banner } = await bar();
-  const command = within(banner).getByRole("button", { name: /Lệnh/ });
-  expect(command).toHaveTextContent("Ctrl+K");
-  fireEvent.click(command);
-  expect(useUi.getState().paletteOpen).toBe(true);
+// S-SH-1: the search field is gone; the commands menu (M22-T01m) opens the palette and names its key
+test("commands_menu_opens_the_palette", async () => {
+  const { banner, user } = await bar();
+  await user.click(within(banner).getByRole("button", { name: "Thêm lệnh và thao tác" }));
+  const palette = screen.getByRole("menuitem", { name: "Bảng lệnh" });
+  expect(palette).toHaveTextContent("Ctrl+K");
+  await user.click(palette);
+  await waitFor(() => expect(useUi.getState().paletteOpen).toBe(true));
 });
 
 // S-SH-1: one drag region for the whole bar; the tabs and the buttons are the controls Tauri's drag script skips

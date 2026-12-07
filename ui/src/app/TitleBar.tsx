@@ -1,21 +1,20 @@
 import { useT } from "../i18n";
 import { AppMenu } from "../features/bar/AppMenu";
+import { CommandsMenu } from "../features/bar/CommandsMenu";
 import { DetailsToggle } from "../features/bar/DetailsToggle";
 import { NavButtons } from "../features/bar/NavButtons";
 import { SidebarToggle } from "../features/bar/SidebarToggle";
 import { SessionTabs } from "../features/tabs/SessionTabs";
-import { useUi } from "../state/ui";
 import { Icon } from "../ui/Icon";
 import { Tooltip } from "../ui/Tooltip";
 import { openCreateForOpenSession } from "./newSession";
 import { WindowControls } from "./WindowControls";
 import "./titlebar.css";
 
-/** S-SH-1: the custom window frame holds the application menu, sidebar/navigation buttons, tabs, Create,
- * Command, Details and window controls. Tauri's deep drag region skips buttons, leaving the gaps as drag handles. */
+/** S-SH-1: the custom window frame holds the application menu, sidebar/navigation buttons, tabs, Create, the commands
+ * menu (M22-T01m), Details and window controls. Tauri's deep drag region skips buttons, leaving the gaps as drag handles. */
 export function TitleBar() {
   const t = useT();
-  const setPaletteOpen = useUi(s => s.setPaletteOpen);
 
   return (
     <header className="titlebar" data-tauri-drag-region="deep">
@@ -28,14 +27,9 @@ export function TitleBar() {
         <Icon name="plus" />
       </button></Tooltip>
 
-      <div className="tb-fill" />
+      <CommandsMenu />
 
-      {/* the key is a literal, as the search field's was: the palette's own hint lines say the same */}
-      <Tooltip content={`${t("titlebar.command")} (Ctrl+K)`} side="bottom"><button type="button" className="btn btn-ghost btn-sm tb-command" onClick={() => setPaletteOpen(true)}>
-        <Icon name="terminal" />
-        <span>{t("titlebar.command")}</span>
-        <kbd className="kbd">Ctrl+K</kbd>
-      </button></Tooltip>
+      <div className="tb-fill" />
 
       <DetailsToggle />
       <WindowControls />

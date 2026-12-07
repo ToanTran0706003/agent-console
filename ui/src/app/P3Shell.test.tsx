@@ -93,8 +93,9 @@ test("P3 titlebar removes language buttons and palette names the target language
   const bar = await screen.findByRole("banner");
   expect(within(bar).queryByRole("button", { name: "VI" })).toBeNull();
   expect(within(bar).queryByRole("button", { name: "EN" })).toBeNull();
-  await user.click(within(bar).getByRole("button", { name: /^Lệnh\s*Ctrl\+K$/ }));
-  await user.click(screen.getByRole("option", { name: /Chuyển sang tiếng Anh/ }));
+  await user.click(within(bar).getByRole("button", { name: "Thêm lệnh và thao tác" }));
+  await user.click(screen.getByRole("menuitem", { name: "Bảng lệnh" }));
+  await user.click(await screen.findByRole("option", { name: /Chuyển sang tiếng Anh/ }));
   expect(await screen.findByText("Split view")).toBeInTheDocument();
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ language: "en" }] });
 });

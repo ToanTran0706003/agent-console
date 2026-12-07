@@ -133,12 +133,13 @@ test("details_overlays_when_main_under_760", () => {
   expect(detailsOverlays(1371, 272)).toBe(true);
 });
 
-// S-VI-6, S-SH-1: the Command button opens the palette; Settings is the sidebar's, not the bar's (M20-T27)
-test("command_button_opens_palette", async () => {
+// S-VI-6, S-SH-1: the commands menu opens the palette (M22-T01m); Settings is the sidebar's, not the bar's (M20-T27)
+test("commands_menu_opens_palette", async () => {
   const { user } = renderWithApi(<TitleBar />);
-  const command = screen.getByRole("button", { name: /Lệnh/ });
-  expect(command).toHaveTextContent("Ctrl+K");
-  await user.click(command);
-  expect(useUi.getState().paletteOpen).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Thêm lệnh và thao tác" }));
+  const palette = screen.getByRole("menuitem", { name: "Bảng lệnh" });
+  expect(palette).toHaveTextContent("Ctrl+K");
+  await user.click(palette);
+  await waitFor(() => expect(useUi.getState().paletteOpen).toBe(true));
   expect(screen.queryByRole("button", { name: "Cài đặt" })).toBeNull();
 });

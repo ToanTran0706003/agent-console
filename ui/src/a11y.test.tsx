@@ -215,11 +215,13 @@ describe("the chat view with a session open", () => {
   it("the page language follows the interface language, so a screen reader speaks it right (S-GL-1)", async () => {
     const { user } = await ready();
     expect(document.documentElement.lang).toBe("vi");
-    await user.click(screen.getByRole("button", { name: /^Lệnh\s*Ctrl\+K$/ }));
-    await user.click(screen.getByRole("option", { name: /Chuyển sang tiếng Anh/ }));
+    await user.click(screen.getByRole("button", { name: "Thêm lệnh và thao tác" }));
+    await user.click(screen.getByRole("menuitem", { name: "Bảng lệnh" }));
+    await user.click(await screen.findByRole("option", { name: /Chuyển sang tiếng Anh/ }));
     await waitFor(() => expect(document.documentElement.lang).toBe("en"));
-    await user.click(screen.getByRole("button", { name: /^Command\s*Ctrl\+K$/ }));
-    await user.click(screen.getByRole("option", { name: /Switch to Vietnamese/ }));
+    await user.click(screen.getByRole("button", { name: "Commands and actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Command palette" }));
+    await user.click(await screen.findByRole("option", { name: /Switch to Vietnamese/ }));
     await waitFor(() => expect(document.documentElement.lang).toBe("vi"));
   });
 });

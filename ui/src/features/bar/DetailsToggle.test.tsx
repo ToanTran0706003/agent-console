@@ -21,13 +21,12 @@ async function shell(openSession = false) {
 }
 
 // S-SH-1
-test("details_toggle_sits_between_the_command_pill_and_the_window_controls", async () => {
+test("details_toggle_sits_between_the_drag_space_and_the_window_controls", async () => {
   const { banner } = await shell(true);
-  const command = within(banner).getByRole("button", { name: /Lệnh/ });
   const toggle = within(banner).getByRole("button", { name: "Chi tiết" });
   const trigger = toggle.closest(".tooltip-trigger");
   expect(trigger).not.toBeNull();
-  expect(command.closest(".tooltip-trigger")!.nextElementSibling).toBe(trigger);
+  expect(banner.querySelector(".tb-fill")!.nextElementSibling).toBe(trigger);
   expect(trigger!.nextElementSibling).toBe(banner.querySelector(".winctl"));
   expect(toggle.querySelector("svg")).not.toBeNull();
   expect(toggle.textContent).toBe("");

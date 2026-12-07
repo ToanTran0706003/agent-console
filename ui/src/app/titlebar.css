@@ -10,13 +10,12 @@
   background: var(--chrome);
   user-select: none;
 }
-/* Tooltip wraps the icon buttons and Command in a span: that flex item centres its button. */
+/* Tooltip wraps the icon buttons in a span: that flex item centres its button. */
 .titlebar > .tooltip-trigger { display: flex; flex: none; align-items: center; }
 .tb-new { margin-left: 4px; }
-.tb-command { margin: 0 8px 0 4px; gap: 6px; color: var(--muted-foreground); }
+/* M22-T01m: the commands menu sits right after "+". */
+.tb-commands { margin-left: 2px; }
 .tb-details { margin-right: 8px; }
-/* The literal Ctrl+K hint shows from 1100 px; narrower, the tooltip names the key. */
-@media (max-width: 1099px) { .tb-command kbd { display: none; } }
 /* What is left of the bar: empty, so it still drags. */
 .tb-fill { flex: 1 1 0; min-width: 16px; }
 .winctl { align-self: stretch; display: flex; flex: none; }

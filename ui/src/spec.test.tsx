@@ -93,7 +93,7 @@ describe("the stylesheets", () => {
 });
 
 describe("the window", () => {
-  it("S-SH-1 has a 36 px bar to drag by: session tabs, new session, Command and window buttons", async () => {
+  it("S-SH-1 has a 36 px bar to drag by: session tabs, new session, the commands menu and window buttons", async () => {
     renderWithApi(<App />);
     await screen.findByText("Xem song song");
     await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
@@ -104,7 +104,9 @@ describe("the window", () => {
     expect(bar.querySelector(".brand")).toBeNull();
     expect(document.querySelector(".sidebar-top .logo")).toHaveTextContent("›");
     expect(bar).not.toHaveTextContent("Termplex");
-    expect(bar.querySelector(".tb-command kbd")).toHaveTextContent("Ctrl+K");
+    // M22-T01m: the Command button became the "…" commands menu after "+"
+    expect(bar.querySelector(".tb-command")).toBeNull();
+    expect(within(bar).getByRole("button", { name: "Thêm lệnh và thao tác" })).toHaveAttribute("aria-haspopup", "menu");
     expect(bar.querySelector(".gsearch")).toBeNull();
     expect(within(bar).getByRole("tablist", { name: "Phiên đang mở" })).toBeInTheDocument();
     const names = [...bar.querySelectorAll("button")].map(b => b.getAttribute("aria-label") ?? b.textContent);

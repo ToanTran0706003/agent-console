@@ -370,8 +370,8 @@ action group lands in T01n.
 `ui/src/features/quick/palette.ts`, the quick-command Settings pane and form, affected palette/shell tests,
 `ui/src/i18n/{en.ts,vi.ts}`, `docs/product/{SPEC.md,TRACEABILITY.md}`, this plan and ROADMAP.
 
-- [ ] Test the trigger, menu and quick-command workflows before implementation.
-- [ ] Reuse command filtering, execution and form persistence. Verify both entry points and Ctrl+K.
+- [x] Test the trigger, menu and quick-command workflows before implementation.
+- [x] Reuse command filtering, execution and form persistence. Verify both entry points and Ctrl+K.
 
 ### Task M22-T01n (CX6): Move actions out of the session header
 
