@@ -39,8 +39,8 @@ test("title_bar_has_no_brand_and_starts_after_the_sidebar", async () => {
 });
 
 // S-VI-19, S-SH-4
-test("tabs_are_28px_pills_selected_is_raised", () => {
-  expect(tabs).toMatch(/\.session-tab\s*\{[^}]*height:\s*28px/);
+test("tabs_are_26px_pills_selected_is_raised", () => {
+  expect(tabs).toMatch(/\.session-tab\s*\{[^}]*height:\s*26px/);
   expect(tabs).toMatch(/\.session-tab\s*\{[^}]*border-radius:\s*8px/);
   expect(tabs).toMatch(/\.session-tabs > \.tooltip-trigger\s*\{[^}]*flex:\s*0 1 186px[^}]*min-width:\s*120px/);
   expect(tabs).toMatch(/\.session-tab\.selected\s*\{[^}]*background:\s*var\(--tab-on\)[^}]*box-shadow:\s*var\(--tab-shadow\)/);
@@ -73,7 +73,7 @@ test("main_is_a_sheet_with_a_rounded_corner", () => {
   expect(layout).toMatch(/\.main\s*\{[^}]*border-top:\s*1px solid var\(--panel-line\)/);
   expect(layout).toMatch(/\.main\s*\{[^}]*border-left:\s*1px solid var\(--panel-line\)/);
   expect(layout).toMatch(/\.details\s*\{[^}]*border-top:\s*1px solid var\(--panel-line\)/);
-  expect(layout).toContain("top: 88px");
+  expect(layout).toContain("top: calc(var(--titlebar-height) + 48px)");
 });
 
 // S-VI-3, S-VI-19: 500 belongs to the shared primary/selected-segment primitives.
@@ -160,9 +160,11 @@ test("P3 empty main offers the same create action as Ctrl N", async () => {
 });
 
 // S-SH-2: fixed shell geometry, density and value-stable counts.
-test("P3 CSS fixes row density, count width, the 40 px flex title bar and responsive Details overlay", () => {
-  // M20-T27: the bar is a flex row (logo, tabs, "+", Command, empty space, window controls), not the old centred-search grid
-  expect(titlebar).toMatch(/\.titlebar\s*\{[^}]*display:\s*flex[^}]*height:\s*40px/);
+test("P3 CSS fixes row density, count width, the 36 px flex title bar and responsive Details overlay", () => {
+  expect(titlebar).toMatch(/\.titlebar\s*\{[^}]*display:\s*flex[^}]*height:\s*var\(--titlebar-height\)/);
+  expect(titlebar).toMatch(/\.titlebar\s*\{[^}]*--h-sm:\s*28px/);
+  expect(titlebar).toMatch(/\.winbtn\s*\{[^}]*width:\s*46px/);
+  expect(sidebar).toMatch(/\.sidebar-top\s*\{[^}]*height:\s*var\(--titlebar-height\)/);
   expect(sidebar).toMatch(/\.nv\s*\{[^}]*height:\s*28px/);
   expect(sidebar).toMatch(/\.ncount\s*\{[^}]*width:\s*32px/);
   expect(sidebar).toContain("mask-image:");

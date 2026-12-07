@@ -1,10 +1,11 @@
 /* @scale-checked */
 .titlebar {
+  --h-sm: 28px;
   grid-column: 2 / -1;
   grid-row: 1;
   display: flex;
   align-items: stretch;
-  height: 40px;
+  height: var(--titlebar-height);
   padding-left: 8px;
   background: var(--chrome);
   user-select: none;
@@ -19,7 +20,7 @@
 /* What is left of the bar: empty, so it still drags. */
 .tb-fill { flex: 1 1 0; min-width: 16px; }
 .winctl { align-self: stretch; display: flex; flex: none; }
-/* The 40 px title bar and 48 px Settings header stretch the same controls. */
+/* The title bar and the 48 px Settings header stretch the same controls. */
 .winbtn {
   display: grid;
   place-items: center;

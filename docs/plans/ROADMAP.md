@@ -516,7 +516,7 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 - [x] M22-T01f Công tắc Tự kết nối lại trong Cài đặt › Máy, giữ cấu hình giám sát khi lưu và báo lỗi khi lưu thất bại (U)
 - [x] M22-T01h Tải lại cửa sổ, ba góc hẹp: thoát khi đang dựng lại cửa sổ vẫn thoát được, cửa sổ đang thu nhỏ quay lại trên màn hình, cờ đang dựng lại luôn được nhả kể cả khi luồng dựng bị panic (R)
 - [ ] M22-T01i Tải lại cửa sổ giữ nguyên cỡ cửa sổ: lưu cỡ trong (client) thay vì cỡ ngoài, nên cửa sổ thường không còn to thêm khoảng 15×8 px mỗi lần tải lại (R)
-- [ ] M22-T01l Thu thanh tiêu đề xuống 36 px và dùng chung chiều cao cho bố cục (CX6)
+- [x] M22-T01l Thu thanh tiêu đề xuống 36 px và dùng chung chiều cao cho bố cục (CX6)
 - [ ] M22-T01m Đặt menu lệnh nhanh cạnh nút thêm tab, giữ Ctrl+K (CX6)
 - [ ] M22-T01n Bỏ hàng tiêu đề phiên, chuyển thao tác vào menu và thông báo lỗi (CX6)
 - [ ] M22-T01o Đặt biểu tượng ứng dụng, menu và nút ẩn/hiện thanh bên cạnh nhau (CX6)

@@ -345,7 +345,7 @@ twice, the rectangle unchanged.
 
 **Depends:** T01i. **Size:** S.
 
-> NOTE: Founder review 07/12/2026, DC-33/DC-34.
+> NOTE: Owner review of the 0.3.0 release candidate, 07/12/2026.
 
 **What changes for the user:** the title bar is 36 px high, with 28 px action buttons and 26 px tab pills. Window
 controls keep their width. The layout and floating Details follow the same title-bar height.
@@ -353,14 +353,14 @@ controls keep their width. The layout and floating Details follow the same title
 **Files:** `ui/src/app/{titlebar.css,layout.css,P3Shell.test.tsx}`, `ui/src/features/{sidebar/sidebar.css,tabs/tabs.css}`,
 `ui/src/spec.test.tsx`, `docs/product/{SPEC.md,TRACEABILITY.md}`, this plan and ROADMAP.
 
-- [ ] Test the shared shell geometry first and see it fail at 40 px.
-- [ ] Set the height, align the controls, and verify the shell and Details offset.
+- [x] Test the shared shell geometry first and see it fail at 40 px.
+- [x] Set the height, align the controls, and verify the shell and Details offset.
 
 ### Task M22-T01m (CX6): Commands and actions beside the tabs
 
 **Depends:** T01l. **Size:** M.
 
-> NOTE: Founder review 07/12/2026, DC-33/DC-34.
+> NOTE: Owner review of the 0.3.0 release candidate, 07/12/2026.
 
 **What changes for the user:** the ellipsis after the new-session button runs scoped quick commands and opens their
 existing Add form in place. The palette remains available from the menu with its Ctrl+K hint and shortcut. The session
@@ -377,7 +377,7 @@ action group lands in T01n.
 
 **Depends:** T01m. **Size:** M.
 
-> NOTE: Founder review 07/12/2026, DC-33/DC-34.
+> NOTE: Owner review of the 0.3.0 release candidate, 07/12/2026.
 
 **What changes for the user:** the chat or terminal begins directly under the tabs. The menu offers the current
 session's editor, open ports and Sleep action. Chat error Restart and remote terminal Reconnect are shown where
@@ -395,7 +395,7 @@ this plan and ROADMAP.
 
 **Depends:** T01n. **Size:** S.
 
-> NOTE: Founder review 07/12/2026, DC-33/DC-34.
+> NOTE: Owner review of the 0.3.0 release candidate, 07/12/2026.
 
 **What changes for the user:** the app icon, app menu and sidebar toggle sit together on the sidebar when expanded
 and in the title bar when collapsed. The toggle advertises Ctrl+B and the terminal keeps its existing key handling.

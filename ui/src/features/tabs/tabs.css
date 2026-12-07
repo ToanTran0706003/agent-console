@@ -13,7 +13,7 @@
 .session-tabs > .tooltip-trigger + .tooltip-trigger::before { content: ""; position: absolute; top: 6px; bottom: 6px; left: -2px; border-left: 1px solid var(--separator); pointer-events: none; }
 .session-tabs > .tooltip-trigger:has(> .session-tab:is(.selected, :hover))::before,
 .session-tabs > .tooltip-trigger:has(> .session-tab:is(.selected, :hover)) + .tooltip-trigger::before { visibility: hidden; }
-.session-tab { position: relative; display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--muted-foreground); font: inherit; font-size: 12px; line-height: 16px; font-weight: 400; text-align: left; cursor: pointer; transition: color var(--dur-base) var(--ease-standard), background-color var(--dur-base) var(--ease-standard); }
+.session-tab { position: relative; display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; height: 26px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--muted-foreground); font: inherit; font-size: 12px; line-height: 16px; font-weight: 400; text-align: left; cursor: pointer; transition: color var(--dur-base) var(--ease-standard), background-color var(--dur-base) var(--ease-standard); }
 .session-tab:hover { background: var(--hover-fill); color: var(--foreground); }
 .session-tab:active { background: var(--active-fill); }
 .session-tab.selected { background: var(--tab-on); color: var(--foreground); box-shadow: var(--tab-shadow); }
