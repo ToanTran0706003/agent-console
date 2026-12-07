@@ -6,7 +6,7 @@ import { useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
 import { mkSession } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
-import { ChatHeader } from "../chat/ChatHeader";
+import { DetailsToggle } from "./DetailsToggle";
 
 beforeEach(() => setLanguage("vi"));
 
@@ -74,9 +74,15 @@ test("details_toggle_is_disabled_without_an_open_chat_session", async () => {
   expect(await screen.findByRole("complementary", { name: "Chi tiết phiên" })).toBeInTheDocument();
 });
 
-// S-CH-1
-test("chat_header_has_no_details_button", () => {
-  renderWithApi(<ChatHeader session={mkSession({ state: "working", worktree: null })} />);
-  expect(screen.queryByRole("button", { name: "Chi tiết" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Cho ngủ" })).toBeInTheDocument();
+// S-VI-10, S-DT-2: the title-bar toggle opens Changes and preserves a picked tab (moved from the session header's tests, M22-T01n).
+test("details_opens_on_changes_and_preserves_a_picked_tab", async () => {
+  const session = mkSession();
+  const { user } = renderWithApi(<DetailsToggle />);
+  act(() => { useSessions.getState().upsert(session); useUi.getState().openSession(session.id); });
+  await user.click(screen.getByRole("button", { name: "Chi tiết" }));
+  expect(useUi.getState()).toMatchObject({ detailsOpen: true, detailsTab: "changes" });
+  act(() => useUi.getState().setDetailsTab("files"));
+  await user.click(screen.getByRole("button", { name: "Chi tiết" }));
+  await user.click(screen.getByRole("button", { name: "Chi tiết" }));
+  expect(useUi.getState()).toMatchObject({ detailsOpen: true, detailsTab: "files" });
 });

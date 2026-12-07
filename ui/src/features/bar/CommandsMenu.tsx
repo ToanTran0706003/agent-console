@@ -11,6 +11,7 @@ import { Tooltip } from "../../ui/Tooltip";
 import { quickCommandInScope, runQuickCommand } from "../quick/palette";
 import { CommandForm, newQuickCommand } from "../settings/panes/quick-commands/CommandForm";
 import { useSettingsBlock } from "../settings/useSettingsBlock";
+import { useSessionActions } from "./sessionActions";
 
 /** The open session, read when a command runs (the palette reads it the same way). */
 const openSession = (): Session | undefined => {
@@ -20,7 +21,8 @@ const openSession = (): Session | undefined => {
 
 /**
  * S-SH-1 (M22-T01m): the "…" right after the tabs' "+". Its menu runs the quick commands of the open session's scope exactly
- * as the palette runs them (S-SE-11), opens the quick-command Add form in place, and opens the palette (Ctrl+K).
+ * as the palette runs them (S-SE-11), opens the quick-command Add form in place, offers the open session's own actions
+ * (M22-T01n, `useSessionActions`), and opens the palette (Ctrl+K).
  */
 export function CommandsMenu() {
   const t = useT();
@@ -33,6 +35,9 @@ export function CommandsMenu() {
   const projects = useProjects(s => s.projects);
   const currentSessionId = useUi(s => s.currentSessionId);
   const session = useSessions(s => (currentSessionId ? s.byId[currentSessionId] : undefined));
+  // M22-T01n: the open session's own actions, while the chat view shows it (where its header used to be)
+  const chat = useUi(s => s.view === "chat");
+  const actions = useSessionActions(chat ? session : undefined);
   useEffect(() => {
     if (open || !afterClose) return;
     setAfterClose(null);
@@ -50,6 +55,7 @@ export function CommandsMenu() {
       const projectId = session?.project_id;
       setAdding(newQuickCommand(projectId && projects.some(p => p.id === projectId) ? { type: "project", project_id: projectId } : { type: "global" }));
     } },
+    ...(actions.items.length ? [{ kind: "sep" } as const, ...actions.items] : []),
     { kind: "sep" },
     { kind: "item", label: t("titlebar.palette"), icon: "search", kbd: "Ctrl+K", onSelect: () => setAfterClose(() => () => useUi.getState().setPaletteOpen(true)) },
   ];
@@ -60,5 +66,6 @@ export function CommandsMenu() {
     {open && <Menu label={name} anchor={anchor.current ?? undefined} items={items} onClose={() => setOpen(false)} />}
     {adding && <CommandForm initial={adding} editing={false} onClose={() => setAdding(null)}
       onSave={command => setBlock({ ...block, items: [...block.items, command] })} />}
+    {actions.dialogs}
   </>;
 }

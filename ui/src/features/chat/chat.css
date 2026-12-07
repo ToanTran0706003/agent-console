@@ -9,127 +9,13 @@
   color: var(--foreground);
   container: chat / inline-size;
 }
-.ch {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  height: 48px;
-  min-width: 0;
-  padding: 4px 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--background);
-}
-.chi {
-  display: flex;
-  flex: 1 1 0;
-  align-items: center;
-  gap: 12px;
-  min-width: 116px;
-}
-.chi > .tooltip-trigger { min-width: 0; }
-.ct {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 116px;
-}
-.chi > .tooltip-trigger { flex: 1 1 0; }
-.chi .th { min-width: 96px; }
-.th {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  overflow-x: clip;
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 600;
-  letter-spacing: -.005em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ct > .tooltip-trigger {
-  flex: 0 1 auto; /* the title can truncate while the state glyph keeps its width */
-  min-width: 0;
-  display: block;
-}
-.ct > .tooltip-trigger:first-child { flex: none; }
-.ch-state {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted-foreground); /* last item of its row: a longer state moves nothing (C1) */
-  font-size: 12px;
-  line-height: 16px;
-  white-space: nowrap;
-  cursor: auto;
-}
-.ch-state.work {
-  color: var(--agent-working);
-}
-.ch-state.attention {
-  color: var(--agent-question-text);
-}
-.ch-state.fail {
-  color: var(--destructive-text);
-}
-.ch-state.done {
-  color: var(--status-success);
-}
-.cst {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  overflow-x: clip;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-family: var(--font-data);
-  font-variant-numeric: tabular-nums;
-  line-height: 16px;
-  white-space: nowrap;
-}
-.cst > span:last-child {
-  min-width: 0;
-  overflow-x: clip;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.agpill {
-  flex: none;
-  font-size: 11px;
-  line-height: 16px;
-}
-.ch-details {
-  flex: none;
-}
-.ch .btn-ghost { border-color: transparent; }
-@media (forced-colors: active) {
-  .ch .btn-ghost { border-color: ButtonText; }
-}
-.ch > .tooltip-trigger { flex: none; }
-.ch-need, .ch-need [role="status"] {
+/* M22-T01n: the error notice's Restart (the chat has no header any more). */
+.cstate-restart {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-.ch-need { flex: none; font-size: 12px; color: var(--agent-question-text); }
-.ch-need [role="timer"] { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
-.ch-dev { color: var(--link); font-family: var(--font-data); font-variant-numeric: tabular-nums; }
-.ch-code .ch-code-label { display: inline; }
-@media (max-width: 1279px) {
-  .ch-code .ch-code-label { display: none; }
-}
-@container chat (max-width: 520px) {
-  .ch-details {
-    width: var(--h-sm);
-    padding: 0;
-  }
-  .ch-action-label {
-    display: none;
-  }
+  gap: 4px;
+  margin-left: 8px;
+  vertical-align: middle;
 }
 .chat-panel, .chat-body, .chat-slot {
   display: flex;

@@ -388,8 +388,8 @@ session action implementation, `ui/src/features/{terminal/TerminalView*,tabs/Ses
 CSS/tests, `ui/src/i18n/{en.ts,vi.ts}` and header-specific translations, `docs/product/{SPEC.md,TRACEABILITY.md}`,
 this plan and ROADMAP.
 
-- [ ] Test the menu actions, chat error Restart, and terminal Reconnect before removing the header.
-- [ ] Move the actions and clean up the header and its selectors. Verify remaining entry points and the Details offset.
+- [x] Test the menu actions, chat error Restart, and terminal Reconnect before removing the header.
+- [x] Move the actions and clean up the header and its selectors. Verify remaining entry points and the Details offset.
 
 ### Task M22-T01o (CX6): App icon and sidebar controls
 

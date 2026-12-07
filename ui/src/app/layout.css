@@ -54,7 +54,7 @@
     position: absolute;
     grid-column: auto;
     grid-row: auto;
-    top: calc(var(--titlebar-height) + 48px); /* Keep the title bar and session header visible. */
+    top: var(--titlebar-height); /* Keep the title bar visible; the chat has no header any more (M22-T01n). */
     right: 0;
     bottom: 24px;
     width: 340px;

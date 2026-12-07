@@ -73,7 +73,8 @@ test("main_is_a_sheet_with_a_rounded_corner", () => {
   expect(layout).toMatch(/\.main\s*\{[^}]*border-top:\s*1px solid var\(--panel-line\)/);
   expect(layout).toMatch(/\.main\s*\{[^}]*border-left:\s*1px solid var\(--panel-line\)/);
   expect(layout).toMatch(/\.details\s*\{[^}]*border-top:\s*1px solid var\(--panel-line\)/);
-  expect(layout).toContain("top: calc(var(--titlebar-height) + 48px)");
+  // M22-T01n: no session header under the tabs, so the overlay starts right under the title bar
+  expect(layout).toMatch(/\.app\.details-overlay \.details\s*\{[^}]*top:\s*var\(--titlebar-height\);/);
 });
 
 // S-VI-3, S-VI-19: 500 belongs to the shared primary/selected-segment primitives.

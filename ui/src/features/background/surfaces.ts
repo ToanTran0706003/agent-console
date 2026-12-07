@@ -3,7 +3,7 @@ export const surfaces = {
   shell: [".titlebar", ".sidebar", ".statusbar", ".settings-sidebar"],
   canvas: [".main", ".settings-main", ".details"],
   card: [],
-  cleared: [".app", ".chat", ".ch", ".composer", ".split", ".vw", ".db-panel", ".changes", ".settings-view-shell"],
+  cleared: [".app", ".chat", ".composer", ".split", ".vw", ".db-panel", ".changes", ".settings-view-shell"],
   opaque: [
     "body", ".startup-failure", ".compose", ".permcard", ".ask-opt", ".task-card", ".task-group", ".tg-diff",
     ".tr-row.mine .bub", ".tg-collapsed-error", ".tr-tools:not(.task-card)",

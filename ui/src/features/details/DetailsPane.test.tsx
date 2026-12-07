@@ -111,7 +111,7 @@ test("clicks inside narrow Details leave it open and the toggle still closes it"
 test("Escape and outside clicks leave wide Details open", async () => {
   const { user, pane } = await openDetails(false);
   await user.keyboard("{Escape}");
-  await user.click(screen.getByRole("heading", { name: "Sửa lỗi đơn hàng" }));
+  await user.click(screen.getByRole("region", { name: "Sửa lỗi đơn hàng" }));
   expect(pane).toBeInTheDocument();
 });
 

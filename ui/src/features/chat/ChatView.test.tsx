@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { AgentEvent } from "../../bindings/AgentEvent";
@@ -11,16 +11,11 @@ import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { subscribeTranscript, useTranscript } from "../../state/transcript";
 import { useUi } from "../../state/ui";
-import { mkSession, mkWorktree } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
 import { DetailsToggle } from "../bar/DetailsToggle";
-import { ChatHeader } from "./ChatHeader";
 import { ChatView } from "./ChatView";
 import chatCss from "./chat.css?raw";
-import toolbarCss from "./toolbar.css?raw";
-import primitivesCss from "../../ui/primitives.css?raw";
-import tokensCss from "../../styles/tokens.css?raw";
 import composerCss from "./composer.css?raw";
 import permissionCss from "./permission.css?raw";
 
@@ -198,7 +193,7 @@ test.each(["recent", "idle"])("resolved_question_leaves_the_pending_permission_r
   expect(answer).toHaveBeenCalledExactlyOnceWith("s-wait", "still-pending", { type: "allow" });
 });
 
-// S-CH-1, S-CH-2: Mac column, right user bubble and compact header.
+// S-CH-1, S-CH-2: Mac column and right user bubble; the session header is gone (M22-T01n).
 test("P4 chat keeps a shared centred column and quiet assistant output", () => {
   for (const [css, selector] of [[chatCss, ".tr-list"], [composerCss, ".composer"]]) {
     const rule = css!.slice(css!.indexOf(`${selector} {`)).split("}")[0]!;
@@ -207,7 +202,7 @@ test("P4 chat keeps a shared centred column and quiet assistant output", () => {
     expect(rule).toContain("margin: 0 auto");
   }
   expect(permissionCss).toMatch(/\.permcard\s*\{[^}]*width: 100%/);
-  expect(chatCss).toMatch(/\.ch\s*\{[^}]*height: 48px/);
+  expect(chatCss).not.toMatch(/(^|[\s,}])\.(ch|chi|ct|th|cst|ch-[a-z-]+)\s*[{,:]/m);
   expect(chatCss).toMatch(/\.tr-row\.mine\s*\{[^}]*justify-content: flex-end/);
   expect(chatCss).toMatch(/\.tr-row\.mine \.stack\s*\{[^}]*max-width: 100%/);
   expect(chatCss).toMatch(/\.tr-row\.mine \.bub\s*\{[^}]*border-radius: var\(--radius-bubble\)/);
@@ -241,45 +236,6 @@ test("opening a session loads its transcript and marks it read; it shows what th
   expect(screen.queryByTestId("terminal-slot")).toBeNull();
 });
 
-// S-CH-1
-test("header shows title, state label, branch tooltip with base", async () => {
-  const s = mkSession({ title: "UAT-95", state: "needs_permission", cwd: "C:\\wt\\u", worktree: mkWorktree({ branch: "fix/total", base_ref: "develop" }) });
-  renderWithApi(<ChatHeader session={s} />);
-  expect(screen.getByRole("heading", { name: "UAT-95" })).toBeInTheDocument();
-  expect(screen.getByText(/Cần cho phép|Needs permission/)).toBeInTheDocument();
-  expect(document.querySelector(".cst")).toHaveAttribute("aria-label", expect.stringContaining("fix/total"));
-  expect(document.querySelector(".cst")).toHaveAttribute("aria-label", expect.stringContaining("develop"));
-});
-
-test("H1 header state does not acquire the composer's background, hover or pointer cursor", () => {
-  const stylesheet = document.createElement("style");
-  stylesheet.textContent = tokensCss + primitivesCss + chatCss + toolbarCss;
-  document.head.appendChild(stylesheet);
-  try {
-    renderWithApi(<ChatHeader session={mkSession({ state: "working" })} />);
-    const state = screen.getByText("Đang chạy").closest(".ch-state")!;
-    expect(state).toHaveClass("ch-state");
-    expect(state).not.toHaveClass("cchip");
-    expect(getComputedStyle(state).backgroundColor).toBe("rgba(0, 0, 0, 0)");
-    expect(getComputedStyle(state).cursor).toBe("auto");
-    expect(chatCss).not.toMatch(/\.ch-state[^{}]*:hover/);
-    const composer = document.createElement("button");
-    composer.className = "btn btn-ghost btn-xs cchip";
-    document.body.appendChild(composer);
-    expect(getComputedStyle(composer).cursor).toBe("pointer");
-    expect(getComputedStyle(composer).height).toBe("24px");
-    composer.remove();
-  } finally {
-    stylesheet.remove();
-  }
-});
-
-// S-CH-1
-test("header metadata shows the session's agent", () => {
-  renderWithApi(<ChatHeader session={mkSession({ agent: "codex" })} />);
-  expect(document.querySelector(".cst")).toHaveTextContent("Codex");
-});
-
 test("leaving chat blurs focus", async () => {
   const api = new FakeApi(defaultSeed());
   renderWithApi(<App />, api);
@@ -311,11 +267,13 @@ async function renderChat(ui: ReactElement, api = new FakeApi()) {
   return r;
 }
 
-// S-CH-1, S-TM-2
-test("the open session fills the view: the header, then only what it was made as, with no tab strip", async () => {
+// S-CH-1, S-TM-2: M22-T01n removed the session header; the name and agent stay in the tab and the composer
+test("the open session fills the view with only what it was made as: no header, no tab strip", async () => {
   const { api } = await renderChat(<ChatView />);
   act(() => useUi.getState().openSession("s-start")); // a session that has not started: nothing to read yet
-  expect(await screen.findByRole("heading", { name: "oarfish" })).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: "oarfish" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "oarfish" })).toBeNull();
+  expect(document.querySelector("header, .ch")).toBeNull();
   expect(screen.getByTestId("chat-body")).toHaveTextContent("Chưa có tin nhắn");
   expect(screen.getByRole("textbox", { name: /nhắn/i })).toBeInTheDocument(); // the message box
   expect(screen.queryByRole("tablist")).toBeNull();
@@ -333,8 +291,32 @@ test("the open session fills the view: the header, then only what it was made as
 test("a sessionId prop wins over the open session; an unknown or no session shows the empty message", async () => {
   await renderChat(<ChatView sessionId="s-wait" />);
   act(() => useUi.setState({ currentSessionId: "s-run" }));
-  expect(screen.getByRole("heading", { name: "UAT-95 làm tròn tiền" })).toBeInTheDocument();
-  expect(screen.queryByRole("heading", { name: "Tối ưu truy vấn" })).toBeNull();
+  expect(screen.getByRole("region", { name: "UAT-95 làm tròn tiền" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Tối ưu truy vấn" })).toBeNull();
+});
+
+// S-CH-8, S-CH-1 (M22-T01n): the Restart the session header had sits in the chat's error notice, where the error shows
+test("a_chat_in_error_offers_restart_in_its_error_notice", async () => {
+  const { api, user } = await renderChat(<ChatView sessionId="s-a2" />);
+  const notice = (await screen.findByText(/Gửi tin nhắn để thử lại/)).closest(".cstate") as HTMLElement;
+  const restart = within(notice).getByRole("button", { name: "Khởi động lại" });
+  await user.click(restart);
+  await waitFor(() => expect(api.calls).toContainEqual({ name: "sessionWake", args: ["s-a2"] }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Khởi động lại" })).toBeNull());
+});
+
+// S-CH-8 (M22-T01n): only an error offers it; a failed restart says why
+test("restart_is_only_for_an_error_and_a_failure_is_reported", async () => {
+  const api = new FakeApi();
+  api.failNext("sessionWake", "[io] Could not start the agent");
+  const { user } = await renderChat(<><ChatView sessionId="s-perm" /><ChatView sessionId="s-a2" /></>, api);
+  const perm = await screen.findByRole("region", { name: "Đẩy nhánh lên remote" });
+  expect(await within(perm).findByText("Trả lời yêu cầu ở trên")).toBeInTheDocument();
+  expect(within(perm).queryByRole("button", { name: "Khởi động lại" })).toBeNull();
+  const failed = (await within(screen.getByRole("region", { name: "Báo cáo doanh thu" })).findByText(/Gửi tin nhắn để thử lại/)).closest(".cstate") as HTMLElement;
+  await user.click(within(failed).getByRole("button", { name: "Khởi động lại" }));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ code: "io", detail: "Could not start the agent" }));
+  expect(within(failed).getByRole("button", { name: "Khởi động lại" })).toBeEnabled();
 });
 
 test("no open session, or one that is gone, shows the empty message", async () => {
@@ -353,44 +335,6 @@ test("Details toggles the details pane and says whether it is on", async () => {
   await user.click(details);
   expect(useUi.getState().detailsOpen).toBe(true);
   expect(details).toHaveAttribute("aria-pressed", "true");
-});
-
-// S-CH-1
-test("the header has no tabs and still offers Sleep; a worktree-less session shows its folder instead of a branch", () => {
-  renderWithApi(<ChatHeader session={mkSession({ cwd: "C:\\notes\\ideas", worktree: null, state: "working" })} />);
-  expect(screen.queryByRole("tablist")).toBeNull();
-  expect(screen.queryByRole("tab")).toBeNull();
-  expect(screen.getAllByRole("button").map(b => b.textContent)).toEqual(["Cho ngủ"]);
-  expect(document.querySelector(".cst")).toHaveAttribute("aria-label", expect.stringContaining("C:\\notes\\ideas"));
-});
-
-// S-GL-7
-test("each state shows its label with the status colour", () => {
-  const cases = [
-    ["working", "Đang chạy", "work"],
-    ["needs_permission", "Cần cho phép", "attention"],
-    ["error", "Lỗi", "fail"],
-    ["done", "Xong", "done"],
-    ["sleeping", "Đang ngủ", "idle"],
-  ] as const;
-  for (const [state, label, look] of cases) {
-    const { unmount } = renderWithApi(<ChatHeader session={mkSession({ state })} />);
-    const chip = screen.getByText(label).closest(".ch-state");
-    expect(chip, state).not.toBeNull();
-    expect(chip?.querySelector(`svg[data-visual="${look}"]`), state).not.toBeNull();
-    unmount();
-  }
-});
-
-test("the header metadata follows the session's agent even when it is the saved default", async () => {
-  const api = new FakeApi();
-  api.seed.settings.default_agent = "codex";
-  const { rerender } = await renderChat(<ChatHeader session={mkSession({ agent: "codex" })} />, api);
-  expect(document.querySelector(".cst")).toHaveTextContent("Codex");
-  rerender(<ChatHeader session={mkSession({ agent: "claude" })} />);
-  expect(document.querySelector(".cst")).toHaveTextContent("Claude Code");
-  rerender(<ChatHeader session={mkSession({ agent: "blank" })} />);
-  expect(document.querySelector(".cst")).toHaveTextContent("Terminal trống");
 });
 
 test("opening a session loads its transcript into the store, expands its project, and focuses it", async () => {
@@ -440,10 +384,10 @@ test("the open session being deleted empties the view", async () => {
   await screen.findByText("Xem song song");
   await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
   await act(async () => useUi.getState().openSession("s-run"));
-  expect(await screen.findByRole("heading", { name: "Tối ưu truy vấn" })).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: "Tối ưu truy vấn" })).toBeInTheDocument();
   await act(async () => {
     await api.sessionDelete("s-run", false);
   });
-  expect(screen.queryByRole("heading", { name: "Tối ưu truy vấn" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Tối ưu truy vấn" })).toBeNull();
   expect(screen.getByText(/Chọn một phiên bên trái/)).toBeInTheDocument();
 });
