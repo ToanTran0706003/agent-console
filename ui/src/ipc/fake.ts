@@ -1762,14 +1762,16 @@ export class FakeApi implements Api {
   private cleanTabs(state: TabsState): TabsState {
     const known = new Set(this.seed.sessions.map(session => session.id));
     const seen = new Set<string>();
-    const tabs: TabsState["tabs"] = [];
+    const pinned: TabsState["tabs"] = [];
+    const unpinned: TabsState["tabs"] = [];
     for (const tab of state.tabs) {
-      if (tabs.length === 200) break;
+      if (seen.size === 200) break;
       if (seen.has(tab.session_id) || !known.has(tab.session_id)) continue;
       seen.add(tab.session_id);
-      tabs.push({ session_id: tab.session_id });
+      const isPinned = tab.pinned ?? false;
+      (isPinned ? pinned : unpinned).push({ session_id: tab.session_id, pinned: isPinned });
     }
-    return { tabs, focused: state.focused !== null && seen.has(state.focused) ? state.focused : null };
+    return { tabs: [...pinned, ...unpinned], focused: state.focused !== null && seen.has(state.focused) ? state.focused : null };
   }
 
   async sessionSleep(id: string): Promise<Session> {

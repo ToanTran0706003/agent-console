@@ -1,13 +1,16 @@
-import { useEffect, useRef, type KeyboardEvent, type WheelEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type WheelEvent } from "react";
 import { useT } from "../../i18n";
 import { useSessions } from "../../state/sessions";
 import { useTabs } from "../../state/tabs";
 import { useUi } from "../../state/ui";
+import { BulkSleepDialogs } from "../sidebar/bulkSleep";
 import { SleepConfirm } from "../sidebar/SleepConfirm";
 import { runningWorkers } from "../sidebar/SessionMenu";
 import { StopLeadDialog } from "../team/StopLeadDialog";
 import { requestCloseTab, sleepThenClose, stopLeadThenClose, useClosing } from "./closing";
+import { useTabDrag } from "./reorder";
 import { SessionTab } from "./SessionTab";
+import { TabMenu } from "./TabMenu";
 import "./tabs.css";
 
 /** The open session's workers, counted live while the question about them is open (S-TEAM-9). */
@@ -29,7 +32,10 @@ export function SessionTabs() {
   const known = useSessions(s => ids.filter(id => Object.hasOwn(s.byId, id)).join("\n"));
   const selectedId = useUi(s => (s.view === "chat" ? s.currentSessionId : null));
   const asking = useClosing(s => s.asking);
+  const [menu, setMenu] = useState<{ id: string; anchor: HTMLButtonElement } | null>(null);
+  const openMenu = useCallback((id: string, anchor: HTMLButtonElement) => setMenu({ id, anchor }), []);
   const strip = useRef<HTMLDivElement>(null);
+  const drag = useTabDrag();
   const tabs = known ? known.split("\n") : [];
   // one tab stop: the selected tab, or the first one while another screen is open
   const tabbable = selectedId !== null && tabs.includes(selectedId) ? selectedId : tabs[0];
@@ -60,9 +66,11 @@ export function SessionTabs() {
   };
 
   return <>
-    <div className="session-tabs" role="tablist" aria-label={t("tabs.label")} aria-orientation="horizontal" ref={strip} onKeyDown={move} onWheel={wheel}>
-      {tabs.map(id => <SessionTab key={id} id={id} selected={id === selectedId} tabbable={id === tabbable} onOpen={open} onClose={requestCloseTab} />)}
+    <div className="session-tabs" role="tablist" aria-label={t("tabs.label")} aria-orientation="horizontal" ref={strip} onKeyDown={move} onWheel={wheel} {...drag}>
+      {tabs.map(id => <SessionTab key={id} id={id} selected={id === selectedId} tabbable={id === tabbable} onOpen={open} onClose={requestCloseTab} onMenu={openMenu} />)}
     </div>
+    {menu && tabs.includes(menu.id) && <TabMenu id={menu.id} anchor={menu.anchor} onClose={() => setMenu(null)} />}
+    <BulkSleepDialogs source="tabs" />
     {asking?.kind === "sleep" ? <SleepConfirm onClose={() => useClosing.setState({ asking: null })} onConfirm={() => { void sleepThenClose(asking.id); }} /> : null}
     {asking?.kind === "stop" ? <StopLead id={asking.id} /> : null}
   </>;

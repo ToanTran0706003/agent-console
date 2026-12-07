@@ -7,7 +7,7 @@ import { useUi } from "./ui";
 let api: FakeApi;
 /** The saves are serialised promises: let them all run. */
 const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));
-const tab = (session_id: string) => ({ session_id });
+const tab = (session_id: string) => ({ session_id, pinned: false });
 const open = (...ids: string[]) => { for (const id of ids) useUi.getState().openSession(id); };
 
 beforeEach(() => {

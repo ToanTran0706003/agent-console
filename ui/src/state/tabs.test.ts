@@ -8,13 +8,53 @@ let api: FakeApi;
 const ids = () => useTabs.getState().tabs;
 /** The saves are serialised promises: let them all run. */
 const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));
-const tab = (session_id: string) => ({ session_id });
+const tab = (session_id: string, pinned = false) => ({ session_id, pinned });
 
 beforeEach(() => {
   api = new FakeApi();
   setCurrentApi(api);
   useTabs.getState().reset();
   useFlash.setState({ text: null, messages: [] });
+});
+
+// S-SH-7
+test("pin_moves_the_tab_to_the_end_of_the_pinned_group_and_unpin_to_the_start_of_the_rest", async () => {
+  const store = useTabs.getState();
+  for (const id of ["s-a1", "s-wait", "s-run"]) store.open(id);
+  store.pin("s-run", true);
+  store.pin("s-wait", true);
+  expect(ids()).toEqual(["s-run", "s-wait", "s-a1"]);
+  store.pin("s-run", false);
+  expect(ids()).toEqual(["s-wait", "s-run", "s-a1"]);
+  store.save("s-run");
+  await settle();
+  expect(await api.tabsGet()).toEqual({ tabs: [tab("s-wait", true), tab("s-run"), tab("s-a1")], focused: "s-run" });
+  store.reset();
+  await store.load(api);
+  expect(useTabs.getState().pinned).toEqual(new Set(["s-wait"]));
+});
+
+// S-SH-7
+test("move_stays_inside_its_group", () => {
+  const store = useTabs.getState();
+  for (const id of ["a", "b", "c", "d"]) store.open(id);
+  store.pin("a", true);
+  store.pin("b", true);
+  store.move("a", 3);
+  expect(ids()).toEqual(["b", "a", "c", "d"]);
+  store.move("d", 0);
+  expect(ids()).toEqual(["b", "a", "d", "c"]);
+});
+
+// S-SH-7: skip all tabs that go away before looking for the right neighbour.
+test("close_many_returns_the_next_tab_to_select", () => {
+  const store = useTabs.getState();
+  for (const id of ["a", "b", "c", "d", "e"]) store.open(id);
+  store.pin("a", true);
+  expect(store.closeMany(["c", "d"])).toBe("e");
+  expect(ids()).toEqual(["a", "b", "e"]);
+  expect(useTabs.getState().recent).toEqual(["e", "b", "a"]);
+  expect(store.closeMany(["e"])).toBe("b");
 });
 
 // S-SH-4

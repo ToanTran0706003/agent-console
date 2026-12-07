@@ -1350,19 +1350,22 @@ Plan: `docs/plans/M20-new-look.md`, task M20-T27 (phase 1 of the tab model: one 
 
 - **Data.** Migration `0027_open_tabs.sql`: `open_tabs(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
   position INTEGER NOT NULL, focused INTEGER NOT NULL DEFAULT 0 CHECK (focused IN (0, 1)))` and a unique partial index on
-  `focused = 1`, so at most one row has the focus. Deleting a session deletes its tab.
-- **Types.** `TabRef { session_id }` (a struct, so a later phase adds a tab id and a kind) and
+  `focused = 1`, so at most one row has the focus. Deleting a session deletes its tab. Migration
+  `0028_open_tabs_pinned.sql` adds `pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1))`.
+- **Types.** `TabRef { session_id, pinned: bool }` (the flag defaults to false when omitted) and
   `TabsState { tabs: Vec<TabRef>, focused: Option<String> }`, in `model.rs`.
 - **Core.** `Core::tabs_get()` reads the rows in `position` order joined to the sessions that exist; `Core::tabs_set(state)`
   replaces them in one transaction after dropping duplicates and unknown sessions, keeping a focus only when it is a tab,
-  and capping the list at 200. It returns what it stored. There is no event: the UI is the one writer.
+  and capping the list at 200. It stores pinned tabs first and preserves the order within each group. It returns what it
+  stored. There is no event: the UI is the one writer.
 - **IPC.** `tabs_get` and `tabs_set` run through `blocking`, like `session_focus`. `Api.tabsGet()` / `tabsSet(state)` have
   a `FakeApi` with the same cleaning rules.
-- **UI.** `ui/src/state/tabs.ts` (`useTabs`: `tabs`, `recent`, `loaded`; `load` reads before anything is drawn from it and
+- **UI.** `ui/src/state/tabs.ts` (`useTabs`: `tabs`, `pinned`, `recent`, `loaded`; `load` reads before anything is drawn from it and
   merges the tabs opened meanwhile; `save` is fire-and-forget, one write after the other, and waits for a read in flight).
   `useUi.openSession` opens or selects the tab and saves the focus; `useUi.closeTab` picks the neighbour.
-  `ui/src/features/tabs/` holds the strip (`SessionTabs`, `SessionTab`), the one closing function every way of closing runs
-  (`closing.ts`: the Sleep questions, then `sessionSleep`, then the tab goes) and the tab keys (`tabKeys.ts`).
+  `ui/src/features/tabs/` holds the strip (`SessionTabs`, `SessionTab`), the tab menu (`TabMenu`), pointer reordering
+  (`reorder.ts`), the close entry points (`closing.ts`) and the tab keys (`tabKeys.ts`). Bulk close uses the same Sleep flow
+  as the sidebar (`features/sidebar/bulkSleep.tsx`). The palette's `tab` mode handles the `+` search.
 - **Cost.** Each tab selects only primitives of its session, so a streaming session does not draw the strip again; a
   `Profiler` test pins it. Nothing is written on an agent event.
 - **Later phases** (not built): bar and tab details, several tabs per session, splits, layout and scrollback restore,

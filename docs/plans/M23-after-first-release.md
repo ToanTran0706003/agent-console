@@ -138,3 +138,5 @@
 Phần sau bản 0.3.0 theo CEO DECISION 02/12/2026 12:52; phần UI của thanh là M20-T28a.
 Thiết kế, Interfaces, tệp và test giữ tại Task M20-T28 trong [M20-new-look.md](M20-new-look.md).
 Phạm vi: pinned trong Rust, menu tab, ghim, kéo đổi thứ tự, đóng nhiều tab với bulk Sleep dùng chung, ô tìm + và bốn dòng phím còn lại.
+
+- [x] Hoàn tất phần M20-T28b trên thanh tiêu đề 36 px.

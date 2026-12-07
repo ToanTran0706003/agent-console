@@ -1,7 +1,19 @@
 import { expect, test } from "vitest";
 import { FakeApi } from "./fake";
 
-const tab = (session_id: string) => ({ session_id });
+const tab = (session_id: string, pinned = false) => ({ session_id, pinned });
+
+// S-SH-7
+test("fake_tabs_keep_pinned_first", async () => {
+  const api = new FakeApi();
+  const [a, b, c, d] = api.sessions.map(session => session.id);
+  const saved = await api.tabsSet({
+    tabs: [tab(a!), tab(d!, true), tab(c!), tab(b!, true), tab(a!, true), tab("ghost", true)],
+    focused: c!,
+  });
+  expect(saved).toEqual({ tabs: [tab(d!, true), tab(b!, true), tab(a!), tab(c!)], focused: c! });
+  expect(await api.tabsGet()).toEqual(saved);
+});
 
 // S-SH-4: the FakeApi keeps the title bar's tabs under the rules of the core (crates/ac-core/src/tabs.rs).
 test("fake_tabs_follow_the_core_rules", async () => {

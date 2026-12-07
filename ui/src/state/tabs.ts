@@ -11,6 +11,8 @@ import { resetters } from "./registry";
 type TabsData = {
   /** The open tabs, in the order of the strip. */
   tabs: string[];
+  /** The pinned prefix of the strip, restored and saved with the tabs. */
+  pinned: Set<string>;
   /** The same ids, the most recently used first (Ctrl Tab). Not saved. */
   recent: string[];
   /** The core's copy has been read (or could not be). */
@@ -28,6 +30,10 @@ type TabsStore = TabsData & {
   open(id: string): void;
   /** Removes the tab and returns the one to select next: the right neighbour, else the left one, else null. */
   close(id: string): string | null;
+  /** Removes tabs together. Put the selected tab first to choose its next neighbour. */
+  closeMany(ids: string[]): string | null;
+  pin(id: string, on: boolean): void;
+  move(id: string, to: number): void;
   /** A session was deleted: its tab goes, and nothing is selected for it. */
   remove(id: string): void;
   /** Queues a save of the whole state with `focused` as the tab that has the focus. Fire and forget, one after the other. */
@@ -35,7 +41,7 @@ type TabsStore = TabsData & {
   reset(): void;
 };
 
-const initial = (): TabsData => ({ tabs: [], recent: [], loaded: false });
+const initial = (): TabsData => ({ tabs: [], pinned: new Set(), recent: [], loaded: false });
 
 /** The saves run one after the other; a failed one is shown, and the next carries the whole state, so nothing is lost. */
 let saves: Promise<void> = Promise.resolve();
@@ -60,11 +66,16 @@ export const useTabs = create<TabsStore>()((set, get) => ({
       const restored = state.tabs.map(tab => tab.session_id);
       // nothing says how recently each tab was used before the restart: the focused one first, the rest in the order of the strip
       const order = state.focused ? [state.focused, ...restored.filter(id => id !== state.focused)] : restored;
-      set(s => ({
-        tabs: [...restored, ...s.tabs.filter(id => !restored.includes(id))],
-        recent: [...s.recent, ...order.filter(id => !s.recent.includes(id))],
-        loaded: true,
-      }));
+      set(s => {
+        const pinned = new Set([...state.tabs.filter(tab => tab.pinned).map(tab => tab.session_id), ...s.pinned]);
+        const merged = [...restored, ...s.tabs.filter(id => !restored.includes(id))];
+        return {
+          tabs: [...merged.filter(id => pinned.has(id)), ...merged.filter(id => !pinned.has(id))],
+          pinned,
+          recent: [...s.recent, ...order.filter(id => !s.recent.includes(id))],
+          loaded: true,
+        };
+      });
       return state.focused;
     })();
     const done = run.then(() => undefined);
@@ -76,18 +87,52 @@ export const useTabs = create<TabsStore>()((set, get) => ({
     tabs: s.tabs.includes(id) ? s.tabs : [...s.tabs, id],
     recent: [id, ...s.recent.filter(other => other !== id)],
   })),
-  close: id => {
-    const { tabs } = get();
-    const index = tabs.indexOf(id);
-    if (index === -1) return null;
-    const next = tabs[index + 1] ?? tabs[index - 1] ?? null;
-    set(s => ({ tabs: s.tabs.filter(other => other !== id), recent: s.recent.filter(other => other !== id) }));
+  close: id => get().closeMany([id]),
+  closeMany: ids => {
+    const { tabs, pinned, recent } = get();
+    const closing = new Set(ids.filter(id => tabs.includes(id)));
+    const first = closing.values().next().value;
+    if (first === undefined) return null;
+    const keep = (id: string) => !closing.has(id);
+    const index = tabs.indexOf(first);
+    const next = tabs.slice(index + 1).find(keep) ?? tabs.slice(0, index).reverse().find(keep) ?? null;
+    const keptPins = [...pinned].filter(keep);
+    set({ tabs: tabs.filter(keep), recent: recent.filter(keep), pinned: keptPins.length === pinned.size ? pinned : new Set(keptPins) });
     return next;
   },
-  remove: id => set(s => ({ tabs: s.tabs.filter(other => other !== id), recent: s.recent.filter(other => other !== id) })),
+  pin: (id, on) => {
+    const { tabs, pinned } = get();
+    if (!tabs.includes(id) || pinned.has(id) === on) return;
+    const nextPinned = new Set(pinned);
+    const nextTabs = tabs.filter(other => other !== id);
+    if (on) nextPinned.add(id);
+    else nextPinned.delete(id);
+    nextTabs.splice(on ? nextPinned.size - 1 : nextPinned.size, 0, id);
+    set({ tabs: nextTabs, pinned: nextPinned });
+  },
+  move: (id, to) => {
+    const { tabs, pinned } = get();
+    const index = tabs.indexOf(id);
+    if (index === -1 || !Number.isInteger(to)) return;
+    const start = pinned.has(id) ? 0 : pinned.size;
+    const end = pinned.has(id) ? pinned.size - 1 : tabs.length - 1;
+    const target = Math.max(start, Math.min(end, to));
+    if (target === index) return;
+    const next = [...tabs];
+    next.splice(index, 1);
+    next.splice(target, 0, id);
+    set({ tabs: next });
+  },
+  remove: id => set(s => {
+    const pinned = s.pinned.has(id) ? new Set([...s.pinned].filter(other => other !== id)) : s.pinned;
+    return { tabs: s.tabs.filter(other => other !== id), recent: s.recent.filter(other => other !== id), pinned };
+  }),
   save: focused => {
     const waiting = reading;
-    const snapshot = () => ({ tabs: get().tabs.map(session_id => ({ session_id })), focused });
+    const snapshot = () => {
+      const { tabs, pinned } = get();
+      return { tabs: tabs.map(session_id => ({ session_id, pinned: pinned.has(session_id) })), focused };
+    };
     // the state as it is at the action, unless a read was pending: then as it is once that read has been merged in
     const state = waiting ? null : snapshot();
     const api = currentApi();

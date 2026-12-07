@@ -27,10 +27,8 @@ import { HostsSection } from "./HostsSection";
 import { ProjectRow } from "./ProjectRow";
 import { SessionCard, cardTree, type CardRow } from "./SessionCard";
 import { SidebarTop } from "./SidebarTop";
-import { CAN_SLEEP, SessionMenu, runningWorkers } from "./SessionMenu";
-import { BUSY, SleepConfirm } from "./SleepConfirm";
-import { StopLeadDialog, sleepLead } from "../team/StopLeadDialog";
-import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
+import { CAN_SLEEP, SessionMenu } from "./SessionMenu";
+import { BulkSleepDialogs, runBulk, useBulkSleep } from "./bulkSleep";
 import { needsYou, workStatusKey, type TeamCounts } from "./status";
 import { WorkspacesHeader } from "./WorkspacesHeader";
 import { SetupGuideSidebarEntry } from "../onboarding/SetupGuideEntry";
@@ -109,6 +107,7 @@ export function Sidebar() {
   const sessionsReady = useSessions(sessionsListReady);
   const requests = useTeam(s => s.pending);
   const selected = useUi(s => s.selectedSessions);
+  const sidebarReveal = useUi(s => s.sidebarReveal);
   const nav = useRef<HTMLElement>(null);
   const sidebarToggle = useRef<HTMLButtonElement>(null);
   const rangeAnchor = useRef<HTMLButtonElement | null>(null);
@@ -118,13 +117,9 @@ export function Sidebar() {
   const [deleteIds, setDeleteIds] = useState<string[] | null>(null);
   const [keyboardDialog, setKeyboardDialog] = useState<KeyboardDialog | null>(null);
   const keyboardFocus = useRef<{ dialog: KeyboardDialog; cards: HTMLButtonElement[]; deletedIds: string[] } | null>(null);
-  const [bulkBusy, setBulkBusy] = useState(false);
+  const bulkBusy = useBulkSleep(s => s.busy);
   // the leads whose folded workers are drawn (S-TEAM-14)
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
-  const [sleepBatch, setSleepBatch] = useState<Session[] | null>(null);
-  // a Sleep that includes leads with running workers: the selection, and the leads to ask about
-  const [stopBatch, setStopBatch] = useState<{ sessions: Session[]; leads: string[] } | null>(null);
-  const confirmRunning = useSettings(s => s.settings?.general.confirm_close_running) ?? SETTINGS_BLOCK_DEFAULTS.general.confirm_close_running;
   const query = collapsed ? "" : fold(filter.trim());
   const selectedSessions = [...selected].map(id => byId[id]).filter((s): s is Session => s !== undefined);
   const bulkFromKeyboard = keyboardDialog?.kind === "bulkDelete";
@@ -229,6 +224,25 @@ export function Sidebar() {
     setClosedFilterProjects(new Set());
   }
 
+  useEffect(() => {
+    if (sidebarReveal === null || collapsed) return;
+    if (filter) {
+      changeFilter("");
+      return;
+    }
+    const card = nav.current?.querySelector<HTMLButtonElement>(`button[data-session-id="${CSS.escape(sidebarReveal)}"]`);
+    if (!card) {
+      const team = byId[sidebarReveal]?.team;
+      if (team?.role === "worker" && !unfolded.has(team.lead_id)) {
+        setUnfolded(new Set(unfolded).add(team.lead_id));
+        return;
+      }
+    }
+    card?.focus({ preventScroll: true });
+    card?.scrollIntoView?.({ block: "nearest" });
+    useUi.setState({ sidebarReveal: null });
+  }, [sidebarReveal, collapsed, filter, byId, unfolded]);
+
   const rememberSelectionAnchor = useCallback((card: HTMLButtonElement) => { rangeAnchor.current = card; }, []);
   const toggleSelection = useCallback((id: string) => useUi.getState().toggleSelected(id), []);
   const openSession = useCallback((id: string) => {
@@ -257,42 +271,8 @@ export function Sidebar() {
     });
   }
 
-  const hasWorkers = (s: Session) => runningWorkers(byId, s.id).length > 0;
-
-  async function runBulk(action: "sleep" | "read", sessions: Session[]) {
-    // S-SE-10: busy sessions ask first, all but a lead with running workers: its one question is the one about its workers
-    if (action === "sleep" && confirmRunning && sessions.some(s => BUSY.includes(s.state) && !hasWorkers(s))) {
-      setSleepBatch(sessions);
-      return;
-    }
-    await (action === "sleep" ? sleepAskingLeads(sessions) : executeBulk(action, sessions));
-  }
-
-  /** S-TEAM-9: leads with running workers ask about them before anything sleeps. */
-  async function sleepAskingLeads(sessions: Session[]) {
-    const leads = sessions.filter(hasWorkers).map(s => s.id);
-    if (leads.length) setStopBatch({ sessions, leads });
-    else await executeBulk("sleep", sessions);
-  }
-
-  /** `stopFirst`: the leads whose workers are stopped before the lead sleeps; a lead whose stop fails stays running and counts as a failure. */
-  async function executeBulk(action: "sleep" | "read", sessions: Session[], stopFirst = new Set<string>()) {
-    const ids = sessions.map(s => s.id);
-    // a selected worker of a lead that stops its workers first is stopped by that stop, not slept a second time
-    const own = sessions.filter(s => !(s.team?.role === "worker" && stopFirst.has(s.team.lead_id)));
-    setBulkBusy(true);
-    try {
-      const results = await Promise.allSettled(own.map(({ id }) => action === "sleep" ? sleepLead(api, id, stopFirst.has(id)) : api.sessionMarkRead(id)));
-      const failures = results.filter(result => result.status === "rejected");
-      if (failures.length) {
-        const error = describeError(failures[0]!.reason);
-        flash({ ...error, title: t("sidebar.selection.failed", { n: failures.length, error: error.title }) }, { kind: "error" });
-      }
-      else flash(t(action === "sleep" ? "sidebar.selection.slept" : "sidebar.selection.markedRead", { n: sessions.length }), { kind: "success" });
-    } finally {
-      setBulkBusy(false);
-      deselectSessions(ids);
-    }
+  function runSelection(action: "sleep" | "read", sessions: Session[]) {
+    runBulk({ source: "sidebar", action, sessions, onComplete: () => deselectSessions(sessions.map(s => s.id)) });
   }
 
   const { pinned, projectLists, flatSessions, flatCards, flatGroups } = useMemo(() => {
@@ -301,8 +281,9 @@ export function Sidebar() {
     const shownProjects = projects.filter(p => !p.hidden);
     const shownIds = new Set(shownProjects.map(p => p.id));
     const shown = all.filter(s => shownIds.has(s.project_id) && matches(s));
+    const showDone = (s: Session) => s.state !== "done" || prefs.show_done || showDoneProjects.has(s.project_id);
     const pinned = cardList(visibleSessions(
-      shown.filter(s => s.pinned && (s.state !== "done" || prefs.show_done || showDoneProjects.has(s.project_id))),
+      shown.filter(s => s.pinned && showDone(s)),
       { ...prefs, show_done: true }, hostFilter,
     ));
     const projectLists = new Map<string, { projectSessions: Session[]; cards: ReturnType<typeof cardList> }>();
@@ -317,7 +298,7 @@ export function Sidebar() {
       }
     }
     const flatSessions = prefs.group_by === "project" ? [] : visibleSessions(
-      shown.filter(s => !s.pinned || repeatPinned), prefs, hostFilter,
+      shown.filter(s => (!s.pinned || repeatPinned) && showDone(s)), { ...prefs, show_done: true }, hostFilter,
     );
     const flatCards = prefs.group_by === "none" ? cardList(flatSessions) : null;
     const flatGroups = prefs.group_by === "status" ? WORK_STATUSES.flatMap(status => {
@@ -524,10 +505,7 @@ export function Sidebar() {
           if (bulkFromKeyboard) recordKeyboardDeletion(deletedIds);
           else if (!useUi.getState().selectedSessions.size) filterInput.current?.focus();
         }} />}
-      {sleepBatch && <SleepConfirm runningCount={sleepBatch.filter(s => BUSY.includes(s.state)).length}
-        onClose={() => setSleepBatch(null)} onConfirm={() => { void sleepAskingLeads(sleepBatch); }} />}
-      {stopBatch && <StopLeadDialog n={stopBatch.leads.reduce((sum, id) => sum + runningWorkers(byId, id).length, 0)}
-        onClose={() => setStopBatch(null)} onChoose={stopWorkers => { void executeBulk("sleep", stopBatch.sessions, new Set(stopWorkers ? stopBatch.leads : [])); }} />}
+      <BulkSleepDialogs source="sidebar" />
       <div className="side-bottom">
         {!collapsed && selected.size > 0 && <div className="session-bulk">
           <div className="session-bulk-heading">
@@ -545,13 +523,13 @@ export function Sidebar() {
           <div className="session-bulk-actions">
             <Tooltip content={t("sidebar.selection.sleep")}>
               <button type="button" className="btn btn-ghost btn-xs" aria-label={t("sidebar.selection.sleep")}
-                disabled={bulkBusy || !sleepable.length} onClick={() => void runBulk("sleep", sleepable)}>
+                disabled={bulkBusy || !sleepable.length} onClick={() => runSelection("sleep", sleepable)}>
                 <Icon name="moon" size={12} /><span>{t("sidebar.selection.sleep")}</span>
               </button>
             </Tooltip>
             <Tooltip content={t("sidebar.selection.markRead")}>
               <button type="button" className="btn btn-ghost btn-xs" aria-label={t("sidebar.selection.markRead")}
-                disabled={bulkBusy || !unread.length} onClick={() => void runBulk("read", unread)}>
+                disabled={bulkBusy || !unread.length} onClick={() => runSelection("read", unread)}>
                 <Icon name="eye" size={12} /><span>{t("sidebar.selection.markReadShort")}</span>
               </button>
             </Tooltip>

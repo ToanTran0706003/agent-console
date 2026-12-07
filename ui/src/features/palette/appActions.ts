@@ -1,4 +1,5 @@
 import { currentApi } from "../../ipc/context";
+import { openNewTab } from "../../app/newSession";
 import { reloadWindow } from "../../app/reload";
 import { useAccounts } from "../../state/accounts";
 import { useSessions } from "../../state/sessions";
@@ -10,7 +11,7 @@ import { requestCloseTab } from "../tabs/closing";
 import type { PaletteItem } from "./search";
 
 export type AppAction = PaletteItem & { menuGroup?: number };
-export function appActions(t: typeof import("../../i18n").t, options: { onLost?: () => void; onGoToFile?: () => void } = {}): AppAction[] {
+export function appActions(t: typeof import("../../i18n").t, options: { onLost?: () => void; onGoToFile?: () => void; onNewTab?: () => void } = {}): AppAction[] {
   const hint = (combo: string, id: string) => resolveCombo(combo, id)?.map(displayCombo).join(" / ");
   const action = (id: string, title: string, icon: AppAction["icon"], run: () => void, menuGroup?: number, kbd?: string): AppAction =>
     ({ id, title, icon, run, menuGroup, kbd, badge: t("palette.action") });
@@ -20,11 +21,12 @@ export function appActions(t: typeof import("../../i18n").t, options: { onLost?:
   };
   const ui = useUi.getState();
   const selectedTab = ui.view === "chat" ? ui.currentSessionId : null;
+  const { tabs, pinned } = useTabs.getState();
   return [
     action("split", t("sidebar.splitView"), "grid", () => useUi.getState().setView("grid"), 1),
     action("open-database", t("db.open"), "database", () => useUi.getState().setView("db"), 1, hint("Ctrl+Shift+D", "open-database")),
     action("new", t("create.title"), "plus", () => useUi.getState().openCreate({ projectId: currentProject() }), 0, hint("Ctrl+N", "create")),
-    ...(selectedTab !== null && useTabs.getState().tabs.includes(selectedTab)
+    ...(selectedTab !== null && tabs.includes(selectedTab) && !pinned.has(selectedTab)
       ? [action("close-tab", t("palette.closeTab"), "x", () => requestCloseTab(selectedTab), undefined, hint("", "close-tab"))] : []),
     action("addProject", t("sidebar.addProject"), "folder", () => useUi.getState().openDialog({ kind: "addProject" }), 0),
     action("theme", t("palette.toggleTheme"), "moon", () => {
@@ -35,6 +37,7 @@ export function appActions(t: typeof import("../../i18n").t, options: { onLost?:
     }),
     ...(options.onLost ? [action("lost-sessions", t("ub21.title"), "terminal", options.onLost)] : []),
     action("go-to-file", t("palette.goToFile"), "file", options.onGoToFile ?? (() => useUi.getState().setPaletteOpen(true, "files")), undefined, hint("Ctrl+P", "go-to-file")),
+    action("new-tab", t("settings.shortcut.new-tab"), "plus", options.onNewTab ?? openNewTab, undefined, hint("", "new-tab")),
     action("sidebar", t("palette.toggleSidebar"), "sidebar", () => {
       const ui = useUi.getState(); ui.setSidebarCollapsed(!sidebarIsCollapsed(ui));
     }, undefined, hint("Ctrl+B", "sidebar")),
