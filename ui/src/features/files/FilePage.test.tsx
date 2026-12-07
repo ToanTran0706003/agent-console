@@ -31,10 +31,10 @@ async function renderFile(path: string, api = new FakeApi(), id = SID) {
 const calls = (api: FakeApi, name: string) => api.calls.filter(c => c.name === name);
 
 // S-DT-7
-test("a file takes the place of the chat, under the session's header, with a way back and its path", async () => {
+test("a file takes the place of the chat inside the session view, with a way back and its path", async () => {
   const { user } = await renderFile("src/queries/orders.sql");
   expect(await screen.findByRole("region", { name: "Nội dung của orders.sql" })).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Tối ưu truy vấn" })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Tối ưu truy vấn" })).toBeInTheDocument();
   expect(screen.queryByTestId("chat-body")).toBeNull();
   const bar = screen.getByRole("button", { name: "Quay lại chat" }).closest("header")!;
   expect(within(bar).getByText("src/queries/")).toBeInTheDocument();

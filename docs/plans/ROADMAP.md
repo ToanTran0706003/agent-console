@@ -518,6 +518,10 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 - [ ] M22-T01i Tải lại cửa sổ giữ nguyên cỡ cửa sổ: lưu cỡ trong (client) thay vì cỡ ngoài, nên cửa sổ thường không còn to thêm khoảng 15×8 px mỗi lần tải lại (R)
 - [x] M22-T01j Menu model có ô tìm, một dòng mặc định và thanh trượt mức suy luận (CX5)
 - [x] M22-T01k Vòng ngữ cảnh cạnh model, mở xem số token đã dùng và giới hạn (CX5)
+- [x] M22-T01l Thu thanh tiêu đề xuống 36 px và dùng chung chiều cao cho bố cục (CX6)
+- [x] M22-T01m Đặt menu lệnh nhanh cạnh nút thêm tab, giữ Ctrl+K (CX6)
+- [x] M22-T01n Bỏ hàng tiêu đề phiên, chuyển thao tác vào menu và thông báo lỗi (CX6)
+- [x] M22-T01o Đặt biểu tượng ứng dụng, menu và nút ẩn/hiện thanh bên cạnh nhau (CX6)
 - [ ] M22-T01g Nội dung phát hành cho các thay đổi sau commit phát hành: khung soạn, sửa máy từ xa, tải lại cửa sổ dựng lại cửa sổ, công tắc tự kết nối lại; giới hạn đã biết (Changes chỉ đọc, không dọn máy từ xa, Docker không tự nối lại) (D)
 - [ ] M22-T02 Build bộ cài từ commit phát hành, ghi tên, dung lượng, SHA-256, tên tệp exe
 - [ ] M22-T03 Kiểm bản build trên dữ liệu riêng (E2E, soak 3 phút, ảnh)

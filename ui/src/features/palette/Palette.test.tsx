@@ -1,4 +1,4 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import App from "../../app/App";
 import { setLanguage, t } from "../../i18n";
@@ -58,7 +58,7 @@ test.each([
 
 async function open() {
   const result = renderWithApi(<App />);
-  await screen.findByRole("button", { name: new RegExp(t("titlebar.command")) });
+  await screen.findByRole("button", { name: new RegExp(t("titlebar.commands")) });
   await result.user.keyboard("{Control>}k{/Control}");
   return { ...result, input: screen.getByRole("combobox") };
 }
@@ -99,20 +99,21 @@ test("esc_closes_and_ctrl_n_blocked_while_open", async () => {
   expect(anyOpen()).toBe(false);
 });
 
-test("command_button_obeys_overlay_guard_and_ctrl_k_works_in_input", async () => {
+// M22-T01m: the palette item of the commands menu opens it once the menu has closed; focus comes back to the "…"
+test("commands_menu_palette_obeys_overlay_guard_and_ctrl_k_works_in_input", async () => {
   const { user } = renderWithApi(<App />);
-  const pill = await screen.findByRole("button", { name: new RegExp(t("titlebar.command")) });
+  const more = await screen.findByRole("button", { name: t("titlebar.commands") });
   await user.keyboard("{Control>}n{/Control}");
   const box = within(screen.getByRole("dialog")).getByPlaceholderText(t("create.phSmart"));
   await user.click(box);
   await user.keyboard("{Control>}k{/Control}");
-  await user.click(pill);
   expect(useUi.getState().paletteOpen).toBe(false);
   await user.keyboard("{Escape}");
-  await user.click(pill);
-  expect(screen.getByRole("combobox")).toHaveFocus();
+  await user.click(more);
+  await user.click(screen.getByRole("menuitem", { name: t("titlebar.palette") }));
+  await waitFor(() => expect(screen.getByRole("combobox")).toHaveFocus());
   await user.keyboard("{Escape}");
-  expect(pill).toHaveFocus();
+  expect(more).toHaveFocus();
 });
 
 // S-PA-1, S-CW-1

@@ -55,7 +55,7 @@ async function renderTerminals(firstState: SessionState = "waiting_input") {
   await screen.findByTestId("shell-empty");
   const show = async (id: string) => {
     await act(async () => useUi.getState().openSession(id));
-    await screen.findByRole("heading", { name: id });
+    await screen.findByRole("region", { name: id });
   };
   return { api, show, open, dispose, focus, keys, fit, resize, container: view.container };
 }

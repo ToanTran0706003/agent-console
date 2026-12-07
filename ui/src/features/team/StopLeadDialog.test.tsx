@@ -38,12 +38,17 @@ async function teamApp({ workers = ["working", "needs_permission"] as SessionSta
 }
 type TeamApp = Awaited<ReturnType<typeof teamApp>>;
 const calls = (api: FakeApi, name: string) => api.calls.filter(c => c.name === name);
-const headerSleep = () => within(document.querySelector<HTMLElement>(".ch")!).getByRole("button", { name: "Cho ngủ" });
+// M22-T01n: the session header is gone; its Sleep is in the title bar's commands menu.
+const commands = () => within(screen.getByRole("banner")).getByRole("button", { name: "Thêm lệnh và thao tác" });
+async function commandsSleep(view: TeamApp) {
+  await view.user.click(commands());
+  await view.user.click(screen.getByRole("menuitem", { name: "Cho ngủ" }));
+}
 const card = () => document.querySelector<HTMLButtonElement>('button[data-session-id="s-wait"]')!;
 const bulkSleep = () => within(document.querySelector<HTMLElement>(".session-bulk-actions")!).getByRole("button", { name: "Cho ngủ" });
 const select = (...ids: string[]) => { for (const id of ids) fireEvent.click(document.querySelector(`button[data-session-id="${id}"]`)!, { ctrlKey: true }); };
-async function openStop(view: TeamApp, route = "header") {
-  if (route === "header") await view.user.click(headerSleep());
+async function openStop(view: TeamApp, route = "commands") {
+  if (route === "commands") await commandsSleep(view);
   else if (route === "menu") {
     act(() => card().focus()); fireEvent.contextMenu(card());
     await view.user.click(screen.getByRole("menuitem", { name: "Cho ngủ" }));
@@ -65,7 +70,7 @@ function expectStopBeforeSleep(api: FakeApi, id = "s-wait") {
 // T18-02
 // S-TEAM-9
 test("stopping_lead_asks_to_stop_workers_default_yes", async () => {
-  for (const route of ["header", "menu"]) {
+  for (const route of ["commands", "menu"]) {
     const view = await teamApp({ workers: ["working", "needs_permission", "done"] });
     const dialog = await openStop(view, route);
     expect(dialog).toHaveAccessibleName("Dừng luôn 2 worker?");
@@ -86,7 +91,7 @@ test("no_dialog_when_no_running_workers", async () => {
     { workers: [] }, { workers: ["done", "sleeping", "error"] as SessionState[] },
     { workers: [], queued: true }, { workers: [], kind: "worker" }, { workers: [], kind: "plain" },
   ]) {
-    const view = await teamApp(options); await view.user.click(headerSleep());
+    const view = await teamApp(options); await commandsSleep(view);
     await waitFor(() => expect(calls(view.api, "sessionSleep").map(c => c.args)).toEqual([["s-wait"]]));
     expect(screen.queryByRole("dialog")).toBeNull(); expect(calls(view.api, "teamStopAll")).toEqual([]);
     view.unmount();
@@ -105,10 +110,10 @@ test("stop_dialog_no_stops_the_lead_only", async () => {
 });
 
 // T18-18 / S-TEAM-9
-test.each(["header", "menu"])("stop_dialog_escape_and_x_cancel_everything: %s", async route => {
+test.each(["commands", "menu"])("stop_dialog_escape_and_x_cancel_everything: %s", async route => {
   for (const action of ["escape", "x"]) {
     const view = await teamApp({ busy: true });
-    const opener = route === "header" ? headerSleep() : card();
+    const opener = route === "commands" ? commands() : card();
     const before = useSessions.getState().byId["s-wait"]!.state;
     await openStop(view, route);
     if (action === "escape") await view.user.keyboard("{Escape}");
@@ -123,7 +128,8 @@ test.each(["header", "menu"])("stop_dialog_escape_and_x_cancel_everything: %s", 
 
 // T18-19 / S-TEAM-9
 test.each(["Enter", " "])("stop_dialog_default_is_yes_and_held_key_does_not_confirm: %s", async key => {
-  const view = await teamApp(); act(() => headerSleep().focus());
+  const view = await teamApp();
+  await view.user.click(commands()); act(() => screen.getByRole("menuitem", { name: "Cho ngủ" }).focus());
   await view.user.keyboard(key === "Enter" ? "{Enter}" : key);
   const dialog = screen.getByRole("dialog", { name: "Dừng luôn 2 worker?" });
   const yes = within(dialog).getByRole("button", { name: "Dừng cả nhóm" }); expect(yes).toHaveFocus();
@@ -140,7 +146,7 @@ test.each(["Enter", " "])("stop_dialog_default_is_yes_and_held_key_does_not_conf
 });
 
 // T18-20 / S-TEAM-9
-test.each(["menu", "header", "bulk"])("stop_dialog_routes: %s", async route => {
+test.each(["menu", "commands", "bulk"])("stop_dialog_routes: %s", async route => {
   const view = await teamApp();
   expect(await openStop(view, route)).toHaveAccessibleName("Dừng luôn 2 worker?");
   await confirm(view); await waitFor(() => expectStopBeforeSleep(view.api));
@@ -181,7 +187,7 @@ test("busy_lead_with_workers_gets_one_dialog_not_two", async () => {
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
   expect(screen.queryByRole("dialog", { name: "Dừng agent đang chạy?" })).toBeNull();
   await confirm(view); await waitFor(() => expectStopBeforeSleep(view.api)); view.unmount();
-  const alone = await teamApp({ busy: true, workers: [] }); await alone.user.click(headerSleep());
+  const alone = await teamApp({ busy: true, workers: [] }); await commandsSleep(alone);
   expect(screen.getByRole("dialog", { name: "Dừng agent đang chạy?" })).toBeInTheDocument();
   expect(calls(alone.api, "teamStopAll")).toEqual([]);
 });
@@ -289,7 +295,7 @@ test("bulk_worker_of_a_stopped_lead_is_not_slept_twice", async () => {
 });
 
 // Review round 1 / S-TEAM-9: the question goes with the Sleep it belongs to; once the lead can no longer sleep, it is gone.
-test.each(["header", "menu"])("stop_dialog_closes_when_the_lead_stops_running: %s", async route => {
+test.each(["commands", "menu"])("stop_dialog_closes_when_the_lead_stops_running: %s", async route => {
   const view = await teamApp(); await openStop(view, route);
   act(() => view.api.emit("session-changed", { ...useSessions.getState().byId["s-wait"]!, state: "sleeping" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

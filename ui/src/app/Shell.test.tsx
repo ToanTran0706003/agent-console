@@ -88,8 +88,9 @@ test("System follows languagechange live but an explicit choice ignores it and u
 test("palette language action switches strings and persists (D4)", async () => {
   const { api } = renderWithApi(<App />);
   await screen.findByText("Xem song song");
-  await userEvent.click(screen.getByRole("button", { name: /^Lệnh\s*Ctrl\+K$/ }));
-  await userEvent.click(screen.getByRole("option", { name: /Chuyển sang tiếng Anh/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Thêm lệnh và thao tác" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Bảng lệnh" }));
+  await userEvent.click(await screen.findByRole("option", { name: /Chuyển sang tiếng Anh/ }));
   expect(await screen.findByText("Split view")).toBeInTheDocument();
   expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ language: "en" }] });
 });
@@ -155,10 +156,11 @@ test("the sidebar opens Settings and Appearance saves each theme choice", async 
 });
 
 // S-SB-1
-test("the Command button opens the palette; Split view and Settings switch the view", async () => {
+test("the commands menu opens the palette; Split view and Settings switch the view", async () => {
   const { user } = renderWithApi(<App />);
-  await user.click(await screen.findByRole("button", { name: /^Lệnh\s*Ctrl\+K$/ }));
-  expect(useUi.getState().paletteOpen).toBe(true);
+  await user.click(await screen.findByRole("button", { name: "Thêm lệnh và thao tác" }));
+  await user.click(screen.getByRole("menuitem", { name: "Bảng lệnh" }));
+  await waitFor(() => expect(useUi.getState().paletteOpen).toBe(true));
   await user.click(screen.getByRole("button", { name: "Xem song song" }));
   expect(useUi.getState().view).toBe("grid");
   expect(screen.getByRole("button", { name: "Xem song song" })).toHaveAttribute("aria-current", "page");

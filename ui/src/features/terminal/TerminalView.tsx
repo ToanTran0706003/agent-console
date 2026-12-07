@@ -15,6 +15,7 @@ import { describeError } from "../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useSettingsBlock } from "../settings/useSettingsBlock";
 import { resetters } from "../../state/registry";
+import { useHosts } from "../../state/hosts";
 import { useSettings } from "../../state/settings";
 import { useTranscript } from "../../state/transcript";
 import { flash } from "../../ui/flash";
@@ -135,12 +136,28 @@ function runs(state: Session["state"]) {
   return state === "starting" || state === "waiting_input" || state === "working" || state === "needs_permission";
 }
 
-/** S-UB-13: the countdown to the next automatic reconnect, with Thử ngay and Dừng tự nối. */
+/** A remote terminal that lost its host and has no automatic reconnect planned: only the user reconnects it (S-VM-11). */
+const manualReconnect = (session: Session) =>
+  session.state === "disconnected" && session.mode === "terminal" && session.host_id !== "local" && !session.reconnect;
+
+/** The sessions whose manual reconnect is under way, so a repeat click waits for the answer (kept across remounts). */
+const reconnectsUnderWay = new Set<string>();
+resetters.push(() => reconnectsUnderWay.clear());
+
+/**
+ * S-UB-13: the countdown to the next automatic reconnect, with Thử ngay and Dừng tự nối. Without a plan (S-VM-11; moved
+ * from the session header by M22-T01n) the card says the connection is lost and offers Kết nối lại, enabled while the host is.
+ */
 function ReconnectNotice({ session }: { session: Session }) {
   const t = useT();
   const api = useApi();
   const plan = session.reconnect;
   const [left, setLeft] = useState(plan?.next_in_s ?? 0);
+  const hostEnabled = useHosts(x => x.hosts.find(h => h.id === session.host_id)?.enabled ?? false);
+  const [pending, setPending] = useState(() => reconnectsUnderWay.has(session.id));
+  const shown = useRef(session.id);
+  shown.current = session.id;
+  useEffect(() => setPending(reconnectsUnderWay.has(session.id)), [session.id]);
   useEffect(() => {
     if (!plan) return;
     const start = Date.now();
@@ -148,8 +165,21 @@ function ReconnectNotice({ session }: { session: Session }) {
     const timer = setInterval(() => setLeft(Math.max(0, plan.next_in_s - Math.floor((Date.now() - start) / 1000))), 1000);
     return () => clearInterval(timer);
   }, [plan]);
-  if (session.state !== "disconnected" || !plan) return null;
   const fail = (e: unknown) => flash(describeError(e));
+  if (manualReconnect(session)) {
+    const id = session.id;
+    const label = t(pending ? "vm22.reconnecting" : "vm22.reconnect");
+    return <div className="term-line-note" role="status">
+      <StateGlyph visual="idle" size={12} />
+      <span>{t("state.disconnected")}</span>
+      <button type="button" className="btn btn-default btn-sm" disabled={pending || !hostEnabled} aria-busy={pending} onClick={() => {
+        if (reconnectsUnderWay.has(id)) return;
+        reconnectsUnderWay.add(id); setPending(true);
+        void api.sessionReconnect(id).catch(fail).finally(() => { reconnectsUnderWay.delete(id); if (shown.current === id) setPending(false); });
+      }}><Icon name="refresh" size={12} />{label}</button>
+    </div>;
+  }
+  if (session.state !== "disconnected" || !plan) return null;
   return <div className="term-line-note" role="status">
     <StateGlyph visual="idle" size={12} />
     <span>{left > 0 ? t("ub24.reconnectIn", { n: left }) : t("ub24.reconnecting")}</span>
@@ -785,8 +815,8 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
   const showExit = session.mode === "terminal" && (session.state === "exited" || session.state === "error") && exit !== null && exit.seq !== restartedOver;
 
   // S-RS-4: the exit banner says it already, with its own Restart, when the program that ran there ended; so does the
-  // reconnect card while it counts down to its next try
-  const reconnecting = session.state === "disconnected" && !!session.reconnect;
+  // reconnect card while it counts down to its next try, or offers Kết nối lại when there is none (M22-T01n)
+  const reconnecting = (session.state === "disconnected" && !!session.reconnect) || manualReconnect(session);
   const shownProblem = openProblem === "not_running" && (showExit || reconnecting) ? null : openProblem;
 
   const notice: LineNotice | null = clearArmed ? { kind: "clear" }

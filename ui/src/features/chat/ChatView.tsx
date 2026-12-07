@@ -10,7 +10,6 @@ import { FilePage } from "../files/FilePage";
 import { useHotkey } from "../../ui/hotkeys";
 import { TerminalSlot } from "../terminal/TerminalStack";
 import useChatAppearance from "../settings/panes/chat/effects";
-import { ChatHeader } from "./ChatHeader";
 import { Composer } from "./Composer";
 import { pendingRequestId } from "./group";
 import { StallNotice } from "./StallNotice";
@@ -23,8 +22,9 @@ const GRACE_MS = 600;
 const IDLE_MS = 1_500;
 
 /**
- * One session's view: the header, then what the session was created as: a chat session its conversation with the message
- * box under it, a terminal session its terminal. There are no tabs (user decision 17/11/2026). A viewer, one file's diff
+ * One session's view: what the session was created as, a chat session its conversation with the message box under it, a
+ * terminal session its terminal. It has no header (M22-T01n): the tab and the composer name the session and its agent, the
+ * title bar's commands menu holds its actions. There are no tabs (user decision 17/11/2026). A viewer, one file's diff
  * or one file of the folder opened from the Details pane, takes the body over until its "← Back" is pressed. The split view (M7) passes `sessionId`;
  * otherwise it shows the open session. With none (or one that is gone) it shows the empty message. `composerLabel` names the
  * message box instead of the agent (the meeting view's worker: "Nhắn riêng cho Worker 2…").
@@ -105,7 +105,6 @@ export function ChatView(props: { sessionId?: string; composerLabel?: string }) 
       }}
       onCompositionStartCapture={event => { composingBox.current = event.target; }}
       onCompositionEndCapture={event => { if (composingBox.current === event.target) composingBox.current = null; }}>
-      <ErrorBoundary fallback="inline" resetKey={session.id}><ChatHeader session={session} /></ErrorBoundary>
       <div className="chat-panel">
         <TerminalSlot sessionId={session.mode === "terminal" && !shownViewer ? session.id : undefined} />
         {shownViewer?.kind === "diff" ? (
