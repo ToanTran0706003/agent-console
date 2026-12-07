@@ -522,6 +522,7 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 - [x] M22-T01m Đặt menu lệnh nhanh cạnh nút thêm tab, giữ Ctrl+K (CX6)
 - [x] M22-T01n Bỏ hàng tiêu đề phiên, chuyển thao tác vào menu và thông báo lỗi (CX6)
 - [x] M22-T01o Đặt biểu tượng ứng dụng, menu và nút ẩn/hiện thanh bên cạnh nhau (CX6)
+- [x] M22-T01p Nội dung phát hành cho sáu thay đổi sau buổi duyệt bản ứng viên 0.3.0: menu model có ô tìm và thanh trượt mức suy luận, vòng ngữ cảnh cạnh model, thanh tiêu đề thấp hơn với nút …, bỏ hàng tên phiên (Khởi động lại và Kết nối lại nằm ngay chỗ lỗi), nút ẩn/hiện thanh bên cạnh biểu tượng ứng dụng; một dòng về những gì bản beta mất (D)
 - [x] M22-T01q Sửa năm lỗi của thanh tiêu đề và thanh bên được phát hiện khi rà soát trước phát hành (U)
 - [ ] M22-T01g Nội dung phát hành cho các thay đổi sau commit phát hành: khung soạn, sửa máy từ xa, tải lại cửa sổ dựng lại cửa sổ, công tắc tự kết nối lại; giới hạn đã biết (Changes chỉ đọc, không dọn máy từ xa, Docker không tự nối lại) (D)
 - [ ] M22-T02 Build bộ cài từ commit phát hành, ghi tên, dung lượng, SHA-256, tên tệp exe
