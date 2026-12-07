@@ -239,8 +239,25 @@ test.each([
   await user.click(screen.getByRole("button", { name: menuLabel }));
   await user.click(screen.getByRole("menuitem", { name: actionLabel }));
   expect(api.calls.filter(call => call.name === "sessionCompact")).toEqual([{ name: "sessionCompact", args: ["mine"] }]);
+  expect((await api.sessionTranscriptPage("mine", null)).items.at(-1)?.event).toEqual({
+    type: "notice",
+    text: agent === "codex" ? "notice.codex_context_compacted" : "notice.compacted",
+  });
   expect(api.calls.some(call => call.name === "sessionSend")).toBe(false);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+// S-CX-2
+test("a failed Codex compaction shows the error and leaves Compact available", async () => {
+  const session = mkSession({ id: "mine", project_id: "a", agent: "codex", mode: "chat", state: "waiting_input" });
+  const { user } = await own(session, api => api.failNext("sessionCompact", "[process] agent input write failed"));
+  await user.click(trigger());
+  await user.click(item("Nén ngữ cảnh"));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({
+    code: "process", detail: "agent input write failed",
+  }));
+  await user.click(trigger());
+  expect(item("Nén ngữ cảnh")).toBeInTheDocument();
 });
 
 // S-CX-2

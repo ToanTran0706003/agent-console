@@ -598,6 +598,7 @@ export const en = {
   "composer.commands.label": "Agent commands",
   "composer.commands.none": "No command list from this agent. What you type is sent as written.",
   "notice.compacted": "Conversation compacted: the agent summarised the older messages",
+  "notice.codex_context_compacted": "Context compacted",
   "notice.cleared": "Conversation cleared: the agent starts again with an empty context",
   // agent questions and plans (S-CH-11)
   "ask.needs": "{agent} has a question for you",

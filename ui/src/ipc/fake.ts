@@ -881,7 +881,7 @@ export class FakeApi implements Api {
     this.log("sessionCompact", id);
     const session = this.sessionById(id);
     if (session.mode !== "chat" || session.agent === "blank" || session.state !== "waiting_input") throw new Error("[invalid] Context can only be compacted in an idle running chat");
-    this.appendItem(id, { type: "notice", text: "notice.compacted" });
+    this.appendItem(id, { type: "notice", text: session.agent === "codex" ? "notice.codex_context_compacted" : "notice.compacted" });
   }
   readonly seed: Seed;
   calls: { name: string; args: unknown[] }[] = [];

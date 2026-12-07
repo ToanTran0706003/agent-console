@@ -41,6 +41,11 @@ The commands menu uses `useSessionActions` (M22-T01n) and the existing `Api.sess
 **Verify:** The four affected Vitest files, UI typecheck, traceability, and before/after fake-data screenshots
 at 1536×816 CSS px with DPR 1.25. Check both themes and the narrow layout at 960×816.
 
+**Review round 1:** Keep the effort label's ellipsis horizontal. Verify the effort track width and the selected
+sidebar title and branch in Edge with the fake data and screenshots. Vitest's jsdom does not lay out the flex rows.
+Verify Codex Compact with a refused stdin write and a replay of `codex-compact.jsonl`. Check that the error reaches the
+commands menu and that the successful transcript notice translates in both languages.
+
 ---
 
 ### Task M23-T01 (R+U): Codex subagents in the same group

@@ -2,6 +2,15 @@ import { expect, test } from "vitest";
 import { agentError, noticeText } from "./group";
 import { setLanguage, t } from "../../i18n";
 
+// S-CX-2
+test.each([
+  ["vi", "Đã nén ngữ cảnh"],
+  ["en", "Context compacted"],
+] as const)("the Codex compaction notice is translated in %s", (language, expected) => {
+  setLanguage(language);
+  expect(noticeText("notice.codex_context_compacted", t)).toBe(expected);
+});
+
 test("notice and agent errors split only the first pipe", () => {
   for (const [lang, expected] of [["vi", "Không khởi chạy được w3|detail"], ["en", "Could not start w3|detail"]] as const) {
     setLanguage(lang);

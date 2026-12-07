@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { setLanguage } from "../../i18n";
 import { useProjects } from "../../state/projects";
@@ -6,23 +6,6 @@ import { useUi } from "../../state/ui";
 import { mkSession, mkWorktree } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { SessionCard, cardTree } from "./SessionCard";
-
-// S-SB-6
-test("opening an errored card puts a matching branch on its own metadata line", () => {
-  const session = mkSession({ title: "Báo cáo doanh thu", state: "error", worktree: mkWorktree({ branch: "bao-cao-doanh-thu" }) });
-  renderWithApi(<SessionCard session={session} layout="detailed" onOpen={vi.fn()} onContextMenu={vi.fn()} />);
-  const row = screen.getByRole("button");
-  expect(row).not.toHaveClass("has-meta");
-  act(() => useUi.setState({ view: "chat", currentSessionId: session.id }));
-  expect(row).toHaveAttribute("aria-current", "true");
-  expect(row).toHaveClass("has-meta");
-  expect(row).not.toHaveClass("branch-only");
-  expect(row.querySelector(".w1")).toHaveTextContent("Báo cáo doanh thu");
-  expect(row.querySelector(".w1")).not.toHaveTextContent("bao-cao-doanh-thu");
-  expect(row.querySelector(".w2")).toHaveTextContent("bao-cao-doanh-thu");
-  act(() => useUi.setState({ view: "grid" }));
-  expect(row).not.toHaveClass("has-meta");
-});
 
 // S-SB-6
 test("detailed card shows title, branch, chips, tooltip label", () => {

@@ -580,6 +580,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "composer.commands.label": "Lệnh của agent",
   "composer.commands.none": "Không có danh sách lệnh từ agent này. Bạn gõ gì, gửi nguyên văn.",
   "notice.compacted": "Đã nén cuộc trò chuyện: agent đã tóm tắt các tin cũ",
+  "notice.codex_context_compacted": "Đã nén ngữ cảnh",
   "notice.cleared": "Đã xoá cuộc trò chuyện: agent bắt đầu lại với ngữ cảnh trống",
   // agent questions and plans (S-CH-11)
   "ask.needs": "{agent} có câu hỏi cho bạn",
