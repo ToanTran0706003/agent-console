@@ -1,35 +1,17 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { AgentModel } from "../../bindings/AgentModel";
 import type { Session } from "../../bindings/Session";
-import { locales, useT } from "../../i18n";
+import { useT } from "../../i18n";
 import { useUi } from "../../state/ui";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
-import { ChipLabel } from "../../ui/ChipLabel";
-import { Icon, type IconName } from "../../ui/Icon";
+import { Icon } from "../../ui/Icon";
 import { composing } from "../../ui/hotkeys";
-import { Menu, type MenuItem } from "../../ui/Menu";
+import { Menu } from "../../ui/Menu";
 import { Tooltip } from "../../ui/Tooltip";
 import { fold } from "../palette/search";
-import { modelShortName } from "./TaskGroup";
-
-function ControlChip({ kind, icon, label, value, title, warning, items, disabled = false }: {
-  kind: "model" | "effort" | "context"; icon: IconName; label: string; value: string; title?: string; warning?: boolean; items: MenuItem[]; disabled?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const anchor = useRef<HTMLButtonElement>(null);
-  return <>
-    <Tooltip content={`${label}: ${value}${title ? ` · ${title}` : ""}`}>
-      <button ref={anchor} type="button" className={`btn btn-ghost btn-xs cchip cchip-${kind}${warning ? " context-warning" : ""}`} disabled={disabled}
-        aria-label={`${label}: ${value}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>
-        {kind !== "context" ? <Icon name={icon} size={14} /> : null}
-        {kind === "context" ? <span className="cchip-label"><span className="cchip-text">{label}: {value}</span></span> : <ChipLabel value={value} options={items.flatMap(i => (i.kind === "item" ? [i.label] : []))} />}<Icon name="chevrons-up-down" size={12} />
-      </button>
-    </Tooltip>
-    {open ? <Menu items={items} anchor={anchor.current ?? undefined} placement="above" label={label} onClose={() => setOpen(false)} /> : null}
-  </>;
-}
+import { formatTokens, modelShortName } from "./TaskGroup";
 
 type ModelRow = { value: string | null; name: string; resolvedName?: string; checked: boolean };
 
@@ -216,18 +198,29 @@ export function ModelChips({ session }: { session: Session }) {
   </>;
 }
 
-/** S-CX-1, S-CX-2: last saved context plus the session's estimated reported cost. */
-export function ContextChip({ session }: { session: Session }) {
-  const api = useApi();
+/** S-CX-1: the last saved context reading, visible while the agent works too. */
+export function ContextRing({ usage }: { usage: Session["context_usage"] }) {
   const t = useT();
   const language = useUi(s => s.language);
-  const usage = session.context_usage;
-  if (!usage) return null;
-  const percent = `${Math.round(usage.percent)}%`;
-  const cost = session.cost_usd === null ? t("p4.cost.pending") : new Intl.NumberFormat(locales[language], { style: "currency", currency: "USD" }).format(session.cost_usd);
-  const title = t("controls.context.hint", { used: usage.used_tokens, max: usage.max_tokens, cost });
-  return <ControlChip kind="context" icon="activity" label={t("controls.context")} value={percent} title={title} warning={usage.percent >= 80} disabled={session.state !== "waiting_input"} items={[
-    { kind: "head", label: t("controls.context") },
-    { kind: "item", label: t("controls.compact"), onSelect: () => void api.sessionCompact(session.id).catch(e => flash(describeError(e))) },
-  ]} />;
+  if (!usage || usage.max_tokens <= 0) return null;
+  const percent = usage.used_tokens / usage.max_tokens * 100;
+  const fill = Math.min(100, Math.max(0, percent));
+  const warning = percent >= 80 ? " context-warning" : "";
+  return (
+    <Tooltip content={
+      <div className={`composer-context-details${warning}`}>
+        <span>{t("controls.context.total", { used: formatTokens(usage.used_tokens, language), max: formatTokens(usage.max_tokens, language) })}</span>
+        <progress aria-label={t("controls.context")} value={fill} max={100} />
+      </div>
+    }>
+      <button type="button" className={`btn btn-ghost btn-xs composer-context-ring${warning}`}
+        aria-label={t("controls.context.percent", { percent: Math.round(percent) })}>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" strokeWidth="2" aria-hidden="true">
+          <circle className="composer-context-track" cx="8" cy="8" r="7" />
+          {fill > 0 ? <circle cx="8" cy="8" r="7" stroke="currentColor" pathLength="100"
+            strokeDasharray={`${fill} 100`} strokeLinecap="round" transform="rotate(-90 8 8)" /> : null}
+        </svg>
+      </button>
+    </Tooltip>
+  );
 }

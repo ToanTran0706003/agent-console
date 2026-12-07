@@ -114,8 +114,8 @@ Out of scope for v1 (do not build, do not leave stubs): running Chat-form sessio
 
 ### Context usage
 
-- **S-CX-1** A composer chip shows **ctx N%** from the last reading, persisted per session; unknown usage is shown as a dash. Claude asks `get_context_usage` after each result (`totalTokens`, `maxTokens`, `percentage`); Codex uses `thread/tokenUsage/updated.tokenUsage.total.totalTokens` and `modelContextWindow`, never a zero denominator. The tooltip shows used / maximum tokens and the session's cost labeled **estimated** (unknown when the agent reports none). Claude's cumulative `total_cost_usd` is not counted twice by local commands, and costs survive Wake. The chip warns from 80%.
-- **S-CX-2** The context chip's menu offers **Compact now** for an idle running chat: Claude sends `/compact`; Codex calls `thread/compact/start {threadId}`. Busy, sleeping and terminal sessions cannot compact; the operation uses neither a browser dialog nor the normal message queue.
+- **S-CX-1** A ring beside the composer model chip shows the share of the context window used, from the latest reading persisted per session. It appears after the first valid reading and warns from 80%. Hover or focus shows the abbreviated used and maximum token counts and a bar. The stored reading contains totals. Claude asks `get_context_usage` after each result (`totalTokens`, `maxTokens`, `percentage`); Codex uses `thread/tokenUsage/updated.tokenUsage.last.totalTokens` and a positive `modelContextWindow`. Claude's cumulative `total_cost_usd` is not counted twice by local commands, and costs survive Wake.
+- **S-CX-2** Compact is available for idle running chats. Claude accepts the CLI's `/compact`; the Codex app command calls `thread/compact/start {threadId}`. The app command uses neither a browser dialog nor the normal message queue. The context readout contains no Compact action.
 
 ## 7. Terminal view
 

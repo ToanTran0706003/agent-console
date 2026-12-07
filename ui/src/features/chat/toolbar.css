@@ -113,28 +113,48 @@
   .composer-effort-slider input { appearance: auto; }
   .composer-effort-dots { display: none; }
 }
-.cchip-context {
-  width: 112px;
+.ctools .composer-context-ring {
+  width: var(--h-sm);
+  height: var(--h-sm);
   padding: 0;
-  height: 24px;
-  font: 400 12px/20px var(--font-data);
+  color: var(--muted-foreground);
+}
+.composer-context-track { stroke: currentColor; opacity: .3; }
+.tooltip:has(.composer-context-details) {
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--shadow-floating);
+}
+.composer-context-details {
+  display: grid;
+  gap: 8px;
+  min-width: min(172px, 60vw);
+  padding-block: 3px;
+  font-family: var(--font-data);
   font-variant-numeric: tabular-nums;
 }
-.cchip-context .cchip-text { font-weight: 400; }
+.composer-context-details progress {
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  color: var(--muted-foreground);
+}
+.composer-context-details progress::-webkit-progress-bar { background: var(--fill); border-radius: var(--radius-full); }
+.composer-context-details progress::-webkit-progress-value { background: currentColor; border-radius: var(--radius-full); }
+.ctools .composer-context-ring.context-warning, .composer-context-details.context-warning progress { color: var(--status-warning-text); }
+@media (forced-colors: active) {
+  .composer-context-details progress { appearance: auto; }
+}
 .ctools .send { width: var(--h-sm); height: var(--h-sm); border-radius: var(--radius-full); }
 .ctools .send.stop .i { width: 10px; height: 10px; }
 .ctools .cchip-mode { width: var(--h-sm); height: var(--h-sm); padding: 0; background: transparent; }
 .ctools .cchip-mode:hover, .ctools .cchip-model:hover { background: var(--hover-fill); }
 .cchip { height: 24px; border-radius: 8px; background: var(--fill); font: 400 12px/20px var(--font-sans); }
-.cchip-context { font-family: var(--font-data); }
 .cchip > .i {
   flex: none;
 }
 .cchip.mode-bypass {
   color: var(--destructive-text);
-}
-.cchip.context-warning {
-  color: var(--status-warning-text);
 }
 @container composer (width < 480px) {
   .ctools { padding-bottom: 4px; }

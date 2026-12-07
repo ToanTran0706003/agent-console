@@ -235,7 +235,7 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
         }
         "thread/tokenUsage/updated" => {
             if let (Some(used_tokens), Some(max_tokens)) = (
-                p["tokenUsage"]["total"]["totalTokens"].as_u64(),
+                p["tokenUsage"]["last"]["totalTokens"].as_u64(),
                 p["tokenUsage"]["modelContextWindow"].as_u64(),
             ) {
                 if max_tokens > 0 {
@@ -1170,6 +1170,32 @@ mod tests {
             Some("01a1e4aa-a550-7443-916f-f463151a6e61")
         );
     }
+    #[test]
+    fn context_usage_tracks_latest_response_instead_of_cumulative_total() {
+        let mut st = CodexParseState::default();
+        let readings: Vec<_> = cli_to_host(F)
+            .iter()
+            .flat_map(|line| parse_line(line, &mut st))
+            .filter_map(|message| match message {
+                Inbound::Event(AgentEvent::ContextUsage {
+                    used_tokens,
+                    max_tokens,
+                    ..
+                }) => Some((used_tokens, max_tokens)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(readings, [(24836, 237500), (24864, 237500)]);
+    }
+
+    #[test]
+    fn cumulative_count_alone_does_not_produce_context_usage() {
+        let notification = json!({"method":"thread/tokenUsage/updated","params":{"tokenUsage":{
+            "total":{"totalTokens":84000},"modelContextWindow":200000
+        }}});
+        assert!(parse_line(&notification.to_string(), &mut Default::default()).is_empty());
+    }
+
     #[test]
     fn turn_completed_sums_last_usage() {
         let mut st = CodexParseState::default();

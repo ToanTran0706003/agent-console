@@ -6,13 +6,11 @@ import { useSessions } from "../../state/sessions";
 import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
 import { ComposerToolbar } from "./ComposerToolbar";
-import { ContextChip } from "./AgentControls";
 import { PermissionCard } from "./PermissionCard";
 import toolbarCss from "./toolbar.css?raw";
 
 function Controls() {
-  const session = useSessions(s => s.byId["s-wait"]);
-  return <><ComposerToolbar sessionId="s-wait" />{session ? <ContextChip session={session} /> : null}</>;
+  return <ComposerToolbar sessionId="s-wait" />;
 }
 
 let off: (() => void) | undefined;
@@ -34,7 +32,7 @@ test("one plain model and reasoning trigger retains translated effective values"
 });
 
 // S-CX-1: P4 C6: no placeholder meter before a real reading, including a zero reading.
-test("context is absent until data and displays zero as a real reading", async () => {
+test("context is absent until data and displays zero as a real reading in the toolbar", async () => {
   setLanguage("en");
   const api = new FakeApi();
   Object.assign(api.sessions.find(s => s.id === "s-wait")!, { context_usage: null });
@@ -43,7 +41,9 @@ test("context is absent until data and displays zero as a real reading", async (
   expect(screen.queryByRole("button", { name: /^Context:/ })).toBeNull();
   expect(container.textContent).not.toContain("—");
   act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-wait"]!, context_usage: { used_tokens: 0, max_tokens: 1000, percent: 0 } }));
-  expect(screen.getByRole("button", { name: "Context: 0%" })).toBeInTheDocument();
+  const ring = screen.getByRole("button", { name: "Context: 0%" });
+  expect(container.querySelector(".ctools-trailing")).toContainElement(ring);
+  expect(ring.querySelector("svg")).toHaveAttribute("width", "16");
 });
 
 // S-MD-1
@@ -246,7 +246,7 @@ test("Codex offers exactly its supplied session and rule decisions", async () =>
 });
 
 // S-MD-1, S-CX-1
-test("live catalogs hide effort for a model with none, and context below 80 is neutral", async () => {
+test("live catalogs hide effort for a model with none", async () => {
   setLanguage("en");
   const api = new FakeApi();
   const { user } = renderWithApi(<Controls />, api);
@@ -256,33 +256,44 @@ test("live catalogs hide effort for a model with none, and context below 80 is n
   await user.click(screen.getByRole("button", { name: "Model: Plain" }));
   expect(screen.queryByRole("slider")).toBeNull();
   await user.keyboard("{Escape}");
-  const session = { ...api.sessions.find(s => s.id === "s-wait")!, context_usage: { used_tokens: 790, max_tokens: 1000, percent: 79 } };
-  act(() => useSessions.getState().upsert(session));
-  const chip = screen.getByRole("button", { name: "Context: 79%" });
-  expect(chip).not.toHaveClass("context-warning");
-  await user.click(chip);
-  expect(screen.getByRole("menuitem", { name: "Compact now" })).toBeInTheDocument();
 });
 
-// S-CX-1, S-CX-2
-test("context at 80 percent warns, shows estimated cost, and offers compact", async () => {
+// S-CX-1
+test("context focus shows the abbreviated total and progress at the warning threshold", async () => {
   setLanguage("en");
   const api = new FakeApi();
   Object.assign(api.sessions.find(s => s.id === "s-wait")!, { context_usage: { used_tokens: 160000, max_tokens: 200000, percent: 80 }, cost_usd: 0.25 });
+  renderWithApi(<Controls />, api);
+  await act(() => useSessions.getState().load(api));
+  const ring = screen.getByRole("button", { name: "Context: 80%" });
+  expect(ring).toHaveClass("context-warning");
+  act(() => ring.focus());
+  const tip = within(screen.getByRole("tooltip"));
+  expect(tip.getByText("Context 160k/200k")).toBeInTheDocument();
+  expect(tip.getByRole("progressbar", { name: "Context" })).toHaveValue(80);
+  expect(screen.getByRole("tooltip")).not.toHaveTextContent(/cost|compact|messages/i);
+});
+
+// S-CX-1
+test("context hover shows the total while the agent is working", async () => {
+  setLanguage("en");
+  const api = new FakeApi();
+  Object.assign(api.sessions.find(s => s.id === "s-wait")!, {
+    state: "working", context_usage: { used_tokens: 108700, max_tokens: 400000, percent: 27.175 },
+  });
   const { user } = renderWithApi(<Controls />, api);
   await act(() => useSessions.getState().load(api));
-  const chip = screen.getByRole("button", { name: "Context: 80%" });
-  expect(chip).toHaveClass("context-warning");
-  act(() => chip.focus());
-  expect(screen.getByRole("tooltip")).toHaveTextContent("160,000 / 200,000");
-  expect(screen.getByRole("tooltip")).toHaveTextContent("$0.25 (estimated)");
-  await user.click(chip);
-  await user.click(within(screen.getByRole("menu", { name: "Context" })).getByRole("menuitem", { name: "Compact now" }));
-  expect(api.calls.filter(c => c.name === "sessionCompact")).toHaveLength(1);
+  const ring = screen.getByRole("button", { name: "Context: 27%" });
+  expect(ring).toBeEnabled();
+  expect(ring).not.toHaveClass("context-warning");
+  await user.hover(ring);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Context 108.7k/400k");
+  await user.unhover(ring);
+  expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
 // S-VI-19: compact permission action and one settings disclosure.
-test("only model settings and usage disclose menus with chevrons", async () => {
+test("only model settings show a disclosure chevron", async () => {
   setLanguage("en");
   const { container, api } = renderWithApi(<Controls />);
   await act(() => useSessions.getState().load(api));
