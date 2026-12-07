@@ -353,8 +353,8 @@ controls keep their width. The layout and floating Details follow the same title
 **Files:** `ui/src/app/{titlebar.css,layout.css,P3Shell.test.tsx}`, `ui/src/features/{sidebar/sidebar.css,tabs/tabs.css}`,
 `ui/src/spec.test.tsx`, `docs/product/{SPEC.md,TRACEABILITY.md}`, this plan and ROADMAP.
 
-- [ ] Test the shared shell geometry first and see it fail at 40 px.
-- [ ] Set the height, align the controls, and verify the shell and Details offset.
+- [x] Test the shared shell geometry first and see it fail at 40 px.
+- [x] Set the height, align the controls, and verify the shell and Details offset.
 
 ### Task M22-T01m (CX6): Commands and actions beside the tabs
 
