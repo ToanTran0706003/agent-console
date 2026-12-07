@@ -37,28 +37,126 @@
   white-space: nowrap;
 }
 .cchip-effort-value { color: var(--muted-foreground); }
-.cchip-context {
-  width: 112px;
+.composer-model-menu {
+  width: 384px;
+  min-width: 0;
+}
+.composer-model-menu .menu-custom { padding: 0; }
+.composer-model-search {
+  width: calc(100% - 8px);
+  margin: 4px 4px 6px;
+}
+.composer-model-list {
+  max-height: min(256px, 60vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.menu-item.composer-model-option {
+  height: 32px;
+  min-height: 32px;
+}
+.composer-model-option[data-active="true"], .composer-model-option:hover { background: var(--hover-fill); }
+.composer-model-resolved, .composer-model-empty { color: var(--muted-foreground); }
+.composer-model-empty { padding: 8px; font-size: 13px; }
+.composer-effort {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 8px 2px;
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.composer-effort-slider { position: relative; display: flex; flex: 1; min-width: 72px; }
+.composer-effort-dots {
+  position: absolute;
+  inset: 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.composer-effort-dots::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  border-top: 1px solid var(--muted-foreground);
+}
+.composer-effort-dots span {
+  z-index: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--muted-foreground);
+}
+.composer-effort-slider input {
+  position: relative;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  margin: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+.composer-effort-slider input::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--popover);
+  border-radius: var(--radius-full);
+  background: var(--ring);
+}
+.composer-effort-value { color: var(--muted-foreground); font-size: 12px; }
+@media (forced-colors: active) {
+  .composer-effort-slider input { appearance: auto; }
+  .composer-effort-dots { display: none; }
+}
+.ctools .composer-context-ring {
+  width: var(--h-sm);
+  height: var(--h-sm);
   padding: 0;
-  height: 24px;
-  font: 400 12px/20px var(--font-data);
+  background: transparent;
+  color: var(--muted-foreground);
+}
+.ctools .composer-context-ring:hover { background: var(--hover-fill); }
+.composer-context-track { stroke: currentColor; opacity: .3; }
+.tooltip:has(.composer-context-details) {
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--shadow-floating);
+}
+.composer-context-details {
+  display: grid;
+  gap: 8px;
+  min-width: min(172px, 60vw);
+  padding-block: 3px;
+  font-family: var(--font-data);
   font-variant-numeric: tabular-nums;
 }
-.cchip-context .cchip-text { font-weight: 400; }
+.composer-context-details progress {
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  color: var(--muted-foreground);
+}
+.composer-context-details progress::-webkit-progress-bar { background: var(--fill); border-radius: var(--radius-full); }
+.composer-context-details progress::-webkit-progress-value { background: currentColor; border-radius: var(--radius-full); }
+.ctools .composer-context-ring.context-warning, .composer-context-details.context-warning progress { color: var(--status-warning-text); }
+@media (forced-colors: active) {
+  .composer-context-details progress { appearance: auto; }
+}
 .ctools .send { width: var(--h-sm); height: var(--h-sm); border-radius: var(--radius-full); }
 .ctools .send.stop .i { width: 10px; height: 10px; }
 .ctools .cchip-mode { width: var(--h-sm); height: var(--h-sm); padding: 0; background: transparent; }
 .ctools .cchip-mode:hover, .ctools .cchip-model:hover { background: var(--hover-fill); }
 .cchip { height: 24px; border-radius: 8px; background: var(--fill); font: 400 12px/20px var(--font-sans); }
-.cchip-context { font-family: var(--font-data); }
 .cchip > .i {
   flex: none;
 }
 .cchip.mode-bypass {
   color: var(--destructive-text);
-}
-.cchip.context-warning {
-  color: var(--status-warning-text);
 }
 @container composer (width < 480px) {
   .ctools { padding-bottom: 4px; }

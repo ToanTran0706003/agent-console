@@ -6,13 +6,11 @@ import { useSessions } from "../../state/sessions";
 import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
 import { ComposerToolbar } from "./ComposerToolbar";
-import { ContextChip } from "./AgentControls";
 import { PermissionCard } from "./PermissionCard";
 import toolbarCss from "./toolbar.css?raw";
 
 function Controls() {
-  const session = useSessions(s => s.byId["s-wait"]);
-  return <><ComposerToolbar sessionId="s-wait" />{session ? <ContextChip session={session} /> : null}</>;
+  return <ComposerToolbar sessionId="s-wait" />;
 }
 
 let off: (() => void) | undefined;
@@ -34,7 +32,7 @@ test("one plain model and reasoning trigger retains translated effective values"
 });
 
 // S-CX-1: P4 C6: no placeholder meter before a real reading, including a zero reading.
-test("context is absent until data and displays zero as a real reading", async () => {
+test("context is absent until data and displays zero as a real reading in the toolbar", async () => {
   setLanguage("en");
   const api = new FakeApi();
   Object.assign(api.sessions.find(s => s.id === "s-wait")!, { context_usage: null });
@@ -43,7 +41,12 @@ test("context is absent until data and displays zero as a real reading", async (
   expect(screen.queryByRole("button", { name: /^Context:/ })).toBeNull();
   expect(container.textContent).not.toContain("—");
   act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-wait"]!, context_usage: { used_tokens: 0, max_tokens: 1000, percent: 0 } }));
-  expect(screen.getByRole("button", { name: "Context: 0%" })).toBeInTheDocument();
+  const ring = screen.getByRole("button", { name: "Context: 0%" });
+  expect(container.querySelector(".ctools-trailing")).toContainElement(ring);
+  expect(ring.querySelector("svg")).toHaveAttribute("width", "16");
+  // Beside the model chip, before Send; a small readout with no resting fill of its own.
+  expect(ring.closest(".tooltip-trigger")?.previousElementSibling).toContainElement(container.querySelector(".cchip-model"));
+  expect(toolbarCss).toMatch(/\.ctools \.composer-context-ring\s*\{[^}]*background:\s*transparent/s);
 });
 
 // S-MD-1
@@ -87,41 +90,56 @@ test("the catalog limits efforts and changing model clears an unsupported effort
   await act(() => useSessions.getState().load(api));
   await screen.findByRole("button", { name: "Model: Fast; reasoning: Medium" });
   await user.click(screen.getByRole("button", { name: "Model: Fast; reasoning: Medium" }));
-  expect(within(screen.getByRole("menu", { name: "Model and reasoning" })).getAllByRole("menuitemradio").map(e => e.textContent)).toEqual(["Default model", "Fast", "Deep", "Default effort", "Low", "Medium"]);
-  await user.keyboard("{Escape}");
-  await user.click(screen.getByRole("button", { name: "Model: Fast; reasoning: Medium" }));
-  await user.click(screen.getByRole("menuitemradio", { name: "Deep" }));
+  expect(screen.getByRole("slider", { name: "Effort" })).toHaveAttribute("max", "2");
+  await user.click(screen.getByRole("option", { name: "Deep" }));
   expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", "deep", null]);
   await screen.findByRole("button", { name: "Model: Deep; reasoning: High" });
   await user.click(screen.getByRole("button", { name: "Model: Deep; reasoning: High" }));
-  expect(within(screen.getByRole("menu", { name: "Model and reasoning" })).getAllByRole("menuitemradio").map(e => e.textContent)).toEqual(["Default model", "Fast", "Deep", "Default effort", "High"]);
-  await user.click(screen.getByRole("menuitemradio", { name: "High" }));
-  await screen.findByRole("button", { name: "Model: Deep; reasoning: High" });
+  const slider = screen.getByRole("slider", { name: "Effort" });
+  expect(slider).toHaveAttribute("max", "1");
+  expect(slider).toHaveValue("0");
+  expect(slider).toHaveAttribute("aria-valuetext", "Default effort");
+  await user.tab();
+  expect(slider).toHaveFocus();
+  await user.keyboard("{ArrowRight}");
+  expect(slider).toHaveValue("1");
+  expect(slider).toHaveAttribute("aria-valuetext", "High");
+  expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", "deep", "high"]);
+  await user.keyboard("{ArrowLeft}");
+  expect(slider).toHaveAttribute("aria-valuetext", "Default effort");
+  expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", "deep", null]);
 });
 
 // S-MD-1: keyboard users can distinguish the two reset actions and their effects.
 test.each([
-  ["vi", "Model mặc định", "Suy luận mặc định"],
-  ["en", "Default model", "Default effort"],
-] as const)("default actions have distinct names and saves in %s", async (language, modelDefault, effortDefault) => {
+  ["vi", "Mặc định", "Mức suy luận", "Suy luận mặc định"],
+  ["en", "Default", "Effort", "Default effort"],
+] as const)("default actions have distinct names and saves in %s", async (language, modelDefault, effortLabel, effortDefault) => {
   setLanguage(language);
   const api = new FakeApi();
   Object.assign(api.sessions.find(s => s.id === "s-wait")!, { model: "fast", effort: "medium" });
   api.seed.modelsBySession = { "s-wait": [
-    { value: "fast", display_name: "Fast", supported_efforts: ["low", "medium"], default_effort: "low", is_default: true },
+    { value: "fast", display_name: "Fast", supported_efforts: ["low", "medium"], default_effort: "low", is_default: false },
+    { value: "deep", display_name: "Deep", supported_efforts: ["high"], default_effort: "high", is_default: true },
   ] };
   const { user } = renderWithApi(<Controls />, api);
   off = wireStores(api);
   await act(() => useSessions.getState().load(api));
   await user.click(await screen.findByRole("button", { name: /^Model: Fast;/ }));
-  const menu = within(screen.getByRole("menu"));
-  expect(menu.getByRole("menuitemradio", { name: modelDefault })).toHaveTextContent(modelDefault);
-  expect(menu.getByRole("menuitemradio", { name: effortDefault })).toHaveTextContent(effortDefault);
-  await user.click(menu.getByRole("menuitemradio", { name: effortDefault }));
+  const options = within(screen.getByRole("listbox"));
+  expect(options.getAllByRole("option").map(row => row.textContent)).toEqual([`${modelDefault} · Deep`, "Fast"]);
+  expect(options.getByRole("option", { name: "Fast" })).toHaveAttribute("aria-selected", "true");
+  const slider = screen.getByRole("slider", { name: effortLabel });
+  await user.tab();
+  expect(slider).toHaveFocus();
+  await user.keyboard("{Home}");
+  expect(slider).toHaveAttribute("aria-valuetext", effortDefault);
   expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", "fast", null]);
-  await user.click(screen.getByRole("button", { name: /^Model: Fast;/ }));
-  await user.click(screen.getByRole("menuitemradio", { name: modelDefault }));
+  await user.click(options.getByRole("option", { name: `${modelDefault} · Deep` }));
   expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", null, null]);
+  const trigger = await screen.findByRole("button", { name: /^Model: Deep;/ });
+  await user.click(trigger);
+  expect(screen.getByRole("option", { name: `${modelDefault} · Deep` })).toHaveAttribute("aria-selected", "true");
 });
 
 // S-MD-1: an unset model/effort shows what the CLI will actually use, never two chips reading "Default"
@@ -129,7 +147,7 @@ test("default model and effort chips name the resolved values", async () => {
   setLanguage("vi");
   const api = new FakeApi();
   Object.assign(api.sessions.find(s => s.id === "s-wait")!, { model: null, effort: null });
-  renderWithApi(<Controls />, api);
+  const { user } = renderWithApi(<Controls />, api);
   await act(() => useSessions.getState().load(api));
   // Before the agent reports, both saved defaults remain accessible.
   await screen.findByRole("button", { name: "Model: Model mặc định; suy luận: Suy luận mặc định" });
@@ -138,12 +156,74 @@ test("default model and effort chips name the resolved values", async () => {
     { value: "default", display_name: "Default (recommended)", supported_efforts: ["low", "medium"], default_effort: null, is_default: true, resolved_model: "claude-opus-5-5" },
     { value: "opus", display_name: "Opus 5.5", supported_efforts: ["low", "medium"], default_effort: null, is_default: false, resolved_model: "claude-opus-5-5" },
   ] }));
-  await screen.findByRole("button", { name: "Model: Opus 5.5; suy luận: Suy luận mặc định" });
+  const trigger = await screen.findByRole("button", { name: "Model: Opus 5.5; suy luận: Suy luận mặc định" });
+  await user.click(trigger);
+  expect(screen.getAllByRole("option").map(row => row.textContent)).toEqual(["Mặc định · Opus 5.5", "Opus 5.5"]);
+  expect(screen.getByRole("option", { name: "Mặc định · Opus 5.5" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("option", { name: "Opus 5.5" })).toHaveAttribute("aria-selected", "false");
+  act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-wait"]!, model: "default" }));
+  expect(trigger).toHaveTextContent("Opus 5.5");
+  expect(screen.getByRole("option", { name: "Mặc định · Opus 5.5" })).toHaveAttribute("aria-selected", "true");
+  act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-wait"]!, model: null }));
+  await user.keyboard("{Escape}");
   // Codex: the default model is itself listed and carries its default effort
   await act(async () => api.emit("models-changed", { session_id: "s-wait", models: [
     { value: "small", display_name: "Small", supported_efforts: ["low", "medium"], default_effort: "medium", is_default: true },
   ] }));
   await screen.findByRole("button", { name: "Model: Small; suy luận: Trung bình" });
+});
+
+// S-MD-1
+test("model search folds accents, moves through matches, and returns focus on Enter or Escape", async () => {
+  setLanguage("en");
+  const api = new FakeApi();
+  api.seed.modelsBySession = { "s-wait": [
+    { value: "a", display_name: "Sơn A", supported_efforts: ["low"], default_effort: null, is_default: false },
+    { value: "b", display_name: "Són B", supported_efforts: ["low"], default_effort: null, is_default: false },
+    { value: "c", display_name: "Opus", supported_efforts: ["low"], default_effort: null, is_default: true },
+  ] };
+  const { user } = renderWithApi(<Controls />, api);
+  off = wireStores(api);
+  await act(() => useSessions.getState().load(api));
+  const trigger = await screen.findByRole("button", { name: /^Model: Opus;/ });
+  await user.click(trigger);
+  const search = screen.getByRole("combobox", { name: "Search models" });
+  expect(search).toHaveFocus();
+  await user.keyboard("sON");
+  expect(screen.getAllByRole("option").map(row => row.textContent)).toEqual(["Sơn A", "Són B"]);
+  await user.keyboard("{ArrowDown}");
+  expect(search).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: "Són B" }).id);
+  await user.keyboard("{ArrowUp}");
+  expect(search).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: "Sơn A" }).id);
+  await user.keyboard("{ArrowDown}{Enter}");
+  expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", "b", null]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(trigger).toHaveFocus();
+  await user.click(trigger);
+  await user.keyboard("zzz");
+  expect(screen.getByRole("status")).toHaveTextContent("No matching model");
+  expect(screen.queryAllByRole("option")).toHaveLength(0);
+  await user.keyboard("{Enter}{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(trigger).toHaveFocus();
+});
+
+// S-MD-1
+test("model list scrolls after eight rows, independently of the search and slider", async () => {
+  const api = new FakeApi();
+  api.seed.modelsBySession = { "s-wait": Array.from({ length: 12 }, (_, i) => ({
+    value: String(i), display_name: `Model ${i}`, supported_efforts: ["low"], default_effort: null, is_default: i === 0,
+  })) };
+  const { user } = renderWithApi(<Controls />, api);
+  await act(() => useSessions.getState().load(api));
+  await user.click(await screen.findByRole("button", { name: /^Model: Model 0;/ }));
+  const list = screen.getByRole("listbox");
+  expect(within(list).getAllByRole("option")).toHaveLength(12);
+  expect(list).not.toContainElement(screen.getByRole("combobox"));
+  expect(list).not.toContainElement(screen.getByRole("slider"));
+  // Chromium makes a scrolling box a Tab stop; arrows in the search reach the rows, so Tab goes on to the slider.
+  expect(list).toHaveAttribute("tabindex", "-1");
+  expect(toolbarCss).toMatch(/\.composer-model-list\s*\{[^}]*max-height:\s*min\(256px, 60vh\)[^}]*overflow-y:\s*auto/s);
 });
 
 // S-PM-4
@@ -171,7 +251,7 @@ test("Codex offers exactly its supplied session and rule decisions", async () =>
 });
 
 // S-MD-1, S-CX-1
-test("live catalogs hide effort for a model with none, and context below 80 is neutral", async () => {
+test("live catalogs hide effort for a model with none", async () => {
   setLanguage("en");
   const api = new FakeApi();
   const { user } = renderWithApi(<Controls />, api);
@@ -179,36 +259,48 @@ test("live catalogs hide effort for a model with none, and context below 80 is n
   await act(async () => api.emit("models-changed", { session_id: "s-wait", models: [{ value: "plain", display_name: "Plain", supported_efforts: [], default_effort: null, is_default: true }] }));
   await screen.findByRole("button", { name: "Model: Plain" });
   await user.click(screen.getByRole("button", { name: "Model: Plain" }));
-  expect(screen.queryByText("Effort", { selector: ".menu-head" })).toBeNull();
-  expect(screen.queryByRole("menuitemradio", { name: "High" })).toBeNull();
+  expect(screen.queryByRole("slider")).toBeNull();
   await user.keyboard("{Escape}");
-  const session = { ...api.sessions.find(s => s.id === "s-wait")!, context_usage: { used_tokens: 790, max_tokens: 1000, percent: 79 } };
-  act(() => useSessions.getState().upsert(session));
-  const chip = screen.getByRole("button", { name: "Context: 79%" });
-  expect(chip).not.toHaveClass("context-warning");
-  await user.click(chip);
-  expect(screen.getByRole("menuitem", { name: "Compact now" })).toBeInTheDocument();
 });
 
-// S-CX-1, S-CX-2
-test("context at 80 percent warns, shows estimated cost, and offers compact", async () => {
+// S-CX-1
+test("context focus shows the abbreviated total and progress at the warning threshold", async () => {
   setLanguage("en");
   const api = new FakeApi();
   Object.assign(api.sessions.find(s => s.id === "s-wait")!, { context_usage: { used_tokens: 160000, max_tokens: 200000, percent: 80 }, cost_usd: 0.25 });
+  renderWithApi(<Controls />, api);
+  await act(() => useSessions.getState().load(api));
+  const ring = screen.getByRole("button", { name: "Context: 80%" });
+  expect(ring).toHaveClass("context-warning");
+  // The arc covers the used share of the window.
+  expect(ring.querySelector("circle[stroke-dasharray]")).toHaveAttribute("stroke-dasharray", "80 100");
+  act(() => ring.focus());
+  const tip = within(screen.getByRole("tooltip"));
+  expect(tip.getByText("Context 160k/200k")).toBeInTheDocument();
+  expect(tip.getByRole("progressbar", { name: "Context" })).toHaveValue(80);
+  expect(screen.getByRole("tooltip")).not.toHaveTextContent(/cost|compact|messages/i);
+});
+
+// S-CX-1
+test("context hover shows the total while the agent is working", async () => {
+  setLanguage("en");
+  const api = new FakeApi();
+  Object.assign(api.sessions.find(s => s.id === "s-wait")!, {
+    state: "working", context_usage: { used_tokens: 108700, max_tokens: 400000, percent: 27.175 },
+  });
   const { user } = renderWithApi(<Controls />, api);
   await act(() => useSessions.getState().load(api));
-  const chip = screen.getByRole("button", { name: "Context: 80%" });
-  expect(chip).toHaveClass("context-warning");
-  act(() => chip.focus());
-  expect(screen.getByRole("tooltip")).toHaveTextContent("160,000 / 200,000");
-  expect(screen.getByRole("tooltip")).toHaveTextContent("$0.25 (estimated)");
-  await user.click(chip);
-  await user.click(within(screen.getByRole("menu", { name: "Context" })).getByRole("menuitem", { name: "Compact now" }));
-  expect(api.calls.filter(c => c.name === "sessionCompact")).toHaveLength(1);
+  const ring = screen.getByRole("button", { name: "Context: 27%" });
+  expect(ring).toBeEnabled();
+  expect(ring).not.toHaveClass("context-warning");
+  await user.hover(ring);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Context 108.7k/400k");
+  await user.unhover(ring);
+  expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
 // S-VI-19: compact permission action and one settings disclosure.
-test("only model settings and usage disclose menus with chevrons", async () => {
+test("only model settings show a disclosure chevron", async () => {
   setLanguage("en");
   const { container, api } = renderWithApi(<Controls />);
   await act(() => useSessions.getState().load(api));
