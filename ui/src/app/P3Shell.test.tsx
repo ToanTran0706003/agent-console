@@ -20,11 +20,12 @@ import settings from "../features/settings/settings.css?raw";
 
 afterEach(() => vi.unstubAllGlobals());
 
-// S-VI-19
+// S-VI-19 (M22-T01o: the app icon replaces the glyph and the name)
 test("sidebar_spans_the_window_height_and_shows_the_logo", async () => {
   renderWithApi(<App />);
   const nav = await screen.findByRole("navigation", { name: "Thanh bên" });
-  expect(nav.querySelector(".sidebar-top")).toHaveTextContent("Termplex");
+  expect(within(nav.querySelector<HTMLElement>(".sidebar-top")!).getByRole("img", { name: "Termplex" })).toHaveClass("app-icon");
+  expect(nav.querySelector(".sidebar-top")).not.toHaveTextContent("Termplex");
   expect(nav.querySelector(".sidebar-top")).toHaveAttribute("data-tauri-drag-region");
   expect(sidebar).toMatch(/\.sidebar\s*\{[^}]*grid-row:\s*1\s*\/\s*-1/);
   expect(sidebar).not.toMatch(/\.sidebar\s*\{[^}]*border-right:\s*1px/);

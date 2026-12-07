@@ -39,7 +39,7 @@ Out of scope for v1 (do not build, do not leave stubs): running Chat-form sessio
 - **S-SH-5** Navigation history (M20-T28a). Back and forward buttons in the title bar move between the sessions you visited whose tabs are open, skipping closed tabs and deleted sessions; the history keeps 50 entries and is not kept across launches. The mouse's back and forward buttons do the same outside a terminal. In Settings, Back closes Settings, returning to its opener, and Forward does nothing; neither consumes tab history.
 - **S-SH-6** Tab omnibox (M23-T03, after 0.3.0). "+" opens one search field over the open tabs, the sessions that have none, the files of the open session and new agents (Claude, Codex, terminal), with "Phiên mới..." last. A session that has a tab appears as that tab and never twice. Ctrl N still opens the Create dialog.
 - **S-SH-7** Tab details (M23-T03, after 0.3.0). A tab's right-click menu offers close, close others, close to the right, close all, pin, move left and right, show in the sidebar, and copy path. Pinned tabs sit first, are compact, have no ×, and are kept by the bulk closes; the core keeps which tabs are pinned. Tabs can be reordered by dragging within their group. Closing several tabs asks once about the running turns (S-SE-10) and once about a lead's workers (S-TEAM-9).
-- **S-SH-8** Bar menu and sidebar toggle (M20-T28a). The ··· button opens a menu of the application's actions (new session, add project, Split view, Database, Settings, reload, quit) with their live keys, from the same list as the palette. The toggle shows and hides the sidebar as Ctrl B does.
+- **S-SH-8** Bar menu and sidebar toggle (M20-T28a). The ··· button opens a menu of the application's actions (new session, add project, Split view, Database, Settings, reload, quit) with their live keys, from the same list as the palette. The toggle shows and hides the sidebar as Ctrl B does, and its tooltip names that key. Both sit with the app icon at the top of the open sidebar, and at the left end of the title bar while the sidebar is collapsed (M22-T01o).
 
 ## 3. Sidebar
 
@@ -619,7 +619,7 @@ The Mac look was approved for now on 02/12/2026 (S-VI-19); its dated amendments 
   - **Data:** paths, branches, hosts, times, counts, sizes, tokens and money use the interface font with tabular
     figures.
   - **Section labels:** 11px semibold, in sentence case, with room above for Vietnamese marks (S-GL-11).
-- **S-VI-4** (replaced 02/12/2026). "›" is only the logo's glyph.
+- **S-VI-4** (replaced 02/12/2026). "›" marks nothing; it was only the logo's glyph, which the app icon replaced (M22-T01o).
   - A selected row has the selection fill: a sidebar row, a settings nav item, a palette option.
   - The selected split pane has the cyan ring.
   - The user's message is a bubble (S-CH-2), and the composer has no caret mark.
@@ -720,8 +720,9 @@ The Mac look was approved for now on 02/12/2026 (S-VI-19); its dated amendments 
 
 - **S-VI-19** The Mac look (approved for now by the user on 02/12/2026; reference `docs/design/identity/mac/`).
   - **Surfaces:** solid. No glass and no transparency, except the user's background image.
-  - **Sidebar:** runs the full height of the window, with the logo and "Termplex" at its top. The title bar and the
-    status bar start at its edge.
+  - **Sidebar:** runs the full height of the window, with the app icon, the app menu and the sidebar toggle at its top
+    (M22-T01o). The title bar and the status bar start at its edge; while it is collapsed the title bar runs over the
+    rail and starts with those three.
   - **Chrome and sheet:** the sidebar, the title bar and the status bar share the chrome colour. The main column is a
     sheet with a 12px top-left corner and a 1px line.
   - **Session tabs:** 26px pills in the 36px title bar (M22-T01l). The selected tab is raised (a fill and a 1px shadow), with no underline.
@@ -735,16 +736,17 @@ The Mac look was approved for now on 02/12/2026 (S-VI-19); its dated amendments 
   - **Details pane:** switches its tabs with a centred segmented control.
 
 Amended by this section:
-- **S-SH-1** (amended 02/12/2026). The logo moves from the title bar to the top of the sidebar. The rest of the title
-  bar stays as M20-T28 left it.
-- S-SH-1: the title bar of M20-T27 (it replaces M20-T05's): 36 px; 28 px action buttons; the logo glyph; the session tabs (S-SH-4); "+" for a new session; the commands menu "…" (M22-T01m; it replaces the Command button, and Ctrl+K still opens the palette); the Details toggle (M20-T33), then the window controls. Settings is the sidebar's and the needs queue the status bar's; the theme is changed in Settings › Giao diện and the palette.
+- **S-SH-1** (amended 02/12/2026). The logo moves from the title bar to the top of the sidebar (since M22-T01o the app
+  icon, back in the title bar while the sidebar is collapsed). The rest of the title bar stays as M20-T28 left it.
+- S-SH-1: the title bar of M20-T27 (it replaces M20-T05's): 36 px; 28 px action buttons; the session tabs (S-SH-4); "+" for a new session; the commands menu "…" (M22-T01m; it replaces the Command button, and Ctrl+K still opens the palette); the Details toggle (M20-T33), then the window controls. Settings is the sidebar's and the needs queue the status bar's; the theme is changed in Settings › Giao diện and the palette.
 - S-SH-2: the top bar is 36 px. The shell grid and Details overlay share the bar height.
 - S-TEAM-4: the queue opens from the status bar and reads 'n cần bạn' (the words of S-VI-6); the title bar has no pill (M20-T27).
 - S-GL-4: Ctrl Shift ] / [ go to the next / previous session tab (S-SH-4), wrapping, matched on the physical bracket keys; Ctrl Tab / Ctrl Shift Tab go to the previous / the least recent tab outside a terminal; "Đóng tab" has no default key (Ctrl W stays the shell's). The three are rows of Settings › Phím tắt (M20-T27).
 - S-GL-6: Ctrl Tab and Ctrl Shift Tab leave a terminal only inside one; outside it they are the tab keys of S-GL-4 (M20-T27).
-- S-SH-1 (M20-T28a): the bar also has the ··· menu, the sidebar toggle and back / forward before the strip (S-SH-5, S-SH-8). "+" still opens the New session dialog and follows the last tab; the Details toggle and the window controls are fixed at the right end. The omnibox is M23-T03.
+- S-SH-1 (M20-T28a): the bar also has back / forward before the strip (S-SH-5), and before them the ··· menu and the sidebar toggle (S-SH-8) while the sidebar is collapsed (M22-T01o). "+" still opens the New session dialog and follows the last tab; the Details toggle and the window controls are fixed at the right end. The omnibox is M23-T03.
 - S-SH-1 (M22-T01m, owner review of the 0.3.0 release candidate, 07/12/2026): the Command button is gone. A "…" right after "+" (**Thêm lệnh và thao tác** / **Commands and actions**) opens a menu: the saved quick commands of the open session's scope (S-SE-11), each run exactly as the palette runs it; **Thêm lệnh…** / **Add command…**, which opens the quick-command Add form in place (a new command takes the open session's project, else global); then **Bảng lệnh** / **Command palette** with its Ctrl+K hint. Ctrl+K is unchanged.
 - S-SH-1, S-CH-1, S-VI-10 (M22-T01n, owner review of the 0.3.0 release candidate, 07/12/2026): the chat and terminal session header is gone. The commands menu, after **Thêm lệnh…** and a separator, holds the actions of the open session in the chat view when they apply: **Mở trong VS Code** / **Open in VS Code** (through its host when remote, which must be up), **Mở :<port>** / **Open :<port>** for each of its dev servers (S-OPS-11), and **Cho ngủ** / **Sleep** while the agent runs (S-SE-10, S-TEAM-9). A failed chat offers **Khởi động lại** in its error notice (S-CH-8). A remote terminal that dropped and does not reconnect by itself offers **Kết nối lại** in its disconnect card (S-UB-13). The Details overlay starts right under the title bar.
+- S-SH-1, S-SH-8, S-VI-19 (M22-T01o, owner review of the 0.3.0 release candidate, 07/12/2026): the bundled app icon (20 px, from the 32 and 64 px files, named **Termplex**), the ··· app menu and the sidebar toggle stay together: at the top of the open sidebar, where they replace the "›" glyph and the name, and at the left end of the title bar while the sidebar is collapsed, where the bar then runs over the rail. Never both. The toggle's tooltip shows Ctrl+B, and the keyboard focus moves with the toggle. The icon and the gaps drag the window; the buttons do not. Ctrl+B in a terminal keeps its own rule (S-RS-23).
 - S-GL-4 (M20-T28a): two more rows in Settings › Phím tắt, both unbound by default: back and forward between visited tabs. The four tab-detail rows wait for M23-T03.
 - S-GL-7: the glyphs of S-VI-2; grey while a lost connection reconnects by itself (M20-T10); a guessed state says so in its tooltip (M20-T24).
 - S-CH-1: no header (S-VI-10, M22-T01n).

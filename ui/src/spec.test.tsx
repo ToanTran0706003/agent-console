@@ -102,7 +102,9 @@ describe("the window", () => {
     // M20-T27: the logo is a glyph (the name stays in the window title); the search field became the Command button
     // S-VI-19: the logo now belongs to the sidebar's full-height chrome.
     expect(bar.querySelector(".brand")).toBeNull();
-    expect(document.querySelector(".sidebar-top .logo")).toHaveTextContent("›");
+    // M22-T01o: the app icon leads the sidebar while it is open
+    expect(document.querySelector(".sidebar-top img.app-icon")).toHaveAttribute("alt", "Termplex");
+    expect(bar.querySelector("img")).toBeNull();
     expect(bar).not.toHaveTextContent("Termplex");
     // M22-T01m: the Command button became the "…" commands menu after "+"
     expect(bar.querySelector(".tb-command")).toBeNull();

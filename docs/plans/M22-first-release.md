@@ -451,8 +451,8 @@ and in the title bar when collapsed. The toggle advertises Ctrl+B and the termin
 `ui/src/app/{App.tsx,TitleBar.tsx,titlebar.css}`, affected shell and sidebar tests, `ui/src/i18n/{en.ts,vi.ts}`,
 `docs/product/{SPEC.md,TRACEABILITY.md}`, this plan and ROADMAP.
 
-- [ ] Test both placements and reopening the sidebar first.
-- [ ] Use the bundled app icon at both resolutions. Verify labels, keyboard access and drag regions.
+- [x] Test both placements and reopening the sidebar first.
+- [x] Use the bundled app icon at both resolutions. Verify labels, keyboard access and drag regions.
 
 ### Task M22-T01g (D): Release text for the changes after the release commit
 

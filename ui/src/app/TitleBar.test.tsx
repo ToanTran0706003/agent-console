@@ -31,10 +31,14 @@ test("title_bar_order_tabs_plus_commands_drag_space_details_window_controls", as
   expect(banner.querySelector(".brand")).toBeNull();
 });
 
-// S-SH-1, S-SH-5, S-SH-8
+// S-SH-1, S-SH-5, S-SH-8 (M22-T01o: the icon, the app menu and the sidebar toggle lead the bar only while the sidebar is collapsed)
 test("bar_order_menu_sidebar_toggle_back_forward_strip_plus_commands_details_controls", async () => {
   const { banner } = await bar();
+  expect(within(banner).queryByRole("button", { name: "Menu" })).toBeNull();
+  expect(within(banner).queryByRole("button", { name: "Ẩn / hiện thanh bên" })).toBeNull();
+  act(() => useUi.getState().setSidebarCollapsed(true));
   const parts = [
+    within(banner).getByRole("img", { name: "Termplex" }),
     within(banner).getByRole("button", { name: "Menu" }),
     within(banner).getByRole("button", { name: "Ẩn / hiện thanh bên" }),
     within(banner).getByRole("button", { name: /^Quay lại/ }),
