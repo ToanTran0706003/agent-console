@@ -341,6 +341,44 @@ twice, the rectangle unchanged.
 - [x] `saved_geometry` reads `inner_size()`; clippy, fmt and the `agent-console` tests stay green.
 - [ ] Delta drill: a normal window, Reload twice, the rectangle unchanged.
 
+### Task M22-T01j (CX5): Searchable model menu and effort slider
+
+**Depends:** T01c. **Size:** S.
+
+> NOTE: Founder review 07/12/2026, DC-33/DC-34.
+
+**What changes for the user:** one Default row names the resolved model when known. The check follows the saved
+selection, including previously saved default aliases. Search starts focused, folds case and accents, and supports
+arrow navigation, Enter and Escape. About eight dense rows fit before scrolling. The footer has one slider with
+Default at the left and the selected model's supported effort levels at the remaining stops. Fast and Ultracode
+remain outside this task.
+
+**Files:** `ui/src/features/chat/{AgentControls.tsx,AgentControls.test.tsx,toolbar.css}`, `ui/src/ui/Menu.tsx`,
+`ui/src/i18n/{en.ts,vi.ts}`, `docs/product/{SPEC.md,TRACEABILITY.md}`, this plan and ROADMAP.
+
+- [ ] Add red tests for the single default, current selection, search and keyboard flow, scrollable list and slider.
+- [ ] Implement with the existing catalog and settings API. Keep model-specific effort validation.
+- [ ] Verify with the targeted and full checks. Capture and review the menu open and filtered in the fake-data UI.
+
+### Task M22-T01k (CX5): Context usage ring
+
+**Depends:** T01j. **Size:** S.
+
+> NOTE: Founder review 07/12/2026, DC-33/DC-34.
+
+**What changes for the user:** a small ring beside the model appears after the first saved context reading. Hover
+or keyboard focus shows the abbreviated total and a bar. The stored reading has totals only. Compact and estimated
+cost are outside the ring. Codex uses the latest response against the context window when available in its notification.
+
+**Files:** `ui/src/features/chat/{AgentControls.tsx,AgentControls.test.tsx,Composer.tsx,ComposerToolbar.tsx,toolbar.css,composer.css}`,
+`ui/src/i18n/{en.ts,vi.ts,format.test.tsx}`, `ui/src/ipc/preview.ts`, `crates/ac-core/src/agents/codex.rs`,
+`crates/ac-core/tests/agent_controls.rs`, `docs/architecture/PROTOCOLS.md`, `docs/product/{SPEC.md,TRACEABILITY.md}`,
+this plan and ROADMAP.
+
+- [ ] Add red tests for the ring, hover and focus readout, and the last-response Codex count.
+- [ ] Move the reading into the toolbar and update the Codex parser using the existing event and session shapes.
+- [ ] Verify with the targeted and full checks. Capture and review the ring popover in the fake-data UI.
+
 ### Task M22-T01g (D): Release text for the changes after the release commit
 
 **Depends:** T01c, T01d, T01e, T01f (merges last, before the new release sha). **Size:** S.
