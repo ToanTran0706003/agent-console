@@ -79,6 +79,7 @@ export const en = {
   "titlebar.palette": "Command palette",
   "titlebar.openVscode": "Open in VS Code",
   "titlebar.openPort": "Open :{port}",
+  "titlebar.compactContext": "Compact context",
   "theme.system": "System",
   "theme.light": "Light",
   "theme.dark": "Dark",

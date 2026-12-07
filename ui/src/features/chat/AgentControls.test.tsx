@@ -16,6 +16,11 @@ function Controls() {
 let off: (() => void) | undefined;
 afterEach(() => { off?.(); off = undefined; });
 
+// S-MD-1
+test("the effort label reserves a fixed flex slot beside the track", () => {
+  expect(toolbarCss).toMatch(/\.composer-effort-value\s*\{[^}]*flex:\s*0\s+0\s+[\d.]+(?:px|em|rem);/);
+});
+
 // S-MD-1, S-PM-1: settings consume one action, without hiding effective values.
 test("one plain model and reasoning trigger retains translated effective values", async () => {
   setLanguage("vi");

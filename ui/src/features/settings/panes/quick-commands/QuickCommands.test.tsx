@@ -61,11 +61,37 @@ it("S-SE-11 add, edit and delete replace the whole block and preserve other comm
 });
 
 // S-SE-11
+it("required quick-command messages follow field blur or a save attempt", async () => {
+  const { api, user } = await open();
+  await user.click(screen.getByRole("button", { name: "Add command" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Add quick command" }));
+  const label = dialog.getByLabelText("Label");
+  const commandField = dialog.getByLabelText("Command");
+  expect(dialog.queryByRole("alert")).toBeNull();
+  await user.click(commandField);
+  expect(dialog.getAllByRole("alert")).toHaveLength(1);
+  expect(label).toHaveAttribute("aria-invalid", "true");
+  expect(commandField).toHaveAttribute("aria-invalid", "false");
+  await user.click(dialog.getByRole("radio", { name: "Agent prompt" }));
+  const promptField = dialog.getByLabelText("Prompt");
+  expect(promptField).toHaveAttribute("aria-invalid", "false");
+  await user.click(dialog.getByRole("button", { name: "Save" }));
+  expect(promptField).toHaveAttribute("aria-invalid", "true");
+  expect(dialog.getAllByText("Enter some text.")).toHaveLength(2);
+  expect(api.calls.some(call => call.name === "settingsSet")).toBe(false);
+  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "Add command" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.keyboard("{Control>}{Enter}{/Control}");
+  expect(screen.getAllByText("Enter some text.")).toHaveLength(2);
+});
+
+// S-SE-11
 it("S-SE-11 validates required text and Unicode character limits with inline errors and counters", async () => {
   const { user } = await open();
   await user.click(screen.getByRole("button", { name: "Add command" }));
   const save = screen.getByRole("button", { name: "Save" });
-  expect(save).toBeDisabled();
+  expect(save).toBeEnabled();
   fireEvent.change(screen.getByLabelText("Label"), { target: { value: "L".repeat(81) } });
   fireEvent.change(screen.getByLabelText("Command"), { target: { value: "x".repeat(4001) } });
   expect(save).toBeDisabled();
@@ -82,7 +108,8 @@ it("S-SE-11 validates required text and Unicode character limits with inline err
   expect(screen.getByText("4,000 / 4,000 characters")).not.toHaveClass("quick-counter-over");
   expect(save).toBeEnabled();
   fireEvent.change(screen.getByLabelText("Command"), { target: { value: "   \n" } });
-  expect(save).toBeDisabled();
+  await user.click(save);
+  expect(screen.getByLabelText("Command")).toHaveAttribute("aria-invalid", "true");
 });
 
 // S-SE-11

@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DevServer } from "../../bindings/DevServer";
 import type { QuickCommand } from "../../bindings/QuickCommand";
@@ -77,13 +78,13 @@ test("menu_lists_scoped_quick_commands_then_add_then_the_palette", async () => {
   ]);
   await user.click(trigger());
   expect(trigger()).toHaveAttribute("aria-expanded", "true");
-  expect(names()).toEqual(["Trạng thái", "Build A", "Xem lại", "Thêm lệnh…", "Mở trong VS Code", "Cho ngủ", "Bảng lệnh"]);
+  expect(names()).toEqual(["Trạng thái", "Build A", "Xem lại", "Thêm lệnh…", "Mở trong VS Code", "Cho ngủ", "Nén ngữ cảnh", "Bảng lệnh"]);
   expect(item("Bảng lệnh")).toHaveTextContent("Ctrl+K");
   expect(within(box()).getAllByRole("separator")).toHaveLength(2);
   await user.keyboard("{Escape}");
   act(() => useUi.getState().openSession("s-wait"));
   await user.click(trigger());
-  expect(names()).toEqual(["Trạng thái", "Build B", "Thêm lệnh…", "Mở trong VS Code", "Cho ngủ", "Bảng lệnh"]);
+  expect(names()).toEqual(["Trạng thái", "Build B", "Thêm lệnh…", "Mở trong VS Code", "Cho ngủ", "Nén ngữ cảnh", "Bảng lệnh"]);
 });
 
 // S-SE-11 (M22-T01m): the same runner as the palette
@@ -113,11 +114,12 @@ test("a_quick_command_from_the_menu_runs_as_the_palette_runs_it", async () => {
 // S-SE-11 (M22-T01m): Add opens the Settings form in place, scoped to the open session's project
 test("add_command_opens_the_quick_command_form_in_place_and_saves_it", async () => {
   const keep = command("Giữ");
-  const { api, user } = await menu([keep]);
+  const { api, user } = await menu([keep], "s-a1", <StrictMode><CommandsMenu /></StrictMode>);
   await user.click(trigger());
   await user.click(screen.getByRole("menuitem", { name: "Thêm lệnh…" }));
   const dialog = screen.getByRole("dialog", { name: "Thêm lệnh nhanh" });
   expect(within(dialog).getByLabelText("Tên")).toHaveFocus();
+  expect(within(dialog).queryByText("Vui lòng nhập nội dung.")).toBeNull();
   await user.type(within(dialog).getByLabelText("Tên"), "Kiểm thử");
   await user.type(within(dialog).getByLabelText("Lệnh"), "npm test");
   await user.click(within(dialog).getByRole("button", { name: "Lưu" }));
@@ -225,6 +227,33 @@ test("session_actions_apply_only_when_they_can", async () => {
   act(() => useUi.getState().setView("grid"));
   await user.click(trigger());
   expect(names()).toEqual(["Thêm lệnh…", "Bảng lệnh"]);
+});
+
+// S-CX-2
+test.each([
+  ["claude", "vi", "Thêm lệnh và thao tác", "Nén ngữ cảnh"],
+  ["codex", "en", "Commands and actions", "Compact context"],
+] as const)("menu compacts an idle %s chat through the session API", async (agent, language, menuLabel, actionLabel) => {
+  setLanguage(language);
+  const { api, user } = await own(mkSession({ id: "mine", project_id: "a", agent, mode: "chat", state: "waiting_input" }));
+  await user.click(screen.getByRole("button", { name: menuLabel }));
+  await user.click(screen.getByRole("menuitem", { name: actionLabel }));
+  expect(api.calls.filter(call => call.name === "sessionCompact")).toEqual([{ name: "sessionCompact", args: ["mine"] }]);
+  expect(api.calls.some(call => call.name === "sessionSend")).toBe(false);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+// S-CX-2
+test("compact disappears when the open session is busy, sleeping or terminal", async () => {
+  const session = mkSession({ id: "mine", project_id: "a", mode: "chat", state: "waiting_input" });
+  const { user } = await own(session);
+  await user.click(trigger());
+  expect(item("Nén ngữ cảnh")).toBeInTheDocument();
+  for (const change of [{ state: "working" }, { state: "needs_permission" }, { state: "sleeping" },
+    { state: "waiting_input", mode: "terminal" }] as const) {
+    act(() => useSessions.getState().upsert({ ...session, ...change }));
+    expect(within(box()).queryByRole("menuitem", { name: "Nén ngữ cảnh" })).toBeNull();
+  }
 });
 
 // S-SE-10 (moved from the session header, M22-T01n)

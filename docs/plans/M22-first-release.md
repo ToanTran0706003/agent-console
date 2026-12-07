@@ -150,7 +150,7 @@ visibility-only exception in `crates/ac-core/src/ops/wsl.rs` to reuse its regist
 
 **Scope excludes:** the remote Changes mutation and cleanup sweep gaps (K3/K4).
 
-### Task M22-T01e (W1): "Reload window" recovers a page stuck in JavaScript
+### Task M22-T01e (U): "Reload window" recovers a page stuck in JavaScript
 
 > NOTE (W1, 06/12/2026, from the M22-T03 hang drill, AC8): on the smoke build of 14b3c651 the page was frozen by an
 > endless loop sent through CDP. The hung-window dialog came at 30 s and "Chờ thêm" worked (the dialog asks again later,
@@ -341,7 +341,7 @@ twice, the rectangle unchanged.
 - [x] `saved_geometry` reads `inner_size()`; clippy, fmt and the `agent-console` tests stay green.
 - [ ] Delta drill: a normal window, Reload twice, the rectangle unchanged.
 
-### Task M22-T01j (CX5): Searchable model menu and effort slider
+### Task M22-T01j (U): Searchable model menu and effort slider
 
 **Depends:** T01c. **Size:** S.
 
@@ -366,7 +366,7 @@ remain outside this task.
 > Tab from the search did not reach the effort slider. Fixed in `fix(M22-T01j)`: the list takes `tabindex="-1"`; its rows
 > are reached with the arrows in the search. The release gate for both tasks runs in CI on the pull request.
 
-### Task M22-T01k (CX5): Context usage ring
+### Task M22-T01k (U): Context usage ring
 
 **Depends:** T01j. **Size:** S.
 
@@ -388,7 +388,7 @@ this plan and ROADMAP.
 
 **Review evidence:** capture the ring popover in the fake-data UI alongside both T01j states.
 
-### Task M22-T01l (CX6): Compact title bar
+### Task M22-T01l (U): Compact title bar
 
 **Depends:** T01i. **Size:** S.
 
@@ -403,7 +403,7 @@ controls keep their width. The layout and floating Details follow the same title
 - [x] Test the shared shell geometry first and see it fail at 40 px.
 - [x] Set the height, align the controls, and verify the shell and Details offset.
 
-### Task M22-T01m (CX6): Commands and actions beside the tabs
+### Task M22-T01m (U): Commands and actions beside the tabs
 
 **Depends:** T01l. **Size:** M.
 
@@ -420,7 +420,7 @@ action group lands in T01n.
 - [x] Test the trigger, menu and quick-command workflows before implementation.
 - [x] Reuse command filtering, execution and form persistence. Verify both entry points and Ctrl+K.
 
-### Task M22-T01n (CX6): Move actions out of the session header
+### Task M22-T01n (U): Move actions out of the session header
 
 **Depends:** T01m. **Size:** M.
 
@@ -438,7 +438,7 @@ this plan and ROADMAP.
 - [x] Test the menu actions, chat error Restart, and terminal Reconnect before removing the header.
 - [x] Move the actions and clean up the header and its selectors. Verify remaining entry points and the Details offset.
 
-### Task M22-T01o (CX6): App icon and sidebar controls
+### Task M22-T01o (U): App icon and sidebar controls
 
 **Depends:** T01n. **Size:** S.
 

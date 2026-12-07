@@ -80,6 +80,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "titlebar.palette": "Bảng lệnh",
   "titlebar.openVscode": "Mở trong VS Code",
   "titlebar.openPort": "Mở :{port}",
+  "titlebar.compactContext": "Nén ngữ cảnh",
   "theme.system": "Theo hệ thống",
   "theme.light": "Sáng",
   "theme.dark": "Tối",
