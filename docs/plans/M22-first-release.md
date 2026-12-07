@@ -429,7 +429,8 @@ this plan and ROADMAP.
   - one plain line on what beta users lose: **Compact now** in the context menu (a Claude chat can send `/compact`;
     Codex compacts by itself near the limit) and the waiting timer of the removed row.
 - [ ] README.md and docs/readme/README.vi.md: only sentences that these changes make false.
-- [ ] The GitHub Release notes (T05) carry the same text (vi + en, `<SHA-256>` kept).
+- [ ] The GitHub Release notes draft (kept outside the repo) carries the same text, same points in the same order
+  (vi + en, `<SHA-256>` and the installer name kept).
 - [ ] After the window-chrome tasks merge, every sentence is checked against the fake-data UI at 1536×816 CSS px,
   device scale 1.25: the title bar, the … menu, the sidebar top and a chat error.
 - [ ] Light checks: `node scripts/check-version.mjs`, `node scripts/traceability.mjs --check`, and a grep of the diff and
