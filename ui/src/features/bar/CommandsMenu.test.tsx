@@ -18,6 +18,7 @@ import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
 import { TitleBar } from "../../app/TitleBar";
 import { SleepConfirm } from "../sidebar/SleepConfirm";
+import { AppMenu } from "./AppMenu";
 import { CommandsMenu } from "./CommandsMenu";
 
 beforeEach(() => setLanguage("vi"));
@@ -154,6 +155,38 @@ test("palette_item_opens_the_palette", async () => {
   expect(screen.queryByRole("menu")).toBeNull();
 });
 
+test("palette_item_updates_its_visible_and_accessible_shortcut", async () => {
+  const { user } = await menu([]);
+  await user.click(trigger());
+  const palette = item("Bảng lệnh");
+  expect(palette).toHaveTextContent("Ctrl+K");
+
+  const settings = useSettings.getState().settings!;
+  const bind = (bindings: string[]) => act(() => useSettings.getState().set({
+    ...settings, shortcuts: { ...settings.shortcuts, bindings: { ...settings.shortcuts.bindings, palette: bindings } },
+  }));
+  bind(["Ctrl+Alt+K", "Ctrl+Shift+P"]);
+  expect(palette).toHaveTextContent("Ctrl+Alt+K / Ctrl+Shift+P");
+  expect(palette).toHaveAttribute("aria-keyshortcuts", "Control+Alt+K Control+Shift+P");
+
+  bind([]);
+  expect(palette.textContent).toBe("Bảng lệnh");
+  expect(palette).not.toHaveAttribute("aria-keyshortcuts");
+});
+
+test("tab_and_shift_tab_close_chrome_menus_and_focus_the_trigger", async () => {
+  const { user } = await menu([], null, <><CommandsMenu /><AppMenu /><button>Last shell control</button></>);
+  for (const button of [trigger(), screen.getByRole("button", { name: "Menu" })]) {
+    for (const shift of [true, false]) {
+      await user.click(button);
+      expect(screen.getAllByRole("menuitem")[0]).toHaveFocus();
+      await user.tab({ shift });
+      expect(button).toHaveFocus();
+      expect(screen.queryByRole("menu")).toBeNull();
+    }
+  }
+});
+
 // S-SH-1 (M22-T01m, T01n)
 test("commands_menu_speaks_english", async () => {
   setLanguage("en");
@@ -178,6 +211,24 @@ test("session_actions_open_the_worktree_and_this_sessions_ports", async () => {
   await user.click(trigger());
   await user.click(item("Mở :8080"));
   await waitFor(() => expect(api.calls).toContainEqual({ name: "openUrl", args: ["http://localhost:8080"] }));
+});
+
+test("removing_the_focused_port_does_not_focus_or_activate_sleep", async () => {
+  const { api, user } = await own(mkSession({ id: "mine", project_id: "a", state: "waiting_input" }), fake =>
+    vi.spyOn(fake, "devServers").mockResolvedValue([port("mine", 5173)]));
+  await waitFor(() => expect(useDevServers.getState().byHost.local).toHaveLength(1));
+  await user.click(trigger());
+  const portButton = item("Mở :5173");
+  act(() => portButton.focus());
+  expect(portButton).toHaveFocus();
+
+  act(() => useDevServers.setState({ byHost: { local: [] } }));
+  await user.keyboard("{Enter}");
+  expect(api.calls.some(call => call.name === "sessionSleep")).toBe(false);
+  expect(portButton).not.toBeInTheDocument();
+  expect(box()).toHaveFocus();
+  await user.keyboard("{ArrowDown}");
+  expect(item("Thêm lệnh…")).toHaveFocus();
 });
 
 // S-VM-12, S-OPS-11 (M22-T01n): a remote worktree opens through its host, which must be up; a port through the SSH forward

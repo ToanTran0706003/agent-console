@@ -17,11 +17,11 @@ export function AppMenu() {
     if (action.menuGroup === undefined) continue;
     if (group !== undefined && group !== action.menuGroup) items.push({ kind: "sep" });
     group = action.menuGroup;
-    items.push({ kind: "item", label: action.title, icon: action.icon, kbd: action.kbd, onSelect: action.run });
+    items.push({ kind: "item", id: action.id, label: action.title, icon: action.icon, kbd: action.kbd, onSelect: action.run });
   }
   return <>
     <Tooltip content={t("bar.menu")} side="bottom"><button ref={anchor} type="button" className="btn btn-ghost btn-icon-sm"
       aria-label={t("bar.menu")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="dots" /></button></Tooltip>
-    {open && <Menu label={t("bar.menu")} anchor={anchor.current ?? undefined} items={items} onClose={() => setOpen(false)} />}
+    {open && <Menu label={t("bar.menu")} anchor={anchor.current ?? undefined} items={items} returnFocusOnTab onClose={() => setOpen(false)} />}
   </>;
 }

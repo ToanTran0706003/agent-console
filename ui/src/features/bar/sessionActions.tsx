@@ -54,11 +54,11 @@ export function useSessionActions(session: Session | undefined): { items: MenuIt
     const local = session.host_id === "local";
     const remoteEditor = !!host && host.enabled && (host.kind === "docker" || hostRunning);
     const devHost = local ? { id: "local", kind: "local" as const } : host;
-    if (worktree) items.push({ kind: "item", label: t("titlebar.openVscode"), icon: "code", disabled: !local && !remoteEditor,
+    if (worktree) items.push({ kind: "item", id: `editor:${session.id}`, label: t("titlebar.openVscode"), icon: "code", disabled: !local && !remoteEditor,
       onSelect: () => void (local ? api.openInEditor(worktree.path) : api.hostOpenVscode(session.host_id, worktree.path)).catch(fail) });
-    for (const server of servers) items.push({ kind: "item", label: t("titlebar.openPort", { port: String(server.port) }), icon: "external-link",
+    for (const server of servers) items.push({ kind: "item", id: `port:${session.id}:${server.port}`, label: t("titlebar.openPort", { port: String(server.port) }), icon: "external-link",
       disabled: !devHost, onSelect: () => { if (devHost) void openDevServer(api, devHost, server.port).catch(fail); } });
-    if (SLEEPS.includes(session.state)) items.push({ kind: "item", label: t("header.sleep"), icon: "moon", onSelect: () => {
+    if (SLEEPS.includes(session.state)) items.push({ kind: "item", id: `sleep:${session.id}`, label: t("header.sleep"), icon: "moon", onSelect: () => {
       // S-TEAM-9: a lead with running workers asks about them, and that one question replaces the confirmation
       if (runningWorkers(useSessions.getState().byId, session.id).length > 0) setAskId(session.id);
       else if (confirmRunning && BUSY.includes(session.state)) setConfirmId(session.id);
