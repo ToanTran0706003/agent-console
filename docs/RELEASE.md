@@ -10,18 +10,25 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
   your messages as chat bubbles, a rounded composer, and a terminal that follows the theme. A background picture keeps
   text readable, and the window works down to 960×600. Ctrl + mouse wheel zooms the whole interface, and you can pick
   the interface font (fonts with full Vietnamese marks come first).
-- **Session tabs in the title bar.** Each open session is a tab; closing a tab puts the session to sleep. A ··· menu, a
-  button that hides or shows the sidebar, and back and forward between the tabs you opened sit beside them. The Details
-  button sits next to the window buttons and is dimmed when there is no chat session.
+- **Session tabs in a lower title bar (36 px).** Each open session is a tab; closing a tab puts the session to sleep.
+  Back and forward between the tabs you opened sit beside them, and the Details button sits next to the window buttons
+  (dimmed when there is no chat session). A … button after the tabs' + opens your saved quick commands, **+ Add
+  command…**, the open session's actions (Open in VS Code, its open ports, Sleep) and the command palette (Ctrl+K). The
+  sidebar toggle and the app menu sit next to the app icon at the top of the sidebar; Ctrl+B hides or shows the
+  sidebar, and while it is hidden the two show at the left of the title bar.
+- **No session row under the tabs.** The chat or terminal starts right under the tabs. A failed chat offers **Restart**
+  in its error notice; a remote terminal that lost its connection offers **Reconnect** in its disconnect card.
 - **Settings in five groups.** Your changes save by themselves (text fields when you leave them or press Enter),
   including the Git message recipes; the Stats page counts one period everywhere.
 - **A database screen with one side panel.** The environment is plain text (PROD, STAGING), the filter sits under the
   connection's name, and an empty screen offers its next step.
 - **Claude's subagents as one compact group** instead of one large card each.
 - **A tidier composer.** The message box comes first, a + button attaches files, the permission mode is one icon (each mode
-  has its own icon, and bypass still asks for two confirmations), one "model and reasoning" menu replaces two buttons
-  (with "Default model" and "Default effort"), Send and Stop are round, and the host, folder and branch sit below the
-  card. In a narrow window the buttons wrap instead of scrolling sideways.
+  has its own icon, and bypass still asks for two confirmations), one model menu replaces two buttons (a model search
+  that ignores accents, one **Default** row that names the model it uses, and an effort slider at the bottom), a small
+  ring next to the model shows how much of the context window is used (hover it or reach it with the keyboard to see the
+  tokens used out of the window, such as 108.7k/400k), Send and Stop are round, and the host, folder and branch sit below
+  the card. In a narrow window the buttons wrap instead of scrolling sideways.
 - **Three fixes for remote hosts (SSH, WSL).** Quick Terminal on a remote host opens your login shell in tmux; the host
   check reads the Claude and Codex sign-in and blocks only a session of an agent that is signed out, never a Blank
   Terminal; the free disk space of a WSL host is read on the drive that holds the distro.
@@ -39,6 +46,8 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
   reaches the window as one message. In our own measurement with simulated agents on one machine, the 95th-percentile
   delay of agent text fell from about 62 ms to about 28 ms; in the final build, reading settings and listing sessions
   took about 11 ms and 14 ms at the 95th percentile.
+- **Gone since the beta.** **Compact now** is no longer in the context menu (in a Claude chat, send `/compact`; Codex
+  compacts by itself near the limit), and the waiting timer that was in the removed session row is gone.
 
 ## Known limits
 

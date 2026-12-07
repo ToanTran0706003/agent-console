@@ -519,6 +519,7 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 - [x] M22-T01j Menu model có ô tìm, một dòng mặc định và thanh trượt mức suy luận (CX5)
 - [x] M22-T01k Vòng ngữ cảnh cạnh model, mở xem số token đã dùng và giới hạn (CX5)
 - [ ] M22-T01g Nội dung phát hành cho các thay đổi sau commit phát hành: khung soạn, sửa máy từ xa, tải lại cửa sổ dựng lại cửa sổ, công tắc tự kết nối lại; giới hạn đã biết (Changes chỉ đọc, không dọn máy từ xa, Docker không tự nối lại) (D)
+- [ ] M22-T01p Nội dung phát hành cho sáu thay đổi sau buổi duyệt bản ứng viên 0.3.0: menu model có ô tìm và thanh trượt mức suy luận, vòng ngữ cảnh cạnh model, thanh tiêu đề thấp hơn với nút …, bỏ hàng tên phiên (Khởi động lại và Kết nối lại nằm ngay chỗ lỗi), nút ẩn/hiện thanh bên cạnh biểu tượng ứng dụng; một dòng về những gì bản beta mất (D)
 - [ ] M22-T02 Build bộ cài từ commit phát hành, ghi tên, dung lượng, SHA-256, tên tệp exe
 - [ ] M22-T03 Kiểm bản build trên dữ liệu riêng (E2E, soak 3 phút, ảnh)
 - [ ] M22-T03b Kiểm phiên Terminal (Claude, Codex, Blank trong tmux) trên máy thật WSL, SSH và Docker: distro thử riêng ac-test-termplex trên máy Windows thứ hai có WSL, bạn đăng nhập Claude/Codex một lần trong đó, nhóm không mở tệp đăng nhập, gỡ sạch khi xong

@@ -410,6 +410,33 @@ this plan and ROADMAP.
 
 **Files:** `CHANGELOG.md`, `docs/RELEASE.md`, `README.md`, `docs/readme/README.vi.md`, this plan, `docs/plans/ROADMAP.md`.
 
+### Task M22-T01p (D): Release text for the release-candidate review changes
+
+**Depends:** T01j, T01k, T01l, T01m, T01n, T01o (merges after them, before the new release sha). **Size:** S.
+
+> NOTE: Owner review of the 0.3.0 release candidate, 07/12/2026.
+
+- [ ] CHANGELOG.md (Vietnamese) and docs/RELEASE.md (English) describe the six changes in user words and without task
+  ids, by editing the existing 0.3.0 lines:
+  - the composer line: one model menu with a search box (accents ignored), one **Default** row and an effort slider,
+    and a small context ring next to the model whose hover or keyboard focus shows the tokens used and the window;
+  - the title-bar line: a 36 px bar; a … button after the tabs' + with the saved quick commands, **+ Add command…**, the
+    open session's Open in VS Code, open ports and Sleep, and the command palette (Ctrl+K); the sidebar toggle and the
+    app menu beside the app icon at the top of the sidebar (Ctrl+B; at the left of the title bar while the sidebar is
+    hidden);
+  - the session row under the tabs is gone: a failed chat offers Restart in its error notice, a dropped remote terminal
+    offers Reconnect in its disconnect card;
+  - one plain line on what beta users lose: **Compact now** in the context menu (a Claude chat can send `/compact`;
+    Codex compacts by itself near the limit) and the waiting timer of the removed row.
+- [ ] README.md and docs/readme/README.vi.md: only sentences that these changes make false.
+- [ ] The GitHub Release notes (T05) carry the same text (vi + en, `<SHA-256>` kept).
+- [ ] After the window-chrome tasks merge, every sentence is checked against the fake-data UI at 1536×816 CSS px,
+  device scale 1.25: the title bar, the … menu, the sidebar top and a chat error.
+- [ ] Light checks: `node scripts/check-version.mjs`, `node scripts/traceability.mjs --check`, and a grep of the diff and
+  commit messages for home paths, user names, e-mail addresses, private ids and the competitor's name.
+
+**Files:** `CHANGELOG.md`, `docs/RELEASE.md`, `README.md`, `docs/readme/README.vi.md`, this plan, `docs/plans/ROADMAP.md`.
+
 ### Task M22-T02 (CEO): Build the installer
 
 **Depends:** T01. **Disk:** at least 15 GiB free on C: (a release build needs about 6 GB).
