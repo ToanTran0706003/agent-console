@@ -531,6 +531,7 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 
 ### M23 — Ngay sau bản đầu
 Bạn chốt 30/11/2026: làm ngay sau khi phát hành M22. Plan: `docs/plans/M23-after-first-release.md`.
+- [ ] M23-T00 Chỉnh theo đợt duyệt bản 0.3.0: báo lỗi đúng lúc khi thêm lệnh, giữ độ rộng thanh suy luận, đưa Nén ngữ cảnh vào menu thao tác, giữ tên phiên trên một dòng riêng và cập nhật tài liệu (phát hành trong 0.3.1)
 - [ ] M23-T01 Agent phụ của Codex hiện như Claude (nhóm và dòng của M20-T22)
 - [ ] M23-T02 Phiên tmux của bạn mở trong Termplex: Ctrl K liệt kê, gắn vào mà không chiếm quyền, cửa sổ tmux thành tab, chữ của thanh tmux hiện màu xám ở dòng dưới (bạn duyệt bản nháp 2 ngày 30/11)
 - [ ] M23-T03 Chi tiết tab (từ M20-T28): ghim tab, kéo để đổi thứ tự, menu chuột phải, đóng nhiều tab với một câu hỏi, nút "+" thành ô tìm tab / phiên / tệp / agent; lõi Rust thêm cột pinned (sau bản 0.3.0, người dùng chốt 02/12)
