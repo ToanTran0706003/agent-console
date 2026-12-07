@@ -454,6 +454,24 @@ and in the title bar when collapsed. The toggle advertises Ctrl+B and the termin
 - [x] Test both placements and reopening the sidebar first.
 - [x] Use the bundled app icon at both resolutions. Verify labels, keyboard access and drag regions.
 
+### Task M22-T01q (U): Fixes from the window-chrome review
+
+**Depends:** T01o. **Size:** S.
+
+> NOTE: Found by an independent code review of the window chrome, 07/12/2026.
+
+**Files:** `ui/src/ui/Menu.tsx`, `ui/src/features/bar/{sessionActions.tsx,AppMenu.tsx,CommandsMenu.tsx,CommandsMenu.test.tsx,SidebarToggle.tsx,AppChrome.test.tsx}`,
+`ui/src/app/App.tsx`, `ui/src/features/terminal/{TerminalView.tsx,TerminalStack.test.tsx}`, this plan and ROADMAP.
+
+- [ ] Key chrome menu actions by ID and move focus to the menu when a port refresh removes its focused row.
+- [ ] Keep a remounted terminal's Reconnect button in sync with the pending request, including failure.
+- [ ] Restore focus to the moved sidebar toggle when Ctrl+B starts from the toggle.
+- [ ] Close an open chrome menu on Tab or Shift+Tab and restore focus to its trigger.
+- [ ] Show the current palette shortcut visually and to assistive technology, omitting the hint when disabled.
+
+**Verify:** Run one failing Vitest regression per finding before its fix, then typecheck, the touched Vitest files,
+and the full UI suite.
+
 ### Task M22-T01g (D): Release text for the changes after the release commit
 
 **Depends:** T01c, T01d, T01e, T01f (merges last, before the new release sha). **Size:** S.
