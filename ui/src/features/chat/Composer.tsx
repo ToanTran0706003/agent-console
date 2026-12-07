@@ -18,7 +18,6 @@ import { Tooltip } from "../../ui/Tooltip";
 import { PromptLine, usePromptLocation } from "../../ui/PromptLine";
 import { dismissDetailsOnEscape } from "../details/DetailsPane";
 import { ComposerToolbar } from "./ComposerToolbar";
-import { ContextChip } from "./AgentControls";
 import { HintLine, LiveActivity } from "./HintLine";
 import { baseName } from "./MessageBubble";
 import { ImageTile } from "./images/ImageTile";
@@ -303,8 +302,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
           </Tooltip>
         } />
       </div>
-      <div className="composer-location"><PromptLine {...location} right={session && !sending && !running && session.state !== "error"
-        ? <ContextChip key={`context-${id}`} session={session} /> : null} /></div>
+      <div className="composer-location"><PromptLine {...location} /></div>
       {text.trim() && running ? <HintLine sessionId={id} kind="keys" /> : null}
     </div>
   );

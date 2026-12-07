@@ -90,7 +90,7 @@ fn events(items: Vec<Inbound>) -> Vec<Value> {
 #[test]
 fn codex_context_usage_is_normalized() {
     let reply = json!({"method":"thread/tokenUsage/updated","params":{"tokenUsage":{
-        "total":{"totalTokens":84000},"last":{"inputTokens":10,"outputTokens":1},"modelContextWindow":200000
+        "total":{"totalTokens":168000},"last":{"totalTokens":84000,"inputTokens":83999,"outputTokens":1},"modelContextWindow":200000
     }}});
     assert_eq!(
         events(codex::parse_line(
@@ -512,7 +512,7 @@ async fn codex_settings_apply_to_next_turn_and_compaction_uses_its_rpc() {
             host(json!({"method":"turn/start"})),
             cli(json!({"method":"turn/started","params":{"turn":{"id":"turn"}}})),
             cli(
-                json!({"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"total":{"totalTokens":84000},"last":{"inputTokens":10,"outputTokens":1},"modelContextWindow":200000}}}),
+                json!({"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"total":{"totalTokens":168000},"last":{"totalTokens":84000,"inputTokens":83999,"outputTokens":1},"modelContextWindow":200000}}}),
             ),
             cli(
                 json!({"method":"turn/completed","params":{"turn":{"id":"turn","status":"completed"}}}),
@@ -623,7 +623,7 @@ async fn suggested_permissions_reach_the_card_and_unavailable_answers_do_not_con
 #[test]
 fn a_missing_or_zero_context_window_is_not_a_percentage() {
     for window in [Value::Null, json!(0)] {
-        let reply = json!({"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"total":{"totalTokens":20},"modelContextWindow":window}}});
+        let reply = json!({"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"last":{"totalTokens":20},"modelContextWindow":window}}});
         assert!(events(codex::parse_line(
             &reply.to_string(),
             &mut Default::default()

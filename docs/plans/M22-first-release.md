@@ -345,7 +345,7 @@ twice, the rectangle unchanged.
 
 **Depends:** T01c. **Size:** S.
 
-> NOTE: Founder review 07/12/2026, DC-33/DC-34.
+> NOTE: Owner review of the 0.3.0 release candidate, 07/12/2026.
 
 **What changes for the user:** one Default row names the resolved model when known. The check follows the saved
 selection, including previously saved default aliases. Search starts focused, folds case and accents, and supports
@@ -362,11 +362,15 @@ remain outside this task.
 
 **Review evidence:** capture the open and filtered menu in the fake-data UI after T01k.
 
+> NOTE (check of 07/12/2026): in Chromium, and so in WebView2, the scrolling model list was a Tab stop, so the first
+> Tab from the search did not reach the effort slider. Fixed in `fix(M22-T01j)`: the list takes `tabindex="-1"`; its rows
+> are reached with the arrows in the search. The release gate for both tasks runs in CI on the pull request.
+
 ### Task M22-T01k (CX5): Context usage ring
 
 **Depends:** T01j. **Size:** S.
 
-> NOTE: Founder review 07/12/2026, DC-33/DC-34.
+> NOTE: Owner review of the 0.3.0 release candidate, 07/12/2026.
 
 **What changes for the user:** a small ring beside the model appears after the first saved context reading. Hover
 or keyboard focus shows the abbreviated total and a bar. The stored reading has totals only. Compact and estimated
@@ -377,9 +381,10 @@ cost are outside the ring. Codex uses the latest response against the context wi
 `crates/ac-core/tests/agent_controls.rs`, `docs/architecture/PROTOCOLS.md`, `docs/product/{SPEC.md,TRACEABILITY.md}`,
 this plan and ROADMAP.
 
-- [ ] Add red tests for the ring, hover and focus readout, and the last-response Codex count.
-- [ ] Move the reading into the toolbar and update the Codex parser using the existing event and session shapes.
-- [ ] Verify with the targeted and full checks.
+- [x] Add red tests for the ring, hover and focus readout, and the last-response Codex count.
+- [x] Move the reading into the toolbar and update the Codex parser using the existing event and session shapes.
+- [x] Verify with the targeted checks (the touched Vitest files, typecheck, the named Rust tests). The full gate
+  (`npm run check`) runs in CI on the pull request (owner order 07/12/2026).
 
 **Review evidence:** capture the ring popover in the fake-data UI alongside both T01j states.
 
