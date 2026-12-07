@@ -463,11 +463,11 @@ and in the title bar when collapsed. The toggle advertises Ctrl+B and the termin
 **Files:** `ui/src/ui/Menu.tsx`, `ui/src/features/bar/{sessionActions.tsx,AppMenu.tsx,CommandsMenu.tsx,CommandsMenu.test.tsx,SidebarToggle.tsx,AppChrome.test.tsx}`,
 `ui/src/app/App.tsx`, `ui/src/features/terminal/{TerminalView.tsx,TerminalStack.test.tsx}`, this plan and ROADMAP.
 
-- [ ] Key chrome menu actions by ID and move focus to the menu when a port refresh removes its focused row.
-- [ ] Keep a remounted terminal's Reconnect button in sync with the pending request, including failure.
-- [ ] Restore focus to the moved sidebar toggle when Ctrl+B starts from the toggle.
-- [ ] Close an open chrome menu on Tab or Shift+Tab and restore focus to its trigger.
-- [ ] Show the current palette shortcut visually and to assistive technology, omitting the hint when disabled.
+- [x] Key chrome menu actions by ID and move focus to the menu when a port refresh removes its focused row.
+- [x] Keep a remounted terminal's Reconnect button in sync with the pending request, including failure.
+- [x] Restore focus to the moved sidebar toggle when Ctrl+B starts from the toggle.
+- [x] Close an open chrome menu on Tab or Shift+Tab and restore focus to its trigger.
+- [x] Show the current palette shortcut visually and to assistive technology, omitting the hint when disabled.
 
 **Verify:** Run one failing Vitest regression per finding before its fix, then typecheck, the touched Vitest files,
 and the full UI suite.
