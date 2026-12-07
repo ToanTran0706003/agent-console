@@ -1,7 +1,7 @@
 import { act, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as i18n from "./index";
-import { ContextChip } from "../features/chat/AgentControls";
+import { ContextRing } from "../features/chat/AgentControls";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { FakeApi } from "../ipc/fake";
 import { renderWithApi } from "../test/render";
@@ -60,15 +60,14 @@ test.each(["vi", "en"] as const)("%s preserves string exit codes", language => {
 });
 
 // S-GL-1
-test.each([["vi", "0,12 US$"], ["en", "$0.12"]] as const)("%s formats the context cost", (language, expected) => {
+test.each([["vi", "Ngữ cảnh 45,2k/200k"], ["en", "Context 45.2k/200k"]] as const)("%s formats context token counts", (language, expected) => {
   i18n.setLanguage(language);
   const api = new FakeApi();
-  const session = { ...api.sessions.find(s => s.id === "s-wait")!, cost_usd: 0.1234,
+  const session = { ...api.sessions.find(s => s.id === "s-wait")!,
     context_usage: { used_tokens: 45231, max_tokens: 200000, percent: 23 } };
-  renderWithApi(<ContextChip session={session} />, api);
+  renderWithApi(<ContextRing usage={session.context_usage} />, api);
   act(() => screen.getByRole("button").focus());
   expect(screen.getByRole("tooltip")).toHaveTextContent(expected);
-  expect(screen.getByRole("tooltip")).toHaveTextContent(language === "vi" ? "45.231 / 200.000" : "45,231 / 200,000");
 });
 
 // S-GL-1

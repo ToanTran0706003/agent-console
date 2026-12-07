@@ -1,31 +1,125 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { AgentModel } from "../../bindings/AgentModel";
 import type { Session } from "../../bindings/Session";
-import { locales, useT } from "../../i18n";
+import { useT } from "../../i18n";
 import { useUi } from "../../state/ui";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { flash } from "../../ui/flash";
-import { ChipLabel } from "../../ui/ChipLabel";
-import { Icon, type IconName } from "../../ui/Icon";
-import { Menu, type MenuItem } from "../../ui/Menu";
+import { Icon } from "../../ui/Icon";
+import { composing } from "../../ui/hotkeys";
+import { Menu } from "../../ui/Menu";
 import { Tooltip } from "../../ui/Tooltip";
+import { fold } from "../palette/search";
+import { formatTokens, modelShortName } from "./TaskGroup";
 
-function ControlChip({ kind, icon, label, value, title, warning, items, disabled = false }: {
-  kind: "model" | "effort" | "context"; icon: IconName; label: string; value: string; title?: string; warning?: boolean; items: MenuItem[]; disabled?: boolean;
+type ModelRow = { value: string | null; name: string; resolvedName?: string; checked: boolean };
+
+function modelName(value: string) {
+  return value.replace(/\s*\(recommended\)/gi, "").trim();
+}
+
+function ModelPicker({ rows, efforts, effort, nameEffort, onModel, onEffort }: {
+  rows: ModelRow[];
+  efforts: string[];
+  effort: string | null;
+  nameEffort: (value: string) => string;
+  onModel: (value: string | null) => void;
+  onEffort: (value: string | null) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const anchor = useRef<HTMLButtonElement>(null);
+  const t = useT();
+  const id = useId();
+  const list = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const search = fold(query.trim());
+  const choices = rows.filter(row => fold(row.name).includes(search) || fold(row.resolvedName ?? "").includes(search));
+  const index = Math.min(activeIndex ?? Math.max(0, choices.findIndex(row => row.checked)), choices.length - 1);
+  const active = choices[index];
+  const activeId = active ? `${id}-${index}` : undefined;
+
+  useLayoutEffect(() => {
+    const box = list.current;
+    const row = activeId ? document.getElementById(activeId) : null;
+    if (!box || !row) return;
+    const bounds = box.getBoundingClientRect();
+    const option = row.getBoundingClientRect();
+    if (option.bottom > bounds.bottom) box.scrollTop += option.bottom - bounds.bottom;
+    else if (option.top < bounds.top) box.scrollTop += option.top - bounds.top;
+  }, [activeId, active?.value]);
+
   return <>
-    <Tooltip content={`${label}: ${value}${title ? ` · ${title}` : ""}`}>
-      <button ref={anchor} type="button" className={`btn btn-ghost btn-xs cchip cchip-${kind}${warning ? " context-warning" : ""}`} disabled={disabled}
-        aria-label={`${label}: ${value}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>
-        {kind !== "context" ? <Icon name={icon} size={14} /> : null}
-        {kind === "context" ? <span className="cchip-label"><span className="cchip-text">{label}: {value}</span></span> : <ChipLabel value={value} options={items.flatMap(i => (i.kind === "item" ? [i.label] : []))} />}<Icon name="chevrons-up-down" size={12} />
-      </button>
-    </Tooltip>
-    {open ? <Menu items={items} anchor={anchor.current ?? undefined} placement="above" label={label} onClose={() => setOpen(false)} /> : null}
+    <input
+      className="input input-compact composer-model-search" type="text" role="combobox" autoComplete="off"
+      aria-label={t("composer.settings.search")} placeholder={t("composer.settings.search")}
+      aria-autocomplete="list" aria-expanded="true" aria-controls={id} aria-activedescendant={activeId} value={query}
+      onChange={event => { setQuery(event.currentTarget.value); setActiveIndex(0); }}
+      onKeyDown={event => {
+        if (composing(event)) return;
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          if (choices.length) setActiveIndex((index + (event.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length);
+        } else if (event.key === "Enter") {
+          event.preventDefault();
+          if (active) onModel(active.value);
+        }
+      }}
+    />
+    <div ref={list} id={id} role="listbox" tabIndex={-1} aria-label={t("controls.model")} className="composer-model-list">
+      {choices.map((row, at) => (
+        <button
+          type="button" key={row.value ?? ""} id={`${id}-${at}`} role="option" tabIndex={-1}
+          aria-selected={row.checked} aria-label={row.resolvedName ? `${row.name} · ${row.resolvedName}` : undefined}
+          data-active={at === index} className="menu-item composer-model-option"
+          onMouseDown={event => event.preventDefault()} onClick={() => onModel(row.value)}
+        >
+          <span className="menu-label">{row.name}{row.resolvedName ? <span className="composer-model-resolved"> · {row.resolvedName}</span> : null}</span>
+          <span className="ck">{row.checked ? <Icon name="check" size={15} /> : null}</span>
+        </button>
+      ))}
+    </div>
+    {!choices.length ? <div role="status" className="composer-model-empty">{t("composer.settings.noModel")}</div> : null}
+    {efforts.length ? <EffortSlider {...{ efforts, effort, nameEffort, onEffort }} /> : null}
   </>;
+}
+
+function EffortSlider({ efforts, effort, nameEffort, onEffort }: {
+  efforts: string[];
+  effort: string | null;
+  nameEffort: (value: string) => string;
+  onEffort: (value: string | null) => void;
+}) {
+  const t = useT();
+  const stops = [null, ...efforts];
+  const index = Math.max(0, stops.indexOf(effort));
+  const label = index === 0 ? t("controls.effortDefault") : nameEffort(efforts[index - 1]!);
+  function select(at: number) {
+    if (at >= 0 && at < stops.length && at !== index) onEffort(stops[at] ?? null);
+  }
+  return (
+    <div className="composer-effort">
+      <div className="composer-effort-slider">
+        <div className="composer-effort-dots" aria-hidden="true">
+          {stops.map(stop => <span key={stop ?? ""} />)}
+        </div>
+        <input
+          type="range" min={0} max={stops.length - 1} step={1} value={index}
+          aria-label={t("controls.effort")} aria-valuetext={label}
+          onChange={event => select(event.currentTarget.valueAsNumber)}
+          onKeyDown={event => {
+            if (composing(event)) return;
+            const { key } = event;
+            const next = key === "ArrowLeft" ? index - 1 : key === "ArrowRight" ? index + 1
+              : key === "Home" ? 0 : key === "End" ? stops.length - 1 : null;
+            if (next === null) return;
+            event.preventDefault();
+            select(next);
+          }}
+        />
+      </div>
+      <span className="composer-effort-value">{label}</span>
+    </div>
+  );
 }
 
 /** S-MD-1: live catalogs, with saved values visible while a process is stopped or starting. */
@@ -47,9 +141,11 @@ export function ModelChips({ session }: { session: Session }) {
     return () => { active = false; off(); };
   }, [api, session.id]);
   const models = catalog.id === session.id ? catalog.models : [];
-  const selected = models.find(m => session.model === null ? m.is_default : m.value === session.model);
+  const catalogDefault = models.find(m => m.is_default);
+  const selected = session.model === null ? catalogDefault : models.find(m => m.value === session.model);
+  const defaultSelected = session.model === null || (catalogDefault !== undefined && selected === catalogDefault)
+    || (session.agent === "claude" && session.model === "default" && !selected);
   const save = (model: string | null, effort: string | null) => void api.sessionSetModelSettings(session.id, model, effort).catch(e => flash(describeError(e)));
-  const modelName = (value: string) => value.replace(/\s*\(recommended\)/gi, "").trim();
   const effortName = (value: string) => {
     switch (value) {
       case "none": case "minimal": case "low": case "medium": case "high": case "xhigh": case "max":
@@ -57,54 +153,74 @@ export function ModelChips({ session }: { session: Session }) {
       default: return value;
     }
   };
-  // An unset choice shows what the CLI will use: Claude's "default" alias resolves to a listed model,
-  // Codex marks its default model directly. Only before the agent reports do we fall back to the control's name.
-  const twin = selected?.resolved_model ? models.find(m => m !== selected && m.resolved_model === selected.resolved_model) : undefined;
-  const modelValue = session.model !== null ? modelName(selected?.display_name ?? session.model)
-    : twin ? modelName(twin.display_name)
-    : selected && selected.value !== "default" ? modelName(selected.display_name)
-    : t("controls.modelDefault");
+  // Claude's default is an alias. Codex marks its concrete default model in the catalog.
+  const twin = catalogDefault?.resolved_model
+    ? models.find(m => m !== catalogDefault && m.resolved_model === catalogDefault.resolved_model)
+    : undefined;
+  const resolvedName = twin ? modelName(twin.display_name)
+    : catalogDefault?.value === "default" ? (catalogDefault.resolved_model ? modelShortName(catalogDefault.resolved_model) : undefined)
+    : catalogDefault ? modelName(catalogDefault.display_name) : undefined;
+  const modelValue = defaultSelected ? resolvedName ?? t("controls.modelDefault") : modelName(selected?.display_name ?? session.model ?? "");
   const effort = session.effort ?? selected?.default_effort ?? null;
   const effortValue = effort === null ? t("controls.effortDefault") : effortName(effort);
   const hasEffort = !selected || selected.supported_efforts.length > 0;
   const summary = hasEffort ? t("composer.settings.summary", { model: modelValue, effort: effortValue }) : `${t("controls.model")}: ${modelValue}`;
-  const items: MenuItem[] = [
-      { kind: "head", label: t("controls.model") },
-      { kind: "item", label: t("controls.modelDefault"), checked: session.model === null, onSelect: () => save(null, null) },
-      ...models.map((m): MenuItem => ({ kind: "item", label: m.display_name, checked: m.value === session.model,
-        onSelect: () => save(m.value, session.effort !== null && m.supported_efforts.includes(session.effort) ? session.effort : null) })),
-      ...(hasEffort ? [
-      { kind: "sep" as const },
-      { kind: "head" as const, label: t("controls.effort") },
-      { kind: "item" as const, label: t("controls.effortDefault"), checked: session.effort === null, onSelect: () => save(session.model, null) },
-      ...(selected?.supported_efforts ?? []).map((effort): MenuItem => ({ kind: "item", label: effortName(effort), checked: session.effort === effort, onSelect: () => save(session.model, effort) })),
-      ] : []),
+  const rows: ModelRow[] = [
+    { value: null, name: t("composer.settings.defaultModel"), resolvedName, checked: defaultSelected },
+    ...models.filter(m => m !== catalogDefault).map(m => ({ value: m.value, name: modelName(m.display_name), checked: m === selected })),
   ];
+  if (session.model !== null && !defaultSelected && !selected) {
+    rows.push({ value: session.model, name: modelValue, checked: true });
+  }
+  function pickModel(value: string | null) {
+    const offered = models.find(model => model.value === value);
+    if (value !== session.model || value === null) {
+      const preserved = session.effort !== null && offered?.supported_efforts.includes(session.effort) ? session.effort : null;
+      save(value, preserved);
+    }
+    setOpen(false);
+    anchor.current?.focus({ preventScroll: true });
+  }
   return <>
     <Tooltip content={summary}>
       <button ref={anchor} type="button" className="btn btn-ghost btn-xs cchip cchip-model" aria-label={summary}
-        aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(o => !o)}>
         <span className="cchip-model-name">{modelValue}</span>
         {hasEffort ? <span className="cchip-effort-value">{effortValue}</span> : null}
         <Icon name="chevd" size={12} />
       </button>
     </Tooltip>
-    {open ? <Menu items={items} anchor={anchor.current ?? undefined} placement="above" label={t("composer.settings.label")} onClose={() => setOpen(false)} /> : null}
+    {open ? <Menu role="dialog" className="composer-model-menu" anchor={anchor.current ?? undefined} placement="above" align="end"
+      label={t("composer.settings.label")} onClose={() => setOpen(false)} items={[{ kind: "custom", node:
+        <ModelPicker rows={rows} efforts={selected?.supported_efforts ?? []} effort={session.effort}
+          nameEffort={effortName} onModel={pickModel} onEffort={value => save(session.model, value)} />,
+      }]} /> : null}
   </>;
 }
 
-/** S-CX-1, S-CX-2: last saved context plus the session's estimated reported cost. */
-export function ContextChip({ session }: { session: Session }) {
-  const api = useApi();
+/** S-CX-1: the last saved context reading, visible while the agent works too. */
+export function ContextRing({ usage }: { usage: Session["context_usage"] }) {
   const t = useT();
   const language = useUi(s => s.language);
-  const usage = session.context_usage;
-  if (!usage) return null;
-  const percent = `${Math.round(usage.percent)}%`;
-  const cost = session.cost_usd === null ? t("p4.cost.pending") : new Intl.NumberFormat(locales[language], { style: "currency", currency: "USD" }).format(session.cost_usd);
-  const title = t("controls.context.hint", { used: usage.used_tokens, max: usage.max_tokens, cost });
-  return <ControlChip kind="context" icon="activity" label={t("controls.context")} value={percent} title={title} warning={usage.percent >= 80} disabled={session.state !== "waiting_input"} items={[
-    { kind: "head", label: t("controls.context") },
-    { kind: "item", label: t("controls.compact"), onSelect: () => void api.sessionCompact(session.id).catch(e => flash(describeError(e))) },
-  ]} />;
+  if (!usage || usage.max_tokens <= 0) return null;
+  const percent = usage.used_tokens / usage.max_tokens * 100;
+  const fill = Math.min(100, Math.max(0, percent));
+  const warning = percent >= 80 ? " context-warning" : "";
+  return (
+    <Tooltip content={
+      <div className={`composer-context-details${warning}`}>
+        <span>{t("controls.context.total", { used: formatTokens(usage.used_tokens, language), max: formatTokens(usage.max_tokens, language) })}</span>
+        <progress aria-label={t("controls.context")} value={fill} max={100} />
+      </div>
+    }>
+      <button type="button" className={`btn btn-ghost btn-xs composer-context-ring${warning}`}
+        aria-label={t("controls.context.percent", { percent: Math.round(percent) })}>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" strokeWidth="2" aria-hidden="true">
+          <circle className="composer-context-track" cx="8" cy="8" r="7" />
+          {fill > 0 ? <circle cx="8" cy="8" r="7" stroke="currentColor" pathLength="100"
+            strokeDasharray={`${fill} 100`} strokeLinecap="round" transform="rotate(-90 8 8)" /> : null}
+        </svg>
+      </button>
+    </Tooltip>
+  );
 }

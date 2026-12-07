@@ -31,11 +31,11 @@ test("session switching closes settings and cannot save a previous session catal
   await act(() => useSessions.getState().load(view.api));
   act(() => useUnsent.getState().set("s-wait", { text: "keep this draft", attachments: [] }));
   await view.user.click(screen.getByRole("button", { name: /^Model:.*reasoning:/ }));
-  expect(screen.getByRole("menu", { name: "Model and reasoning" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "Model and reasoning" })).toBeInTheDocument();
   view.rerender(<Composer sessionId="s-run" />);
-  expect(screen.queryByRole("menu")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(useUnsent.getState().bySession["s-wait"]?.text).toBe("keep this draft");
   await view.user.click(screen.getByRole("button", { name: /^Model:.*reasoning:/ }));
-  await view.user.click(within(screen.getByRole("menu")).getAllByRole("menuitemradio")[0]!);
+  await view.user.click(within(screen.getByRole("listbox")).getAllByRole("option")[0]!);
   expect(view.api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args[0]).toBe("s-run");
 });

@@ -32,6 +32,7 @@ function slowPreview(fake: FakeApi): FakeApi {
  * `?scenario=stats-empty` has no project and no session, with the app already set up, so Settings › Thống kê shows its first-run state.
  * `?scenario=db-envs` (M20-T19) lists a PROD, a STAGING, a development and an unnamed connection, one in each status: connected, not connected, failed.
  * `?scenario=db-loading` never answers the status read (the working glyph); `?scenario=db-none` has no connection.
+ * `?scenario=composer-menu` adds a model catalog and a context reading to the UAT session.
  * `lang=en` in the query opens it in English (UI_AUDIT_4).
  * ponytail: browser preview only; the Tauri window uses the real API.
  */
@@ -41,6 +42,32 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
   fake.orcaImport = { detected: true, claude: 1, codex: 0 };
   const lang = new URLSearchParams(location.search).get("lang");
   if (lang === "en" || lang === "vi") seed.settings.language = lang;
+  if (scenario === "composer-menu") {
+    const session = seed.sessions.find(session => session.id === "s-wait")!;
+    session.context_usage = { used_tokens: 108700, max_tokens: 400000, percent: 27.175 };
+    const catalog: [value: string, name: string, resolved?: string][] = [
+      ["default", "Default (recommended)", "claude-opus-5-5"],
+      ["opus", "Opus 5.5", "claude-opus-5-5"],
+      ["fable", "Fable 5.2"],
+      ["sonnet", "Sonnet 5.5"],
+      ["haiku", "Haiku 5.5"],
+      ["fable-5.1", "Fable 5.1"],
+      ["sonnet-5", "Sonnet 5"],
+      ["opus-5", "Opus 5"],
+      ["fable-5", "Fable 5"],
+      ["opus-4.8", "Opus 4.8"],
+      ["opus-4.7", "Opus 4.7"],
+      ["opus-4.6", "Opus 4.6"],
+      ["sonnet-4.6", "Sonnet 4.6"],
+    ];
+    seed.modelsBySession = { ...seed.modelsBySession, [session.id]: [
+      ...catalog.map(([value, display_name, resolved_model]) => ({
+        value, display_name, resolved_model, is_default: value === "default",
+        supported_efforts: ["low", "medium", "high", "xhigh", "max"], default_effort: null,
+      })),
+      { value: "haiku-4.5", display_name: "Haiku 4.5", supported_efforts: [], default_effort: null, is_default: false },
+    ] };
+  }
   seed.accounts.push({ id: "linked-claude", provider: "claude", label: "lin@example.com", config_dir: "C:\\Users\\you\\.claude-work", is_default: false, source: "orca" });
   seed.auth["claude|C:\\Users\\you\\.claude-work"] = { state: "logged_in", method: "account", email: "lin@example.com", plan: "pro" };
 
