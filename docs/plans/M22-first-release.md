@@ -482,7 +482,7 @@ and in the title bar when collapsed. The toggle advertises Ctrl+B and the termin
 
 > NOTE: Owner review of the 0.3.0 release candidate, 07/12/2026.
 
-- [ ] CHANGELOG.md (Vietnamese) and docs/RELEASE.md (English) describe the six changes in user words and without task
+- [x] CHANGELOG.md (Vietnamese) and docs/RELEASE.md (English) describe the six changes in user words and without task
   ids, by editing the existing 0.3.0 lines:
   - the composer line: one model menu with a search box (accents ignored), one **Default** row and an effort slider,
     and a small context ring next to the model whose hover or keyboard focus shows the tokens used and the window;
@@ -494,12 +494,12 @@ and in the title bar when collapsed. The toggle advertises Ctrl+B and the termin
     offers Reconnect in its disconnect card;
   - one plain line on what beta users lose: **Compact now** in the context menu (a Claude chat can send `/compact`;
     Codex compacts by itself near the limit) and the waiting timer of the removed row.
-- [ ] README.md and docs/readme/README.vi.md: only sentences that these changes make false.
-- [ ] The GitHub Release notes draft (kept outside the repo) carries the same text, same points in the same order
+- [x] README.md and docs/readme/README.vi.md: only sentences that these changes make false.
+- [x] The GitHub Release notes draft (kept outside the repo) carries the same text, same points in the same order
   (vi + en, `<SHA-256>` and the installer name kept).
-- [ ] After the window-chrome tasks merge, every sentence is checked against the fake-data UI at 1536×816 CSS px,
+- [x] After the window-chrome tasks merge, every sentence is checked against the fake-data UI at 1536×816 CSS px,
   device scale 1.25: the title bar, the … menu, the sidebar top and a chat error.
-- [ ] Light checks: `node scripts/check-version.mjs`, `node scripts/traceability.mjs --check`, and a grep of the diff and
+- [x] Light checks: `node scripts/check-version.mjs`, `node scripts/traceability.mjs --check`, and a grep of the diff and
   commit messages for home paths, user names, e-mail addresses, private ids and the competitor's name.
 
 **Files:** `CHANGELOG.md`, `docs/RELEASE.md`, `README.md`, `docs/readme/README.vi.md`, this plan, `docs/plans/ROADMAP.md`.
