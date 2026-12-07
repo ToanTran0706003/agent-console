@@ -61,13 +61,13 @@
   - `TaskProgress`, with usage when Codex reports it;
   - `TaskFinished`.
 
-- [ ] **Failing tests** (`// S-VI-15`, on the recorded fixture):
+- [x] **Failing tests** (`// S-VI-15`, on the recorded fixture):
   - `codex_collab_call_starts_a_task`;
   - `codex_subagent_activity_maps_steps`;
   - `codex_subagent_end_maps_status`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `cargo test -p ac-core --all-features codex_`
-  - `npm run check`
+  - `npm run check` on the draft PR in CI
   - the live test with `AC_LIVE=1`, once.
 
 **Benchmark:** the Codex app lists its subagents under the call. Termplex shows them in the same group as Claude's.

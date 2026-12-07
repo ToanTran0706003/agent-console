@@ -690,7 +690,7 @@ The Mac look was approved for now on 02/12/2026 (S-VI-19); its dated amendments 
     the Start menu, Apps & features, notifications, dialogs, Settings › Giới thiệu, the diagnostics file and the
     name PostgreSQL shows for its connections.
   - The identifier `com.agentconsole.app` is unchanged, so the data folder, settings and sessions carry over.
-- **S-VI-15** Subagents at a glance (asked 30/11/2026).
+- **S-VI-15** Subagents at a glance in Claude Code and Codex (asked 30/11/2026).
   - When an agent starts two or more subagents together, they share one group in the transcript instead of one
     large card each.
   - The group's header says how many were started, how many still run, the time from the first start to the last
@@ -698,8 +698,7 @@ The Mac look was approved for now on 02/12/2026 (S-VI-19); its dated amendments 
   - Each subagent is one row: its state glyph, its description, its model, the tool it is using while it runs, and
     its status with its tokens. The row opens the card of S-CH-12.
   - A single subagent keeps its card, which also shows its time and tokens.
-  - A number the agent does not report is left out. Claude Code reports all of them; Codex subagents follow in
-    M23-T01.
+  - A number the agent does not report is left out.
 - **S-VI-16** Terminal frame (terminal redesign draft 2, approved 30/11/2026).
   - The terminal sits between the title bar (no session header, S-VI-10) and the prompt line (S-VI-5), on `--terminal-bg`, with no border or radius.
   - Its text is inset 12 / 8 / 4 / 20 px (top, right, bottom, left) unless the user set a padding. Rows sit at the bottom, and the leftover part of a row goes above row 1.

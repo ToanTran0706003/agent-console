@@ -259,7 +259,28 @@ fn startup_reads_rate_limits() {
 
 #[test]
 fn deny_with_reason_declines_then_steers() {
+    assert_deny_reason_route(None);
+}
+
+// S-VI-15
+#[test]
+fn codex_subagent_deny_steers_the_child_turn() {
+    assert_deny_reason_route(Some(("child-thread", "child-turn")));
+}
+
+fn assert_deny_reason_route(child: Option<(&str, &str)>) {
     let mut rows = read_lines(&fixture_path("codex-deny.jsonl"));
+    let request = rows
+        .iter_mut()
+        .find(|row| row["msg"]["method"] == "item/fileChange/requestApproval")
+        .unwrap();
+    let params = &mut request["msg"]["params"];
+    if let Some((thread_id, turn_id)) = child {
+        params["threadId"] = json!(thread_id);
+        params["turnId"] = json!(turn_id);
+    }
+    let expected_thread = params["threadId"].clone();
+    let expected_turn = params["turnId"].clone();
     let approval = rows
         .iter()
         .position(|r| r["_dir"] == "host->cli" && r["msg"]["result"]["decision"] == "decline")
@@ -319,10 +340,8 @@ fn deny_with_reason_declines_then_steers() {
         sent[decline + 1]["params"]["input"][0]["text"],
         "Denied: read only"
     );
-    assert_eq!(
-        sent[decline + 1]["params"]["expectedTurnId"],
-        "01a1e518-23e7-7011-818a-6c337e7cc6bf"
-    );
+    assert_eq!(sent[decline + 1]["params"]["threadId"], expected_thread);
+    assert_eq!(sent[decline + 1]["params"]["expectedTurnId"], expected_turn);
 }
 
 #[test]
