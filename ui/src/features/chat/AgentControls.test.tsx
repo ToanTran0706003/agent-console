@@ -218,6 +218,8 @@ test("model list scrolls after eight rows, independently of the search and slide
   expect(within(list).getAllByRole("option")).toHaveLength(12);
   expect(list).not.toContainElement(screen.getByRole("combobox"));
   expect(list).not.toContainElement(screen.getByRole("slider"));
+  // Chromium makes a scrolling box a Tab stop; arrows in the search reach the rows, so Tab goes on to the slider.
+  expect(list).toHaveAttribute("tabindex", "-1");
   expect(toolbarCss).toMatch(/\.composer-model-list\s*\{[^}]*max-height:\s*min\(256px, 60vh\)[^}]*overflow-y:\s*auto/s);
 });
 

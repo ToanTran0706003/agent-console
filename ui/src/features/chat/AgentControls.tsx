@@ -83,7 +83,7 @@ function ModelPicker({ rows, efforts, effort, nameEffort, onModel, onEffort }: {
         }
       }}
     />
-    <div ref={list} id={id} role="listbox" aria-label={t("controls.model")} className="composer-model-list">
+    <div ref={list} id={id} role="listbox" tabIndex={-1} aria-label={t("controls.model")} className="composer-model-list">
       {choices.map((row, at) => (
         <button
           type="button" key={row.value ?? ""} id={`${id}-${at}`} role="option" tabIndex={-1}
