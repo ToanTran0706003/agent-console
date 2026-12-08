@@ -76,20 +76,25 @@ async function teamApp({ workers = [{ state: "working" }], mode = "terminal", on
   await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
   act(() => useUi.getState().openSession(onWorker ?? lead.id));
   await waitFor(() => expect(document.querySelector(".meeting-view")).toBeInTheDocument());
-  await waitFor(() => expect(peeks.mock.calls.map(([id]) => id)).toEqual(expect.arrayContaining([lead.id, ...workers.map((w, i) => w.id ?? `worker${i}`)])));
-  // Let the real transcript peeks reach the tiles before any missing-behaviour assertion.
+  await waitFor(() => expect(peeks.mock.calls.map(([id]) => id)).toEqual(expect.arrayContaining(workers.map((w, i) => w.id ?? `worker${i}`))));
+  // Let the real transcript peeks reach the rows before any missing-behaviour assertion.
   await act(async () => { await Promise.all(peeks.mock.results.map(result => result.value)); });
   return { ...rendered, lead, peeks };
 }
 
 const stage = () => document.querySelector<HTMLElement>(".team-stage")!;
-const tiles = () => [...document.querySelectorAll<HTMLElement>(".team-strip [data-member-key]")];
+const pill = () => document.querySelector<HTMLButtonElement>(".worker-dock-pill")!;
+/** The worker list, opened if it is closed. */
+const list = () => {
+  if (pill().getAttribute("aria-expanded") !== "true") fireEvent.click(pill());
+  return document.querySelector<HTMLElement>(".worker-dock-panel")!;
+};
 const select = (id: string) => {
-  const button = tiles().find(el => el.dataset.memberKey === id);
-  expect(button, `member select button ${id}`).toBeDefined();
+  const button = [...list().querySelectorAll<HTMLElement>("[data-member-key]")].find(el => el.dataset.memberKey === id);
+  expect(button, `member open button ${id}`).toBeDefined();
   return button!;
 };
-const tile = (id: string) => select(id).closest<HTMLElement>('div[role="group"]')!;
+const row = (id: string) => select(id).closest<HTMLElement>("li")!;
 const noComposer = () => expect(screen.queryByRole("textbox", { name: /Nhắn/ })).toBeNull();
 async function terminalFor(api: FakeApi, id: string) {
   expect(stage().querySelector(".term-host"), "selected member must render TerminalView").toBeInTheDocument();
@@ -119,95 +124,91 @@ test("digits_typed_in_a_member_terminal_reach_the_terminal", async () => {
 });
 
 // S-TEAM-12
-test("codex_tile_says_open_big", async () => {
+test("codex_row_says_open_it", async () => {
   const { user, peeks } = await teamApp({ workers: [{ agent: "codex", state: "needs_permission",
     transcript: [item({ type: "assistant_text", id: "codex-feed", text: "Codex is waiting" })] }] });
-  expect(await within(tile("worker0")).findByText("Codex is waiting")).toBeInTheDocument();
+  expect(await within(row("worker0")).findByText("Codex is waiting")).toBeInTheDocument();
   expect((await peeks.mock.results.find((_, i) => peeks.mock.calls[i]![0] === "worker0")!.value).last_agent_text).toBe("Codex is waiting");
   await user.click(select("worker0"));
   expect(useUi.getState().currentSessionId).toBe("worker0");
   await user.click(within(stage()).getByRole("button", { name: "Về phiên chính" }));
-  expect(within(tile("worker0")).queryByText("Cần bạn · mở ô lớn để trả lời"), "Codex terminal tile must say open big").toBeInTheDocument();
-  // the tile's own button is described by the line, so a screen reader hears it (also when the compact strip hides it)
-  const line = within(tile("worker0")).getByText("Cần bạn · mở ô lớn để trả lời");
+  expect(within(row("worker0")).queryByText("Cần bạn · mở worker để trả lời"), "Codex terminal row must say open it").toBeInTheDocument();
+  // the row's own button is described by the line, so a screen reader hears it
+  const line = within(row("worker0")).getByText("Cần bạn · mở worker để trả lời");
   expect(line.id, "the line needs an id to be described by").not.toBe("");
   expect(select("worker0")).toHaveAttribute("aria-describedby", line.id);
 });
 
 // GUARD: terminal Claude already allows low-risk requests and opens the selected terminal.
-test("claude_tile_allows_low_risk", async () => {
+test("claude_row_allows_low_risk", async () => {
   const { api, user } = await teamApp({ workers: [{ state: "needs_permission", transcript: [permission("npm test")] }] });
-  expect(within(tile("worker0")).getByText("Bash npm test")).toBeInTheDocument();
+  expect(within(row("worker0")).getByText("Bash npm test")).toBeInTheDocument();
   const answer = vi.spyOn(api, "sessionPermission");
-  expect(within(tile("worker0")).getByRole("button", { name: "Từ chối: Worker 1" })).toBeInTheDocument();
-  await user.click(within(tile("worker0")).getByRole("button", { name: "Cho phép: Worker 1" }));
+  expect(within(row("worker0")).getByRole("button", { name: "Từ chối: Worker 1" })).toBeInTheDocument();
+  await user.click(within(row("worker0")).getByRole("button", { name: "Cho phép: Worker 1" }));
   expect(answer).toHaveBeenCalledExactlyOnceWith("worker0", "wreq-1", { type: "allow" });
   await user.click(select("worker0"));
   await terminalFor(api, "worker0");
 });
 
-// S-TEAM-3
-test("terminal_tiles_fit_768", async () => {
-  const original = window.matchMedia;
-  vi.spyOn(window, "matchMedia").mockImplementation(query => query === "(max-height: 799px)"
-    ? { ...original(query), matches: true } : original(query));
+// S-TEAM-3: no strip under the terminal: the worker pill has one 36 px row under it.
+test("terminal_board_has_the_pill_under_its_terminal", async () => {
   await teamApp();
-  // GUARD: the existing compact CSS already caps the strip at 56px; jsdom has no layout.
+  const dock = pill().parentElement!;
+  expect(dock.parentElement).toHaveClass("chat-panel");
+  expect(document.querySelector(".chat-body")).toBeNull();
+  expect(document.querySelector(".team-strip")).toBeNull();
   const sheet = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  const compact = sheet.match(/@media\s*\(max-height:\s*799px\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? "";
-  const rules = [...compact.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .filter(([, selector]) => selector!.split(",").some(s => /^(?:\.meeting-view(?:\.terminal|\[data-form="terminal"\])\s+)?\.team-strip$/.test(s.trim())));
-  const heights = rules.flatMap(([, , body]) => [...body!.matchAll(/(?:^|[;\s])(?:max-)?height:\s*(\d+(?:\.\d+)?)px/g)].map(m => Number(m[1])));
-  expect(heights.length).toBeGreaterThan(0);
-  expect(heights.every(height => height <= 96)).toBe(true);
+  const rule = [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selector]) => selector!.trim() === ".chat-panel > .worker-dock")?.[2] ?? "";
+  expect(rule).toMatch(/(?:^|[;\s])height:\s*36px/);
   const root = document.querySelector(".meeting-view")!;
-  expect(root.classList.contains("terminal") || root.getAttribute("data-form") === "terminal", "meeting root must mark terminal form").toBe(true);
+  expect(root.classList.contains("terminal"), "meeting root must mark terminal form").toBe(true);
 });
 
-test.each(["claude", "codex"] as const)("trust_tile_text: %s", async agent => {
+test.each(["claude", "codex"] as const)("trust_row_text: %s", async agent => {
   await teamApp({ workers: [{ agent, state: "needs_permission", transcript: [
     permission("npm test"), notice("notice.team_app_closed", 2), notice("notice.team_trust", 3),
   ] }] });
-  expect(within(tile("worker0")).queryByText("Mở để xác nhận thư mục"), `${agent} terminal tile must show the newest trust notice`).toBeInTheDocument();
-  expect(within(tile("worker0")).queryByRole("button", { name: /^Cho phép:/ })).toBeNull();
+  expect(within(row("worker0")).queryByText("Mở để xác nhận thư mục"), `${agent} terminal row must show the newest trust notice`).toBeInTheDocument();
+  expect(within(row("worker0")).queryByRole("button", { name: /^Cho phép:/ })).toBeNull();
 });
 
-// GUARD: the selected terminal already renders without a composer, preserving the lead header.
-test.each(["lead", "worker"] as const)("terminal_big_tile_has_no_composer: %s", async selected => {
+// GUARD: the open terminal renders without a composer; the lead's numbers are in the worker list.
+test.each(["lead", "worker"] as const)("terminal_member_view_has_no_composer: %s", async selected => {
   const { api } = await teamApp({ onWorker: selected === "worker" ? "worker0" : undefined });
   if (selected === "lead") {
-    expect(within(stage()).getByText("1/4 worker")).toBeInTheDocument();
-    expect(within(stage()).getByText("Ngân sách: 400 / 1.000 token (40 %)")).toBeInTheDocument();
-    expect(within(stage()).getByRole("button", { name: "Dừng cả nhóm" })).toBeInTheDocument();
+    expect(within(list()).getByText("1/4 worker")).toBeInTheDocument();
+    expect(within(list()).getByText("Ngân sách: 400 / 1.000 token (40 %)")).toBeInTheDocument();
+    expect(within(list()).getByRole("button", { name: "Dừng cả nhóm" })).toBeInTheDocument();
   }
   noComposer();
   await terminalFor(api, selected === "lead" ? "s-wait" : "worker0");
 });
 
-test("codex_tile_has_no_inline_answer", async () => {
+test("codex_row_has_no_inline_answer", async () => {
   await teamApp({ workers: [{ agent: "codex", state: "needs_permission", transcript: [permission("npm test")] }] });
-  expect(within(tile("worker0")).getByText("Bash npm test")).toBeInTheDocument();
-  expect(within(tile("worker0")).queryByRole("button", { name: /^Cho phép:/ })).toBeNull();
-  expect(within(tile("worker0")).queryByRole("button", { name: /^Từ chối:/ })).toBeNull();
+  expect(within(row("worker0")).getByText("Bash npm test")).toBeInTheDocument();
+  expect(within(row("worker0")).queryByRole("button", { name: /^Cho phép:/ })).toBeNull();
+  expect(within(row("worker0")).queryByRole("button", { name: /^Từ chối:/ })).toBeNull();
 });
 
 // Review round 1: only a Claude terminal worker has an Allow path; any other agent is answered in its terminal.
 test("non_claude_terminal_worker_has_no_inline_answer", async () => {
   await teamApp({ workers: [{ agent: "blank", state: "needs_permission", transcript: [permission("npm test")] }] });
-  const small = within(tile("worker0"));
+  const small = within(row("worker0"));
   expect(small.getByText("Bash npm test")).toBeInTheDocument();
-  expect(small.queryByText("Cần bạn · mở ô lớn để trả lời"), "a non-Claude terminal tile must say open big").toBeInTheDocument();
+  expect(small.queryByText("Cần bạn · mở worker để trả lời"), "a non-Claude terminal row must say open it").toBeInTheDocument();
   expect(small.queryByRole("button", { name: /^Cho phép:/ })).toBeNull();
   expect(small.queryByRole("button", { name: /^Từ chối:/ })).toBeNull();
 });
 
 // S-TEAM-12
 // Review round 1: Codex showed no ready signal for 20 s and the app sends it no key, so the core says "open the terminal".
-test("open_terminal_notice_tile_opens_big", async () => {
+test("open_terminal_notice_row_says_open_it", async () => {
   await teamApp({ workers: [{ state: "needs_permission", transcript: [permission("npm test"), notice("notice.team_open_terminal", 2)] }] });
-  const small = within(tile("worker0"));
+  const small = within(row("worker0"));
   expect(small.getByText("Bash npm test")).toBeInTheDocument();
-  expect(small.queryByText("Cần bạn · mở ô lớn để trả lời"), "the open-terminal notice must make the tile say open big").toBeInTheDocument();
+  expect(small.queryByText("Cần bạn · mở worker để trả lời"), "the open-terminal notice must make the row say open it").toBeInTheDocument();
   expect(small.queryByRole("button", { name: /^Cho phép:/ })).toBeNull();
   expect(small.queryByRole("button", { name: /^Từ chối:/ })).toBeNull();
 });
@@ -215,15 +216,15 @@ test("open_terminal_notice_tile_opens_big", async () => {
 // GUARD: a notice stays in the transcript for good; a worker that has gone on shows neither line.
 test.each(["notice.team_trust", "notice.team_open_terminal"])("terminal_notice_line_only_while_it_needs_you: %s", async text => {
   await teamApp({ workers: [{ state: "working", transcript: [notice(text)] }] });
-  expect(within(tile("worker0")).queryByText(/Mở để xác nhận thư mục|Cần bạn · mở ô lớn để trả lời/)).toBeNull();
+  expect(within(row("worker0")).queryByText(/Mở để xác nhận thư mục|Cần bạn · mở worker để trả lời/)).toBeNull();
   expect(select("worker0")).not.toHaveAttribute("aria-describedby");
 });
 
 // GUARD: risky and unknown Claude permissions already open the worker without answering inline.
-test.each(["risky", "unknown"] as const)("risky_claude_terminal_tile_opens_instead: %s", async risk => {
+test.each(["risky", "unknown"] as const)("risky_claude_terminal_row_opens_instead: %s", async risk => {
   const { api, user } = await teamApp({ unknownPeek: risk === "unknown", workers: [{ state: "needs_permission",
     transcript: risk === "risky" ? [permission("git push origin team/w1")] : [] }] });
-  const small = within(tile("worker0"));
+  const small = within(row("worker0"));
   if (risk === "risky") expect(small.getByText("Bash git push origin team/w1")).toBeInTheDocument();
   expect(small.queryByRole("button", { name: /^Cho phép:/ })).toBeNull();
   await user.click(small.getByRole("button", { name: "Mở để xác nhận: Worker 1" }));
@@ -240,13 +241,13 @@ test("chat_lead_keeps_composer", async () => {
 });
 
 test.each([
-  ["codex", "Needs you · open the big tile to answer"],
+  ["codex", "Needs you · open the worker to answer"],
   ["trust", "Open to confirm the folder"],
 ] as const)("english_labels_terminal: %s", async (kind, text) => {
   await teamApp({ workers: [{ agent: "codex", state: "needs_permission",
     transcript: kind === "trust" ? [notice("notice.team_trust")] : [] }] });
   act(() => setLanguage("en"));
-  expect(within(tile("worker0")).queryByText(text), `terminal tile must show English label: ${text}`).toBeInTheDocument();
+  expect(within(row("worker0")).queryByText(text), `terminal row must show English label: ${text}`).toBeInTheDocument();
 });
 
 // Review round 1: this form has no message box, so the card above a worker's terminal gives the focus back to the terminal.

@@ -113,14 +113,14 @@ typecheck, and screenshots of a long finished turn and a running one.
 background surface list, `docs/product/SPEC.md` (S-TEAM-3, -4, -9, -11, -12, -13, S-UB-11, S-UX-10, S-RS-18),
 TRACEABILITY, i18n, this plan, ROADMAP.
 
-- [ ] The strip of small tiles under a lead's or worker's chat is removed, along with its keys 1–9 and its
+- [x] The strip of small tiles under a lead's or worker's chat is removed, along with its keys 1–9 and its
   short-window chips.
-- [ ] A pill floats at the end of the transcript: "n worker · m cần bạn". Hover or press opens a list with one row per
+- [x] A pill floats at the end of the transcript: "n worker · m cần bạn". Hover or press opens a list with one row per
   worker: state, title, last line, and its needs-you actions. A row opens that worker. "‹ Về phiên chính" and Esc go
   back. The list footer holds the team budget, the limits and "Dừng cả nhóm" (two presses).
-- [ ] In the lead's chat, each team call (start a worker, message, wait) is one readable line with **Mở**, not raw
+- [x] In the lead's chat, each team call (start a worker, message, wait) is one readable line with **Mở**, not raw
   JSON.
-- [ ] Workers stay reachable from the sidebar, the "Cần bạn" queue and Split view, as today. A risky permission is
+- [x] Workers stay reachable from the sidebar, the "Cần bạn" queue and Split view, as today. A risky permission is
   still never allowed from the list (S-TEAM-4).
 
 **Verify:** RED tests for the pill, the list, the team-call line and the risky-permission rule. Replace the strip's

@@ -22,6 +22,7 @@ import { TaskGroup } from "./TaskGroup";
 import { Diff, ToolRunGroup } from "./ToolRunGroup";
 import { TurnReceipt } from "./TurnReceipt";
 import { UnknownRow } from "./UnknownRow";
+import { TeamEventRow } from "../team/TeamEventRow";
 import "./chat.css";
 
 const NONE: TranscriptItem[] = [];
@@ -105,6 +106,8 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
       return <TaskCard block={block} />;
     case "task-group":
       return <TaskGroup block={block} />;
+    case "team":
+      return <TeamEventRow sessionId={sessionId} block={block} />;
     case "receipt":
       return <TurnReceipt block={block} />;
     case "turn-diff":
