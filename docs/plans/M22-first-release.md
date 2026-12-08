@@ -579,6 +579,43 @@ the i18n tests.
 chat_question` several times, the whole `cargo test -p ac-core --all-features`, `cargo clippy --workspace --all-targets
 -- -D warnings`, `cargo fmt --all -- --check`.
 
+### Task M22-T01u (D): Release text for the UI wave
+
+**Depends:** M28-T01 to M28-T09 (written on the branch that carries M28-T02 and M28-T09 before they reach `main`).
+**Size:** S.
+
+> NOTE: Release 0.3.0 waits for UI wave 1 (M28, user 08/12/2026). The release text predates it, so lines it made false
+> are rewritten, not contradicted. M28-T10 (strip scroll buttons, diff tab marks, rebindable tab keys) is still in
+> review and is not described.
+
+**Files:** `CHANGELOG.md`, `docs/RELEASE.md`, `README.md`, `docs/readme/README.vi.md`, this plan, `docs/plans/ROADMAP.md`.
+
+- [x] CHANGELOG.md (Vietnamese) and docs/RELEASE.md (English), in user words and without task ids, checked against SPEC
+  and the code:
+  - the title-bar line rewritten: tabs per workspace (a worktree, or a folder project on one host); opening a session
+    opens its workspace; switching sleeps nothing and each workspace keeps its last tab; start-up reopens the open
+    workspace and wakes nothing; the upgrade moves the open tabs; a tab is as wide as its title, scroll buttons on
+    overflow (S-SH-4, S-SH-5);
+  - new lines: file and diff tabs (Ctrl+W outside a terminal, kept across a restart; S-DT-3, S-DT-7); the tab keys and
+    the palette's **Tab đang mở** (Alt+1–9, Ctrl+1–9, Ctrl+Shift+] and [, Ctrl+Tab list, Ctrl+Shift+T waking nothing;
+    S-SH-4, S-GL-4, S-PA-1, S-UX-7); menus, dialogs, popovers, toasts and tooltips (S-GL-6); Split view cards of equal
+    height (S-SV-1); the quiet transcript and folded turns (S-CH-2, S-VI-5); the worker pill (S-TEAM-3, S-TEAM-9);
+  - the composer line's model menu rewritten: one row per real model named by version, the **mặc định** tag,
+    **Thêm model (N)**, efforts of the model only, **Nhanh** and **Ultracode**, the chip (S-MD-1). The old **Mặc
+    định** row is gone from the text.
+- [x] Known limits: Fast is kept in memory for the app's run only (`sessions/mod.rs`, S-MD-1); Ctrl+Shift+T reopens
+  only tabs closed in this run (`state/tabs.ts`, S-SH-4); the existing "older Termplex refuses newer data" line names
+  the pre-upgrade copy in `db-backups` (S-HD-1, migration 0029).
+- [x] docs/RELEASE.md smoke checklist: step 6 uses file and diff tabs instead of the removed back bar; step 8 checks the
+  worker pill; step 17 adds Split view heights and menu and dialog look; new steps 18 to 21 cover workspace tabs
+  (switch, restore, restart), the tab keys and Ctrl+Shift+T, the model menu (Fast, Ultracode, Codex) and folded turns.
+- [x] README.md and docs/readme/README.vi.md, in step: the chat, Split view, agent teams and palette lines, and "What is
+  new" (workspace tabs, quieter chat, model menu) instead of "open sessions as tabs".
+- [x] No user-visible string in the app changes.
+- [x] Light checks: `node scripts/check-version.mjs`, `node --test "scripts/*.test.mjs"`,
+  `node scripts/traceability.mjs --check`, `npm --prefix ui test -- src/spec.test.tsx src/i18n`, and a grep of the diff
+  for home paths, user names, e-mail addresses, private ids and the reference app's name.
+
 ### Task M22-T01g (D): Release text for the changes after the release commit
 
 **Depends:** T01c, T01d, T01e, T01f (merges last, before the new release sha). **Size:** S.

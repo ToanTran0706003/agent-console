@@ -6,18 +6,48 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
 
 ## Release scope
 
-- **A new look.** A Mac-style interface in light and dark: Inter type, a full-height sidebar, pill-shaped session tabs,
+- **A new look.** A Mac-style interface in light and dark: Inter type, a full-height sidebar, pill-shaped tabs,
   your messages as chat bubbles, a rounded composer, and a terminal that follows the theme. A background picture keeps
   text readable, and the window works down to 960×600. Ctrl + mouse wheel zooms the whole interface, and you can pick
   the interface font (fonts with full Vietnamese marks come first).
-- **Session tabs in a lower title bar (36 px).** Each open session has a tab. Closing the tab puts a running
-  session to sleep, after confirmation if prompted. Back and forward buttons sit before the tabs. The **Details**
+- **Workspace tabs in a lower title bar (36 px).** Each worktree is a workspace with its own tab strip: the session's
+  tab, plus the file and diff tabs you open from it (the sessions of a folder project on one host share one
+  workspace). Opening a session from the sidebar, the palette or Split view opens its workspace. Switching workspace
+  puts nothing to sleep, and each workspace remembers the tab you viewed last. At start-up, Termplex reopens the workspace that was
+  open and wakes nothing. On upgrade, your open tabs move into their workspaces. Closing a session tab puts a running
+  session to sleep, after confirmation if prompted; closing a file or diff tab only closes it. A tab is as wide as
+  its title; when the strip does not fit, scroll buttons appear at its ends. Back and forward buttons sit before the
+  tabs. The **Details**
   button sits next to the window controls and works while you are viewing a chat or terminal session. The … button
   immediately after the + opens a menu with saved quick commands that apply to the session, **Add command…** with
   a plus icon, and the open session’s available actions: **Open in VS Code**, **Open :5173** (for example, for
   port 5173), and **Sleep**. **Command palette** shows the Ctrl+K shortcut. The app icon, … app menu, and sidebar
   toggle sit together at the top of the sidebar. Ctrl+B collapses or expands the sidebar. When it is collapsed,
   all three appear at the left end of the title bar.
+- **Files and diffs open as tabs.** Clicking a file in the Details pane's **Changes** or **Files** tab opens its diff or
+  the file as a tab of the workspace, shown in the main area; the session's own tab brings the chat or terminal back.
+  The tab stays when you switch away and back, and across a restart. Outside a terminal, Ctrl+W closes the file or
+  diff tab on screen.
+- **Tab keys and the palette.** Alt+1 to Alt+9 pick tab n of the open workspace; Ctrl+1 to Ctrl+9 open the workspace
+  of the n-th session in the sidebar, at the tab you viewed there last; Ctrl+Shift+] and Ctrl+Shift+[ go to the next and the previous tab. Outside a
+  terminal, hold Ctrl and press Tab to list the workspace's tabs by recent use; releasing Ctrl opens the chosen one.
+  Ctrl+Shift+T reopens the last closed tab and wakes nothing. The palette (Ctrl+K) starts with **Open tabs**, the tabs
+  of every workspace.
+- **Menus, dialogs, popovers, toasts and tooltips with clear edges and depth.** Menus, popovers, dialogs and tooltips
+  open and close with motion. Confirm dialogs are compact. The highlighted menu row is filled instead of ringed.
+- **Split view cards of equal height,** so the reply boxes line up across the grid. A pending permission shows its
+  command at the card's full width, two lines at most.
+- **A quieter chat.** Each tool call is one plain row: an icon, what it does and on what (such as **Run npm test**),
+  and its duration once done. Click a row to see its output; a failed call starts open. A finished turn folds its
+  work behind one line under your message, such as **Worked for 1 minute 3 seconds ›**, with the turn's facts
+  (commands, files, tokens, and cost when the agent reports it); the answer stays in view, and a click opens the work
+  again. The running turn shows every step, and a turn still waiting for you does not fold. The clock of a running
+  step counts correctly, as h:mm:ss from one hour on.
+- **Agent teams: a worker pill replaces the strip of tiles under the chat** (and the strip's keys 1–9). The end of the
+  team's conversation has a pill, such as **2 workers · 1 awaiting you**. Hover or press it to open the worker list:
+  one row per worker with its state, title, newest line and the buttons for what it needs from you. A row opens that
+  worker; **Back to main session** or Esc goes back. The list's footer holds the budget, the limits and **Stop the
+  whole team** (two presses). In the lead's chat, each call to the team is one readable line with **Open**.
 - **No session row under the tabs.** The chat or terminal starts right under the title bar. A failed chat offers
   **Restart** in its error line. When a remote terminal loses its connection and is waiting for you to act, its
   disconnect card offers **Reconnect**. During automatic retries, the card offers **Try now** and **Stop
@@ -28,9 +58,13 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
   connection's name, and an empty screen offers its next step.
 - **Claude's subagents as one compact group** instead of one large card each.
 - **A tidier composer.** The message box comes first, a + button attaches files, and the permission mode uses one
-  icon (each mode has its own icon, and bypass still asks for two confirmations). The model menu has a **Search
-  models** box that ignores accents and one **Default** row that names the model when known. For models with
-  reasoning effort, a slider sits at the bottom of the menu. When a context reading is available, the small ring
+  icon (each mode has its own icon, and bypass still asks for two confirmations). The model menu lists the agent's real
+  models, one row each, named by version (such as Opus 5.5); the default model carries a **default** tag, and older
+  models sit under **More models (N)**. The **Search models** box ignores accents and reaches the older models too.
+  The menu stays open after a pick. Under the list, the effort row offers only that model's levels, then the toggles:
+  **Fast** when the model supports it (faster replies that use more of your limits; for Codex, the model's Fast speed
+  tier), and **Ultracode** when a Claude model offers Extra high effort (turning it off restores the effort chosen
+  before). The model chip says what runs, such as **Opus 5.5 · High · Fast**. When a context reading is available, the small ring
   next to the model shows how much of the context window is used. Hover over the ring or Tab to it to see the
   tokens used out of the window, such as 108.7k/400k. Send and Stop are round. The host, folder, and branch appear
   below the card. When the composer is narrow, the buttons wrap.
@@ -60,7 +94,8 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
 - The installer is not code-signed, so Windows SmartScreen may warn before the first run (see Install in the README).
 - Termplex and a development build (`npm run tauri dev`) share one data folder and one window: close one before you
   start the other.
-- An older Termplex refuses to open data that a newer build changed, and it leaves that data as it is.
+- An older Termplex refuses to open data that a newer build changed, and it leaves that data as it is. Before it
+  upgrades the data, Termplex keeps a copy in the `db-backups` folder beside the app data.
 - The Agent Console beta stays installed beside Termplex until you remove it; leave **Delete the application data**
   unticked when you do.
 - On a remote host (SSH or WSL), a session that cannot be saved removes its worktree but may leave the new branch on
@@ -69,6 +104,9 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
 - On a remote host, the Changes tab only shows status and diffs: stage, unstage, discard and commit from there are
   refused. Termplex does not sweep leftover worktrees or branches on a remote host for you; remove them by hand.
 - A Terminal session in a Docker container does not reconnect by itself after a drop; press Reconnect.
+- **Fast** is kept only while Termplex runs (across Sleep and Wake). After a restart, a session follows the CLI's
+  default until you turn Fast on again.
+- Ctrl+Shift+T reopens only tabs closed since Termplex started; the list of closed tabs is not kept across a restart.
 - Chat sessions start Claude Code without its folder-trust prompt, so a repository's own Claude Code settings, hooks and
   MCP servers load when a Chat session starts. Open only repositories you trust. The **Trust workspace** switch is not
   applied yet.
@@ -120,9 +158,9 @@ Run these checks in the installed Termplex using a throwaway local Git repositor
 3. Ctrl N, then create with an empty name → a creature-named session opens.
 4. Send a message to Claude → a reply arrives, and the session's title becomes the first words of that message. With **Auto-rename branch & worktree** on in Settings › Source Control (the default), its branch is renamed from that message once, if it has not been pushed; the worktree folder keeps its name. With the setting off, the branch keeps the name it was created with.
 5. A permission prompt → Allow works.
-6. Ctrl Shift G opens the Details pane on its Changes tab, which lists the agent's file; clicking it opens the diff in the main area, and ← Back returns to the chat. Its Files tab shows the session's folder without what `.gitignore` hides; clicking a file opens it read-only in the main area (a binary or over-1-MB file says so), and ← Back returns to the chat.
+6. Ctrl Shift G opens the Details pane on its Changes tab, which lists the agent's file; clicking it opens the diff as a diff tab in the strip and shows it in the main area, and clicking the session's own tab returns to the chat. Its Files tab shows the session's folder without what `.gitignore` hides; clicking a file opens it read-only as a file tab (a binary or over-1-MB file says so). With the file tab on screen, Ctrl+W closes it and the session keeps running.
 7. Quit with a session that is mid-turn or just created → reopen → that session is Sleeping (the window is back where you left it). A session that had finished its turn comes back as it was, waiting for you; sending a message resumes it.
-8. In Team Chat, have the lead assign one task to an actual worker; verify the worker executes it and its result appears in Team Chat.
+8. In Team Chat, have the lead assign one task to an actual worker; verify the worker executes it and its result appears in Team Chat. The call shows as one readable line with **Open**, and a pill at the end of the transcript counts the worker; hovering or pressing it opens the worker list, a row opens the worker, and Esc returns to the lead.
 9. Verify the CPU/RAM chips and Hosts › This computer show live values, including available disk in the machine panel.
 10. In Settings › Hosts, confirm the Add host area displays Experimental / Thử nghiệm. Add a disposable test host, then confirm it appears in the list. Use a test target and leave unrelated remote systems alone.
 11. Change the default permissions in Settings › Agents, create a new session, and verify it uses that default. Restore the original default afterward.
@@ -131,7 +169,11 @@ Run these checks in the installed Termplex using a throwaway local Git repositor
 14. Keep a chat open for 10 minutes while an agent streams. Scroll, type in the composer and switch sessions: the window stays responsive and the streamed reply keeps arriving.
 15. In a Terminal session, type a short command: each key appears at once and the command runs normally.
 16. Stop a running agent: Termplex responds within one second and shows that the stop was requested. This measures the response to the click, not the time a child process takes to finish shutting down.
-17. Check the new look in dark and light themes: Chat, Terminal, Split view, Settings and Database remain readable, including at a small window size.
+17. Check the new look in dark and light themes: Chat, Terminal, Split view, Settings and Database remain readable, including at a small window size. Split view cards are of equal height; menus and dialogs have a visible edge and open and close with motion, and the highlighted menu row is filled, not ringed.
+18. Workspace tabs: with two sessions in different worktrees, open a file tab in the first, then open the second from the sidebar. The strip shows only the second workspace's tabs, and the first session keeps running (it does not go to sleep). Press Ctrl and the first session's place in the sidebar (Ctrl+1 if it is at the top): its workspace comes back on the file tab. Quit and reopen: the workspace that was open comes back at its active tab, and no sleeping session wakes.
+19. Tab keys: Alt+1 and Alt+2 pick tabs of the open workspace, and Ctrl+1 opens the workspace of the first session in the sidebar. Outside a terminal, hold Ctrl and press Tab: a list of the workspace's tabs appears, and releasing Ctrl opens the chosen one (Esc changes nothing). Close a session tab (the session goes to sleep), then press Ctrl+Shift+T: the tab comes back and the session stays asleep. Ctrl+K lists the tabs of every workspace under **Open tabs**.
+20. Model menu, without sending a message: in a running Claude chat, the menu lists models by version with a **default** tag and **More models (N)**, and the effort row offers only that model's levels. Turn **Fast** on where it is offered: the chip ends with "· Fast". On a model that offers **Ultracode**, turning it on dims the effort slider and turning it off restores the previous effort; switch back to `haiku` afterward. In a running Codex chat, the same menu lists Codex's models.
+21. Folded turns: after a reply that ran a few tools, the turn's work folds behind **Worked for …›** under your message with its facts, and the answer stays in view; clicking the line opens the work, and clicking a tool row opens its output. A turn waiting on a permission request does not fold.
 
 **Hang drill on the separate smoke build:** deliberately hang the real window, wait for the hung-window
 dialog, choose **Reload window / Tải lại cửa sổ**, and verify the window returns with every session still running.
