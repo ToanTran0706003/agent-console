@@ -24,11 +24,12 @@ Termplex keeps its own palette, type and identity, and colour still marks state 
 selection and focus). It takes the reference app's behaviour, layout, sizes, states and motion, and writes all of its own
 code.
 
-**Not in this plan** (the M27 plan, rewritten in parallel as "worktree = workspace", covers it): the tab model, terminal
-tabs, the "+" new-tab menu, several agents in one worktree, the main checkout as a workspace, the shell choice, and the
-sidebar's card-per-worktree structure (cards, agent rows, home card). The tab strip's own leftovers from the M28-T11 review
-(scroll thumb, docking the selected tab, the drag model, the hover card, status-coloured diff names, renaming a tab) go
-with M27's tab work. Sidebar polish that keeps today's card structure is here (M29-T15); it says what M27 changes.
+**Not in this plan** (M27, `M27-worktree-workspace.md`, covers it): the tab model, terminal tabs (M27-T01, T02), the
+"+" new-tab menu (T03), several agents in one worktree (T05, T06), the main checkout as a workspace (T07), the shell
+choice (T08), and the sidebar's card-per-worktree structure (cards, agent rows, home card: T13–T17). The tab strip's own
+leftovers from the M28-T11 review (scroll thumb, docking the selected tab, the drag model, the hover card, status-coloured
+diff names) go with M27's tab work (M27-T02, T03); renaming a tab is in M27's "Later" list. Sidebar polish that keeps
+today's card structure is here (M29-T15); it says what M27 changes.
 
 ## What a user sees today (main 1ff6542d, fake data, 1536×816)
 
@@ -68,10 +69,12 @@ with M27's tab work. Sidebar polish that keeps today's card structure is here (M
   entries only), the generated bindings and `ui/src/ipc/{api,fake,tauri}.ts` (additions only). Several tasks touch them:
   merge `main` in before review. Every other product file belongs to one task, or to tasks that depend on each other in a
   chain (written under **Depends**).
-- **M27 shares these files:** `ui/src/features/sidebar/**`, `ui/src/features/tabs/**`, `ui/src/app/TitleBar.tsx`,
-  `ui/src/state/{tabs,ui}.ts` and `ui/src/features/create/CreateWorktreeDialog.tsx`. An M29 task that lists one of them
-  says what M27 changes there. M29-T15 waits for M27's sidebar card tasks; the others merge `main` first when M27 got there
-  first.
+- **M27 shares these files:** `ui/src/features/sidebar/**` (M27-T04, T06, T12–T17), `ui/src/features/tabs/**` (T02, T03,
+  T06–T08), `ui/src/app/{TitleBar.tsx, titlebar.css}` (T03), `ui/src/state/{tabs,ui}.ts` (T02, T03),
+  `ui/src/features/palette/{Palette.tsx, search.ts}` (T03, T18), `ui/src/features/settings/panes/terminal/index.tsx` (T02,
+  T08), `ui/src/features/chat/ChatView.tsx` and `ui/src/app/App.tsx` (T02). M27-T01…T06 ship before 0.3.0 and M29 merges
+  after it, so those are in `main` first. An M29 task that lists one of these files says what M27 changes there. M29-T15
+  waits for M27-T13…T17; the others merge `main` first when an M27 task got there first.
 - Each task is checked by eye on fake data (`npm --prefix ui run dev`) at the laptop size **1536×816 CSS px, DPR 1.25**,
   light and dark, plus 960×816 when it changes layout. Before and after screenshots go in the PR.
 - A task does not restyle a shared primitive from a feature stylesheet. When it needs a new look of a primitive, it adds a
@@ -452,8 +455,8 @@ tick, "None", max width 1280).
 export function paneAge(session: Session, now: number, lang: UiLanguage): { text: string; label: string };
 // "3 phút", "2 giờ", "3 ngày"; a needs-you pane: "chờ 2:14" from updated_at; label = full date for the tooltip
 ```
-One 30 s interval in `SplitView` passes `now` to the panes (M27 adds a shared clock for the sidebar; this one can move to it
-later).
+One 30 s interval in `SplitView` passes `now` to the panes (M27-T12 adds `useMinuteClock` for the sidebar; this one can move
+to it later).
 
 - [ ] Panes show the relative age, needs-you panes the wait; the full date is in the tooltip.
 - [ ] An unread title is 600 with the sidebar's unread dot; a read title is 500.
@@ -474,8 +477,7 @@ later).
 
 **Size:** S. **Depends:** none.
 **Files:** `ui/src/features/create/{CreateWorktreeDialog.tsx, create.css, CreateWorktreeDialog.fit.test.tsx (new)}`, i18n,
-TRACEABILITY, this plan, ROADMAP. M27's "new agent here" work also edits this dialog: whichever lands second merges `main`
-first.
+TRACEABILITY, this plan, ROADMAP.
 
 Today: the dialog is about 760 of 816 px tall; label rows are forced to 32 px (`create.css:6`); a disabled Create gives no
 reason and shows no spinner (`CreateWorktreeDialog.tsx:422-439`). Reference:
@@ -559,37 +561,37 @@ light and dark.
 
 ### Task M29-T15 (U): The sidebar: quiet sleepers, counts that matter, one bottom row
 
-**Size:** M. **Depends:** M27's sidebar card tasks (today M27-T05…T08; the M27 rewrite may renumber them). It runs after they
-merge, or before they start, never beside them.
+**Size:** M. **Depends:** the sidebar card tasks M27-T13…T17 (worktree cards, agent rows, the home card). It runs after
+M27-T17 merges, or before M27-T13 starts, never beside them. (M27-T04 and T06 also edit `Sidebar.tsx`, `SessionCard.tsx`
+and `cards.css`; they ship before 0.3.0, so they are in `main` first.)
 **Files:** `ui/src/features/sidebar/{Sidebar.tsx (the bottom rows only), ProjectRow.tsx, SessionCard.tsx, cards.css,
 sidebar.css, Sidebar.polish.test.tsx (new)}`, SPEC S-SB-5, S-SB-6, S-SB-9, TRACEABILITY, this plan, ROADMAP.
 
 Today: sleeping and exited titles are full strength (`cards.css:2-24`); the open sidebar shows each project's total, and
 needs-you only on the rail (`ProjectRow.tsx:56-58`); project rows do not stick (`sidebar.css:128`); the bottom has three 28 px
 rows, and Collapse is also at the top (`Sidebar.tsx:550-557`, `features/bar/AppChrome.tsx:19`); a double-click on a card does
-nothing (`SessionCard.tsx:128-162`); the card tooltip has no model (`:127`). Reference: `src/renderer/src/assets/main.css:3097-3105`
+nothing (`SessionCard.tsx:128-162`). Reference: `src/renderer/src/assets/main.css:3097-3105`
 and `sidebar/workspace-card/surface/worktree-card-surface.tsx:145` (sleeping at 52 % ink),
 `sidebar/worktree-list/rows/SectionHeader.tsx:195-205` (sticky header), `sidebar/chrome/SidebarToolbar.tsx:37-50` (one icon
-row), `sidebar/workspace-card/controller/use-worktree-card-activation-actions.ts:170-186` (double-click edits),
-`sidebar/workspace-card/activity/worktree-card-compact-agent-row.tsx:210-221` (model).
+row), `sidebar/workspace-card/controller/use-worktree-card-activation-actions.ts:170-186` (double-click edits).
 
-What M27 changes, item by item: M27's worktree card dims as a whole when every agent in it sleeps, and the title rule here
-then applies to its agent rows; M27 counts agents inside cards, and the count rule here stays; the sticky header is CSS that
-works over worktree cards; M27 does not touch the bottom row; the double-click target becomes the agent row; M27's detailed
-agent row shows the model on its second line, so the tooltip matters for compact rows.
+What M27 changes, item by item: M27-T14 replaces session cards with worktree cards that hold agent rows, so the muted-title
+rule here applies to agent rows (and to a card whose agents all sleep); M27-T17 keeps the rail's need count and counts cards
+for the project limit, and the count rule here stays on the project row; the sticky header is CSS that works over worktree
+cards; M27 does not touch the bottom row; the double-click target becomes the agent row; M27-T14's compact agent row already
+names the model in its tooltip, so this task does not.
 
-**Interfaces:** `ProjectRow(props: { project; needsYou?; sessionCount?; … })` keeps its props and shows `needsYou` when it is above 0; the session card gains `onDoubleClick`, which calls the same edit-details action as F2. No new export.
+**Interfaces:** `ProjectRow(props: { project; needsYou?; sessionCount?; … })` keeps its props and shows `needsYou` when it is above 0; the agent row (the session card until M27-T14) gains `onDoubleClick`, which calls the same edit-details action as F2. No new export.
 
 - [ ] Sleeping and exited titles use `--muted-foreground` (grey only).
 - [ ] A project row shows "◆ n" in the need colour when anything in it waits, else the total.
 - [ ] Project rows stick to the top of the scrolling list on the sidebar's fill.
 - [ ] The bottom is one 32 px icon row with a top border: Settings (with its health dot) and the Setup guide while it is
   unfinished. The bottom Collapse goes (the top toggle stays; S-SB-9).
-- [ ] A double-click on a card does what F2 does. The card tooltip names the model.
+- [ ] A double-click on an agent row does what F2 does.
 
 **RED tests:** `sleeping_and_exited_titles_are_muted`, `project_row_shows_the_need_count_when_anything_waits`,
-`project_row_sticks_while_its_sessions_scroll`, `bottom_is_one_icon_row_without_collapse`, `double_click_opens_edit_details`,
-`card_tooltip_names_the_model`.
+`project_row_sticks_while_its_sessions_scroll`, `bottom_is_one_icon_row_without_collapse`, `double_click_opens_edit_details`.
 **Verify:** the sidebar Vitest files and `P3Shell.test.tsx`, typecheck, `traceability --check`, screenshots of the sidebar
 (default and `?scenario=many`), light and dark, and 960×816.
 
@@ -599,7 +601,8 @@ agent row shows the model on its second line, so the tooltip matters for compact
 **Files:** `ui/src/app/{TitleBar.tsx, titlebar.css, layout.css, TitleBar.test.tsx, P3Shell.test.tsx}`,
 `ui/src/features/bar/{AppChrome.tsx, NavButtons.tsx}`, `ui/src/features/sidebar/{SidebarTop.tsx, sidebar.css}`,
 `docs/reviews/M28-T11-tab-strip.md` (rows 24 and 26), SPEC S-SH-1, DESIGN_SYSTEM §7.10, TRACEABILITY, this plan, ROADMAP.
-M27's "+" menu also edits `TitleBar.tsx`: whichever lands second merges `main` first. "+" keeps its look here.
+M27-T03 (the "+" menu) also edits `TitleBar.tsx` and `titlebar.css`; it ships before 0.3.0, so it is in `main` first. "+"
+keeps its look here.
 
 Today: the strip sits on the `--chrome` title bar (`app/titlebar.css:10`) and back and forward lead it (`TitleBar.tsx:30`).
 The M28-T11 review left this as the largest difference: the reference's strip reads as the top of the page, ours as part of
@@ -806,7 +809,8 @@ vào tin nhắn dưới dạng đường dẫn agent đọc được".
 panes/agents/{index.tsx, StartModeField.tsx}, panes/appearance/index.tsx, panes/general/index.tsx, panes/hosts/index.tsx,
 panes/projects/{index.tsx, contrib.tsx, ticket.tsx, workflow.tsx}, panes/quick-commands/{index.tsx, CommandForm.tsx},
 panes/source-control/contrib.tsx, panes/stats/index.tsx, panes/terminal/index.tsx}` and their tests,
-`ui/src/ui/noNativeSelect.test.ts (new)`, this plan, ROADMAP.
+`ui/src/ui/noNativeSelect.test.ts (new)`, this plan, ROADMAP. M27-T08 (shell choice, after 0.3.0) also
+edits `panes/terminal/index.tsx`: whichever lands second merges `main` first.
 
 Today: 24 native lists in these files (the shared one in `controls.tsx` is used by many panes). Reference: `ui/select.tsx:60-134`.
 
@@ -863,8 +867,8 @@ dark.
 
 **Size:** M. **Depends:** T16 (`titlebar.css`).
 **Files:** `ui/src/ui/{primitives.css, menu.css, modal.css, Switch.tsx, Switch.test.tsx, primitives.test.tsx}`,
-`ui/src/styles/base.css`, `ui/src/app/titlebar.css`, `ui/src/features/tabs/tabs.css` (the tab label weight only; M27 also
-edits this file: merge `main` first), DESIGN_SYSTEM §7.1–7.6 and §8, DESIGN.md (the interface-text weight rule), this
+`ui/src/styles/base.css`, `ui/src/app/titlebar.css`, `ui/src/features/tabs/tabs.css` (the tab label weight only; M27-T02
+also edits this file, before 0.3.0), DESIGN_SYSTEM §7.1–7.6 and §8, DESIGN.md (the interface-text weight rule), this
 plan, ROADMAP.
 
 Today: ghost and secondary buttons, unselected segmented buttons and the tab strip's labels are 400
@@ -902,7 +906,8 @@ title bar, light and dark.
 **Size:** S. **Depends:** T26 (`primitives.css`), T23 (the settings panes).
 **Files:** `ui/src/ui/primitives.css` (`.slider`), `ui/src/features/settings/panes/{terminal/terminal-settings.css,
 terminal/index.tsx, chat/chat.css, chat/index.tsx}`, `ui/src/features/background/{background-settings.css,
-BackgroundSettings.tsx}` and their tests, this plan, ROADMAP.
+BackgroundSettings.tsx}` and their tests, this plan, ROADMAP. M27-T08 also edits `panes/terminal/index.tsx`: whichever
+lands second merges `main` first.
 
 Today: four native range inputs with `accent-color` (three looks). Reference: `ui/slider.tsx:35-47`.
 
@@ -942,7 +947,8 @@ button, light and dark.
 
 ### Task M29-T29 (U): Icons
 
-**Size:** S–M. **Depends:** T07 (`Icon.tsx` gained `wrap`). M27 also edits `features/tabs/**`: merge `main` first.
+**Size:** S–M. **Depends:** T07 (`Icon.tsx` gained `wrap`). M27-T02 and T03 also edit `features/tabs/**`
+(before 0.3.0, so they are in `main` first).
 **Files:** `ui/src/ui/{Icon.tsx, Icon.test.tsx (new), fileIcon.ts (new), fileIcon.test.ts (new)}`,
 `ui/src/features/tabs/FileTab.tsx`, `ui/src/features/files/FileTree.tsx`, DESIGN_SYSTEM §9, this plan, ROADMAP.
 
@@ -973,7 +979,8 @@ ROADMAP.
 Today: open-tab rows have the "đang mở" chip and the age, the Recent and Sessions rows do not (`palette/search.ts:124-125`
 against `:147-154`); back and forward can be rebound but have no default key (`settings/shortcuts.ts:33-34`). Reference:
 `worktree-jump/rows/worktree-jump-palette-worktree-row.tsx:88-140`, `src/shared/keybindings/definitions-core-2.ts:52-67`.
-History entries stay sessions; (workspace, tab) entries go with M27's tab model.
+History entries stay sessions; (workspace, tab) entries go with M27's tab model. M27-T03 rewrites the palette's tab mode in
+`Palette.tsx` and `search.ts` (before 0.3.0) and the optional M27-T18 adds worktree rows there: merge `main` first.
 
 **Interfaces:** `buildResults(query, data, t)` gives Recent and Sessions rows the `age(at, now, t)` meta and the same `open` flag `buildOpenTabs` sets. In `shortcuts.ts` the `nav-back` and `nav-forward` rows get the combos `Alt ArrowLeft` and `Alt ArrowRight`; `NavButtons.tsx`'s `useHotkey` calls drop `allowInInput` (so a text field keeps Alt+arrows). The core allowlist already has both ids.
 
@@ -1255,10 +1262,11 @@ Answered by the owner on 08/12/2026 (evening).
 
 ## Left to other plans
 
-- **M27:** the tab model and terminal tabs, "+" and its new-tab menu, renaming a tab, history entries as (workspace,
-  tab), the sidebar card-per-worktree structure (and the grey mark on the other sessions of a folder workspace), dragging
-  in the sidebar, and the tab strip's leftovers from the M28-T11 review (scroll thumb, docking, drag model, hover card,
-  status-coloured diff names).
+- **M27** (`M27-worktree-workspace.md`): the tab model and terminal tabs (M27-T01, T02), "+" and its new-tab menu (T03),
+  history entries as (workspace, tab), the sidebar card-per-worktree structure (T13–T17, after the owner's OK on the mock
+  in T09; with the grey mark on the other sessions of a folder workspace), the model in a compact agent row's tooltip
+  (T14), dragging in the sidebar, and the tab strip's leftovers from the M28-T11 review (scroll thumb, docking, drag model,
+  hover card, status-coloured diff names: M27-T02, T03). Renaming a tab is in M27's "Later" list.
 - **M18 (already planned):** ↑ prompt history (M18-T02; TRACEABILITY's S-UX-4 line points at M18-T17 by mistake), create
   progress (M18-T07), the first message (M18-T09, T10), Ctrl+F in the transcript and edit-and-resend (M18-T15), "Xem tất
   cả" for changes (M18-T22).
@@ -1335,11 +1343,11 @@ plans"). "q1"…"q10" name the owner's answers in "Owner questions".
 | SH5 | Switch speed: keep visited views, prefetch on hover | later (measure first) | app/App.tsx:205-209; state/transcript.ts:11 | terminal/workbench/TerminalSplitWorkspaceSurfaces.tsx:48-61 | – |
 | SH6 | Tab width and spacing | closed M28-T09, T11 | features/tabs/tabs.css:12-51 | tab-bar/strip/tab-width-rules.ts:4-6 | – |
 | SH7 | Overflow buttons | closed M28-T09, T10 | features/tabs/SessionTabs.tsx:139-158 | tab-bar/strip/tab-bar-surface.tsx:128-151 | – |
-| SH8 | Rename a tab; hover card | M27 | features/tabs/SessionTab.tsx:65-81; TabMenu.tsx:89-99 | tab-bar/terminal-tabs/SortableTab.tsx:209-215,329-356 | – |
+| SH8 | Rename a tab; hover card | M27 (hover card: T02; rename: M27 "Later") | features/tabs/SessionTab.tsx:65-81; TabMenu.tsx:89-99 | tab-bar/terminal-tabs/SortableTab.tsx:209-215,329-356 | – |
 | SH9 | Ctrl+Tab list | closed M28-T09 | features/tabs/TabSwitcher.tsx:24-81 | tab-bar/recent-switcher/RecentTabSwitcherOverlay.tsx:37-46 | – |
 | SH10 | Reopen a closed tab | closed M28-T09 | features/tabs/tabKeys.ts:69-75 | src/shared/keybindings/definitions-core-2.ts:170-175 | – |
 | SH11 | Alt+1–9, Ctrl+1–9, Ctrl+W | closed M28-T09 | features/tabs/tabKeys.ts:86-107 | src/shared/keybindings/definitions-core-2.ts:140-145,238-250 | – |
-| SH12 | "+" creates in this worktree | M27 | app/TitleBar.tsx:33-35 | tab-bar/strip/tab-bar-surface.tsx:219-241 | – |
+| SH12 | "+" creates in this worktree | M27 (T03) | app/TitleBar.tsx:33-35 | tab-bar/strip/tab-bar-surface.tsx:219-241 | – |
 | SH13 | Minimum window 960×600 | open (q7: 720×480) | src-tauri/tauri.conf.json:20-21 | src/main/window/main-window/main-window-visual-lifecycle.ts:99-100 | T38 |
 | SH14 | Rail below 1000 px | open (q7: rail below 720 px) | app/App.tsx:89-95; state/ui.ts:403-404 | src/renderer/src/store/slices/ui/ui-slice-hydration-sanitizers.ts:29,97 | T38 |
 | SH15 | Settings inside the shell | open (q4: yes) | app/App.tsx:201-204,214,217 | src/renderer/src/assets/main.css:1834-1858 | T35 |
@@ -1351,7 +1359,7 @@ plans"). "q1"…"q10" name the owner's answers in "Owner questions".
 | SH21 | Drag in the sidebar | M27 / later | features/sidebar/Sidebar.tsx | sidebar/worktree-list/rows/SectionHeader.tsx:276-325 | – |
 | SH22 | Sticky project header | open | features/sidebar/sidebar.css:128 | sidebar/worktree-list/rows/SectionHeader.tsx:195-205 | T15 |
 | SH23 | Project row shows what waits | open | features/sidebar/ProjectRow.tsx:56-58 | sidebar/worktree-list/rows/SectionHeader.tsx:249,329-380 | T15 |
-| SH24 | Model in the card tooltip | open | features/sidebar/SessionCard.tsx:127 | sidebar/workspace-card/activity/worktree-card-compact-agent-row.tsx:210-221 | T15 |
+| SH24 | Model in the card tooltip | M27 (T14) | features/sidebar/SessionCard.tsx:127 | sidebar/workspace-card/activity/worktree-card-compact-agent-row.tsx:210-221 | – |
 | SH25 | One bottom icon row | open | features/sidebar/Sidebar.tsx:550-557 | sidebar/chrome/SidebarToolbar.tsx:37-50 | T15 |
 | SH26 | Sidebar keys | same | app/sessionKeys.ts:71-93 | sidebar/worktree-list/navigation/use-keyboard.ts:290-303 | – |
 | SH27 | Status bar without boxes; right-click menu | open | features/statusbar/statusbar.css:10,12,33 | status-bar/StatusBarSurface.tsx:86-87,165 | T02 |
