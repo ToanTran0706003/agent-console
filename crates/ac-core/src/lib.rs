@@ -715,8 +715,16 @@ impl Drop for Core {
         self.cleanup.stop();
         self.team.shutdown();
         self.reboots.shutdown();
+        // The agents' callbacks and the runtime's workers end here, while this Core still holds the chat runtime. One that
+        // upgraded the runtime's weak self and ran on would hold its last reference: the runtime's drop (its agents ended,
+        // its database closed) would then run on that thread after this one, with the data folder still in use.
+        // ponytail: each wait is capped at twice KILL_WAIT; a worker stuck longer (a 30 s write to an agent that reads
+        // nothing) is left behind, as before.
+        let cap = agents::process::KILL_WAIT * 2;
+        self.chat.close_callbacks(cap);
         if let Some(rt) = self.rt.take().and_then(|rt| Arc::try_unwrap(rt).ok()) {
-            rt.shutdown_background();
+            // On a thread of its own: a runtime may not wait inside an async context (a `#[tokio::test]`).
+            let _ = std::thread::spawn(move || rt.shutdown_timeout(cap)).join();
         }
     }
 }
