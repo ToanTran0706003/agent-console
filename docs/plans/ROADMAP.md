@@ -515,14 +515,17 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 - [x] M22-T01e "Tải lại cửa sổ" cứu được trang bị kẹt trong JavaScript (AC8 của M22-T03 trượt: `window.reload()` là gọi native nhưng trang không commit được): dựng lại cửa sổ `main` (phương án b, đã thử trên bản smoke); T02 và T03 chạy lại sau khi xong
 - [x] M22-T01f Công tắc Tự kết nối lại trong Cài đặt › Máy, giữ cấu hình giám sát khi lưu và báo lỗi khi lưu thất bại (U)
 - [x] M22-T01h Tải lại cửa sổ, ba góc hẹp: thoát khi đang dựng lại cửa sổ vẫn thoát được, cửa sổ đang thu nhỏ quay lại trên màn hình, cờ đang dựng lại luôn được nhả kể cả khi luồng dựng bị panic (R)
-- [ ] M22-T01i Tải lại cửa sổ giữ nguyên cỡ cửa sổ: lưu cỡ trong (client) thay vì cỡ ngoài, nên cửa sổ thường không còn to thêm khoảng 15×8 px mỗi lần tải lại (R)
-- [x] M22-T01j Menu model có ô tìm, một dòng mặc định và thanh trượt mức suy luận (CX5)
-- [x] M22-T01k Vòng ngữ cảnh cạnh model, mở xem số token đã dùng và giới hạn (CX5)
-- [x] M22-T01l Thu thanh tiêu đề xuống 36 px và dùng chung chiều cao cho bố cục (CX6)
-- [x] M22-T01m Đặt menu lệnh nhanh cạnh nút thêm tab, giữ Ctrl+K (CX6)
-- [x] M22-T01n Bỏ hàng tiêu đề phiên, chuyển thao tác vào menu và thông báo lỗi (CX6)
-- [x] M22-T01o Đặt biểu tượng ứng dụng, menu và nút ẩn/hiện thanh bên cạnh nhau (CX6)
-- [ ] M22-T01g Nội dung phát hành cho các thay đổi sau commit phát hành: khung soạn, sửa máy từ xa, tải lại cửa sổ dựng lại cửa sổ, công tắc tự kết nối lại; giới hạn đã biết (Changes chỉ đọc, không dọn máy từ xa, Docker không tự nối lại) (D)
+- [x] M22-T01i Tải lại cửa sổ giữ nguyên cỡ cửa sổ: lưu cỡ trong (client) thay vì cỡ ngoài, nên cửa sổ thường không còn to thêm khoảng 15×8 px mỗi lần tải lại (R)
+- [x] M22-T01j Menu model có ô tìm, một dòng mặc định và thanh trượt mức suy luận
+- [x] M22-T01k Vòng ngữ cảnh cạnh model, mở xem số token đã dùng và giới hạn
+- [x] M22-T01l Thu thanh tiêu đề xuống 36 px và dùng chung chiều cao cho bố cục
+- [x] M22-T01m Đặt menu lệnh nhanh cạnh nút thêm tab, giữ Ctrl+K
+- [x] M22-T01n Bỏ hàng tiêu đề phiên, chuyển thao tác vào menu và thông báo lỗi
+- [x] M22-T01o Đặt biểu tượng ứng dụng, menu và nút ẩn/hiện thanh bên cạnh nhau
+- [x] M22-T01p Nội dung phát hành cho sáu thay đổi sau buổi duyệt bản ứng viên 0.3.0: menu model có ô tìm và thanh trượt mức suy luận, vòng ngữ cảnh cạnh model, thanh tiêu đề thấp hơn với nút …, bỏ hàng tên phiên (Khởi động lại và Kết nối lại nằm ngay chỗ lỗi), nút ẩn/hiện thanh bên cạnh biểu tượng ứng dụng; một dòng về những gì bản beta mất (D)
+- [x] M22-T01q Sửa năm lỗi của thanh tiêu đề và thanh bên được phát hiện khi rà soát trước phát hành (U)
+- [x] M22-T01r Sửa tài liệu phát hành cho khớp với mã: nhánh được đổi tên sau tin nhắn đầu (khi bật Tự đổi tên nhánh), README không hứa công cụ cơ sở dữ liệu cho agent, danh sách plugin trong kiến trúc, ô đã làm của T01g và T01i, bỏ tên lane (D)
+- [x] M22-T01g Nội dung phát hành cho các thay đổi sau commit phát hành: khung soạn, sửa máy từ xa, tải lại cửa sổ dựng lại cửa sổ, công tắc tự kết nối lại; giới hạn đã biết (Changes chỉ đọc, không dọn máy từ xa, Docker không tự nối lại) (D)
 - [ ] M22-T02 Build bộ cài từ commit phát hành, ghi tên, dung lượng, SHA-256, tên tệp exe
 - [ ] M22-T03 Kiểm bản build trên dữ liệu riêng (E2E, soak 3 phút, ảnh)
 - [ ] M22-T03b Kiểm phiên Terminal (Claude, Codex, Blank trong tmux) trên máy thật WSL, SSH và Docker: distro thử riêng ac-test-termplex trên máy Windows thứ hai có WSL, bạn đăng nhập Claude/Codex một lần trong đó, nhóm không mở tệp đăng nhập, gỡ sạch khi xong
@@ -531,6 +534,7 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 
 ### M23 — Ngay sau bản đầu
 Bạn chốt 30/11/2026: làm ngay sau khi phát hành M22. Plan: `docs/plans/M23-after-first-release.md`.
+- [x] M23-T00 Chỉnh theo đợt duyệt bản 0.3.0: báo lỗi đúng lúc khi thêm lệnh, giữ độ rộng thanh suy luận, đưa Nén ngữ cảnh vào menu thao tác, giữ tên phiên trên một dòng riêng và cập nhật tài liệu (phát hành trong 0.3.1)
 - [x] M23-T01 Agent phụ của Codex hiện như Claude (nhóm và dòng của M20-T22)
 - [ ] M23-T02 Phiên tmux của bạn mở trong Termplex: Ctrl K liệt kê, gắn vào mà không chiếm quyền, cửa sổ tmux thành tab, chữ của thanh tmux hiện màu xám ở dòng dưới (bạn duyệt bản nháp 2 ngày 30/11)
 - [ ] M23-T03 Chi tiết tab (từ M20-T28): ghim tab, kéo để đổi thứ tự, menu chuột phải, đóng nhiều tab với một câu hỏi, nút "+" thành ô tìm tab / phiên / tệp / agent; lõi Rust thêm cột pinned (sau bản 0.3.0, người dùng chốt 02/12)

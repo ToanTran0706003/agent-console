@@ -213,7 +213,7 @@ The things the TUI's commands stand for exist as separate requests; none is wire
 |---|---|
 | `skills/list {"cwds":["<dir>"]}` | `{"data":[{"cwd","skills":[{"name","description","shortDescription"?,"scope":"repo"\|"user"\|…,"enabled","path","pluginId"}],"errors":[]}]}`; 37 skills on the developer's machine: the repo's `.codex/skills/*` and `.agents/skills/*` plus the user's and plugins' |
 | a skill is run by an input item next to the text: `{"type":"skill","name":"shout","path":"<SKILL.md>"}` | answered "OK"; the `userMessage` item echoes both items |
-| `thread/compact/start {"threadId"}` | `{}`, then a turn with one `contextCompaction` item (`item/started`, `item/completed`) and its `turn/completed` |
+| `thread/compact/start {"threadId"}` | `{}`, then a turn with one `contextCompaction` item and its `turn/completed`. `item/completed` emits `Notice { text: "notice.codex_context_compacted" }` (synthetic replay in `codex-compact.jsonl`). |
 | `review/start`, `thread/goal/{set,get,clear}`, `thread/name/set`, `thread/fork`, `thread/shellCommand`, `model/list` | not tried |
 
 Wiring them would mean turning the leading `/name` of a message into one of these requests (and `$name` / skill items for skills): a design of its own, since the text could no longer go through unchanged.

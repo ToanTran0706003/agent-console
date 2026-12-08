@@ -273,6 +273,9 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
                             .and_then(|a| a.iter().find_map(|s| s["text"].as_str()))
                             .map(str::to_owned),
                     }),
+                    "contextCompaction" => out.push(AgentEvent::Notice {
+                        text: "notice.codex_context_compacted".into(),
+                    }),
                     "commandExecution" => out.push(AgentEvent::ToolFinished {
                         id: id.into(),
                         ok: item["exitCode"].as_i64() == Some(0),
@@ -882,6 +885,30 @@ impl CodexHandle {
             exited: Arc::new(AtomicBool::new(false)),
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn test_with_broken_input_pipe() -> Self {
+        let (exited, exit_rx) = std::sync::mpsc::channel();
+        let process = LineProcess::spawn(
+            &std::env::current_exe().unwrap(),
+            &[
+                "--exact".into(),
+                "agents::codex::tests::no_such_test".into(),
+            ],
+            &std::env::temp_dir(),
+            &[],
+            Box::new(|_| {}),
+            Box::new(move |_| {
+                let _ = exited.send(());
+            }),
+        )
+        .unwrap();
+        exit_rx.recv_timeout(Duration::from_secs(30)).unwrap();
+        let handle = Self::test_without_thread();
+        *handle.process.lock().unwrap() = Some(process);
+        handle.state.lock().unwrap().thread_id = Some("thread".into());
+        handle
+    }
     pub fn spawn(opts: SpawnOptions, on_inbound: InboundFn) -> Result<CodexHandle> {
         Self::spawn_with_args(opts, on_inbound, Vec::new())
     }
@@ -1201,7 +1228,7 @@ impl AgentHandle for CodexHandle {
     }
 
     fn compact(&mut self) -> Result<()> {
-        self.request(
+        self.request_acked(
             "thread/compact/start",
             json!({"threadId":self.thread_id()?}),
         )
@@ -1549,6 +1576,25 @@ mod tests {
         );
     }
 
+    // S-CX-2: an acknowledged RPC and a started item do not yet mean context was compacted.
+    #[test]
+    fn codex_compaction_fixture_notices_only_the_completed_item() {
+        let mut state = CodexParseState::default();
+        let messages = cli_to_host("codex-compact.jsonl");
+        for message in &messages[..3] {
+            assert!(parse_line(message, &mut state).is_empty());
+        }
+        assert_eq!(
+            parse_line(&messages[3], &mut state),
+            vec![Inbound::Event(AgentEvent::Notice {
+                text: "notice.codex_context_compacted".into(),
+            })]
+        );
+        assert!(matches!(
+            parse_line(&messages[4], &mut state).as_slice(),
+            [Inbound::Event(AgentEvent::TurnCompleted { .. })]
+        ));
+    }
     #[test]
     fn replay_deny() {
         let all = replay("codex-deny.jsonl", &mut Default::default());
@@ -2123,36 +2169,7 @@ mod tests {
     // line is not a delivered task, and nothing of it went out.
     #[test]
     fn a_turn_the_pipe_refuses_is_an_error_and_unsent() {
-        let (exited, exit_rx) = std::sync::mpsc::channel();
-        let process = LineProcess::spawn(
-            &std::env::current_exe().unwrap(),
-            // runs no test and ends at once
-            &[
-                "--exact".into(),
-                "agents::codex::tests::no_such_test".into(),
-            ],
-            &std::env::temp_dir(),
-            &[],
-            Box::new(|_| {}),
-            Box::new(move |_| {
-                let _ = exited.send(());
-            }),
-        )
-        .unwrap();
-        exit_rx.recv_timeout(Duration::from_secs(30)).unwrap();
-        let state = CodexParseState {
-            thread_id: Some("thread".into()),
-            ..Default::default()
-        };
-        let mut handle = CodexHandle {
-            process: Arc::new(Mutex::new(Some(process))),
-            state: Arc::new(Mutex::new(state)),
-            next_id: AtomicU64::new(1),
-            model: None,
-            effort: None,
-            mode: PermissionMode::Ask,
-            exited: Arc::new(AtomicBool::new(false)),
-        };
+        let mut handle = CodexHandle::test_with_broken_input_pipe();
         let mut asked = 0;
         let result = handle.send_gated("task", &[], false, &mut || {
             asked += 1;

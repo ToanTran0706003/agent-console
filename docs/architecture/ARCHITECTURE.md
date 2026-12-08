@@ -32,7 +32,7 @@ Status: decided 2026-11-16. Changing anything in this file is a design change: u
 | Markdown | `react-markdown` + `remark-gfm` | | document viewer, ledger preview |
 | Frontend tests | Vitest + @testing-library/react + @testing-library/user-event + @testing-library/jest-dom + jsdom | | |
 | Package manager | npm (pnpm is not installed on the dev machine) | npm 11 | |
-| Tauri plugins | `tauri-plugin-dialog` (folder/file pickers), `tauri-plugin-window-state` (size/position) | 2.x | nothing else; clipboard uses `navigator.clipboard`; pasting files or an image uses `attachments_from_clipboard` (Win32 clipboard + WIC through the `windows` crate, one process-wide COM MTA via `CoIncrementMTAUsage`, never a per-call CoUninitialize); toasts go through WinRT in `src-tauri/src/notify.rs` (the notification plugin left ~3 handles per toast, PERF.md) |
+| Tauri plugins | `tauri-plugin-single-instance` (registered first: a second launch brings the running window back instead of opening the same data folder twice), `tauri-plugin-dialog` (folder/file pickers), `tauri-plugin-window-state` (size/position); the tray icon is Tauri's own `tray-icon` feature (`src-tauri/src/tray.rs`), not a plugin | 2.x | nothing else; clipboard uses `navigator.clipboard`; pasting files or an image uses `attachments_from_clipboard` (Win32 clipboard + WIC through the `windows` crate, one process-wide COM MTA via `CoIncrementMTAUsage`, never a per-call CoUninitialize); toasts go through WinRT in `src-tauri/src/notify.rs` (the notification plugin left ~3 handles per toast, PERF.md) |
 | Windows API | `windows-sys` (`SetThreadExecutionState`, `CREATE_NO_WINDOW`, job objects; feature `Win32_UI_Shell` for `SHFileOperationW`, CEO approved 18/11, already in the workspace graph); features `Win32_System_SystemInformation` (GlobalMemoryStatusEx) and `Win32_Storage_FileSystem` (GetDiskFreeSpaceExW) for team admission (S-TEAM-8). Approved by CEO 19/11/2026 (user approved M10 in full). Feature `Win32_System_Performance` (PDH: per-core CPU, network rates) for the resource monitor (S-VM-3, §13). Approved by CEO 19/11/2026, user: 'cứ thêm'. Feature `Win32_System_ProcessStatus` (`K32GetProcessMemoryInfo`: the working set of each process in a session's job) for per-session usage (S-VM-4, §13). CEO ruling D2 (19/11/2026), allowed because windows-sys 0.61.2 has no `JOBOBJECT_MEMORY_USAGE_INFORMATION` (proved in M11-T05 Step 0). | 0.59+ | keep-awake, no console flash, process-tree cleanup, Discard to the Recycle Bin |
 | Test helpers | `tempfile` (dev-dependency) | 3.x | temp git repos |
 
@@ -313,7 +313,7 @@ pub enum AgentEvent {
   PermissionResolved { request_id: String, decision: PermissionDecision, auto: bool },
   TurnCompleted { duration_ms: Option<u64>, input_tokens: Option<u64>, output_tokens: Option<u64>, cost_usd: Option<f64> },
   RateLimit { window: String, used_percent: f64, resets_at: Option<String> },
-  Notice { text: String },                                    // system lines: steered, stopped, compacted, ledger hints… (not "branch renamed": the branch keeps its name, S-CW-9)
+  Notice { text: String },                                    // system lines: steered, stopped, compacted, ledger hints… (not "branch renamed": the first-message branch rename, S-CW-9, posts no notice)
   Error { message: String },
   Exited { code: Option<i32> },
 }

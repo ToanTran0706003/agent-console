@@ -4,12 +4,15 @@ import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
+import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
+import { resolveCombo } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
 import { Menu, type MenuItem } from "../../ui/Menu";
 import { Tooltip } from "../../ui/Tooltip";
 import { quickCommandInScope, runQuickCommand } from "../quick/palette";
 import { CommandForm, newQuickCommand } from "../settings/panes/quick-commands/CommandForm";
+import { displayCombo } from "../settings/panes/shortcuts/actions";
 import { useSettingsBlock } from "../settings/useSettingsBlock";
 import { useSessionActions } from "./sessionActions";
 
@@ -32,6 +35,8 @@ export function CommandsMenu() {
   const [afterClose, setAfterClose] = useState<(() => void) | null>(null);
   const anchor = useRef<HTMLButtonElement>(null);
   const [block, setBlock] = useSettingsBlock("quick_commands");
+  useSettings(s => s.settings?.shortcuts.bindings);
+  const paletteKeys = resolveCombo("Ctrl+K", "palette");
   const projects = useProjects(s => s.projects);
   const currentSessionId = useUi(s => s.currentSessionId);
   const session = useSessions(s => (currentSessionId ? s.byId[currentSessionId] : undefined));
@@ -47,23 +52,26 @@ export function CommandsMenu() {
   const name = t("titlebar.commands");
   const items: MenuItem[] = [
     ...block.items.filter(command => quickCommandInScope(command, session)).map((command): MenuItem => ({
-      kind: "item", label: command.label, icon: command.action === "terminal_command" ? "terminal" : "chat",
+      kind: "item", id: `command:${command.id}`, label: command.label, icon: command.action === "terminal_command" ? "terminal" : "chat",
       onSelect: () => runQuickCommand(command.id, openSession),
     })),
-    { kind: "item", label: t("titlebar.addCommand"), icon: "plus", onSelect: () => {
+    { kind: "item", id: "add-command", label: t("titlebar.addCommand"), icon: "plus", onSelect: () => {
       // as Settings › Quick commands adds one with no filter: in the open session's project, else global
       const projectId = session?.project_id;
       setAdding(newQuickCommand(projectId && projects.some(p => p.id === projectId) ? { type: "project", project_id: projectId } : { type: "global" }));
     } },
     ...(actions.items.length ? [{ kind: "sep" } as const, ...actions.items] : []),
     { kind: "sep" },
-    { kind: "item", label: t("titlebar.palette"), icon: "search", kbd: "Ctrl+K", onSelect: () => setAfterClose(() => () => useUi.getState().setPaletteOpen(true)) },
+    { kind: "item", id: "palette", label: t("titlebar.palette"), icon: "search",
+      kbd: paletteKeys?.map(displayCombo).join(" / "),
+      keyShortcuts: paletteKeys?.map(key => key.replace(/(^|\+)(?:ctrl|mod)(?=\+)/gi, "$1Control")).join(" "),
+      onSelect: () => setAfterClose(() => () => useUi.getState().setPaletteOpen(true)) },
   ];
 
   return <>
     <Tooltip content={name} side="bottom"><button ref={anchor} type="button" className="btn btn-ghost btn-icon-sm tb-commands"
       aria-label={name} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="dots" /></button></Tooltip>
-    {open && <Menu label={name} anchor={anchor.current ?? undefined} items={items} onClose={() => setOpen(false)} />}
+    {open && <Menu label={name} anchor={anchor.current ?? undefined} items={items} returnFocusOnTab onClose={() => setOpen(false)} />}
     {adding && <CommandForm initial={adding} editing={false} onClose={() => setAdding(null)}
       onSave={command => setBlock({ ...block, items: [...block.items, command] })} />}
     {actions.dialogs}

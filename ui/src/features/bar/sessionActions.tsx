@@ -21,9 +21,9 @@ const SLEEPS: SessionState[] = ["working", "needs_permission", "waiting_input"];
 
 /**
  * M22-T01n: the actions of the removed session header, for the commands menu: open the worktree in VS Code (through the
- * session's host when it is remote, which must be up), open each of this session's dev servers (S-OPS-11), and Sleep while
- * the agent runs (with the team question of S-TEAM-9 and the confirmation of S-SE-10). `session` is the open session while
- * the chat view shows it, else undefined (no items). The dialogs belong to the session they were asked about.
+ * session's host when it is remote, which must be up), open each of this session's dev servers (S-OPS-11), compact an idle
+ * chat (S-CX-2), and Sleep while the agent runs (with the team question of S-TEAM-9 and the confirmation of S-SE-10).
+ * `session` is the open session while the chat view shows it, else undefined. The dialogs belong to the session they were asked about.
  */
 export function useSessionActions(session: Session | undefined): { items: MenuItem[]; dialogs: ReactNode } {
   const t = useT();
@@ -54,16 +54,20 @@ export function useSessionActions(session: Session | undefined): { items: MenuIt
     const local = session.host_id === "local";
     const remoteEditor = !!host && host.enabled && (host.kind === "docker" || hostRunning);
     const devHost = local ? { id: "local", kind: "local" as const } : host;
-    if (worktree) items.push({ kind: "item", label: t("titlebar.openVscode"), icon: "code", disabled: !local && !remoteEditor,
+    if (worktree) items.push({ kind: "item", id: `editor:${session.id}`, label: t("titlebar.openVscode"), icon: "code", disabled: !local && !remoteEditor,
       onSelect: () => void (local ? api.openInEditor(worktree.path) : api.hostOpenVscode(session.host_id, worktree.path)).catch(fail) });
-    for (const server of servers) items.push({ kind: "item", label: t("titlebar.openPort", { port: String(server.port) }), icon: "external-link",
+    for (const server of servers) items.push({ kind: "item", id: `port:${session.id}:${server.port}`, label: t("titlebar.openPort", { port: String(server.port) }), icon: "external-link",
       disabled: !devHost, onSelect: () => { if (devHost) void openDevServer(api, devHost, server.port).catch(fail); } });
-    if (SLEEPS.includes(session.state)) items.push({ kind: "item", label: t("header.sleep"), icon: "moon", onSelect: () => {
+    if (SLEEPS.includes(session.state)) items.push({ kind: "item", id: `sleep:${session.id}`, label: t("header.sleep"), icon: "moon", onSelect: () => {
       // S-TEAM-9: a lead with running workers asks about them, and that one question replaces the confirmation
       if (runningWorkers(useSessions.getState().byId, session.id).length > 0) setAskId(session.id);
       else if (confirmRunning && BUSY.includes(session.state)) setConfirmId(session.id);
       else sleep(session.id);
     } });
+    if (session.mode === "chat" && session.agent !== "blank" && session.state === "waiting_input") {
+      items.push({ kind: "item", label: t("titlebar.compactContext"), icon: "layers",
+        onSelect: () => void api.sessionCompact(session.id).catch(fail) });
+    }
   }
 
   const confirmFor = confirming ? confirmId : null;

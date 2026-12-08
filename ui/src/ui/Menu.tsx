@@ -9,6 +9,8 @@ import "./menu.css";
 export type MenuItem =
   | {
       kind: "item";
+      /** Stable identity for an action in a menu whose rows can change while open. */
+      id?: string;
       label: string;
       icon?: IconName;
       onSelect: () => void;
@@ -16,6 +18,7 @@ export type MenuItem =
       /** Two-step: the first activation shows this text, the second runs `onSelect`. */
       confirmLabel?: string;
       kbd?: string;
+      keyShortcuts?: string;
       /** Present (true or false) makes this a radio item with a check mark. */
       checked?: boolean;
       disabled?: boolean;
@@ -46,6 +49,8 @@ export function Menu(props: {
   label: string;
   /** A custom surface with form controls uses a dialog instead of menu-item semantics. */
   role?: "menu" | "dialog";
+  /** Close on Tab and return to the trigger when the popup sits outside its tab order. */
+  returnFocusOnTab?: boolean;
   /** Component-specific surface, e.g. the status bar's usage popover. */
   className?: string;
 }) {
@@ -59,11 +64,16 @@ export function Menu(props: {
   ] : regular;
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
-  const [confirming, setConfirming] = useState<number | null>(null);
+  const focusedItem = useRef<HTMLElement | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
   // the newest props for the document listeners below
   const latest = useRef(props);
   useLayoutEffect(() => {
     latest.current = props;
+    // A removed button loses focus. Park it on the menu so Enter cannot run another action.
+    if (focusedItem.current && !focusedItem.current.isConnected && document.activeElement === document.body) {
+      root.current?.focus({ preventScroll: true });
+    }
   });
 
   // Placed under the anchor or at the point, then pulled back inside the window. Runs after every
@@ -141,6 +151,13 @@ export function Menu(props: {
 
   function onKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
     if (e.target !== e.currentTarget && !(e.target instanceof Element && e.target.closest(ITEMS))) return;
+    if (props.returnFocusOnTab && props.anchor?.isConnected && e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey
+        && !composing(e) && isTopOverlay(id)) {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+      return;
+    }
     const all = [...root.current!.querySelectorAll<HTMLElement>(ITEMS)];
     if (all.length === 0) return;
     const at = all.indexOf(document.activeElement as HTMLElement);
@@ -154,9 +171,9 @@ export function Menu(props: {
     all[next]!.focus();
   }
 
-  function activate(index: number, item: Extract<MenuItem, { kind: "item" }>) {
-    if (item.confirmLabel && confirming !== index) {
-      setConfirming(index);
+  function activate(key: string, item: Extract<MenuItem, { kind: "item" }>) {
+    if (item.confirmLabel && confirming !== key) {
+      setConfirming(key);
       return;
     }
     item.onSelect();
@@ -171,10 +188,11 @@ export function Menu(props: {
       aria-label={label}
       tabIndex={-1}
       onKeyDown={onKeyDown}
-      // Tabbing or clicking out of the menu closes it; clicks on its own non-focusable parts land on this
-      // element, and focus going to the anchor is that button's business (it toggles the menu itself).
+      onFocus={e => { focusedItem.current = e.target.closest<HTMLElement>(ITEMS); }}
+      // Focus leaving the menu closes it. The anchor can still toggle it when clicked.
       onBlur={e => {
         const to = e.relatedTarget as Node | null;
+        if (to && !root.current?.contains(to)) focusedItem.current = null;
         if (!root.current?.contains(to) && !latest.current.anchor?.contains(to)) close(false);
       }}
     >
@@ -182,18 +200,20 @@ export function Menu(props: {
         if (item.kind === "sep") return <div key={i} className="menu-sep" role="separator" />;
         if (item.kind === "head") return <div key={i} className="menu-head">{item.label}</div>;
         if (item.kind === "custom") return <div key={i} className="menu-custom">{item.node}</div>;
+        const key = item.id === undefined ? String(i) : `item:${item.id}`;
         const radio = item.checked !== undefined;
-        const asking = confirming === i && item.confirmLabel !== undefined;
+        const asking = confirming === key && item.confirmLabel !== undefined;
         return (
           <button
-            key={i}
+            key={key}
             type="button"
             role={radio ? "menuitemradio" : "menuitem"}
             aria-checked={radio ? item.checked : undefined}
+            aria-keyshortcuts={item.keyShortcuts}
             disabled={item.disabled}
             tabIndex={-1}
             className={`menu-item${item.danger ? " danger" : ""}${asking ? " confirm" : ""}`}
-            onClick={() => activate(i, item)}
+            onClick={() => activate(key, item)}
           >
             {radio ? <span className="ck">{item.checked ? <Icon name="check" size={15} strokeWidth={1.5} /> : null}</span> : null}
             {item.icon ? <Icon name={item.icon} size={15} strokeWidth={1.5} /> : null}

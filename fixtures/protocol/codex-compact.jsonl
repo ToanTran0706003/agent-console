@@ -1,0 +1,6 @@
+{"_dir":"host->cli","msg":{"id":6,"method":"thread/compact/start","params":{"threadId":"thread"}}}
+{"_dir":"cli->host","msg":{"id":6,"result":{}}}
+{"_dir":"cli->host","msg":{"method":"turn/started","params":{"threadId":"thread","turn":{"id":"compact","status":"inProgress","items":[],"error":null}}}}
+{"_dir":"cli->host","msg":{"method":"item/started","params":{"threadId":"thread","turnId":"compact","item":{"id":"compaction","type":"contextCompaction"}}}}
+{"_dir":"cli->host","msg":{"method":"item/completed","params":{"threadId":"thread","turnId":"compact","item":{"id":"compaction","type":"contextCompaction"}}}}
+{"_dir":"cli->host","msg":{"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"compact","status":"completed","items":[],"error":null}}}}

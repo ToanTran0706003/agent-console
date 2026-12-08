@@ -108,7 +108,15 @@
   border-radius: var(--radius-full);
   background: var(--ring);
 }
-.composer-effort-value { color: var(--muted-foreground); font-size: 12px; }
+.composer-effort-value {
+  flex: 0 0 11em;
+  min-width: 0;
+  overflow-x: clip;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 @media (forced-colors: active) {
   .composer-effort-slider input { appearance: auto; }
   .composer-effort-dots { display: none; }
