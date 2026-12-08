@@ -341,7 +341,7 @@ twice, the rectangle unchanged.
 - [x] `saved_geometry` reads `inner_size()`; clippy, fmt and the `agent-console` tests stay green.
 - [ ] Delta drill: a normal window, Reload twice, the rectangle unchanged.
 
-### Task M22-T01j (U): Searchable model menu and effort slider
+### Task M22-T01j: Searchable model menu and effort slider
 
 **Depends:** T01c. **Size:** S.
 
@@ -366,7 +366,7 @@ remain outside this task.
 > Tab from the search did not reach the effort slider. Fixed in `fix(M22-T01j)`: the list takes `tabindex="-1"`; its rows
 > are reached with the arrows in the search. The release gate for both tasks runs in CI on the pull request.
 
-### Task M22-T01k (U): Context usage ring
+### Task M22-T01k: Context usage ring
 
 **Depends:** T01j. **Size:** S.
 
@@ -388,7 +388,7 @@ this plan and ROADMAP.
 
 **Review evidence:** capture the ring popover in the fake-data UI alongside both T01j states.
 
-### Task M22-T01l (U): Compact title bar
+### Task M22-T01l: Compact title bar
 
 **Depends:** T01i. **Size:** S.
 
@@ -403,7 +403,7 @@ controls keep their width. The layout and floating Details follow the same title
 - [x] Test the shared shell geometry first and see it fail at 40 px.
 - [x] Set the height, align the controls, and verify the shell and Details offset.
 
-### Task M22-T01m (U): Commands and actions beside the tabs
+### Task M22-T01m: Commands and actions beside the tabs
 
 **Depends:** T01l. **Size:** M.
 
@@ -420,7 +420,7 @@ action group lands in T01n.
 - [x] Test the trigger, menu and quick-command workflows before implementation.
 - [x] Reuse command filtering, execution and form persistence. Verify both entry points and Ctrl+K.
 
-### Task M22-T01n (U): Move actions out of the session header
+### Task M22-T01n: Move actions out of the session header
 
 **Depends:** T01m. **Size:** M.
 
@@ -438,7 +438,7 @@ this plan and ROADMAP.
 - [x] Test the menu actions, chat error Restart, and terminal Reconnect before removing the header.
 - [x] Move the actions and clean up the header and its selectors. Verify remaining entry points and the Details offset.
 
-### Task M22-T01o (U): App icon and sidebar controls
+### Task M22-T01o: App icon and sidebar controls
 
 **Depends:** T01n. **Size:** S.
 
@@ -499,6 +499,25 @@ and in the title bar when collapsed. The toggle advertises Ctrl+B and the termin
 
 **Verify:** Run one failing Vitest regression per finding before its fix, then typecheck, the touched Vitest files,
 and the full UI suite.
+
+### Task M22-T01r (D): Release docs match the code
+
+**Depends:** T01q. **Size:** S.
+
+> NOTE: Audit of the release commit, 07/12/2026.
+
+**Files:** `docs/product/SPEC.md`, `docs/RELEASE.md`, `docs/architecture/ARCHITECTURE.md`, `README.md`,
+`docs/readme/README.vi.md`, this plan and ROADMAP.
+
+- [x] S-CW-9, smoke step 4 and the ARCHITECTURE Notice comment say what the code does: with **Auto-rename branch &
+  worktree** on (S-SE-12, default), the first message renames the unpushed branch the app created, once; the worktree
+  folder is never renamed (`first_prompt.rs`, `source_control.rs`).
+- [x] README (en and vi): the database section no longer promises the agent's read-only tool (S-DB-4 is Later; the
+  connection dialog shows "Coming soon").
+- [x] ROADMAP: T01g and T01i ticked; lane tags removed from T01j to T01o and their plan headings.
+- [x] ARCHITECTURE plugin row lists the single-instance plugin and says the tray icon is the Tauri `tray-icon` feature.
+- [x] Light checks: `node scripts/check-version.mjs`, `node scripts/traceability.mjs --check`, a grep of the diff and
+  commit message for home paths, user names, e-mail addresses, private ids and worker names.
 
 ### Task M22-T01g (D): Release text for the changes after the release commit
 
