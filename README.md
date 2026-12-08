@@ -53,8 +53,8 @@ one view and stop it with one click.
 
 ### PostgreSQL, built in
 
-Browse schemas, run queries (read-only until you allow writes for a connection), and let your agents read a database
-through a read-only tool.
+Browse schemas and tables, run queries (read-only until you allow writes for a connection), read query plans and export
+results. Letting an agent read a database is not available yet.
 
 **And more:**
 
