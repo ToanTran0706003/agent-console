@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { Project } from "../bindings/Project";
 import { AccountDialogs } from "../features/accounts/AccountDialogs";
 import { BackgroundLayer } from "../features/background/BackgroundLayer";
+import { toggleSidebar } from "../features/bar/SidebarToggle";
 import { ChatView } from "../features/chat/ChatView";
 import { TerminalStackScope } from "../features/terminal/TerminalStack";
 import { MeetingView } from "../features/team/MeetingView";
@@ -144,14 +145,7 @@ function AppBody() {
   });
 
   // Ctrl B, same as the Collapse button
-  useHotkey(
-    "mod+b",
-    () => {
-      const ui = useUi.getState();
-      ui.setSidebarCollapsed(!sidebarIsCollapsed(ui));
-    },
-    { enabled: phase.name === "ready" },
-  );
+  useHotkey("mod+b", toggleSidebar, { enabled: phase.name === "ready" });
 
   useEffect(() => {
     let live = true;

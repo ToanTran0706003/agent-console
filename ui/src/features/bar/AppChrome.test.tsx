@@ -75,6 +75,16 @@ test("the_title_bar_toggle_reopens_the_sidebar_and_names_ctrl_b", async () => {
   expect(within(banner).queryByRole("button", { name: "Ẩn / hiện thanh bên" })).toBeNull();
 });
 
+test("ctrl_b_keeps_focus_on_the_sidebar_toggle_as_it_moves", async () => {
+  const { banner, nav, user } = await shell();
+  const findToggle = (root: HTMLElement) => within(root).getByRole("button", { name: "Ẩn / hiện thanh bên" });
+  act(() => findToggle(nav).focus());
+  await user.keyboard("{Control>}b{/Control}");
+  expect(findToggle(banner)).toHaveFocus();
+  await user.keyboard("{Control>}b{/Control}");
+  expect(findToggle(nav)).toHaveFocus();
+});
+
 // S-VI-19 (M22-T01o): the bundled app icon at both resolutions; it drags the window, the buttons beside it do not
 test("the_icon_is_the_bundled_app_icon_and_only_the_gaps_drag", async () => {
   const { nav } = await shell();

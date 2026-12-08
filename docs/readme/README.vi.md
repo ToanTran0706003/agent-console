@@ -53,8 +53,8 @@ trong một màn hình và dừng cả nhóm bằng một nút.
 
 ### PostgreSQL có sẵn
 
-Duyệt schema, chạy truy vấn (chỉ đọc cho tới khi bạn cho phép ghi với một kết nối), và cho agent đọc cơ sở dữ liệu qua
-một công cụ chỉ đọc.
+Duyệt schema và bảng, chạy truy vấn (chỉ đọc cho tới khi bạn cho phép ghi với một kết nối), xem kế hoạch truy vấn và xuất
+kết quả. Cho agent đọc cơ sở dữ liệu thì chưa có.
 
 **Và thêm:**
 
