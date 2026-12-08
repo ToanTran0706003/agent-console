@@ -440,7 +440,8 @@ store and the menu look of `ui/src/ui/menu.css` (M28-T02's edges and motion; `Me
    customise, so there is no gear.
 3. **Separator, then the agent rows:** "Claude", "Codex", each only when installed (`AppInfo.claude_version`,
    `codex_version`). With none, one disabled row "No agents detected" / "Không tìm thấy agent nào". Until T06 each row
-   opens the Create dialog with that agent chosen, and shows a muted "new worktree" / "worktree mới" at its end. The
+   opens the Create dialog with that agent chosen and, in a repo project, shows a muted "new worktree" / "worktree mới"
+   at its end. The
    "(CLI)" rows come in T06, because they start a terminal session in this worktree, which needs T05.
 4. "New worktree…" / "Worktree mới…" (Ctrl+N) opens Create. This row is Termplex's own: the reference app makes
    worktrees from its sidebar, Termplex from the Create dialog.
@@ -736,7 +737,8 @@ Interfaces C1–C4, C6 and C7 below. The tests are the old T01's, unchanged: `li
 
 **Size:** M. **Risk:** database migration. **Depends:** T10.
 **Files:** new `crates/ac-core/src/db/migrations/00NN_worktree_visibility.sql` (NN at merge; adds
-`worktrees.path_key TEXT UNIQUE`, backfilled, `worktrees.adopted INTEGER NOT NULL DEFAULT 0`, and the visibility data),
+`worktrees.path_key TEXT`, backfilled, then a UNIQUE index on it, because SQLite cannot add a column with a UNIQUE
+constraint; `worktrees.adopted INTEGER NOT NULL DEFAULT 0`; and the visibility data),
 `crates/ac-core/src/worktrees.rs`, `crates/ac-core/src/sessions/mod.rs` (delete never removes an adopted folder),
 `src-tauri/src/commands/worktrees.rs`, `src-tauri/src/main.rs`, `crates/ac-core/tests/core_open.rs`,
 `ui/src/ipc/{api,fake,tauri}.ts` and the fake test, generated bindings, ARCHITECTURE, this plan, ROADMAP.
@@ -910,7 +912,7 @@ opens the workspace at its last tab. Failing tests `palette_lists_worktrees_by_b
 
 ---
 
-## Interfaces kept from the old plan (C1–C9), lines read again on 1ff6542d
+## Interfaces C1–C9 (C1–C8 kept from the old plan, C9 new), lines read again on 1ff6542d
 
 **C1. `worktrees_list(project_id) -> Vec<WorktreeCatalog>`**, one catalog per repo of the project, types in `model.rs`:
 
@@ -948,7 +950,7 @@ linked, detached, bare, locked and prunable. Its 3 s limit uses `crate::proc::ru
 **C3. `path_key`.** One `pub fn path_key(&str) -> String` in a shared module, replacing the spellings in `projects.rs:598`
 (callers `:422`, `:437`), `usage_analytics.rs:475` and `ops/wsl.rs:196` (those two keep theirs until their owners move
 them). It strips `\\?\`, turns `\` into `/`, trims a trailing `/`, lower-cases on Windows, and never touches the disk. A
-`worktrees.path_key` column with `UNIQUE` (C8's migration) stops one folder becoming two rows. Accepted gap: 8.3 short
+`worktrees.path_key` column with a UNIQUE index (T11's migration) stops one folder becoming two rows. Accepted gap: 8.3 short
 names and junctions are not folded.
 
 **C4. Kinds:** `AppCreated` (the `path_key` equals a `worktrees` row of that repo), `External` (any other linked
