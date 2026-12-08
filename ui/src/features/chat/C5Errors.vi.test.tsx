@@ -52,7 +52,7 @@ test.each([
   const transcript = screen.getByTestId("transcript");
   expect(within(transcript).getByText(title, { exact: true })).toBeInTheDocument();
   expect(container.querySelector(".cstate")).toHaveTextContent(`${title} · Gửi tin nhắn để thử lại`);
-  const line = screen.getByRole("group").querySelector(".gp-err")!;
+  const line = screen.getByRole("group", { name: "Báo cáo doanh thu" }).querySelector(".gp-err")!;
   expect(line.textContent).toBe(title);
 
   if (message === "notice.cli_missing") {
