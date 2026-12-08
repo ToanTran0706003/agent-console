@@ -293,7 +293,7 @@ termDetach(tabId: string, subscription: number): Promise<void>;
   `CHECK (shell IS NULL OR kind = 'terminal')`, the same `(kind = 'session') = (target IS NULL)` rule, every row copied
   with its id, so `open_workspaces.active_tab` still points at the same tabs, then `workspace_tabs_once` recreated.
 
-- [ ] **Failing tests** (core tests in `tabs.rs`, fake test in `ui/src/ipc/fake.tabs.test.ts`):
+- [x] **Failing tests** (core tests in `tabs.rs`, fake test in `ui/src/ipc/fake.tabs.test.ts`):
   - `terminal_tab_takes_the_lowest_free_number_of_its_workspace`: open 1, 2, 3; close 2; the next is "2". RED: no
     `Terminal` kind.
   - `terminal_numbers_count_across_the_sessions_of_a_folder_workspace`
@@ -309,9 +309,9 @@ termDetach(tabId: string, subscription: number): Promise<void>;
   - Fake: `fake_terminal_tab_numbers_like_the_core`.
   - The schema pin `opens_a_version_six_database_without_reapplying_migrations` (27 → 28), seen RED when the migration
     lands.
-- [ ] **Step:** see each fail for its reason, then implement; `export_bindings`; the commands; FakeApi (`termOpen` gives
+- [x] **Step:** see each fail for its reason, then implement; `export_bindings`; the commands; FakeApi (`termOpen` gives
   a fake shell like the fake `ptyOpen` of a Blank session, `ui/src/ipc/fake.ts:2248`).
-- [ ] **Verify:** the named tests with `cargo test -p ac-core --all-features <name>`, `export_bindings`,
+- [x] **Verify:** the named tests with `cargo test -p ac-core --all-features <name>`, `export_bindings`,
   `npm --prefix ui test -- src/ipc/fake.tabs.test.ts`, typecheck; clippy, fmt and the full check in CI.
 
 ### Task M27-T01b (R): A terminal tab tells the window when its shell ends
@@ -340,11 +340,11 @@ CoreEvent::TermEnded { tab_id: String, code: Option<i32> }   // window event "te
 - The window ignores it for a tab it no longer has, so a kill on close or delete needs no special case.
 - FakeApi: the fake shell of a terminal tab ends on `exit\r` and sends `term-ended` with code 0.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `a_terminal_tab_shell_exit_emits_term_ended_with_its_code` (core). RED: no such event.
   - `bridge_never_merges_term_ended`.
   - Fake: `fake_exit_in_a_terminal_tab_emits_term_ended`.
-- [ ] **Verify:** the named tests, `npm --prefix ui test -- src/ipc/fake.tabs.test.ts`, typecheck; full check in CI.
+- [x] **Verify:** the named tests, `npm --prefix ui test -- src/ipc/fake.tabs.test.ts`, typecheck; full check in CI.
 
 ### Task M27-T02 (U): A terminal tab in the strip and the main area
 

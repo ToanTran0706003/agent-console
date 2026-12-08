@@ -909,6 +909,7 @@ export class FakeApi implements Api {
   calls: { name: string; args: unknown[] }[] = [];
   /** S-SH-4 (M28-T06): the saved tabs, in the core's order, and each open workspace's active tab and last visit. */
   private tabRows: TabRef[] = [];
+  private tabInput = new Map<string, string>();
   private tabSeq = 0;
   private openWorkspaces = new Map<string, { active: string | null; last_visit: string }>();
   private currentWorkspace: string | null = null;
@@ -1844,6 +1845,7 @@ export class FakeApi implements Api {
     if (!this.ptys.has(key)) {
       const limit = this.seed.settings.terminal.max_terminals;
       if (this.ptyInfos.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
+      this.tabInput.delete(tabId);
       this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: `Terminal ${tab.target}` });
     }
     this.ptys.set(key, onData);
@@ -1857,6 +1859,15 @@ export class FakeApi implements Api {
     this.log("termWrite", tabId, data);
     const write = this.ptys.get(`tab:${tabId}`);
     if (!write) throw new Error(`[pty_not_attached] PTY not attached: tab:${tabId}`);
+    const lines = ((this.tabInput.get(tabId) ?? "") + data).split("\r");
+    const pending = lines.pop()!;
+    if (lines.includes("exit")) {
+      this.endTabShell(tabId);
+      this.emit("term-ended", { tab_id: tabId, code: 0 });
+      return;
+    }
+    // Five characters are enough to rule out an exact "exit" on this line.
+    this.tabInput.set(tabId, pending.slice(0, 5));
     write(data.replace(/\r/g, "\r\n> "));
   }
 
@@ -1876,6 +1887,7 @@ export class FakeApi implements Api {
 
   private endTabShell(tabId: string): void {
     const key = `tab:${tabId}`;
+    this.tabInput.delete(tabId);
     this.ptys.delete(key);
     this.ptyInfos.delete(key);
     this.ptySubscriptions.delete(key);

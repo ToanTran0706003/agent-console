@@ -177,3 +177,19 @@ test("fake_terminal_tab_shell_starts_on_open_and_ends_with_its_tab", async () =>
   const own = (await api.tabsOpen(session("s-a1"))).tabs.find(tab => tab.kind === "session")!.id;
   await expect(api.termOpen(own, 80, 24, () => {})).rejects.toThrow("[invalid]");
 });
+
+test.each([
+  { input: "one write", chunks: ["exit\r"] },
+  { input: "separate keystrokes", chunks: ["e", "x", "i", "t", "\r"] },
+])("fake_exit_in_a_terminal_tab_emits_term_ended ($input)", async ({ chunks }) => {
+  const api = workspaceApi();
+  const tab = (await api.tabsOpen(terminal("s-a1"))).tabs.at(-1)!;
+  const ended: unknown[] = [];
+  api.on("term-ended", event => ended.push(event));
+  await api.termOpen(tab.id, 80, 24, () => {});
+  for (const chunk of chunks) await api.termWrite(tab.id, chunk);
+  expect(ended).toEqual([{ tab_id: tab.id, code: 0 }]);
+  expect(await api.ptyList()).toEqual([]);
+  await expect(api.termWrite(tab.id, "exit\r")).rejects.toThrow("[pty_not_attached]");
+  expect(ended).toHaveLength(1);
+});
