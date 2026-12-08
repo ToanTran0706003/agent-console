@@ -21,8 +21,9 @@
 .team-decision-stage[data-kind="failed"] .team-decision-text { color: var(--destructive-text); }
 
 /* The worker pill (S-TEAM-3): a zero-height row at the transcript's end; the pill floats over the transcript, which keeps room
-   for it, and the list opens above it. A terminal session has the row under its terminal instead. */
-.worker-dock { position: relative; flex: none; width: calc(100% - 48px); max-width: var(--chat-width, var(--chat-max)); height: 0; margin: 0 auto; z-index: calc(var(--z-sticky) + 1); }
+   for it, and the list opens above it. A terminal session has the row under its terminal instead. Same layer as the
+   transcript's jump button (.tr sets no z-index), and later in the DOM, so the open list covers that button. */
+.worker-dock { position: relative; flex: none; width: calc(100% - 48px); max-width: var(--chat-width, var(--chat-max)); height: 0; margin: 0 auto; z-index: var(--z-sticky); }
 .chat-body:has(> .worker-dock) .tr-list { padding-bottom: 48px; }
 .chat-panel > .worker-dock { width: auto; max-width: none; height: 36px; margin: 0; border-top: 1px solid var(--border); }
 .chat-panel > .worker-dock > .worker-dock-pill { left: 12px; bottom: 5px; }
