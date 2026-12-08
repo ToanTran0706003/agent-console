@@ -16,7 +16,6 @@ export default {
   "settings.shortcut.move-tab-left": "Dời tab sang trái",
   "settings.shortcut.move-tab-right": "Dời tab sang phải",
   "tabs.menu": "Thao tác tab {title}",
-  "tabs.closeTab": "Đóng tab",
   "tabs.closeOthers": "Đóng các tab khác",
   "tabs.closeRight": "Đóng các tab bên phải",
   "tabs.closeAll": "Đóng tất cả",
@@ -25,5 +24,4 @@ export default {
   "tabs.moveLeft": "Chuyển sang trái",
   "tabs.moveRight": "Chuyển sang phải",
   "tabs.revealInSidebar": "Hiện trong thanh bên",
-  "tabs.copyPath": "Sao chép đường dẫn",
 };

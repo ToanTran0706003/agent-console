@@ -19,8 +19,6 @@ function StopLead({ id }: { id: string }) {
   return <StopLeadDialog n={n} onClose={() => useClosing.setState({ asking: null })} onChoose={stopWorkers => { void stopLeadThenClose(id, stopWorkers); }} />;
 }
 
-const open = (id: string) => useUi.getState().openSession(id);
-
 /**
  * The sessions you opened, as tabs in the title bar (S-SH-4). A click opens the session; × (and middle-click, Delete, the
  * palette's "Đóng tab") puts it to sleep as Sleep does, through the same questions, and then removes the tab.
@@ -34,6 +32,11 @@ export function SessionTabs() {
   const asking = useClosing(s => s.asking);
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLButtonElement } | null>(null);
   const openMenu = useCallback((id: string, anchor: HTMLButtonElement) => setMenu({ id, anchor }), []);
+  // opening a tab, by a click on it while its menu is open too, closes the menu
+  const openTab = useCallback((id: string) => {
+    setMenu(null);
+    useUi.getState().openSession(id);
+  }, []);
   const strip = useRef<HTMLDivElement>(null);
   const drag = useTabDrag();
   const tabs = known ? known.split("\n") : [];
@@ -45,6 +48,15 @@ export function SessionTabs() {
     if (selectedId === null) return;
     strip.current?.querySelector<HTMLElement>(`[data-tab-session="${CSS.escape(selectedId)}"]`)?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
   }, [selectedId, known]);
+
+  // a tab that goes while its menu is open (a background Sleep closed it) takes the menu with it; the lost focus goes back to the strip
+  useEffect(() => {
+    if (!menu || tabs.includes(menu.id)) return;
+    setMenu(null);
+    if (document.activeElement === null || document.activeElement === document.body) {
+      strip.current?.querySelector<HTMLElement>('[role=tab][tabindex="0"]')?.focus({ preventScroll: true });
+    }
+  }, [menu, known]);
 
   // arrows, Home and End move the focus; Enter or Space (the button's own click) opens, Delete closes
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -67,7 +79,7 @@ export function SessionTabs() {
 
   return <>
     <div className="session-tabs" role="tablist" aria-label={t("tabs.label")} aria-orientation="horizontal" ref={strip} onKeyDown={move} onWheel={wheel} {...drag}>
-      {tabs.map(id => <SessionTab key={id} id={id} selected={id === selectedId} tabbable={id === tabbable} onOpen={open} onClose={requestCloseTab} onMenu={openMenu} />)}
+      {tabs.map(id => <SessionTab key={id} id={id} selected={id === selectedId} tabbable={id === tabbable} onOpen={openTab} onClose={requestCloseTab} onMenu={openMenu} />)}
     </div>
     {menu && tabs.includes(menu.id) && <TabMenu id={menu.id} anchor={menu.anchor} onClose={() => setMenu(null)} />}
     <BulkSleepDialogs source="tabs" />

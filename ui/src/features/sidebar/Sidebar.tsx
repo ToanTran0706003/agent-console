@@ -120,6 +120,8 @@ export function Sidebar() {
   const bulkBusy = useBulkSleep(s => s.busy);
   // the leads whose folded workers are drawn (S-TEAM-14)
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
+  // the last session "Show in sidebar" revealed: the flat lists show it even when it is done and done sessions are hidden
+  const [revealed, setRevealed] = useState<string | null>(null);
   const query = collapsed ? "" : fold(filter.trim());
   const selectedSessions = [...selected].map(id => byId[id]).filter((s): s is Session => s !== undefined);
   const bulkFromKeyboard = keyboardDialog?.kind === "bulkDelete";
@@ -230,6 +232,10 @@ export function Sidebar() {
       changeFilter("");
       return;
     }
+    if (revealed !== sidebarReveal) {
+      setRevealed(sidebarReveal);
+      return;
+    }
     const card = nav.current?.querySelector<HTMLButtonElement>(`button[data-session-id="${CSS.escape(sidebarReveal)}"]`);
     if (!card) {
       const team = byId[sidebarReveal]?.team;
@@ -241,7 +247,7 @@ export function Sidebar() {
     card?.focus({ preventScroll: true });
     card?.scrollIntoView?.({ block: "nearest" });
     useUi.setState({ sidebarReveal: null });
-  }, [sidebarReveal, collapsed, filter, byId, unfolded]);
+  }, [sidebarReveal, collapsed, filter, byId, unfolded, revealed]);
 
   const rememberSelectionAnchor = useCallback((card: HTMLButtonElement) => { rangeAnchor.current = card; }, []);
   const toggleSelection = useCallback((id: string) => useUi.getState().toggleSelected(id), []);
@@ -281,9 +287,9 @@ export function Sidebar() {
     const shownProjects = projects.filter(p => !p.hidden);
     const shownIds = new Set(shownProjects.map(p => p.id));
     const shown = all.filter(s => shownIds.has(s.project_id) && matches(s));
-    const showDone = (s: Session) => s.state !== "done" || prefs.show_done || showDoneProjects.has(s.project_id);
+    const showDone = (s: Session) => s.state !== "done" || prefs.show_done || s.id === revealed;
     const pinned = cardList(visibleSessions(
-      shown.filter(s => s.pinned && showDone(s)),
+      shown.filter(s => s.pinned && (showDone(s) || showDoneProjects.has(s.project_id))),
       { ...prefs, show_done: true }, hostFilter,
     ));
     const projectLists = new Map<string, { projectSessions: Session[]; cards: ReturnType<typeof cardList> }>();
@@ -306,7 +312,7 @@ export function Sidebar() {
       return group.length ? [{ status, cards: cardList(group) }] : [];
     }) : [];
     return { pinned, projectLists, flatSessions, flatCards, flatGroups };
-  }, [all, hostFilter, prefs, projects, query, repeatPinned, sessionsReady, showDoneProjects]);
+  }, [all, hostFilter, prefs, projects, query, repeatPinned, revealed, sessionsReady, showDoneProjects]);
 
   /**
    * The cards of a list: parents with their children, the second line showing the project when the list is not under one.

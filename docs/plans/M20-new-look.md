@@ -2707,7 +2707,7 @@ into `(session_id, tab_id, kind)`, so this task adds its one column (`pinned`) t
 - **S-SH-1** becomes: the bar is the logo; the ··· menu; the sidebar toggle; back and forward; the session tabs; "+" (the tab omnibox); the Command button; the window controls.
 - **S-GL-4** gains the six unbound rows.
 
-**Strings** (`look28`): `tabs.pin`, `tabs.unpin`, `tabs.closeOthers`, `tabs.closeRight`, `tabs.closeAll`, `tabs.moveLeft`, `tabs.moveRight`, `tabs.revealInSidebar`, `tabs.copyPath`, `nav.back` ("Quay lại: {title}"), `nav.forward`, `bar.menu` ("Menu"),
+**Strings** (`look28`): `tabs.pin`, `tabs.unpin`, `tabs.closeOthers`, `tabs.closeRight`, `tabs.closeAll`, `tabs.moveLeft`, `tabs.moveRight`, `tabs.revealInSidebar` (the menu reuses `palette.closeTab` and `session.copyPath`; sentence case), `nav.back` ("Quay lại: {title}"), `nav.forward`, `bar.menu` ("Menu"),
 `bar.menu.quit`, `omnibox.placeholder`, `omnibox.newClaude`, `omnibox.newCodex`, `omnibox.newTerminal`, `omnibox.recent`, and six `settings.shortcut.*` rows. Words follow GLOSSARY (`tab`, `phiên`); GLOSSARY gains "ghim" for pin.
 
 **Failing tests first** (`// S-SH-1`, `S-SH-4`, `S-SH-5` to `S-SH-8`, `S-GL-4`, `S-SE-10`)
