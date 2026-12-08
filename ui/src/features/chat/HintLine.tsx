@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
@@ -24,10 +24,12 @@ function lastError(items: TranscriptItem[] | undefined): string | null {
   return null;
 }
 
-function Hint(props: { tone: "work" | "attention" | "fail"; children: ReactNode }) {
+function Hint({ tone, children }: { tone: "work" | "attention" | "fail"; children: ReactNode }): JSX.Element {
   return (
-    <div className="cstate">
-      {props.children}
+    <div className="cstate" data-tone={tone}>
+      {tone === "fail" && <Icon name="alert" size={16} />}
+      {tone === "attention" && <StateGlyph visual="attention" />}
+      {children}
     </div>
   );
 }
@@ -44,7 +46,7 @@ export function HintLine(props: { sessionId: string; kind?: "keys" | "state" }) 
   if (state === "needs_permission") return <Hint tone="attention">{t("hint.permission")}</Hint>;
   if (state === "error") {
     const { title } = agentError(lastError(items) ?? "", t);
-    return <Hint tone="fail">{t("hint.error", { message: title })}<RestartButton sessionId={props.sessionId} /></Hint>;
+    return <Hint tone="fail"><span>{t("hint.error", { message: title })}</span><RestartButton sessionId={props.sessionId} /></Hint>;
   }
   return null;
 }

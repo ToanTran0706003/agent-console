@@ -135,6 +135,33 @@
   font-size: 11px;
   line-height: 16px;
 }
+.cstate:is([data-tone="fail"], [data-tone="attention"]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cstate[data-tone="fail"] {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 18px;
+}
+.cstate[data-tone="fail"] > .i {
+  color: var(--destructive-text);
+}
+.cstate[data-tone="fail"] > span {
+  min-width: 0;
+}
+.cstate > .i,
+.cstate > .state-glyph,
+.cstate-restart {
+  flex: none;
+}
+.cstate-restart {
+  margin-inline-start: auto;
+}
 .slash {
   position: absolute;
   z-index: var(--z-popover);

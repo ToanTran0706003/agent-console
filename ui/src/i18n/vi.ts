@@ -818,6 +818,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
 
   // --- C5 errors ---
   "error.agent": "Agent gặp lỗi",
+  "chat.error.details": "Chi tiết",
   "notice.agent_error": "Agent gặp lỗi",
 
   // --- UI_AUDIT_3 ---
