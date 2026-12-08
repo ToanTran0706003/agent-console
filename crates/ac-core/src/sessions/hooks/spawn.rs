@@ -111,6 +111,78 @@ pub(crate) fn resolve_shell(
     })
 }
 
+/// The shells a terminal tab can name (M27-T01). The id is what its row keeps (none there: the default shell of Settings ›
+/// Terminal), so the database never holds a program path.
+pub const TAB_SHELLS: [&str; 5] = ["pwsh", "powershell", "cmd", "git-bash", "wsl"];
+
+fn unknown_tab_shell(id: &str) -> CoreError {
+    CoreError::Invalid(format!(
+        "unknown shell \"{id}\": a terminal tab runs one of {}",
+        TAB_SHELLS.join(", ")
+    ))
+}
+
+/// Refuses an id that is not one of `TAB_SHELLS`.
+pub(crate) fn known_tab_shell(id: &str) -> Result<()> {
+    if TAB_SHELLS.contains(&id) {
+        Ok(())
+    } else {
+        Err(unknown_tab_shell(id))
+    }
+}
+
+/// The program of the tab shell `id` as `find` finds it: an unknown id, or a shell that is not there, is refused with a
+/// message that names it.
+fn resolve_tab_shell(
+    id: &str,
+    find: impl Fn(&str) -> Option<PathBuf>,
+    exists: impl Fn(&Path) -> bool,
+    program_files: Option<&Path>,
+) -> Result<String> {
+    let choice = match id {
+        "pwsh" => ShellChoice::PowerShell7,
+        "powershell" => ShellChoice::WindowsPowerShell,
+        "cmd" => ShellChoice::Cmd,
+        "git-bash" => ShellChoice::GitBash,
+        "wsl" => {
+            return lookup_shell("wsl.exe", &find, &exists, program_files)
+                .map(|path| path.to_string_lossy().into_owned())
+                .ok_or_else(|| CoreError::Invalid("WSL (wsl.exe) was not found on PATH".into()));
+        }
+        other => return Err(unknown_tab_shell(other)),
+    };
+    resolve_shell(&choice, find, exists, program_files)
+}
+
+/// The tab shell `id` as this computer has it (PATH, and Git's folder in Program Files for Git Bash).
+pub(crate) fn installed_tab_shell(id: &str) -> Result<String> {
+    let program_files = std::env::var_os("ProgramFiles").map(PathBuf::from);
+    let path = std::env::var_os("PATH");
+    resolve_tab_shell(
+        id,
+        |program| find_shell(program, path.as_deref(), Path::is_file),
+        Path::is_file,
+        program_files.as_deref(),
+    )
+}
+
+/// The PTY of a terminal tab (M27-T01): what a chat session's shell gets (`command_spec` of a blank terminal), with the
+/// tab's own shell when it names one.
+pub(crate) fn tab_command_spec(
+    settings: &Settings,
+    shell: Option<&str>,
+    spec: &mut PtySpec,
+) -> Result<()> {
+    match shell {
+        None => command_spec(settings, AgentKind::Blank, spec),
+        Some(id) => {
+            spec.program = installed_tab_shell(id)?;
+            merge_env(&mut spec.env, launch_env(settings, AgentKind::Blank));
+            Ok(())
+        }
+    }
+}
+
 /// Windows CRT argument rules (no shell expansion): quotes group, and N backslashes
 /// before a quote give N/2 backslashes plus either an escaped quote or a delimiter.
 pub(crate) fn split_windows_args(input: &str) -> Vec<String> {
@@ -495,6 +567,58 @@ mod tests {
             Some(wsl.join("pwsh.exe"))
         );
         assert_eq!(find_shell("bash.exe", Some(&path), |_| false), None);
+    }
+
+    // S-SH-4 (M27-T01): a terminal tab names one of a few shells; an unknown one, or one that is not installed, is refused
+    // with a message that names it
+    #[test]
+    fn a_tab_shell_is_known_and_installed() {
+        let found = |name: &str| Some(PathBuf::from(name));
+        let missing = |_: &str| None;
+        let absent = |_: &Path| false;
+        for (id, program) in [
+            ("pwsh", "pwsh.exe"),
+            ("powershell", "powershell.exe"),
+            ("cmd", "cmd.exe"),
+            ("git-bash", "bash.exe"),
+            ("wsl", "wsl.exe"),
+        ] {
+            assert!(known_tab_shell(id).is_ok(), "{id}");
+            assert_eq!(resolve_tab_shell(id, found, absent, None).unwrap(), program);
+            let refused = resolve_tab_shell(id, missing, absent, None).unwrap_err();
+            assert!(
+                matches!(&refused, CoreError::Invalid(message) if message.contains(program)),
+                "{id}: {refused}"
+            );
+        }
+        for unknown in ["fish", "", "C:\\Windows\\System32\\cmd.exe", "PWSH"] {
+            assert!(known_tab_shell(unknown).is_err(), "{unknown:?}");
+            let refused = resolve_tab_shell(unknown, found, absent, None).unwrap_err();
+            assert!(
+                matches!(&refused, CoreError::Invalid(message) if message.contains("unknown shell")),
+                "{refused}"
+            );
+        }
+        // the tab's own shell replaces the default one; the rest of the spec is a blank terminal's
+        let mut settings = Settings::default();
+        settings.terminal.shell = ShellChoice::Custom("default.exe".into());
+        settings.network.proxy_url = Some("http://proxy:8080".into());
+        let spec = || PtySpec {
+            program: String::new(),
+            args: vec![],
+            cwd: PathBuf::from("C:/work"),
+            env: vec![],
+            cols: 80,
+            rows: 24,
+        };
+        let mut default = spec();
+        tab_command_spec(&settings, None, &mut default).unwrap();
+        assert_eq!(default.program, "default.exe");
+        assert!(default
+            .env
+            .contains(&("HTTPS_PROXY".into(), "http://proxy:8080".into())));
+        let mut unknown = spec();
+        assert!(tab_command_spec(&settings, Some("fish"), &mut unknown).is_err());
     }
 
     // S-SE-3

@@ -120,3 +120,60 @@ test("fake_deleting_a_session_removes_its_tabs", async () => {
   expect(state.workspaces.map(w => w.key)).toEqual(["dir:f@local"]);
   expect(state.current).toBe("dir:f@local");
 });
+
+const terminal = (session_id: string, shell?: string): TabTarget =>
+  ({ session_id, kind: "terminal", target: null, ...(shell === undefined ? {} : { shell }) });
+const numbers = (workspace: WorkspaceTabs) => workspace.tabs.filter(tab => tab.kind === "terminal").map(tab => tab.target);
+
+// S-SH-4 (M27-T01): "Terminal n" takes the lowest number free in its workspace, as the core does (crates/ac-core/src/tabs.rs)
+test("fake_terminal_tab_numbers_like_the_core", async () => {
+  const api = workspaceApi();
+  const ids: string[] = [];
+  for (let n = 0; n < 3; n++) ids.push((await api.tabsOpen(terminal("s-a1"))).tabs.at(-1)!.id);
+  // another workspace counts on its own
+  expect(numbers(await api.tabsOpen(terminal("s-a2")))).toEqual(["1"]);
+  await api.tabsClose([ids[1]!]);
+  const reopened = await api.tabsOpen(terminal("s-a1"));
+  expect(numbers(reopened)).toEqual(["1", "3", "2"]);
+  expect(reopened.active).toBe(reopened.tabs.at(-1)!.id);
+  // the sessions of a folder workspace share the numbers
+  await api.tabsOpen(terminal("f-1"));
+  expect(shape(await api.tabsOpen(terminal("f-2")))).toEqual([["f-1", "1", false], ["f-2", "2", false]]);
+  // what the core refuses: a target, a session on another host, an unknown or missing shell, a shell on another kind
+  await expect(api.tabsOpen({ ...terminal("s-a1"), target: "7" })).rejects.toThrow("[invalid]");
+  await expect(api.tabsOpen(terminal("f-wsl"))).rejects.toThrow("[local_host_required]");
+  await expect(api.tabsOpen(terminal("s-a1", "fish"))).rejects.toThrow("[invalid]");
+  api.availableShells = { ...api.availableShells, git_bash: false };
+  await expect(api.tabsOpen(terminal("s-a1", "git-bash"))).rejects.toThrow("[invalid]");
+  await expect(api.tabsOpen({ ...file("s-a1", "x.rs"), shell: "cmd" })).rejects.toThrow("[invalid]");
+  // the shell a tab names is kept with it
+  const cmd = (await api.tabsOpen(terminal("s-a1", "cmd"))).tabs.at(-1)!;
+  expect([cmd.target, cmd.shell]).toEqual(["4", "cmd"]);
+  expect((await api.tabsGet()).workspaces[0]!.tabs.at(-1)!.shell).toBe("cmd");
+});
+
+// S-SH-4 (M27-T01): a terminal tab's shell starts when its view asks and ends with its tab or its session
+test("fake_terminal_tab_shell_starts_on_open_and_ends_with_its_tab", async () => {
+  const api = workspaceApi();
+  const running = async () => (await api.ptyList()).map(pty => pty.id).filter(id => id.startsWith("tab:"));
+  const closed = (await api.tabsOpen(terminal("s-a1"))).tabs.at(-1)!.id;
+  const gone = (await api.tabsOpen(terminal("f-1"))).tabs.at(-1)!.id;
+  expect(await running()).toEqual([]);
+  let seen = "";
+  const attached = await api.termOpen(closed, 80, 24, data => { seen += data; });
+  expect(attached.subscription).not.toBeNull();
+  await api.termWrite(closed, "dir\r");
+  expect(seen).toContain("dir");
+  await api.termResize(closed, 100, 30);
+  await api.termAck(closed, attached.subscription!, 10);
+  await api.termDetach(closed, attached.subscription!);
+  await api.termOpen(gone, 80, 24, () => {});
+  expect(await running()).toEqual([`tab:${closed}`, `tab:${gone}`]);
+  await api.tabsClose([closed]);
+  expect(await running()).toEqual([`tab:${gone}`]);
+  await api.sessionDelete("f-1", false);
+  expect(await running()).toEqual([]);
+  await expect(api.termOpen("ghost", 80, 24, () => {})).rejects.toThrow("[not_found]");
+  const own = (await api.tabsOpen(session("s-a1"))).tabs.find(tab => tab.kind === "session")!.id;
+  await expect(api.termOpen(own, 80, 24, () => {})).rejects.toThrow("[invalid]");
+});

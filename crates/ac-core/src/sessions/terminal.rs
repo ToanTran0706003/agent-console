@@ -1267,6 +1267,11 @@ pub fn terminal_command(
     (program, args)
 }
 
+/// The PTY key of a terminal tab's shell (M27-T01). No session id starts with it.
+pub fn tab_key(tab_id: &str) -> String {
+    format!("tab:{tab_id}")
+}
+
 pub fn terminal_key(session: &Session) -> String {
     match session.mode {
         SessionMode::Terminal => session.id.clone(),
@@ -1304,8 +1309,11 @@ pub struct TerminalRuntime {
     weak_self: Weak<TerminalRuntime>,
     remote_runs: Mutex<HashMap<String, (HostKind, Session)>>,
     quick: Mutex<HashMap<String, String>>,
-    /// By session id: set by `attach`, removed by `forget`.
+    /// By session id: set by `attach`, removed by `forget`; by `tab_key` for a terminal tab's view: set by `attach_tab`.
     routes: Mutex<HashMap<String, InputRoute>>,
+    /// The terminal tabs' shells this run started (M27-T01), by `tab_key`: the session whose folder each runs in, so that
+    /// the session's deletion ends them. Set by `attach_tab`, removed when the shell is ended.
+    tab_shells: Mutex<HashMap<String, String>>,
     shutting_down: std::sync::atomic::AtomicBool,
     /// Test seam: runs when a `remote_context` lookup returns (the wait a SQLite lock can add).
     #[cfg(test)]
@@ -1331,6 +1339,7 @@ impl TerminalRuntime {
             remote_runs: Mutex::new(HashMap::new()),
             quick: Mutex::new(HashMap::new()),
             routes: Mutex::new(HashMap::new()),
+            tab_shells: Mutex::new(HashMap::new()),
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             lookup_hook: Mutex::new(None),
@@ -3430,6 +3439,101 @@ impl TerminalRuntime {
         }
     }
 
+    /// What `term_open` does (M27-T01): starts the terminal tab's shell in the session's folder when none runs (its first
+    /// view since the launch, or after the shell exited), as `open_shell` starts a chat session's shell but with the tab's
+    /// own shell when it names one, fits it to the view, then gives `on_data` the backlog followed by the live output, as
+    /// `attach` does. A session on another host is refused: there is no folder here to start a shell in.
+    #[allow(clippy::too_many_arguments)]
+    pub fn attach_tab(
+        &self,
+        tab_id: &str,
+        session: &Session,
+        shell: Option<&str>,
+        cols: u16,
+        rows: u16,
+        on_data: Subscriber,
+        on_lost: OnLost,
+    ) -> Result<PtyAttach> {
+        if session.host_id != "local" || self.remote_context(session)?.is_some() {
+            return Err(crate::tabs::not_on_this_computer());
+        }
+        let key = tab_key(tab_id);
+        {
+            let operation = self.operation(&key);
+            let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+            if !self.pty.is_alive(&key) {
+                let settings = self.settings.get()?;
+                let mut spec = PtySpec {
+                    program: String::new(),
+                    args: vec![],
+                    cwd: PathBuf::from(&session.cwd),
+                    env: vec![],
+                    cols,
+                    rows,
+                };
+                super::hooks::spawn::tab_command_spec(&settings, shell, &mut spec)?;
+                self.pty.open(&key, spec, PtyHooks::none())?;
+            }
+            self.tab_shells
+                .lock()
+                .unwrap()
+                .insert(key.clone(), session.id.clone());
+            self.routes.lock().unwrap().insert(
+                key.clone(),
+                InputRoute {
+                    key: key.clone(),
+                    hosts: vec![session.host_id.clone()],
+                },
+            );
+        }
+        self.pty.resize(&key, cols, rows)?;
+        Ok(PtyAttach {
+            subscription: Some(self.pty.watch_paced(&key, on_data, on_lost)?),
+        })
+    }
+
+    /// A terminal tab view's keys (S-RS-3), through the route `attach_tab` left: no database.
+    pub fn write_tab(&self, tab_id: &str, data: &str) -> Result<()> {
+        self.write_attached(&tab_key(tab_id), data)
+    }
+
+    pub fn resize_tab(&self, tab_id: &str, cols: u16, rows: u16) -> Result<()> {
+        self.pty.resize(&tab_key(tab_id), cols, rows)
+    }
+
+    /// Ends the shells of these terminal tabs (M27-T01: the tabs were closed). A tab whose shell never started this run is
+    /// skipped; every shell is tried, and the first failure is returned.
+    pub fn end_tabs(&self, tab_ids: &[String]) -> Result<()> {
+        self.end_tab_shells(tab_ids.iter().map(String::as_str).map(tab_key).collect())
+    }
+
+    /// Ends the shells of the session's terminal tabs (M27-T01): before its folder is removed, and when it is forgotten.
+    fn end_session_tabs(&self, session_id: &str) -> Result<()> {
+        let keys: Vec<String> = self
+            .tab_shells
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, session)| session.as_str() == session_id)
+            .map(|(key, _)| key.clone())
+            .collect();
+        self.end_tab_shells(keys)
+    }
+
+    fn end_tab_shells(&self, keys: Vec<String>) -> Result<()> {
+        let mut error = None;
+        for key in keys {
+            let operation = self.operation(&key);
+            let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+            self.routes.lock().unwrap().remove(&key);
+            self.tab_shells.lock().unwrap().remove(&key);
+            if let Err(failure) = self.pty.forget(&key) {
+                error.get_or_insert(failure);
+            }
+        }
+        error.map_or(Ok(()), Err)
+    }
+
     /// Sleep for a terminal session, whose process is its PTY: the state goes to Sleeping first, so the exit the kill
     /// causes is recorded and leaves it there, then the PTY ends. Its wake is `start`.
     pub fn sleep(&self, session_id: &str) -> Result<()> {
@@ -3959,7 +4063,8 @@ impl SessionRuntime for TerminalRuntime {
         }
         self.routes.lock().unwrap().remove(session_id);
         self.pty.forget(session_id)?;
-        self.pty.forget(&format!("{session_id}:shell"))
+        self.pty.forget(&format!("{session_id}:shell"))?;
+        self.end_session_tabs(session_id)
     }
 
     fn start(&self, session: &Session) -> Result<()> {
@@ -4015,6 +4120,8 @@ impl SessionRuntime for TerminalRuntime {
         } else if self.is_running(session_id) {
             self.sleep_locked(session_id)?;
         }
+        // M27-T01: a shell of the session's terminal tabs runs in its folder, which the deletion may remove
+        self.end_session_tabs(session_id)?;
         change()
     }
 
@@ -8621,20 +8728,30 @@ mod sshkey_install_tests {
                 .join("../../src-tauri/src/commands/pty.rs"),
         )
         .unwrap();
-        let handler = source.split_once("pub async fn pty_write(").unwrap().1;
-        let body = handler
-            .split_once('{')
-            .unwrap()
-            .1
-            .split_once("\n}")
-            .unwrap()
-            .0;
-        let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
-        // Exact allowlist also excludes log/trace/print macros and any extra calls.
-        assert!(
-            compact == "letcore=state::core(&app)?;core.pty_write(&session_id,&data).map_err(|error|ipc_error(&error))",
-            "pty_write IPC handler must only pass through to core without logging"
-        );
+        // M27-T01: a terminal tab's keys too
+        for (head, call) in [
+            (
+                "pub async fn pty_write(",
+                "core.pty_write(&session_id,&data)",
+            ),
+            ("pub async fn term_write(", "core.term_write(&tab_id,&data)"),
+        ] {
+            let handler = source.split_once(head).unwrap().1;
+            let body = handler
+                .split_once('{')
+                .unwrap()
+                .1
+                .split_once("\n}")
+                .unwrap()
+                .0;
+            let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
+            // Exact allowlist also excludes log/trace/print macros and any extra calls.
+            assert_eq!(
+                compact,
+                format!("letcore=state::core(&app)?;{call}.map_err(|error|ipc_error(&error))"),
+                "{head} IPC handler must only pass through to core without logging"
+            );
+        }
     }
 
     // S-UB-14

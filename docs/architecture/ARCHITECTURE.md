@@ -400,10 +400,13 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `session_mark_read` / `session_mark_unread` | `id` | `()` | M2 |
 | `session_focus` | `id: Option<String>` | `()` (the session on screen; events for it stay read) | M2 |
 | `tabs_get` | – | `TabsState` (every workspace that has tabs, its tabs in order, its active tab and last visit; the open workspace) | M28-T06 |
-| `tabs_open` | `target: TabTarget` | `WorkspaceTabs` (the tab is added at the end of its session's workspace once, made active, and that workspace opened; at most 500 tabs) | M28-T06 |
+| `tabs_open` | `target: TabTarget` | `WorkspaceTabs` (the tab is added at the end of its session's workspace once, made active, and that workspace opened; at most 500 tabs). `kind: Terminal` with no target always adds a new terminal tab, numbered with the lowest number free in its workspace, keeping `shell` (M27-T01) | M28-T06, M27-T01 |
 | `tabs_activate` | `id: Option<String>` | `Option<WorkspaceTabs>` (the tab's workspace, now open with that tab active; `None`: no workspace is open) | M28-T06 |
-| `tabs_close` | `ids: Vec<String>` | `()` (unknown ids skipped; a workspace left with no tab is no longer open) | M28-T06 |
+| `tabs_close` | `ids: Vec<String>` | `()` (unknown ids skipped; a workspace left with no tab is no longer open; a terminal tab's shell ends) | M28-T06 |
 | `tabs_pin` / `tabs_move` | `id, pinned: bool` / `id, to: usize` | `WorkspaceTabs` (pinned tabs first; a move stays inside its group and its workspace) | M28-T06 |
+| `term_open` | `tab_id, cols, rows, on_data: Channel<PtyChunk>` | `PtyAttach` (a terminal tab's view attaches to its shell, PTY key `tab:<tab id>`, started in the session's folder when none runs; `pty-lost` as for `pty_open`) | M27-T01 |
+| `term_write` / `term_resize` | `tab_id, data: String` / `tab_id, cols, rows` | `()` (through the input route `term_open` recorded, no database) | M27-T01 |
+| `term_ack` / `term_detach` | `tab_id, subscription: u32, units: u32` / `tab_id, subscription: u32` | `()` (as `pty_ack` / `pty_detach`; the shell runs on until its tab is closed) | M27-T01 |
 | `session_send` | `id, text, attachments: Vec<String>, steer: bool` | `SendOutcome` (`Sent` \| `Queued { queued: QueuedMessage }`) | M4 |
 | `session_queue_list` / `session_queue_remove` / `session_queue_send_now` / `session_queue_clear` | `id`, `queued_id` | `Vec<QueuedMessage>` | M4 |
 | `session_stop` | `id` | `()` | M4 |
@@ -1354,7 +1357,8 @@ files are the Inter and JetBrains Mono woff2 subsets and their OFL licences. Int
 ## 23. Session tabs in the title bar (S-SH-4, decided 2026-12-01)
 
 Plan: `docs/plans/M20-new-look.md`, task M20-T27 (phase 1 of the tab model: one tab per session), then
-`docs/plans/M28-ui-parity.md`, task M28-T06 (tabs per workspace, in the core). No new dependency, plugin or capability.
+`docs/plans/M28-ui-parity.md`, task M28-T06 (tabs per workspace, in the core), then task M27-T01 (terminal tabs, in the
+core). No new dependency, plugin or capability.
 
 - **Data.** Migration `0027_open_tabs.sql` made `open_tabs(session_id, position, focused)` and `0028_open_tabs_pinned.sql`
   added `pinned`. Migration `0029_workspace_tabs.sql` (M28-T06) replaces it with tabs per **workspace**:
@@ -1376,15 +1380,40 @@ Plan: `docs/plans/M20-new-look.md`, task M20-T27 (phase 1 of the tab model: one 
     key one `open_workspaces` row, makes the old focused tab's workspace the open one with that tab active, and drops
     `open_tabs` (an older build refuses a newer database before it reads any table, so keeping it would not help a
     downgrade). The S-HD-1 copy made before 0029 runs is the way back.
-- **Types.** `TabKind { Session, File, Diff }`, `TabRef { id, kind, session_id, target, pinned }`,
-  `TabTarget { session_id, kind, target }`, `WorkspaceTabs { key, tabs, active, last_visit }` and
+  - Migration `0030_terminal_tabs.sql` (M27-T01) rebuilds `workspace_tabs` (SQLite cannot alter a CHECK: new table, copy
+    with the same ids and rowids, drop, rename, the unique index again; foreign keys are off during migrations, and
+    `open_workspaces.active_tab` names the table, so every active tab still points at its row). `kind` also takes
+    `'terminal'`, and a nullable `shell` column is added, set only on a terminal tab
+    (`CHECK (shell IS NULL OR kind = 'terminal')`). A terminal tab's `target` is its number, so the target rule is unchanged.
+- **Terminal tabs** (M27-T01). A plain shell of the workspace, "Terminal n", without a new session or worktree.
+  - It belongs to a session of the workspace like every tab (the one the UI opens it from), so its workspace follows from
+    `KEYS` and it goes with its session. A session on another host is refused (`local_host_required`): its shell runs here.
+  - `tabs_open({ session_id, kind: Terminal, target: None, shell })` always adds a new tab, `target` = the lowest number no
+    terminal tab of the **workspace** holds (across the sessions of a folder workspace), as the reference app does
+    (reference: src/renderer/src/store/terminals/tabs/creation/terminal-tab-draft.ts:69-70,86). A target is refused.
+  - `shell` is one of `TAB_SHELLS` (`sessions/hooks/spawn.rs`: `pwsh`, `powershell`, `cmd`, `git-bash`, `wsl`), checked by
+    the core: an unknown id, or one not installed here, is refused (`invalid`, naming it) before the tab is made. None is
+    the default shell of Settings › Terminal. The shell choice UI comes later.
+  - The shell: `TerminalRuntime::attach_tab` starts it on `term_open` with PTY key `tab:<tab id>`, in the session's `cwd`
+    (worktree or folder), with the spec of a chat session's shell (`open_shell`; `spawn::tab_command_spec`), the tab's own
+    shell replacing the program when it names one. A second view attaches to the same shell. Keys, sizes, acks and
+    detaches go through the input route of `tab:<id>`, with no database.
+  - Ends: `tabs_close` ends each closed terminal tab's shell; a session's deletion ends its terminal tabs' shells before
+    its folder is removed (`stop_then`) and again when it is forgotten. The runtime knows each started shell's session
+    (`tab_shells`). A `term_open` that finds its tab gone once the shell started ends that shell.
+  - Restart: the row stays and no shell starts at launch; the first `term_open` starts a fresh one in the same folder.
+- **Types.** `TabKind { Session, File, Diff, Terminal }`, `TabRef { id, kind, session_id, target, pinned, shell? }`,
+  `TabTarget { session_id, kind, target, shell? }`, `WorkspaceTabs { key, tabs, active, last_visit }` and
   `TabsState { workspaces, current }`, in `model.rs`.
 - **Core.** `Core::tabs_get()` lists the workspaces in the order of their first tab, each with its tabs by `position`
   (pinned first). `tabs_open`, `tabs_activate`, `tabs_close`, `tabs_pin` and `tabs_move` each change one workspace in one
   transaction; there is no whole-state write. A new tab takes the place after the last one; a pin or a move reorders a
   workspace's tabs within the places they already hold. There is no event: the UI is the one writer.
 - **IPC.** The six commands run through `blocking`, like `session_focus`. `Api.tabsGet()`, `tabsOpen`, `tabsActivate`,
-  `tabsClose`, `tabsPin` and `tabsMove` have a `FakeApi` that computes the same keys from its seed.
+  `tabsClose`, `tabsPin` and `tabsMove` have a `FakeApi` that computes the same keys from its seed. `term_open` runs
+  through `blocking` (it may start a shell); `term_write`, `term_resize`, `term_ack` and `term_detach` do not (no
+  database). `Api.termOpen`, `termWrite`, `termResize`, `termAck` and `termDetach` have a `FakeApi` whose terminal tabs
+  number like the core's and whose shells (PTY `tab:<id>` in `ptyList`) end with their tab or session.
 - **UI** (M28-T07). `ui/src/state/tabs.ts` (`useTabs`) holds `workspaces` (each with its tabs, active tab and order of use,
   `recent`, which only this run knows) and `current`, the open workspace; `tabs`, `pinned` and `recent` are the open
   workspace's session tabs for the strip, with stable references. Each action (`open`, `closeMany`, `pin`, `move`) changes

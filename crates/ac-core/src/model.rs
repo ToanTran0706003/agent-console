@@ -1287,7 +1287,8 @@ pub struct FileMatches {
     pub truncated: bool,
 }
 
-/// What a tab shows (S-SH-4, M28-T06): a session's chat or terminal, a file, or a diff.
+/// What a tab shows (S-SH-4, M28-T06): a session's chat or terminal, a file, a diff, or (M27-T01) a plain shell of the
+/// workspace, "Terminal n", that runs in the session's folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -1295,6 +1296,7 @@ pub enum TabKind {
     Session,
     File,
     Diff,
+    Terminal,
 }
 
 /// One tab of a workspace (S-SH-4, M28-T06).
@@ -1303,20 +1305,32 @@ pub enum TabKind {
 pub struct TabRef {
     pub id: String,
     pub kind: TabKind,
-    /// The session the tab belongs to: a file or a diff is read through it, and every tab goes with its session.
+    /// The session the tab belongs to: a file or a diff is read through it, a terminal runs in its folder, and every tab
+    /// goes with its session.
     pub session_id: String,
-    /// The file's path or the diff's target, as the UI wrote it; none for a session tab.
+    /// The file's path or the diff's target, as the UI wrote it; a terminal tab's number ("1", "2", …), which the core
+    /// gives; none for a session tab.
     pub target: Option<String>,
     pub pinned: bool,
+    /// A terminal tab's shell (`TAB_SHELLS`: `pwsh`, `powershell`, `cmd`, `git-bash`, `wsl`); none: the default shell of
+    /// Settings › Terminal. Never set on another kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub shell: Option<String>,
 }
 
-/// What `tabs_open` opens: a session's own tab (`target` none), or a file or a diff (`target` set) read through it.
+/// What `tabs_open` opens: a session's own tab (`target` none), a file or a diff (`target` set) read through it, or a new
+/// terminal tab (`target` none: the core numbers it) running in the session's folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct TabTarget {
     pub session_id: String,
     pub kind: TabKind,
     pub target: Option<String>,
+    /// A terminal tab only: the shell it runs (see `TabRef::shell`); none for the default shell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub shell: Option<String>,
 }
 
 /// A workspace and its tabs (M28-T06): a worktree, a folder project on one host, or a session whose worktree row is gone.
@@ -1334,7 +1348,8 @@ pub struct WorkspaceTabs {
 }
 
 /// Every workspace that has tabs, and the one that is open. The core keeps them for the next launch; the UI changes them one
-/// tab at a time (`tabs_open`, `tabs_activate`, `tabs_close`, `tabs_pin`, `tabs_move`).
+/// tab at a time (`tabs_open`, `tabs_activate`, `tabs_close`, `tabs_pin`, `tabs_move`). A terminal tab's shell is not kept
+/// across a restart: it starts again in the same folder when its view first asks (`term_open`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct TabsState {

@@ -2,6 +2,11 @@
 import type { TabKind } from "./TabKind";
 
 /**
- * What `tabs_open` opens: a session's own tab (`target` none), or a file or a diff (`target` set) read through it.
+ * What `tabs_open` opens: a session's own tab (`target` none), a file or a diff (`target` set) read through it, or a new
+ * terminal tab (`target` none: the core numbers it) running in the session's folder.
  */
-export type TabTarget = { session_id: string, kind: TabKind, target: string | null, };
+export type TabTarget = { session_id: string, kind: TabKind, target: string | null, 
+/**
+ * A terminal tab only: the shell it runs (see `TabRef::shell`); none for the default shell.
+ */
+shell?: string, };
