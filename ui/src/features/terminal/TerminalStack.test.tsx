@@ -6,7 +6,7 @@ import App from "../../app/App";
 import type { SessionState } from "../../bindings/SessionState";
 import { FakeApi } from "../../ipc/fake";
 import { useUi } from "../../state/ui";
-import { mkSession } from "../../test/factories";
+import { mkSession, mkWorktree } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 
 const ids = ["term-a", "term-b", "term-c", "term-d"];
@@ -346,6 +346,9 @@ test("hidden_terminal_takes_no_focus_or_keys", async () => {
 // S-TM-5
 test("deleted_session_disposes_view", async () => {
   const { api, show, open, dispose } = await renderTerminals();
+  // M28-T07: deleting the open session selects the tab used before it in its workspace (else the home screen), so the
+  // kept view shares the deleted one's workspace
+  for (const id of [ids[1]!, ids[2]!]) api.sessions.find(session => session.id === id)!.worktree = mkWorktree({ id: "wt-term" });
   await show(ids[0]!);
   const removed = open.mock.instances[0];
   await show(ids[1]!);

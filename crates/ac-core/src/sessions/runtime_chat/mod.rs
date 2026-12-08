@@ -394,6 +394,7 @@ impl ChatRuntime {
                 default_effort: None,
                 is_default: *value == "default",
                 resolved_model: None,
+                ..Default::default()
             })
             .collect();
         let reported = self
@@ -413,6 +414,9 @@ impl ChatRuntime {
                 models.push(model.clone());
             }
         }
+        // An alias a reported row runs is that row (S-MD-1).
+        let covered: Vec<String> = models.iter().flat_map(|m| m.aliases.clone()).collect();
+        models.retain(|m| !covered.contains(&m.value));
         models
     }
 
@@ -436,10 +440,7 @@ impl ChatRuntime {
             ));
         }
         let models = self.models(id);
-        let selected = match model.as_deref() {
-            Some(value) => models.iter().find(|m| m.value == value),
-            None => models.iter().find(|m| m.is_default),
-        };
+        let selected = offered(&models, model.as_deref());
         if model.as_ref().is_some_and(|m| m.trim().is_empty())
             || effort.as_ref().is_some_and(|e| e.trim().is_empty())
         {
@@ -449,9 +450,12 @@ impl ChatRuntime {
         }
         if !models.is_empty()
             && ((model.is_some() && selected.is_none())
-                || effort
-                    .as_ref()
-                    .is_some_and(|e| selected.is_none_or(|m| !m.supported_efforts.contains(e))))
+                || effort.as_ref().is_some_and(|e| {
+                    selected.is_none_or(|m| {
+                        !(m.supported_efforts.contains(e)
+                            || (e == crate::agents::ULTRACODE && m.supports_ultracode))
+                    })
+                }))
         {
             return Err(CoreError::Invalid(
                 "This model or effort was not offered by the agent".into(),
@@ -474,6 +478,48 @@ impl ChatRuntime {
         match change {
             ModeChange::Asked => Ok(session),
             ModeChange::Applied => sessions.set_model_settings(id, model, effort),
+        }
+    }
+
+    /// S-MD-1: Fast on or off for this chat, only where the model offers it (off is always allowed). A running Claude
+    /// confirms it; Codex takes it with its next turn; a stopped agent gets it when it starts.
+    pub fn set_fast(&self, id: &str, fast: bool) -> Result<Session> {
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let sessions = self.sessions()?;
+        let session = sessions.get(id)?;
+        if session.mode != crate::model::SessionMode::Chat || session.agent == AgentKind::Blank {
+            return Err(CoreError::Invalid(
+                "This session has no model controls".into(),
+            ));
+        }
+        let models = self.models(id);
+        if fast
+            && !models.is_empty()
+            && !offered(&models, session.model.as_deref()).is_some_and(|m| m.supports_fast)
+        {
+            return Err(CoreError::Invalid("This model has no Fast mode".into()));
+        }
+        if session.fast == Some(fast) {
+            return Ok(session);
+        }
+        let change = if self.is_running(id) {
+            agent
+                .handle
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_mut()
+                .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?
+                .set_fast(fast)?
+        } else {
+            ModeChange::Applied
+        };
+        match change {
+            ModeChange::Asked => Ok(session),
+            ModeChange::Applied => sessions.set_fast(id, Some(fast)),
         }
     }
 
@@ -548,10 +594,7 @@ impl ChatRuntime {
                     return Ok(());
                 };
                 if restore_effort {
-                    if let Some(effort) = session.effort {
-                        handle.restore_effort(&effort)?;
-                    }
-                    Ok(())
+                    handle.restore_settings(session.effort.as_deref())
                 } else {
                     handle.request_context()
                 }
@@ -1668,6 +1711,8 @@ impl ChatRuntime {
                 resume_ref: sessions.agent_ref(&session.id)?,
                 model: session.model.clone(),
                 effort: session.effort.clone(),
+                // a state change's snapshot comes from the database, which has no Fast
+                fast: sessions.fast(&session.id),
                 permission_mode: session.permission_mode,
                 program: match session.agent {
                     AgentKind::Claude => settings.claude_path.clone(),
@@ -2068,6 +2113,8 @@ impl ChatRuntime {
             session_id: id.into(),
             models: Vec::new(),
         });
+        // Fast belongs to the old agent's models too.
+        sessions.set_fast(id, None)?;
         // T09: the session's scheduled send is cancelled here.
         self.stop_locked(id)?;
         if plan.mode != before.permission_mode {
@@ -2390,6 +2437,9 @@ impl ChatRuntime {
                     let s = sessions.get(session_id)?;
                     sessions.set_model_settings(session_id, s.model, effort)?;
                 }
+                Inbound::FastChanged(fast) => {
+                    sessions.set_fast(session_id, Some(fast))?;
+                }
                 Inbound::Commands(commands) => {
                     self.commands
                         .lock()
@@ -2406,6 +2456,16 @@ impl ChatRuntime {
         if let Err(error) = result {
             tracing::warn!(%session_id, %error, "cannot route agent event");
         }
+    }
+}
+
+/// S-MD-1: the catalog row a saved model names, by its full id or one of its aliases; `None` is the default row.
+fn offered<'a>(models: &'a [AgentModel], model: Option<&str>) -> Option<&'a AgentModel> {
+    match model {
+        Some(value) => models
+            .iter()
+            .find(|m| m.value == value || m.aliases.iter().any(|a| a == value)),
+        None => models.iter().find(|m| m.is_default),
     }
 }
 

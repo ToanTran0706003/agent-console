@@ -1,14 +1,41 @@
 import { beforeEach, expect, test } from "vitest";
+import type { TabTarget } from "../bindings/TabTarget";
 import { setCurrentApi } from "../ipc/context";
 import { FakeApi } from "../ipc/fake";
+import { shareWorkspace } from "../test/factories";
 import { useFlash } from "../ui/flash";
-import { useTabs } from "./tabs";
+import { useTabs, type Workspace } from "./tabs";
 
 let api: FakeApi;
-const ids = () => useTabs.getState().tabs;
-/** The saves are serialised promises: let them all run. */
+const store = () => useTabs.getState();
+/** The strip: the open workspace's session tabs. */
+const strip = () => useTabs.getState().tabs;
+/** The calls run one after the other: let them all run. */
 const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));
-const tab = (session_id: string, pinned = false) => ({ session_id, pinned });
+/** Opens the sessions one by one, each answered by the core before the next one, as clicks are. */
+async function open(...ids: string[]) {
+  for (const id of ids) {
+    store().open(id);
+    await settle();
+  }
+}
+const target = (session_id: string): TabTarget => ({ session_id, kind: "session", target: null });
+/** The core's tab calls (M28-T06), by name, in order. */
+const writes = () => api.calls.map(call => call.name).filter(name => name !== "tabsGet" && name.startsWith("tabs"));
+/** A tab id of a workspace, as its session. */
+const sessionOf = (workspace: Workspace | undefined, id: string | null) => workspace?.tabs.find(tab => tab.id === id)?.session_id ?? null;
+/** What the core keeps: each workspace's session tabs (`*` when pinned) and its active tab, and the open workspace. */
+async function saved() {
+  const state = await api.tabsGet();
+  return {
+    workspaces: state.workspaces.map(w => ({
+      key: w.key,
+      tabs: w.tabs.map(tab => `${tab.session_id}${tab.pinned ? "*" : ""}`),
+      active: w.tabs.find(tab => tab.id === w.active)?.session_id ?? null,
+    })),
+    current: state.current,
+  };
+}
 
 beforeEach(() => {
   api = new FakeApi();
@@ -17,135 +44,181 @@ beforeEach(() => {
   useFlash.setState({ text: null, messages: [] });
 });
 
-// S-SH-7
+// S-SH-4 (M28-T07): the strip shows the open workspace's tabs; the others stay, and come back with their workspace
+test("the_strip_shows_only_the_open_workspace", async () => {
+  shareWorkspace(api, ["s-a1", "s-a2"]);
+  await open("s-a1", "s-a2");
+  expect(strip()).toEqual(["s-a1", "s-a2"]);
+  await open("s-run");
+  expect(strip()).toEqual(["s-run"]);
+  expect(store().current).toBe("wt:wt-s-run");
+  expect(store().workspaces.map(w => w.key)).toEqual(["wt:wt-s-a1", "wt:wt-s-run"]);
+  await open("s-a1");
+  expect(strip()).toEqual(["s-a1", "s-a2"]);
+  expect(store().current).toBe("wt:wt-s-a1");
+});
+
+// S-SH-4 (M28-T07): each workspace keeps its own active tab and order of use, here and in the core
+test("each_workspace_keeps_its_active_tab_and_order_of_use", async () => {
+  shareWorkspace(api, ["s-a1", "s-a2", "s-a3"]);
+  await open("s-a1", "s-a3", "s-a2", "s-run");
+  const [first, other] = store().workspaces;
+  expect(sessionOf(first, first!.active)).toBe("s-a2");
+  expect(first!.recent.map(id => sessionOf(first, id))).toEqual(["s-a2", "s-a3", "s-a1"]);
+  expect(sessionOf(other, other!.active)).toBe("s-run");
+  expect(await saved()).toEqual({
+    workspaces: [
+      { key: "wt:wt-s-a1", tabs: ["s-a1", "s-a3", "s-a2"], active: "s-a2" },
+      { key: "wt:wt-s-run", tabs: ["s-run"], active: "s-run" },
+    ],
+    current: "wt:wt-s-run",
+  });
+  // back in the first workspace, Ctrl Tab's order is that workspace's own
+  await open("s-a1");
+  expect(store().recent).toEqual(["s-a1", "s-a2", "s-a3"]);
+});
+
+// S-SH-4 (M28-T07): closing the active tab goes back to the tab used before it, not to its neighbour
+test("closing_the_active_tab_picks_the_most_recent_one", async () => {
+  shareWorkspace(api, ["s-a1", "s-a2", "s-a3"]);
+  await open("s-a1", "s-a2", "s-a3", "s-a1");
+  expect(store().closeMany(["s-a1"])).toBe("s-a3");
+  expect(strip()).toEqual(["s-a2", "s-a3"]);
+  await settle();
+  expect((await saved()).workspaces).toEqual([{ key: "wt:wt-s-a1", tabs: ["s-a2", "s-a3"], active: "s-a3" }]);
+  // closing a tab that is not the active one picks nothing
+  expect(store().closeMany(["s-a2"])).toBeNull();
+  expect(strip()).toEqual(["s-a3"]);
+});
+
+// S-SH-4 (M28-T07): the open workspace's last tab leaves no workspace open, the home screen; the others stay
+test("closing_the_last_tab_leaves_no_workspace_open", async () => {
+  await open("s-a1", "s-run");
+  expect(store().closeMany(["s-run"])).toBeNull();
+  expect(store().current).toBeNull();
+  expect(strip()).toEqual([]);
+  expect(store().workspaces.map(w => w.key)).toEqual(["wt:wt-s-a1"]);
+  await settle();
+  expect(await saved()).toEqual({ workspaces: [{ key: "wt:wt-s-a1", tabs: ["s-a1"], active: "s-a1" }], current: null });
+});
+
+// S-SH-4 (M28-T07): start-up reads every workspace and reopens the open one at its active tab; reading writes nothing
+test("load_reopens_the_open_workspace_at_its_active_tab", async () => {
+  shareWorkspace(api, ["s-a1", "s-a2", "s-a3"]);
+  for (const id of ["s-run", "s-a1", "s-a2", "s-a3", "s-a2"]) await api.tabsOpen(target(id));
+  const before = writes().length;
+  expect(await store().load(api)).toBe("s-a2");
+  expect(store().loaded).toBe(true);
+  expect(store().current).toBe("wt:wt-s-a1");
+  expect(strip()).toEqual(["s-a1", "s-a2", "s-a3"]);
+  expect(store().workspaces.map(w => w.key)).toEqual(["wt:wt-s-run", "wt:wt-s-a1"]);
+  expect(writes()).toHaveLength(before);
+  // nothing says which tab was used before the restart, so closing the active one picks its right neighbour
+  expect(store().closeMany(["s-a2"])).toBe("s-a3");
+});
+
+// S-SH-4 (M28-T07): an open workspace whose active tab went opens at its first tab; with none open, the home screen stays
+test("load_opens_the_first_tab_when_the_active_one_is_gone_and_nothing_when_no_workspace_was_open", async () => {
+  shareWorkspace(api, ["s-a1", "s-a2"]);
+  await api.tabsOpen(target("s-a1"));
+  const gone = await api.tabsOpen(target("s-a2"));
+  await api.tabsClose([gone.active!]);
+  expect(await store().load(api)).toBe("s-a1");
+  store().reset();
+  await api.tabsActivate(null);
+  expect(await store().load(api)).toBeNull();
+  expect(store().current).toBeNull();
+  expect(strip()).toEqual([]);
+});
+
+// S-SH-4 (M28-T07): a session opened while the read was pending wins, and the read keeps what it opened
+test("load_keeps_a_session_opened_before_the_read_finished", async () => {
+  await api.tabsOpen(target("s-a1"));
+  store().open("s-run");
+  await store().load(api);
+  await settle();
+  expect(store().current).toBe("wt:wt-s-run");
+  expect(strip()).toEqual(["s-run"]);
+  expect(store().workspaces.map(w => w.key)).toEqual(["wt:wt-s-a1", "wt:wt-s-run"]);
+  expect((await saved()).current).toBe("wt:wt-s-run");
+});
+
+// S-SH-4 (M28-T07): the core answers in order, and an answer for an earlier open does not take the strip back
+test("an_answer_for_an_earlier_open_does_not_take_the_strip", async () => {
+  await open("s-a1");
+  store().open("s-run"); // its workspace is not known until the core answers
+  store().open("s-a1"); // the user went back first
+  await settle();
+  expect(store().current).toBe("wt:wt-s-a1");
+  expect(store().workspaces.map(w => w.key)).toEqual(["wt:wt-s-a1", "wt:wt-s-run"]);
+  expect((await saved()).current).toBe("wt:wt-s-a1");
+});
+
+// S-SH-4, S-SH-7 (M28-T07): every action is one call to the core, in the order of the actions
+test("each_action_is_one_core_call_in_order", async () => {
+  shareWorkspace(api, ["s-a1", "s-a2", "s-a3"]);
+  await open("s-a1", "s-a2", "s-a3");
+  api.calls.length = 0;
+  store().pin("s-a3", true);
+  store().move("s-a2", 1);
+  expect(strip()).toEqual(["s-a3", "s-a2", "s-a1"]);
+  store().closeMany(["s-a1"]);
+  store().closeMany(["s-a3"]);
+  store().open("s-a1");
+  await settle();
+  expect(writes()).toEqual(["tabsPin", "tabsMove", "tabsClose", "tabsClose", "tabsActivate", "tabsOpen"]);
+  expect(strip()).toEqual(["s-a2", "s-a1"]);
+  expect(await saved()).toEqual({ workspaces: [{ key: "wt:wt-s-a1", tabs: ["s-a2", "s-a1"], active: "s-a1" }], current: "wt:wt-s-a1" });
+});
+
+// S-SH-7: pin moves the tab to the end of the pinned group, unpin to the start of the rest
 test("pin_moves_the_tab_to_the_end_of_the_pinned_group_and_unpin_to_the_start_of_the_rest", async () => {
-  const store = useTabs.getState();
-  for (const id of ["s-a1", "s-wait", "s-run"]) store.open(id);
-  store.pin("s-run", true);
-  store.pin("s-wait", true);
-  expect(ids()).toEqual(["s-run", "s-wait", "s-a1"]);
-  store.pin("s-run", false);
-  expect(ids()).toEqual(["s-wait", "s-run", "s-a1"]);
-  store.save("s-run");
+  shareWorkspace(api, ["s-a1", "s-a2", "s-a3"]);
+  await open("s-a1", "s-a2", "s-a3");
+  store().pin("s-a3", true);
+  store().pin("s-a2", true);
+  expect(strip()).toEqual(["s-a3", "s-a2", "s-a1"]);
+  store().pin("s-a3", false);
+  expect(strip()).toEqual(["s-a2", "s-a3", "s-a1"]);
+  expect(store().pinned).toEqual(new Set(["s-a2"]));
   await settle();
-  expect(await api.tabsGet()).toEqual({ tabs: [tab("s-wait", true), tab("s-run"), tab("s-a1")], focused: "s-run" });
-  store.reset();
-  await store.load(api);
-  expect(useTabs.getState().pinned).toEqual(new Set(["s-wait"]));
+  expect((await saved()).workspaces[0]!.tabs).toEqual(["s-a2*", "s-a3", "s-a1"]);
 });
 
-// S-SH-7
-test("move_stays_inside_its_group", () => {
-  const store = useTabs.getState();
-  for (const id of ["a", "b", "c", "d"]) store.open(id);
-  store.pin("a", true);
-  store.pin("b", true);
-  store.move("a", 3);
-  expect(ids()).toEqual(["b", "a", "c", "d"]);
-  store.move("d", 0);
-  expect(ids()).toEqual(["b", "a", "d", "c"]);
-});
-
-// S-SH-7: skip all tabs that go away before looking for the right neighbour.
-test("close_many_returns_the_next_tab_to_select", () => {
-  const store = useTabs.getState();
-  for (const id of ["a", "b", "c", "d", "e"]) store.open(id);
-  store.pin("a", true);
-  expect(store.closeMany(["c", "d"])).toBe("e");
-  expect(ids()).toEqual(["a", "b", "e"]);
-  expect(useTabs.getState().recent).toEqual(["e", "b", "a"]);
-  expect(store.closeMany(["e"])).toBe("b");
-});
-
-// S-SH-4
-test("tabs_open_at_the_end_and_never_twice", () => {
-  const { open } = useTabs.getState();
-  open("s-a1");
-  open("s-wait");
-  open("s-a1");
-  expect(ids()).toEqual(["s-a1", "s-wait"]);
-});
-
-// S-SH-4: the right neighbour, else the left one, else none
-test("closing_picks_the_right_neighbour_then_the_left_then_none", () => {
-  const store = useTabs.getState();
-  for (const id of ["s-a1", "s-wait", "s-run"]) store.open(id);
-  expect(store.close("s-wait")).toBe("s-run");
-  expect(ids()).toEqual(["s-a1", "s-run"]);
-  expect(store.close("s-run")).toBe("s-a1");
-  expect(store.close("s-a1")).toBeNull();
-  expect(ids()).toEqual([]);
-  // an id that is not a tab changes nothing and picks nothing
-  expect(store.close("s-gone")).toBeNull();
-});
-
-// S-SH-4: Ctrl Tab goes by use, not by place
-test("recent_order_follows_use", () => {
-  const store = useTabs.getState();
-  for (const id of ["a", "b", "c"]) store.open(id);
-  store.open("a");
-  expect(useTabs.getState().recent).toEqual(["a", "c", "b"]);
-  store.close("c");
-  expect(useTabs.getState().recent).toEqual(["a", "b"]);
-});
-
-// S-SH-4
-test("load_restores_tabs_and_returns_the_focused_one", async () => {
-  await api.tabsSet({ tabs: [tab("s-a1"), tab("s-wait")], focused: "s-wait" });
-  const focused = await useTabs.getState().load(api);
-  expect(ids()).toEqual(["s-a1", "s-wait"]);
-  expect(focused).toBe("s-wait");
-  expect(useTabs.getState().loaded).toBe(true);
-  // nothing saved yet: the read is not a change
-  expect(api.calls.filter(call => call.name === "tabsSet")).toHaveLength(1);
-});
-
-// S-SH-4: a tab opened while the read was pending stays, after the restored ones
-test("load_keeps_tabs_opened_before_the_read_finished", async () => {
-  useTabs.getState().open("s-run");
-  await api.tabsSet({ tabs: [tab("s-a1"), tab("s-wait")], focused: "s-a1" });
-  await useTabs.getState().load(api);
-  expect(ids()).toEqual(["s-a1", "s-wait", "s-run"]);
-  expect(useTabs.getState().recent[0]).toBe("s-run");
-});
-
-// S-SH-4: the whole state goes with every save, in the order the actions happened
-test("every_change_is_saved_in_order", async () => {
-  const store = useTabs.getState();
-  store.open("s-a1");
-  store.save("s-a1");
-  store.open("s-wait");
-  store.save("s-wait");
-  store.close("s-a1");
-  store.save("s-wait");
+// S-SH-7: a move stays inside its group (pinned or not)
+test("move_stays_inside_its_group", async () => {
+  shareWorkspace(api, ["s-a1", "s-a2", "s-a3", "s-run"]);
+  await open("s-a1", "s-a2", "s-a3", "s-run");
+  store().pin("s-a1", true);
+  store().pin("s-a2", true);
+  store().move("s-a1", 3);
+  expect(strip()).toEqual(["s-a2", "s-a1", "s-a3", "s-run"]);
+  store().move("s-run", 0);
+  expect(strip()).toEqual(["s-a2", "s-a1", "s-run", "s-a3"]);
   await settle();
-  expect(api.calls.filter(call => call.name === "tabsSet").map(call => call.args[0])).toEqual([
-    { tabs: [tab("s-a1")], focused: "s-a1" },
-    { tabs: [tab("s-a1"), tab("s-wait")], focused: "s-wait" },
-    { tabs: [tab("s-wait")], focused: "s-wait" },
-  ]);
-  expect(await api.tabsGet()).toEqual({ tabs: [tab("s-wait")], focused: "s-wait" });
+  expect((await saved()).workspaces[0]!.tabs).toEqual(["s-a2*", "s-a1*", "s-run", "s-a3"]);
 });
 
-// S-SH-4 (CEO N2): a failed save is toasted, and the next action's save carries the whole state
-test("a_failed_save_is_toasted_and_the_next_one_still_runs", async () => {
-  const store = useTabs.getState();
-  store.open("s-a1");
-  api.failNext("tabsSet", "disk is full");
-  store.save("s-a1");
+// S-SH-4 (M28-T07): a failed call is shown, and the window reads the core again
+test("a_failed_call_is_shown_and_the_core_is_read_again", async () => {
+  await open("s-a1");
+  api.failNext("tabsPin", "disk is full");
+  store().pin("s-a1", true);
+  expect(store().pinned).toEqual(new Set(["s-a1"]));
   await settle();
-  expect(useFlash.getState().messages.some(message => message.text.includes("disk is full") || message.detail?.includes("disk is full"))).toBe(true);
-  store.open("s-wait");
-  store.save("s-wait");
-  await settle();
-  expect(await api.tabsGet()).toEqual({ tabs: [tab("s-a1"), tab("s-wait")], focused: "s-wait" });
+  expect(useFlash.getState().messages.some(message => `${message.text} ${message.detail ?? ""}`.includes("disk is full"))).toBe(true);
+  expect(store().pinned).toEqual(new Set());
+  expect(strip()).toEqual(["s-a1"]);
 });
 
-// S-SH-4: a deleted session leaves the strip at once
-test("remove_drops_a_deleted_session", () => {
-  const store = useTabs.getState();
-  for (const id of ["s-a1", "s-wait"]) store.open(id);
-  store.remove("s-a1");
-  expect(ids()).toEqual(["s-wait"]);
-  expect(useTabs.getState().recent).toEqual(["s-wait"]);
+// S-SH-4: a deleted session leaves its workspace at once; an emptied open workspace is no longer open
+test("remove_drops_a_deleted_session", async () => {
+  shareWorkspace(api, ["s-a1", "s-a2"]);
+  await open("s-a1", "s-a2");
+  store().remove("s-a2");
+  expect(strip()).toEqual(["s-a1"]);
+  expect(store().recent).toEqual(["s-a1"]);
+  store().remove("s-a1");
+  expect(store().current).toBeNull();
+  expect(store().workspaces).toEqual([]);
 });

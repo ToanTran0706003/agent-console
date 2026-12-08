@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
 import { useTabs } from "../../state/tabs";
-import { useUi } from "../../state/ui";
 import { composing } from "../../ui/hotkeys";
 
 type Rect = { left: number; width: number };
@@ -99,7 +98,6 @@ export function useTabDrag() {
     const tabs = useTabs.getState();
     if (tabs.tabs !== drag.order) return;
     tabs.move(drag.ids[drag.from]!, tabs.tabs.indexOf(drag.ids[drag.to]!));
-    if (useTabs.getState().tabs !== drag.order) tabs.save(useUi.getState().currentSessionId);
   }, []);
 
   useEffect(() => {

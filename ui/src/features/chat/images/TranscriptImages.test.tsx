@@ -69,7 +69,7 @@ test("failed_read_shows_nothing", async () => {
   api.chatImages.set("C:\\w\\t08-failed.png", PNG);
   await show(read("r2", "C:\\w\\t08-failed.png", false), api);
   await act(async () => {});
-  expect(screen.queryByRole("img")).toBeNull();
+  expect(screen.queryByRole("img", { name: "t08-failed.png" })).toBeNull();
   expect(api.calls.some(c => c.name === "chatImage")).toBe(false);
 });
 

@@ -76,7 +76,7 @@ type UiState = UiData & {
   openGrid(kind: GridTarget): void;
   /** Show a session: its chat or terminal (by its mode), closing any viewer; expand its project, load its transcript (which marks it read). */
   openSession(id: string): void;
-  /** Takes the session's tab off the strip (S-SH-4) and shows the neighbour, or the home screen when none is left. Ending the session is not its job. */
+  /** Takes the session's tab off its workspace (S-SH-4) and shows the tab used before it, or the home screen when none is left. Ending the session is not its job. */
   closeTab(id: string): void;
   closeTabs(ids: string[]): void;
   toggleSelected(id: string): void;
@@ -217,23 +217,18 @@ export const useUi = create<UiState>()((set, get) => ({
       .getState()
       .fetch(currentApi(), id)
       .catch(e => flash(describeError(e)));
-    // S-SH-4: every way to open a session ends here, so every way opens or selects its tab and saves which one has the focus
+    // S-SH-4 (M28-T07): every way to open a session ends here, so every way opens its workspace at its tab; nothing sleeps
     useTabs.getState().open(id);
     useNav.getState().push(id);
-    useTabs.getState().save(id);
   },
   closeTab: id => get().closeTabs([id]),
   closeTabs: ids => {
     if (!ids.length) return;
-    const tabs = useTabs.getState();
     const { currentSessionId, view } = get();
-    const closesCurrent = currentSessionId !== null && ids.includes(currentSessionId);
-    const next = tabs.closeMany(closesCurrent ? [currentSessionId, ...ids] : ids);
-    if (!closesCurrent) {
-      tabs.save(currentSessionId);
-      return;
-    }
-    // the open session's tab: its neighbour shows in the chat; elsewhere (Split view, Database) no screen changes
+    const next = useTabs.getState().closeMany(ids);
+    if (currentSessionId === null || !ids.includes(currentSessionId)) return;
+    // the open session's tab: the workspace's tab used before it shows in the chat; elsewhere (Split view, Database) no screen
+    // changes. With no tab left in the workspace, the home screen.
     if (view === "chat" && next !== null) {
       get().openSession(next);
       return;
@@ -241,7 +236,6 @@ export const useUi = create<UiState>()((set, get) => ({
     set({ currentSessionId: null, viewer: null });
     // the home screen shows: no chat is on screen, and the core is told as `setView` tells it
     if (view === "chat") currentApi().sessionFocus(null).catch(e => console.error("could not tell the core which chat is on screen", e));
-    tabs.save(null);
   },
   toggleSelected: id => set(s => ({ selectedSessions: toggled(s.selectedSessions, id), selectionAnchor: id })),
   selectRange: (toId, orderedIds, positions) => set(s => {

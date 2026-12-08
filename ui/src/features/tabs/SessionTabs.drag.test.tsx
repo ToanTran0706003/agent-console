@@ -1,9 +1,11 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Profiler } from "react";
 import { expect, it, vi } from "vitest";
+import { FakeApi } from "../../ipc/fake";
 import { useSessions } from "../../state/sessions";
 import { useTabs } from "../../state/tabs";
 import { useUi } from "../../state/ui";
+import { shareWorkspace } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { SessionTabs } from "./SessionTabs";
 
@@ -12,11 +14,18 @@ const order = () => screen.getAllByRole("tab").map(tab => tab.dataset.tabSession
 
 async function strip(pinned: string[] = [], width = 480) {
   const onRender = vi.fn();
-  const { api } = renderWithApi(<Profiler id="tabs" onRender={onRender}><SessionTabs /></Profiler>);
+  const api = new FakeApi();
+  shareWorkspace(api, ids);
+  renderWithApi(<Profiler id="tabs" onRender={onRender}><SessionTabs /></Profiler>, api);
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
   await act(async () => {
     await useSessions.getState().load(api);
-    for (const id of ids) useUi.getState().openSession(id);
+    for (const id of ids) {
+      useUi.getState().openSession(id);
+      await settle();
+    }
     for (const id of pinned) useTabs.getState().pin(id, true);
+    await settle();
   });
   const list = screen.getByRole("tablist");
   list.getBoundingClientRect = () => new DOMRect(0, 0, width, 36);
@@ -25,7 +34,9 @@ async function strip(pinned: string[] = [], width = 480) {
   tabs.forEach((tab, i) => {
     tab.parentElement!.getBoundingClientRect = () => new DOMRect(i * 120 - list.scrollLeft, 5, 118, 26);
   });
-  const saves = () => api.calls.filter(({ name }) => name === "tabsSet").slice(ids.length);
+  // the moves sent to the core from here on (M28-T07: each action is one call)
+  api.calls.length = 0;
+  const saves = () => api.calls.filter(call => call.name === "tabsMove").map(call => call.args);
   return { list, tabs, onRender, saves };
 }
 
@@ -54,10 +65,8 @@ it("dragging_a_tab_moves_it_and_saves_once", async () => {
   expect(useUi.getState().currentSessionId).toBe("s-run");
   expect(source!.parentElement!.style.transform).toBe("");
   await waitFor(() => expect(saves()).toHaveLength(1));
-  expect(saves()[0]!.args[0]).toMatchObject({
-    focused: "s-run",
-    tabs: order().map(session_id => ({ session_id })),
-  });
+  expect(saves()[0]![1]).toBe(2);
+  expect(useTabs.getState().tabs).toEqual(order());
 });
 
 // S-SH-7

@@ -95,14 +95,14 @@ screenshots of a menu, a dialog and a toast in dark and light.
 **Size:** M–L. **Files:** the transcript components under `ui/src/features/chat/` (not the composer), their CSS and
 tests, `docs/product/SPEC.md` (S-CH-2 and any requirement whose wording changes), i18n, this plan, ROADMAP.
 
-- [ ] A tool call is one plain row with no box: icon, verb, target, and duration when done. It uses the sans text
+- [x] A tool call is one plain row with no box: icon, verb, target, and duration when done. It uses the sans text
   size of the transcript.
-- [ ] Clicking a row opens its output (what the core keeps) and its duration. A failed call stays open and shows its
+- [x] Clicking a row opens its output (what the core keeps) and its duration. A failed call stays open and shows its
   error.
-- [ ] A finished turn folds behind one line under the prompt, "Đã làm <thời gian> ›". It opens on click. The running
+- [x] A finished turn folds behind one line under the prompt, "Đã làm <thời gian> ›". It opens on click. The running
   turn shows every step live.
-- [ ] The live clock of a running step shows elapsed time correctly (a screenshot showed "Bash · 31172:09").
-- [ ] An empty "Đã suy nghĩ" line is not shown. Edit rows translate their change words through `t()`.
+- [x] The live clock of a running step shows elapsed time correctly (a screenshot showed "Bash · 31172:09").
+- [x] An empty "Đã suy nghĩ" line is not shown. Edit rows translate their change words through `t()`.
 
 **Verify:** RED tests for folding, the open row, the clock and the empty thinking line, then the chat Vitest files,
 typecheck, and screenshots of a long finished turn and a running one.
@@ -138,20 +138,20 @@ the user.
 - `docs/product/SPEC.md` (S-MD-1), `docs/design/DESIGN_SYSTEM.md` (model chip), `docs/architecture/PROTOCOLS.md`;
 - this plan, ROADMAP.
 
-- [ ] First, record the protocol with the installed CLI under `AC_LIVE=1`: `list_models`, `get_settings`,
+- [x] First, record the protocol with the installed CLI under `AC_LIVE=1`: `list_models`, `get_settings`,
   `supportsFastMode` and the `fastMode` / `ultracode` flag settings. The recordings go in `fixtures/protocol/`. The
   recorded fixtures are the only source of truth for the later steps.
-- [ ] The rows come from the CLI's real model list, one row per model. Each row is named by version ("Opus 5.5") and
+- [x] The rows come from the CLI's real model list, one row per model. Each row is named by version ("Opus 5.5") and
   keyed by the full id. Aliases are hidden when a versioned row covers them, and older versions sit under "Thêm model
   (N)". The default model carries a "mặc định" tag; there is no separate Default row.
-- [ ] The chip shows what runs, for example "Opus 5.5 · Cao". When the effort is unknown, the chip leaves it out.
-- [ ] The effort row has its label on the left in a fixed column. Its stops are only the model's own levels, weakest
+- [x] The chip shows what runs, for example "Opus 5.5 · Cao". When the effort is unknown, the chip leaves it out.
+- [x] The effort row has its label on the left in a fixed column. Its stops are only the model's own levels, weakest
   first.
-- [ ] **Fast** is a toggle when the model supports it: `fastMode` at launch, and a flag setting while running.
+- [x] **Fast** is a toggle when the model supports it: `fastMode` at launch, and a flag setting while running.
   **Ultracode** is a toggle when the model offers `xhigh`, in Chat only: effort `xhigh` plus `ultracode`. Turning it
   off restores the last effort chosen.
-- [ ] Codex uses the same menu, and its speed tier is the Fast toggle when offered.
-- [ ] The menu stays open after a pick and shows "Đang tải model…" while the list loads.
+- [x] Codex uses the same menu, and its speed tier is the Fast toggle when offered.
+- [x] The menu stays open after a pick and shows "Đang tải model…" while the list loads.
 
 **Verify:** RED core tests on the recorded fixtures, then `cargo test -p ac-core --all-features` for the agents, RED
 UI tests for the rows, chip and toggles, regenerated bindings, typecheck, and screenshots of Claude and Codex.
@@ -163,16 +163,16 @@ UI tests for the rows, chip and toggles, regenerated bindings, typecheck, and sc
 `ui/src/ipc/{api,fake,tauri}.ts`, `src-tauri` commands, `docs/architecture/ARCHITECTURE.md` (tabs), this plan,
 ROADMAP.
 
-- [ ] Each session has a **workspace key**, computed by the core:
+- [x] Each session has a **workspace key**, computed by the core:
   - `wt:<worktree>` for a session in a worktree;
   - `dir:<project>@<host>` for sessions of a folder project, which share one workspace;
   - `s:<session>` when the worktree row is gone.
-- [ ] Migration 0029 adds two tables:
+- [x] Migration 0029 adds two tables:
   - `workspace_tabs`: kind session, file or diff; position; pinned. A row is deleted with its session.
   - `open_workspaces`: the active tab, the last visit, and which workspace is current.
-- [ ] The upgrade moves today's `open_tabs` rows into their workspaces in their order, keeping pinned and focused.
+- [x] The upgrade moves today's `open_tabs` rows into their workspaces in their order, keeping pinned and focused.
   Upgrade tests cover data from 0027 and 0028.
-- [ ] The commands read and write one workspace at a time, with no whole-table rewrite. FakeApi mirrors them.
+- [x] The commands read and write one workspace at a time, with no whole-table rewrite. FakeApi mirrors them.
 
 **Verify:** RED core tests for the key, the migration and upgrade, and the commands. Then
 `cargo test -p ac-core --all-features`, clippy and fmt, and `export_bindings`.
@@ -182,13 +182,13 @@ ROADMAP.
 **Depends:** T06. **Size:** M. **Files:** `ui/src/state/{tabs,ui}.ts`, `ui/src/features/tabs/**`,
 `ui/src/app/{App,TitleBar}.tsx`, the nav and wire helpers, tests, SPEC S-SH-4…7 and S-GL-4, this plan, ROADMAP.
 
-- [ ] The strip shows only the current workspace's tabs. Choosing a session in the sidebar, the palette or Split view
+- [x] The strip shows only the current workspace's tabs. Choosing a session in the sidebar, the palette or Split view
   opens its workspace.
-- [ ] Switching workspace puts nothing to sleep. Each workspace remembers its active tab, its recent order and its
+- [x] Switching workspace puts nothing to sleep. Each workspace remembers its active tab, its recent order and its
   scroll position.
-- [ ] At start-up, the app reopens the workspace that was open. It wakes nothing, and it drops workspaces that no
+- [x] At start-up, the app reopens the workspace that was open. It wakes nothing, and it drops workspaces that no
   longer exist.
-- [ ] Closing a session tab still puts that session to sleep (S-SH-5). Closing the last tab shows the home screen.
+- [x] Closing a session tab still puts that session to sleep (S-SH-5). Closing the last tab shows the home screen.
 
 ### Task M28-T08 (U): Files and diffs open as tabs of their workspace
 

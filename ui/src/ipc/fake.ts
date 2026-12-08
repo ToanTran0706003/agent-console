@@ -44,6 +44,9 @@ import type { Session } from "../bindings/Session";
 import type { SessionPatch } from "../bindings/SessionPatch";
 import type { SessionPeek } from "../bindings/SessionPeek";
 import type { TabsState } from "../bindings/TabsState";
+import type { TabRef } from "../bindings/TabRef";
+import type { TabTarget } from "../bindings/TabTarget";
+import type { WorkspaceTabs } from "../bindings/WorkspaceTabs";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
@@ -113,6 +116,11 @@ import { defaultProjectWorkflow, defaultSeed, fakeBigSource, noSwitch, statusKey
 const FAKE_CREATURES = ["nautilus", "seahorse", "starfish", "coral", "jellyfish", "octopus"];
 
 /** Mirror of `names::slugify`: Vietnamese letters to ASCII, anything else to `-`, at most 40 characters. */
+/** S-MD-1, as ChatRuntime: a saved model is a row by its full id or one of its aliases; null is the default row. */
+function offeredModel(models: AgentModel[], model: string | null): AgentModel | undefined {
+  return models.find(m => model === null ? m.is_default : m.value === model || !!m.aliases?.includes(model));
+}
+
 function slugify(text: string): string {
   return text
     .toLowerCase()
@@ -843,7 +851,9 @@ export class FakeApi implements Api {
       value, display_name, supported_efforts: [], default_effort: null, is_default: value === "default",
     }]));
     for (const [value, model] of [...reported].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) models.set(value, model);
-    return structuredClone([...models.values()]);
+    // An alias a reported row runs is that row (S-MD-1).
+    const covered = new Set([...models.values()].flatMap(m => m.aliases ?? []));
+    return structuredClone([...models.values()].filter(m => !covered.has(m.value)));
   }
   orcaImport: Omit<OrcaImportStatus, "accounts"> = { detected: false, claude: 0, codex: 0 };
 
@@ -868,11 +878,23 @@ export class FakeApi implements Api {
     const session = this.sessionById(id);
     if (session.mode !== "chat" || session.agent === "blank") throw new Error("[invalid] This session has no model controls");
     const models = this.seed.modelsBySession?.[id] ?? [];
-    const selected = models.find(m => model === null ? m.is_default : m.value === model);
+    const selected = offeredModel(models, model);
     if (model?.trim() === "" || effort?.trim() === "") throw new Error("[invalid] Model and effort must not be empty");
-    if (models.length && ((model !== null && !selected) || (effort !== null && !selected?.supported_efforts.includes(effort)))) throw new Error("[invalid] This model or effort was not offered by the agent");
+    const effortOffered = (m: AgentModel | undefined) => effort !== null && (m?.supported_efforts.includes(effort) || (effort === "ultracode" && !!m?.supports_ultracode));
+    if (models.length && ((model !== null && !selected) || (effort !== null && !effortOffered(selected)))) throw new Error("[invalid] This model or effort was not offered by the agent");
     session.model = model;
     session.effort = effort;
+    this.emit("session-changed", structuredClone(session));
+    return structuredClone(session);
+  }
+
+  async sessionSetFast(id: string, fast: boolean): Promise<Session> {
+    this.log("sessionSetFast", id, fast);
+    const session = this.sessionById(id);
+    if (session.mode !== "chat" || session.agent === "blank") throw new Error("[invalid] This session has no model controls");
+    const models = this.seed.modelsBySession?.[id] ?? [];
+    if (fast && models.length && !offeredModel(models, session.model)?.supports_fast) throw new Error("[invalid] This model has no Fast mode");
+    session.fast = fast;
     this.emit("session-changed", structuredClone(session));
     return structuredClone(session);
   }
@@ -885,8 +907,11 @@ export class FakeApi implements Api {
   }
   readonly seed: Seed;
   calls: { name: string; args: unknown[] }[] = [];
-  /** S-SH-4: the title bar's saved tabs. */
-  private tabsState: TabsState = { tabs: [], focused: null };
+  /** S-SH-4 (M28-T06): the saved tabs, in the core's order, and each open workspace's active tab and last visit. */
+  private tabRows: TabRef[] = [];
+  private tabSeq = 0;
+  private openWorkspaces = new Map<string, { active: string | null; last_visit: string }>();
+  private currentWorkspace: string | null = null;
   keybindingsReloadResult: KeybindingsReload = { applied: 0, invalid: [] };
 
   async keybindingsPath(): Promise<string> {
@@ -1617,7 +1642,6 @@ export class FakeApi implements Api {
       }
     }
     this.seed.sessions.splice(this.seed.sessions.indexOf(session), 1);
-    this.tabsState = this.cleanTabs(this.tabsState); // a tab never outlives its session (ON DELETE CASCADE)
     this.teamBudgets.delete(id);
     this.removedWorkerTokens.delete(id);
     for (const child of this.seed.sessions) if (child.parent_id === id) child.parent_id = null;
@@ -1749,29 +1773,102 @@ export class FakeApi implements Api {
 
   async tabsGet(): Promise<TabsState> {
     this.log("tabsGet");
-    return structuredClone(this.cleanTabs(this.tabsState));
+    const keys = [...new Set(this.liveTabs().map(tab => this.tabKey(tab)))];
+    const current = this.currentWorkspace !== null && keys.includes(this.currentWorkspace) ? this.currentWorkspace : null;
+    return structuredClone({ workspaces: keys.map(key => this.workspaceTabs(key)), current });
   }
 
-  async tabsSet(state: TabsState): Promise<TabsState> {
-    this.log("tabsSet", state);
-    this.tabsState = this.cleanTabs(state);
-    return structuredClone(this.tabsState);
-  }
-
-  /** The core's rules for the saved tabs (crates/ac-core/src/tabs.rs): no duplicates, only sessions that exist, at most 200, a focus that is a tab. */
-  private cleanTabs(state: TabsState): TabsState {
-    const known = new Set(this.seed.sessions.map(session => session.id));
-    const seen = new Set<string>();
-    const pinned: TabsState["tabs"] = [];
-    const unpinned: TabsState["tabs"] = [];
-    for (const tab of state.tabs) {
-      if (seen.size === 200) break;
-      if (seen.has(tab.session_id) || !known.has(tab.session_id)) continue;
-      seen.add(tab.session_id);
-      const isPinned = tab.pinned ?? false;
-      (isPinned ? pinned : unpinned).push({ session_id: tab.session_id, pinned: isPinned });
+  async tabsOpen(target: TabTarget): Promise<WorkspaceTabs> {
+    this.log("tabsOpen", target);
+    const session = this.sessionById(target.session_id);
+    if ((target.kind === "session") !== (target.target === null) || target.target === "") {
+      throw new Error(`[invalid] a ${target.kind} tab ${target.kind === "session" ? "has no" : "needs a"} target`);
     }
-    return { tabs: [...pinned, ...unpinned], focused: state.focused !== null && seen.has(state.focused) ? state.focused : null };
+    let tab = this.liveTabs().find(t => t.session_id === session.id && t.kind === target.kind && t.target === target.target);
+    if (!tab) {
+      if (this.tabRows.length >= 500) throw new Error("[invalid] at most 500 tabs are open");
+      tab = { id: `tab-${++this.tabSeq}`, kind: target.kind, session_id: session.id, target: target.target, pinned: false };
+      this.tabRows.push(tab);
+    }
+    return structuredClone(this.activateTab(tab));
+  }
+
+  async tabsActivate(id: string | null): Promise<WorkspaceTabs | null> {
+    this.log("tabsActivate", id);
+    if (id === null) {
+      this.currentWorkspace = null;
+      return null;
+    }
+    return structuredClone(this.activateTab(this.tabById(id)));
+  }
+
+  async tabsClose(ids: string[]): Promise<void> {
+    this.log("tabsClose", ids);
+    // ponytail: an emptied workspace's entry stays; nothing shows it (`tabsGet` lists workspaces from their tabs)
+    this.tabRows = this.liveTabs().filter(tab => !ids.includes(tab.id));
+  }
+
+  async tabsPin(id: string, pinned: boolean): Promise<WorkspaceTabs> {
+    this.log("tabsPin", id, pinned);
+    const tab = this.tabById(id);
+    const others = this.workspaceTabs(this.tabKey(tab)).tabs.filter(t => t.id !== id);
+    const order = [...others.filter(t => t.pinned).map(t => t.id), id, ...others.filter(t => !t.pinned).map(t => t.id)];
+    tab.pinned = pinned;
+    return structuredClone(this.reorderTabs(order));
+  }
+
+  async tabsMove(id: string, to: number): Promise<WorkspaceTabs> {
+    this.log("tabsMove", id, to);
+    const tab = this.tabById(id);
+    const order = this.workspaceTabs(this.tabKey(tab)).tabs;
+    const pinnedCount = order.filter(t => t.pinned).length;
+    const [start, end] = tab.pinned ? [0, pinnedCount - 1] : [pinnedCount, order.length - 1];
+    const ids = order.map(t => t.id).filter(other => other !== id);
+    ids.splice(Math.max(start, Math.min(end, Math.trunc(to))), 0, id);
+    return structuredClone(this.reorderTabs(ids));
+  }
+
+  /** The core's workspace key (crates/ac-core/src/tabs.rs): the worktree, else the folder project on its host, else the session alone. */
+  private tabKey(tab: TabRef): string {
+    const session = this.sessionById(tab.session_id);
+    if (session.worktree) return `wt:${session.worktree.id}`;
+    const folder = this.seed.projects.find(project => project.id === session.project_id)?.kind === "folder";
+    return folder ? `dir:${session.project_id}@${session.host_id}` : `s:${session.id}`;
+  }
+
+  /** The tabs in the core's order; a tab never outlives its session (ON DELETE CASCADE). */
+  private liveTabs(): TabRef[] {
+    const known = new Set(this.seed.sessions.map(session => session.id));
+    this.tabRows = this.tabRows.filter(tab => known.has(tab.session_id));
+    return this.tabRows;
+  }
+
+  private tabById(id: string): TabRef {
+    const tab = this.liveTabs().find(t => t.id === id);
+    if (!tab) throw new Error(`[not_found] not found: tab ${id}`);
+    return tab;
+  }
+
+  private workspaceTabs(key: string): WorkspaceTabs {
+    const tabs = this.liveTabs().filter(tab => this.tabKey(tab) === key);
+    const open = this.openWorkspaces.get(key);
+    const active = open?.active != null && tabs.some(tab => tab.id === open.active) ? open.active : null;
+    return { key, tabs: [...tabs.filter(t => t.pinned), ...tabs.filter(t => !t.pinned)], active, last_visit: open?.last_visit ?? null };
+  }
+
+  private activateTab(tab: TabRef): WorkspaceTabs {
+    const key = this.tabKey(tab);
+    this.openWorkspaces.set(key, { active: tab.id, last_visit: new Date().toISOString().replace(/\.\d+Z$/, "Z") });
+    this.currentWorkspace = key;
+    return this.workspaceTabs(key);
+  }
+
+  /** Puts one workspace's tabs in `ids` order in the places they hold among all tabs, as the core reuses their positions. */
+  private reorderTabs(ids: string[]): WorkspaceTabs {
+    const byId = new Map(this.tabRows.map(tab => [tab.id, tab]));
+    const slots = this.tabRows.flatMap((tab, index) => (ids.includes(tab.id) ? [index] : []));
+    slots.forEach((slot, n) => { this.tabRows[slot] = byId.get(ids[n]!)!; });
+    return this.workspaceTabs(this.tabKey(byId.get(ids[0]!)!));
   }
 
   async sessionSleep(id: string): Promise<Session> {

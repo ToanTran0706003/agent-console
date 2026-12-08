@@ -678,15 +678,31 @@ impl Core {
         }
     }
 
-    /// The title bar's tabs as the last run left them (S-SH-4): in order, only sessions that still exist.
+    /// The title bar's tabs as the last run left them (S-SH-4, M28-T06): every workspace with its tabs, and the open one.
     pub fn tabs_get(&self) -> Result<model::TabsState> {
         tabs::get(&self.db)
     }
 
-    /// Replaces the saved tabs with `state`, cleaned of duplicates, unknown sessions and a focus that is not a tab, and
-    /// returns what it saved.
-    pub fn tabs_set(&self, state: model::TabsState) -> Result<model::TabsState> {
-        tabs::set(&self.db, state)
+    /// Opens a session, a file or a diff as a tab of its session's workspace, and that workspace.
+    pub fn tabs_open(&self, target: model::TabTarget) -> Result<model::WorkspaceTabs> {
+        tabs::open(&self.db, target)
+    }
+
+    /// Makes a tab the active one of its workspace and that workspace the open one; `None`: no workspace is open.
+    pub fn tabs_activate(&self, id: Option<&str>) -> Result<Option<model::WorkspaceTabs>> {
+        tabs::activate(&self.db, id)
+    }
+
+    pub fn tabs_close(&self, ids: &[String]) -> Result<()> {
+        tabs::close(&self.db, ids)
+    }
+
+    pub fn tabs_pin(&self, id: &str, pinned: bool) -> Result<model::WorkspaceTabs> {
+        tabs::pin(&self.db, id, pinned)
+    }
+
+    pub fn tabs_move(&self, id: &str, to: usize) -> Result<model::WorkspaceTabs> {
+        tabs::move_to(&self.db, id, to)
     }
 
     pub fn shutdown(&self) {
