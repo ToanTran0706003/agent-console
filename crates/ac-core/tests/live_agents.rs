@@ -73,6 +73,7 @@ fn run_turn(kind: AgentKind, model: String, prompt: &str, initial_file: Option<&
             resume_ref: None,
             model: Some(model),
             effort: None,
+            fast: None,
             program: None,
             extra_env: Vec::new(),
             permission_mode: Default::default(),
@@ -107,7 +108,8 @@ fn run_turn(kind: AgentKind, model: String, prompt: &str, initial_file: Option<&
                 | Inbound::Mode(_)
                 | Inbound::Models(_)
                 | Inbound::ModelChanged(_)
-                | Inbound::EffortChanged(_),
+                | Inbound::EffortChanged(_)
+                | Inbound::FastChanged(_),
             )
             | Ok(Inbound::Event(AgentEvent::AssistantDelta { .. })) => {}
             Ok(Inbound::Event(event)) => {
@@ -447,4 +449,191 @@ async fn live_ledger_draft_has_no_tools() {
         !dir.path().join("live.txt").exists(),
         "the draft agent wrote a file"
     );
+}
+
+/// One CLI on raw stdio: what goes in and what comes out, in order, as `{"_dir":…,"msg":…}` lines.
+struct Probe {
+    process: ac_core::agents::process::LineProcess,
+    lines: mpsc::Receiver<String>,
+    record: Vec<String>,
+}
+
+impl Probe {
+    fn spawn(program: &str, args: &[&str], cwd: &Path) -> Probe {
+        let program =
+            ac_core::proc::resolve_program(program).expect("the CLI is installed and on PATH");
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        let (tx, lines) = mpsc::channel();
+        let process = ac_core::agents::process::LineProcess::spawn(
+            &program,
+            &args,
+            cwd,
+            &[],
+            Box::new(move |line| {
+                let _ = tx.send(line);
+            }),
+            Box::new(|_| {}),
+        )
+        .expect("the CLI starts");
+        Probe {
+            process,
+            lines,
+            record: Vec::new(),
+        }
+    }
+
+    fn write(&mut self, msg: serde_json::Value) {
+        self.record
+            .push(serde_json::json!({"_dir":"host->cli","msg":msg}).to_string());
+        self.process
+            .write_line(&msg.to_string())
+            .expect("the line is written");
+    }
+
+    /// Reads until a line matches; every line read is recorded.
+    fn until(&mut self, done: impl Fn(&serde_json::Value) -> bool) -> serde_json::Value {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let line = self
+                .lines
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .expect("the CLI answers within 60 s");
+            let Ok(msg) = serde_json::from_str::<serde_json::Value>(&line) else {
+                continue;
+            };
+            self.record
+                .push(serde_json::json!({"_dir":"cli->host","msg":msg}).to_string());
+            if done(&msg) {
+                return msg;
+            }
+        }
+    }
+
+    /// Claude: one control request and its reply.
+    fn control(&mut self, id: &str, request: serde_json::Value) -> serde_json::Value {
+        self.write(serde_json::json!({"type":"control_request","request_id":id,"request":request}));
+        self.until(|msg| msg["type"] == "control_response" && msg["response"]["request_id"] == id)
+    }
+
+    /// The raw exchange, for a fixture once redacted: written only when `AC_LIVE_RECORD` names a folder.
+    fn save(mut self, name: &str) {
+        self.process.kill_tree();
+        if let Some(dir) = std::env::var_os("AC_LIVE_RECORD") {
+            std::fs::write(Path::new(&dir).join(name), self.record.join("\n") + "\n")
+                .expect("the record is written");
+        }
+    }
+}
+
+// S-MD-1: the model menu's facts come from the CLI, without a user turn (no tokens are spent).
+#[test]
+#[ignore = "needs AC_LIVE=1 and a logged-in Claude CLI"]
+fn live_claude_model_controls() {
+    if !live() {
+        return;
+    }
+    let repo = TestRepo::new();
+    let model = std::env::var("AC_LIVE_CLAUDE_MODEL").unwrap_or_else(|_| "haiku".into());
+    let mut cli = Probe::spawn(
+        "claude",
+        &[
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            &model,
+        ],
+        &repo.path,
+    );
+    let ok = |reply: &serde_json::Value| reply["response"]["subtype"] == "success";
+    let init = cli.control("init-1", serde_json::json!({"subtype":"initialize"}));
+    assert!(ok(&init), "initialize: {init}");
+    let list = cli.control("models-1", serde_json::json!({"subtype":"list_models"}));
+    let settings = cli.control("settings-1", serde_json::json!({"subtype":"get_settings"}));
+    let fast_on = cli.control(
+        "fast-on",
+        serde_json::json!({"subtype":"apply_flag_settings","settings":{"fastMode":true}}),
+    );
+    let fast_read = cli.control("settings-2", serde_json::json!({"subtype":"get_settings"}));
+    let ultra_on = cli.control(
+        "ultracode-on",
+        serde_json::json!({"subtype":"apply_flag_settings","settings":{"effortLevel":"xhigh","ultracode":true}}),
+    );
+    let ultra_read = cli.control("settings-3", serde_json::json!({"subtype":"get_settings"}));
+    let ultra_off = cli.control(
+        "ultracode-off",
+        serde_json::json!({"subtype":"apply_flag_settings","settings":{"effortLevel":"high","ultracode":false}}),
+    );
+    let fast_off = cli.control(
+        "fast-off",
+        serde_json::json!({"subtype":"apply_flag_settings","settings":{"fastMode":false}}),
+    );
+    // A row is keyed by the full id the CLI lists: it must take that id as it takes an alias.
+    let listed = list["response"]["response"]["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .chain(
+            init["response"]["response"]["models"]
+                .as_array()
+                .into_iter()
+                .flatten(),
+        )
+        .find_map(|m| {
+            m["resolvedModel"]
+                .as_str()
+                .filter(|id| id.contains(model.as_str()))
+        })
+        .expect("a listed model runs a full id")
+        .to_owned();
+    let full_id = cli.control(
+        "model-1",
+        serde_json::json!({"subtype":"set_model","model":listed}),
+    );
+    let last_read = cli.control("settings-4", serde_json::json!({"subtype":"get_settings"}));
+    cli.save("claude-model-controls.raw.jsonl");
+    assert!(ok(&list), "list_models: {}", list["response"]["subtype"]);
+    assert!(list["response"]["response"]["models"].is_array());
+    assert!(
+        ok(&settings),
+        "get_settings: {}",
+        settings["response"]["subtype"]
+    );
+    for (name, reply) in [
+        ("fastMode on", &fast_on),
+        ("ultracode on", &ultra_on),
+        ("ultracode off", &ultra_off),
+        ("fastMode off", &fast_off),
+        ("set_model full id", &full_id),
+    ] {
+        assert!(ok(reply), "{name}: {}", reply["response"]);
+    }
+    for reply in [&fast_read, &ultra_read, &last_read] {
+        assert!(ok(reply), "get_settings: {}", reply["response"]["subtype"]);
+    }
+    println!("claude: list_models, get_settings, fastMode, ultracode and set_model by full id answered success");
+}
+
+// S-MD-1: Codex's model list, with its speed tiers when it has any.
+#[test]
+#[ignore = "needs AC_LIVE=1 and a logged-in Codex CLI"]
+fn live_codex_model_list() {
+    if !live() {
+        return;
+    }
+    let repo = TestRepo::new();
+    let mut cli = Probe::spawn("codex", &["app-server"], &repo.path);
+    cli.write(serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+        "clientInfo":{"name":"agent-console","title":null,"version":"0"},"capabilities":{"experimentalApi":false}}}));
+    cli.until(|msg| msg["id"] == 1);
+    cli.write(serde_json::json!({"jsonrpc":"2.0","method":"initialized"}));
+    cli.write(serde_json::json!({"jsonrpc":"2.0","id":2,"method":"model/list","params":{}}));
+    let list = cli.until(|msg| msg["id"] == 2);
+    cli.save("codex-model-list.raw.jsonl");
+    let models = list["result"]["data"].as_array().expect("model/list data");
+    assert!(!models.is_empty());
+    println!("codex: model/list answered {} models", models.len());
 }

@@ -95,14 +95,14 @@ screenshots of a menu, a dialog and a toast in dark and light.
 **Size:** M–L. **Files:** the transcript components under `ui/src/features/chat/` (not the composer), their CSS and
 tests, `docs/product/SPEC.md` (S-CH-2 and any requirement whose wording changes), i18n, this plan, ROADMAP.
 
-- [ ] A tool call is one plain row with no box: icon, verb, target, and duration when done. It uses the sans text
+- [x] A tool call is one plain row with no box: icon, verb, target, and duration when done. It uses the sans text
   size of the transcript.
-- [ ] Clicking a row opens its output (what the core keeps) and its duration. A failed call stays open and shows its
+- [x] Clicking a row opens its output (what the core keeps) and its duration. A failed call stays open and shows its
   error.
-- [ ] A finished turn folds behind one line under the prompt, "Đã làm <thời gian> ›". It opens on click. The running
+- [x] A finished turn folds behind one line under the prompt, "Đã làm <thời gian> ›". It opens on click. The running
   turn shows every step live.
-- [ ] The live clock of a running step shows elapsed time correctly (a screenshot showed "Bash · 31172:09").
-- [ ] An empty "Đã suy nghĩ" line is not shown. Edit rows translate their change words through `t()`.
+- [x] The live clock of a running step shows elapsed time correctly (a screenshot showed "Bash · 31172:09").
+- [x] An empty "Đã suy nghĩ" line is not shown. Edit rows translate their change words through `t()`.
 
 **Verify:** RED tests for folding, the open row, the clock and the empty thinking line, then the chat Vitest files,
 typecheck, and screenshots of a long finished turn and a running one.
@@ -113,14 +113,14 @@ typecheck, and screenshots of a long finished turn and a running one.
 background surface list, `docs/product/SPEC.md` (S-TEAM-3, -4, -9, -11, -12, -13, S-UB-11, S-UX-10, S-RS-18),
 TRACEABILITY, i18n, this plan, ROADMAP.
 
-- [ ] The strip of small tiles under a lead's or worker's chat is removed, along with its keys 1–9 and its
+- [x] The strip of small tiles under a lead's or worker's chat is removed, along with its keys 1–9 and its
   short-window chips.
-- [ ] A pill floats at the end of the transcript: "n worker · m cần bạn". Hover or press opens a list with one row per
+- [x] A pill floats at the end of the transcript: "n worker · m cần bạn". Hover or press opens a list with one row per
   worker: state, title, last line, and its needs-you actions. A row opens that worker. "‹ Về phiên chính" and Esc go
   back. The list footer holds the team budget, the limits and "Dừng cả nhóm" (two presses).
-- [ ] In the lead's chat, each team call (start a worker, message, wait) is one readable line with **Mở**, not raw
+- [x] In the lead's chat, each team call (start a worker, message, wait) is one readable line with **Mở**, not raw
   JSON.
-- [ ] Workers stay reachable from the sidebar, the "Cần bạn" queue and Split view, as today. A risky permission is
+- [x] Workers stay reachable from the sidebar, the "Cần bạn" queue and Split view, as today. A risky permission is
   still never allowed from the list (S-TEAM-4).
 
 **Verify:** RED tests for the pill, the list, the team-call line and the risky-permission rule. Replace the strip's
@@ -138,20 +138,20 @@ the user.
 - `docs/product/SPEC.md` (S-MD-1), `docs/design/DESIGN_SYSTEM.md` (model chip), `docs/architecture/PROTOCOLS.md`;
 - this plan, ROADMAP.
 
-- [ ] First, record the protocol with the installed CLI under `AC_LIVE=1`: `list_models`, `get_settings`,
+- [x] First, record the protocol with the installed CLI under `AC_LIVE=1`: `list_models`, `get_settings`,
   `supportsFastMode` and the `fastMode` / `ultracode` flag settings. The recordings go in `fixtures/protocol/`. The
   recorded fixtures are the only source of truth for the later steps.
-- [ ] The rows come from the CLI's real model list, one row per model. Each row is named by version ("Opus 5.5") and
+- [x] The rows come from the CLI's real model list, one row per model. Each row is named by version ("Opus 5.5") and
   keyed by the full id. Aliases are hidden when a versioned row covers them, and older versions sit under "Thêm model
   (N)". The default model carries a "mặc định" tag; there is no separate Default row.
-- [ ] The chip shows what runs, for example "Opus 5.5 · Cao". When the effort is unknown, the chip leaves it out.
-- [ ] The effort row has its label on the left in a fixed column. Its stops are only the model's own levels, weakest
+- [x] The chip shows what runs, for example "Opus 5.5 · Cao". When the effort is unknown, the chip leaves it out.
+- [x] The effort row has its label on the left in a fixed column. Its stops are only the model's own levels, weakest
   first.
-- [ ] **Fast** is a toggle when the model supports it: `fastMode` at launch, and a flag setting while running.
+- [x] **Fast** is a toggle when the model supports it: `fastMode` at launch, and a flag setting while running.
   **Ultracode** is a toggle when the model offers `xhigh`, in Chat only: effort `xhigh` plus `ultracode`. Turning it
   off restores the last effort chosen.
-- [ ] Codex uses the same menu, and its speed tier is the Fast toggle when offered.
-- [ ] The menu stays open after a pick and shows "Đang tải model…" while the list loads.
+- [x] Codex uses the same menu, and its speed tier is the Fast toggle when offered.
+- [x] The menu stays open after a pick and shows "Đang tải model…" while the list loads.
 
 **Verify:** RED core tests on the recorded fixtures, then `cargo test -p ac-core --all-features` for the agents, RED
 UI tests for the rows, chip and toggles, regenerated bindings, typecheck, and screenshots of Claude and Codex.

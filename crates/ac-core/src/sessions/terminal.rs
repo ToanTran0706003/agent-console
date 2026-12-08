@@ -8067,6 +8067,7 @@ echo "$T_ALT $T_MODE"
             reconnect: None,
             watchdog_frozen: None,
             stalled_since: None,
+            fast: None,
             switch: Default::default(),
             id: id.into(),
             project_id: "p".into(),

@@ -1,5 +1,41 @@
+import type { AgentEvent } from "../bindings/AgentEvent";
 import { FakeApi } from "./fake";
-import { fakeDbTable, teamSeed } from "./seed";
+import { fakeDbTable, teamSeed, type Seed } from "./seed";
+import { RECORDED_CLAUDE_MODELS, RECORDED_CODEX_MODELS } from "./recordedModels";
+
+/** `?scenario=team-pair` (M28-T04): the team seed cut to two workers, one asking to run `npm test`, and the lead's team calls. */
+function teamPair(): Seed {
+  const seed = teamSeed();
+  const lead = seed.sessions.find(s => s.id === "team-lead")!;
+  seed.sessions = seed.sessions.filter(s => !/^team-w[3-5]$/.test(s.id));
+  seed.teamQueued = [];
+  seed.teamRequests = [];
+  const at = (seq: number, event: AgentEvent) => ({ seq, at: new Date(Date.now() - (40 - seq) * 60_000).toISOString(), event });
+  const titles = ["Sửa lỗi làm tròn tiền", "Viết test cho hoá đơn"];
+  for (const [index, id] of ["team-w1", "team-w2"].entries()) {
+    const worker = seed.sessions.find(s => s.id === id)!;
+    worker.title = `${lead.creature}-w${index + 1}`;
+    if (index === 1) {
+      worker.state = "working";
+      seed.transcripts[id] = [at(1, { type: "user_message", text: titles[1]!, attachments: [], steered: false }),
+        at(2, { type: "assistant_text", id: "w2-a", text: "Đã thêm 6 test cho làm tròn.\nĐang chạy lại bộ test hoá đơn…" })];
+    }
+  }
+  const call = (seq: number, id: string, tool: string, input: unknown): ReturnType<typeof at> => at(seq, { type: "tool_started", id, name: `mcp__ac_team__${tool}`, input });
+  const done = (seq: number, id: string, output: string) => at(seq, { type: "tool_finished", id, ok: true, output_preview: output });
+  seed.transcripts[lead.id] = [
+    at(1, { type: "user_message", text: "Chia việc sửa lỗi làm tròn tiền cho hai worker: một người sửa, một người viết test.", attachments: [], steered: false }),
+    at(2, { type: "assistant_text", id: "l-a1", text: "Mình chia làm hai phần và giao cho hai worker." }),
+    call(3, "c1", "team_create_worker", { title: titles[0], agent: "claude", task: "Sửa hàm làm tròn trong billing/round.ts", edit: true }),
+    done(4, "c1", '{"worker":"w1","status":"started"}'),
+    call(5, "c2", "team_create_worker", { title: titles[1], agent: "codex", task: "Viết test cho hoá đơn", edit: true }),
+    done(6, "c2", '{"worker":"w2","status":"started"}'),
+    call(7, "c3", "team_send", { worker: "w1", text: "Giữ nguyên chữ ký hàm, chỉ sửa cách làm tròn.\nBáo lại khi xong." }),
+    done(8, "c3", '{"ok":true}'),
+    call(9, "c4", "team_wait", { worker: "any", timeout_s: 50 }),
+  ];
+  return seed;
+}
 
 function slowPreview(fake: FakeApi): FakeApi {
   return new Proxy(fake, {
@@ -32,14 +68,15 @@ function slowPreview(fake: FakeApi): FakeApi {
  * `?scenario=stats-empty` has no project and no session, with the app already set up, so Settings › Thống kê shows its first-run state.
  * `?scenario=db-envs` (M20-T19) lists a PROD, a STAGING, a development and an unnamed connection, one in each status: connected, not connected, failed.
  * `?scenario=db-loading` never answers the status read (the working glyph); `?scenario=db-none` has no connection.
- * `?scenario=composer-menu` adds a model catalog and a context reading to the UAT session.
+ * `?scenario=composer-menu` adds the recorded Claude catalog and a context reading to the UAT session; `composer-menu-codex`
+ * makes it a Codex chat with the recorded Codex catalog (M28-T05).
  * `?scenario=workspaces` (M28-T07) puts "Báo cáo doanh thu" and "Tối ưu truy vấn" in the worktree of "Sửa lỗi đơn hàng", and
  * "Đẩy nhánh lên remote" in the one of "UAT-95": two workspaces of several tabs each.
  * `lang=en` in the query opens it in English (UI_AUDIT_4).
  * ponytail: browser preview only; the Tauri window uses the real API.
  */
 export function previewFake(scenario = new URLSearchParams(location.search).get("scenario")): FakeApi {
-  const fake = new FakeApi(scenario === "team" ? teamSeed() : undefined);
+  const fake = new FakeApi(scenario === "team" ? teamSeed() : scenario === "team-pair" ? teamPair() : undefined);
   const seed = fake.seed;
   fake.orcaImport = { detected: true, claude: 1, codex: 0 };
   const lang = new URLSearchParams(location.search).get("lang");
@@ -52,31 +89,13 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     share("s-a1", "s-a2", "s-run");
     share("s-wait", "s-perm");
   }
-  if (scenario === "composer-menu") {
+  if (scenario === "composer-menu" || scenario === "composer-menu-codex") {
     const session = seed.sessions.find(session => session.id === "s-wait")!;
     session.context_usage = { used_tokens: 108700, max_tokens: 400000, percent: 27.175 };
-    const catalog: [value: string, name: string, resolved?: string][] = [
-      ["default", "Default (recommended)", "claude-opus-5-5"],
-      ["opus", "Opus 5.5", "claude-opus-5-5"],
-      ["fable", "Fable 5.2"],
-      ["sonnet", "Sonnet 5.5"],
-      ["haiku", "Haiku 5.5"],
-      ["fable-5.1", "Fable 5.1"],
-      ["sonnet-5", "Sonnet 5"],
-      ["opus-5", "Opus 5"],
-      ["fable-5", "Fable 5"],
-      ["opus-4.8", "Opus 4.8"],
-      ["opus-4.7", "Opus 4.7"],
-      ["opus-4.6", "Opus 4.6"],
-      ["sonnet-4.6", "Sonnet 4.6"],
-    ];
-    seed.modelsBySession = { ...seed.modelsBySession, [session.id]: [
-      ...catalog.map(([value, display_name, resolved_model]) => ({
-        value, display_name, resolved_model, is_default: value === "default",
-        supported_efforts: ["low", "medium", "high", "xhigh", "max"], default_effort: null,
-      })),
-      { value: "haiku-4.5", display_name: "Haiku 4.5", supported_efforts: [], default_effort: null, is_default: false },
-    ] };
+    // S-MD-1: the catalogs the core makes of the recorded CLI replies.
+    const codex = scenario === "composer-menu-codex";
+    if (codex) Object.assign(session, { agent: "codex", model: null, effort: null });
+    seed.modelsBySession = { ...seed.modelsBySession, [session.id]: structuredClone(codex ? RECORDED_CODEX_MODELS : RECORDED_CLAUDE_MODELS) };
   }
   seed.accounts.push({ id: "linked-claude", provider: "claude", label: "lin@example.com", config_dir: "C:\\Users\\you\\.claude-work", is_default: false, source: "orca" });
   seed.auth["claude|C:\\Users\\you\\.claude-work"] = { state: "logged_in", method: "account", email: "lin@example.com", plan: "pro" };

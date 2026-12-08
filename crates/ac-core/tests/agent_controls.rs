@@ -10,24 +10,179 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::time::Duration;
 
-// S-MD-1: the "default" alias carries the concrete model it resolves to, so the chip can name it
-#[test]
-fn claude_initialize_keeps_the_resolved_model_of_each_entry() {
-    let reply = json!({"type":"control_response","response":{"subtype":"success","request_id":"init-1","response":{
-        "models":[{"value":"default","resolvedModel":"claude-opus-5-5","displayName":"Default (recommended)","supportedEffortLevels":[]},
-                  {"value":"opus","resolvedModel":"claude-opus-5-5","displayName":"Opus 5.5","supportedEffortLevels":[]}]
-    }}});
-    let items = claude::parse_line(&reply.to_string(), &mut Default::default());
-    let models = items
+fn claude_recorded(name: &str) -> Vec<ac_core::model::AgentModel> {
+    let mut state = Default::default();
+    ac_core::agents::fixtures::cli_to_host(name)
         .iter()
-        .find_map(|i| match i {
+        .flat_map(|line| claude::parse_line(line, &mut state))
+        .filter_map(|i| match i {
             Inbound::Models(models) => Some(models),
             _ => None,
         })
-        .expect("initialize must expose its catalog");
+        .last()
+        .expect("the recording reports a catalog")
+}
+
+fn codex_recorded(name: &str) -> Vec<ac_core::model::AgentModel> {
+    let mut state = Default::default();
+    ac_core::agents::fixtures::cli_to_host(name)
+        .iter()
+        .flat_map(|line| codex::parse_line(line, &mut state))
+        .filter_map(|i| match i {
+            Inbound::Models(models) => Some(models),
+            _ => None,
+        })
+        .last()
+        .expect("the recording reports a catalog")
+}
+
+// S-MD-1: one row per model the CLI runs, keyed by its full id and named by its version; the aliases that run it
+// (`default`, `opus`) fold into that row; the rows the CLI marks `overflow` are the older ones.
+#[test]
+fn claude_rows_are_the_versioned_models_of_the_recorded_list() {
+    let models = claude_recorded("claude-model-controls.jsonl");
+    let row = |id: &str| models.iter().find(|m| m.value == id).unwrap();
+    assert_eq!(
+        models.iter().map(|m| m.value.as_str()).collect::<Vec<_>>(),
+        [
+            "claude-opus-5-5",
+            "claude-fable-5-2",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+            "claude-fable-5-1",
+            "claude-haiku-4-5-20251001",
+            "claude-sonnet-5",
+            "claude-opus-5",
+            "claude-fable-5",
+            "claude-opus-4-8",
+            "claude-opus-4-7",
+            "claude-opus-4-6",
+            "claude-sonnet-4-6",
+        ]
+    );
+    assert_eq!(
+        models
+            .iter()
+            .map(|m| m.display_name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Opus 5.5",
+            "Fable 5.2",
+            "Sonnet 5.5",
+            "Haiku 5.5",
+            "Fable 5.1",
+            "Haiku 4.5",
+            "Sonnet 5",
+            "Opus 5",
+            "Fable 5",
+            "Opus 4.8",
+            "Opus 4.7",
+            "Opus 4.6",
+            "Sonnet 4.6",
+        ]
+    );
+    assert_eq!(
+        models
+            .iter()
+            .filter(|m| m.is_default)
+            .map(|m| m.value.as_str())
+            .collect::<Vec<_>>(),
+        ["claude-opus-5-5"]
+    );
+    let mut aliases = row("claude-opus-5-5").aliases.clone();
+    aliases.sort();
+    assert_eq!(aliases, ["default", "opus"]);
+    assert_eq!(row("claude-fable-5-2").aliases, ["fable"]);
+    assert!(row("claude-fable-5-1").aliases.is_empty());
+    assert_eq!(
+        models
+            .iter()
+            .filter(|m| !m.older)
+            .map(|m| m.display_name.as_str())
+            .collect::<Vec<_>>(),
+        ["Opus 5.5", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5"]
+    );
+    assert_eq!(
+        models
+            .iter()
+            .filter(|m| m.supports_fast)
+            .map(|m| m.display_name.as_str())
+            .collect::<Vec<_>>(),
+        ["Opus 5.5", "Fable 5.2", "Opus 5", "Opus 4.8"]
+    );
+    // Ultracode rides on xhigh: Haiku 4.5 has no effort, Opus 4.6 and Sonnet 4.6 stop at high/max.
+    assert_eq!(
+        models
+            .iter()
+            .filter(|m| !m.supports_ultracode)
+            .map(|m| m.display_name.as_str())
+            .collect::<Vec<_>>(),
+        ["Haiku 4.5", "Opus 4.6", "Sonnet 4.6"]
+    );
+    assert_eq!(
+        row("claude-opus-5-5").supported_efforts,
+        ["low", "medium", "high", "xhigh", "max"]
+    );
+    assert_eq!(
+        row("claude-opus-4-6").supported_efforts,
+        ["low", "medium", "high", "max"]
+    );
+    assert!(row("claude-haiku-4-5-20251001")
+        .supported_efforts
+        .is_empty());
+}
+
+// S-MD-1: Codex rows keep the CLI's names; Fast is the tier named Fast; a model with a newer version of its family
+// listed is an older one.
+#[test]
+fn codex_rows_carry_the_fast_tier_and_fold_older_versions_of_the_recorded_list() {
+    let models = codex_recorded("codex-model-list.jsonl");
+    assert_eq!(
+        models
+            .iter()
+            .filter(|m| !m.older)
+            .map(|m| m.display_name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "GPT-6.2-Sol",
+            "GPT-6.2-Astra",
+            "GPT-6.1 Terra",
+            "GPT-6-Luna"
+        ]
+    );
+    assert_eq!(
+        models
+            .iter()
+            .filter(|m| m.older)
+            .map(|m| m.value.as_str())
+            .collect::<Vec<_>>(),
+        ["gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-5.6-luna"]
+    );
+    assert!(models
+        .iter()
+        .all(|m| m.supports_fast && !m.supports_ultracode));
+    assert_eq!(models[0].value, "gpt-6.2-sol");
     assert!(models[0].is_default);
-    assert_eq!(models[0].resolved_model.as_deref(), Some("claude-opus-5-5"));
-    assert_eq!(models[1].resolved_model, models[0].resolved_model);
+    assert_eq!(
+        models[0].supported_efforts,
+        ["low", "medium", "high", "xhigh", "max", "ultra"]
+    );
+    assert_eq!(models[0].default_effort.as_deref(), Some("low"));
+}
+
+// S-MD-1: the stops are the model's own levels, weakest first, whatever order the agent lists them in.
+#[test]
+fn effort_levels_are_ordered_weakest_first() {
+    let reply = json!({"id":4,"result":{"data":[{"id":"m","model":"m","displayName":"M","isDefault":true,
+        "supportedReasoningEfforts":[{"reasoningEffort":"ultra"},{"reasoningEffort":"high"},{"reasoningEffort":"minimal"},{"reasoningEffort":"max"},{"reasoningEffort":"low"}]}],"nextCursor":null}});
+    let items = codex::parse_line(&reply.to_string(), &mut Default::default());
+    let Inbound::Models(models) = &items[0] else {
+        panic!("model/list must expose its catalog");
+    };
+    assert_eq!(
+        models[0].supported_efforts,
+        ["minimal", "low", "high", "max", "ultra"]
+    );
 }
 
 // S-MD-1
@@ -630,4 +785,163 @@ fn a_missing_or_zero_context_window_is_not_a_percentage() {
         ))
         .is_empty());
     }
+}
+
+/// The start of a Claude exchange, with the catalog of the recording.
+fn claude_recorded_init() -> Vec<String> {
+    let reply = ac_core::agents::fixtures::cli_to_host("claude-model-controls.jsonl")
+        .into_iter()
+        .find(|line| line.contains("\"init-1\""))
+        .expect("the recording answers initialize");
+    vec![
+        host(json!({"type":"control_request"})),
+        cli(serde_json::from_str(&reply).unwrap()),
+        cli(
+            json!({"type":"system","subtype":"init","session_id":"conversation","model":"claude-opus-5-5"}),
+        ),
+    ]
+}
+
+fn success(id: &str) -> String {
+    cli(json!({"type":"control_response","response":{"subtype":"success","request_id":id}}))
+}
+
+// S-MD-1: Ultracode is effort xhigh plus `ultracode`; Fast is the `fastMode` flag setting; both only where the model
+// offers them, and both come back after Sleep/Wake before the first message.
+#[tokio::test]
+async fn claude_sends_fast_and_ultracode_as_flag_settings_and_restores_them_on_wake() {
+    let mut rows = claude_recorded_init();
+    rows.extend([
+        host(json!({"type":"control_request","request":{"subtype":"set_model"}})),
+        success("model-1"),
+        host(json!({"type":"control_request","request":{"subtype":"apply_flag_settings"}})),
+        success("effort-2"),
+        host(json!({"type":"control_request","request":{"subtype":"apply_flag_settings"}})),
+        success("fast-3"),
+        host(json!({"type":"control_request"})),
+    ]);
+    let t = setup(AgentKind::Claude, rows);
+    let id = &t.session.id;
+    wait(|| !t.core.chat.models(id).is_empty() && current(&t).state == SessionState::WaitingInput)
+        .await;
+    // Opus 4.6 has no xhigh, so no Ultracode; Haiku 5.5 has no Fast.
+    assert!(t
+        .core
+        .chat
+        .set_model_settings(id, Some("claude-opus-4-6".into()), Some("ultracode".into()))
+        .is_err());
+    t.core
+        .chat
+        .set_model_settings(id, Some("claude-opus-5-5".into()), Some("ultracode".into()))
+        .unwrap();
+    wait(|| current(&t).effort.as_deref() == Some("ultracode")).await;
+    t.core.chat.set_fast(id, true).unwrap();
+    wait(|| current(&t).fast == Some(true)).await;
+    let messages = sent(&t);
+    assert!(messages
+        .iter()
+        .any(|v| v["request"] == json!({"subtype":"set_model","model":"claude-opus-5-5"})));
+    assert!(messages.iter().any(|v| v["request"]
+        == json!({"subtype":"apply_flag_settings","settings":{"effortLevel":"xhigh","ultracode":true}})));
+    assert!(messages
+        .iter()
+        .any(|v| v["request"]
+            == json!({"subtype":"apply_flag_settings","settings":{"fastMode":true}})));
+    t.core.chat.sleep(id).unwrap();
+    assert_eq!(current(&t).fast, Some(true), "kept across Sleep");
+    let mut wake = claude_recorded_init();
+    wake.extend([
+        host(json!({"type":"control_request","request":{"subtype":"apply_flag_settings"}})),
+        success("effort-1"),
+        host(json!({"type":"control_request","request":{"subtype":"apply_flag_settings"}})),
+        success("fast-2"),
+        host(json!({"type":"control_request"})),
+    ]);
+    std::fs::write(&t.fixture, script(&wake)).unwrap();
+    let before = sent(&t).len();
+    t.core.chat.wake(id).unwrap();
+    wait(|| {
+        sent(&t)[before..]
+            .iter()
+            .any(|v| v["request"]["settings"]["fastMode"] == true)
+    })
+    .await;
+    assert!(sent(&t)[before..].iter().any(|v| v["request"]
+        == json!({"subtype":"apply_flag_settings","settings":{"effortLevel":"xhigh","ultracode":true}})));
+    let args: Vec<String> =
+        serde_json::from_str(&std::fs::read_to_string(&t.args).unwrap()).unwrap();
+    assert!(args.windows(2).any(|a| a == ["--model", "claude-opus-5-5"]));
+    t.core.chat.sleep(id).unwrap();
+    // An alias saved before rows were keyed by full id is still the row it runs.
+    let saved = t
+        .core
+        .chat
+        .set_model_settings(id, Some("opus".into()), Some("ultracode".into()))
+        .unwrap();
+    assert_eq!(saved.model.as_deref(), Some("opus"));
+    t.core
+        .chat
+        .set_model_settings(id, Some("claude-haiku-5-5".into()), None)
+        .unwrap();
+    assert!(
+        t.core.chat.set_fast(id, true).is_err(),
+        "Haiku 5.5 has no Fast"
+    );
+    assert_eq!(t.core.chat.set_fast(id, false).unwrap().fast, Some(false));
+}
+
+// S-MD-1: Codex's Fast is the model's Fast tier on the next turn/start; off is the standard tier.
+#[tokio::test]
+async fn codex_sends_the_fast_tier_on_the_next_turn() {
+    let list = ac_core::agents::fixtures::cli_to_host("codex-model-list.jsonl")
+        .into_iter()
+        .find(|line| line.contains("\"data\""))
+        .expect("the recording answers model/list");
+    let turn = |id: &str| {
+        [
+            host(json!({"method":"turn/start"})),
+            cli(json!({"method":"turn/started","params":{"turn":{"id":id}}})),
+            cli(
+                json!({"method":"turn/completed","params":{"turn":{"id":id,"status":"completed"}}}),
+            ),
+        ]
+    };
+    let mut rows = vec![
+        host(json!({"method":"initialize"})),
+        cli(json!({"id":1,"result":{}})),
+        host(json!({"method":"thread/start"})),
+        cli(json!({"id":2,"result":{"thread":{"id":"thread"},"model":"gpt-6.2-sol"}})),
+        host(json!({"method":"model/list"})),
+        cli(serde_json::from_str(&list).unwrap()),
+    ];
+    rows.extend(turn("one"));
+    rows.extend(turn("two"));
+    rows.extend(turn("three"));
+    rows.push(host(json!({"method":"turn/interrupt"})));
+    let t = setup(AgentKind::Codex, rows);
+    let id = &t.session.id;
+    wait(|| !t.core.chat.models(id).is_empty()).await;
+    let turns = || {
+        sent(&t)
+            .into_iter()
+            .filter(|v| v["method"] == "turn/start")
+            .collect::<Vec<_>>()
+    };
+    let idle = || current(&t).state == SessionState::WaitingInput;
+    t.core.chat.send(id, "one", vec![], false).unwrap();
+    wait(|| turns().len() == 1 && idle()).await;
+    assert!(
+        turns()[0]["params"].get("serviceTier").is_none(),
+        "unset follows the CLI"
+    );
+    t.core.chat.set_fast(id, true).unwrap();
+    assert_eq!(current(&t).fast, Some(true));
+    t.core.chat.send(id, "two", vec![], false).unwrap();
+    wait(|| turns().len() == 2 && idle()).await;
+    assert_eq!(turns()[1]["params"]["serviceTier"], "priority");
+    t.core.chat.set_fast(id, false).unwrap();
+    t.core.chat.send(id, "three", vec![], false).unwrap();
+    wait(|| turns().len() == 3).await;
+    assert_eq!(turns()[2]["params"]["serviceTier"], "default");
+    t.core.chat.sleep(id).unwrap();
 }

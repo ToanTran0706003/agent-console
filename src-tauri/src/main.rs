@@ -305,6 +305,7 @@ fn main() {
             commands::sessions::session_models,
             commands::sessions::agent_models,
             commands::sessions::session_set_model_settings,
+            commands::sessions::session_set_fast,
             commands::sessions::session_compact,
             commands::files::files_list,
             commands::files::files_read,
