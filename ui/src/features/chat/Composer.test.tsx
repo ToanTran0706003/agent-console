@@ -566,7 +566,7 @@ test("what is typed stays when a diff takes the main area and the chat comes bac
   await user.type(box(), "half a thought");
   act(() => useUi.getState().openViewer({ kind: "diff", sessionId: "s-wait", group: "changes", path: "b.txt" }));
   expect(screen.queryByRole("textbox", { name: /nhắn/i })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Quay lại chat" }));
+  act(() => useUi.getState().openSession("s-wait")); // M28-T08: the session's own tab is the way back
   expect(box()).toHaveValue("half a thought");
   rerender(<ChatView sessionId="s-run" />);
   expect(box()).toHaveValue("");

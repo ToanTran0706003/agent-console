@@ -67,7 +67,8 @@ test("Ctrl+P works in a text input, names the session, debounces and opens the f
 });
 
 // S-PA-4
-test("opening a file from the composer with Ctrl+P focuses the viewer's Back button", async () => {
+// M28-T08: the viewer's bar has no Back button; the cursor goes to the file's path, first in that bar
+test("opening a file from the composer with Ctrl+P focuses the file's path in the viewer's bar", async () => {
   const api = new FakeApi();
   api.seed.settings.language = "vi";
   api.seed.filesBySession[sessionId] = { [file]: "select *" };
@@ -83,8 +84,8 @@ test("opening a file from the composer with Ctrl+P focuses the viewer's Back but
   await user.keyboard("{Enter}");
 
   expect(composer).not.toBeInTheDocument();
-  const back = await screen.findByRole("button", { name: "Quay lại chat" });
-  await waitFor(() => expect(back).toHaveFocus());
+  const path = await screen.findByLabelText(file);
+  await waitFor(() => expect(path).toHaveFocus());
 });
 
 // S-PA-4

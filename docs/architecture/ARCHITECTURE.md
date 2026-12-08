@@ -1357,6 +1357,11 @@ Plan: `docs/plans/M20-new-look.md`, task M20-T27 (phase 1 of the tab model: one 
   - `workspace_tabs(id TEXT PRIMARY KEY, session_id REFERENCES sessions ON DELETE CASCADE, kind IN ('session','file','diff'),
     target, position, pinned)`. `target` is the file's path or the diff's target, as the UI writes it, and is NULL exactly
     for a session tab. One row per session, kind and target. Every tab goes with its session.
+  - The UI's targets (M28-T08, `viewerItem` / `viewerOf` in `ui/src/state/ui.ts`): a **file** tab's target is the file's path
+    relative to the session's folder (`/`-separated, as `files_read` takes it); a **diff** tab's is `<group>:<path>`, where
+    `<group>` is the Changes group it was opened from (`staged`, `changes` or `untracked`; it never holds a colon, so the first
+    colon splits) and `<path>` the file's path as `git_status` gives it. The diff view follows the file to another group
+    (`reconcile`) without changing the target, so one diff tab per group the user opened it from.
   - `open_workspaces(workspace_key TEXT PRIMARY KEY, active_tab REFERENCES workspace_tabs ON DELETE SET NULL, last_visit,
     is_current)`, with a unique partial index on `is_current = 1`: at most one workspace is open.
   - A tab's workspace is **not stored**: it follows from its session (`tabs.rs`, `KEYS`): `wt:<worktree id>` when the
@@ -1384,7 +1389,11 @@ Plan: `docs/plans/M20-new-look.md`, task M20-T27 (phase 1 of the tab model: one 
   which opens it unless the user has opened another session since. `load` reads before anything is drawn from it and reopens
   the workspace that was open. `useUi.openSession` opens the session's workspace at its tab; `useUi.closeTab` shows the
   workspace's tab used before it, else a neighbour, else the home screen. The strip keeps each workspace's scroll position.
-  `ui/src/features/tabs/` holds the strip (`SessionTabs`, `SessionTab`), the tab menu (`TabMenu`), pointer reordering
+  `strip` is the open workspace's tabs of every kind (M28-T08). `useUi.viewer` is the file or diff tab on screen (null while
+  the session's own tab is): `openViewer` opens one over the open session, `openTab` shows any tab (a strip click, start-up,
+  the tab that takes over from a closed one), and `closeViewer` / `closeFileTabs` close file and diff tabs, which sleeps no
+  session. `openSession` shows the session's own tab and keeps its file tabs.
+  `ui/src/features/tabs/` holds the strip (`SessionTabs`, `SessionTab`, `FileTab`), the tab menu (`TabMenu`), pointer reordering
   (`reorder.ts`), the close entry points (`closing.ts`) and the tab keys (`tabKeys.ts`). Bulk close uses the same Sleep flow
   as the sidebar (`features/sidebar/bulkSleep.tsx`). The palette's `tab` mode handles the `+` search.
 - **Cost.** Each tab selects only primitives of its session, so a streaming session does not draw the strip again; a

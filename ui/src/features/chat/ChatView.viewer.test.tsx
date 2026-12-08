@@ -1,5 +1,5 @@
-// The main area shows the session as it was made (chat or terminal) unless a viewer - a file's diff, or a file - takes it over,
-// with a way back (user decision 17/11/2026). A and D must not answer a request nobody can see.
+// The main area shows the session as it was made (chat or terminal) unless a viewer - a file's diff, or a file - takes it over.
+// The way back is the session's own tab (M28-T08), here `openSession`. A and D must not answer a request nobody can see.
 import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { GitFileStatus } from "../../bindings/GitFileStatus";
@@ -33,7 +33,7 @@ const openDiff = (id: string) => act(() => useUi.getState().openViewer({ kind: "
 const answers = (api: FakeApi) => api.calls.filter(c => c.name === "sessionPermission");
 
 // S-DT-3
-test("a diff takes the place of the chat inside the session view, and Back brings the chat back with what was typed", async () => {
+test("a diff takes the place of the chat inside the session view, and the session's tab brings the chat back with what was typed", async () => {
   const { user } = await renderOpen("s-wait");
   const box = await screen.findByRole("textbox", { name: /nhắn/i });
   await user.type(box, "draft");
@@ -42,7 +42,8 @@ test("a diff takes the place of the chat inside the session view, and Back bring
   expect(screen.getByRole("region", { name: "UAT-95 làm tròn tiền" })).toBeInTheDocument(); // still the session's view (no header since M22-T01n)
   expect(screen.queryByTestId("chat-body")).toBeNull();
   expect(screen.queryByRole("textbox", { name: /nhắn/i })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Quay lại chat" }));
+  expect(screen.queryByRole("button", { name: "Quay lại chat" })).toBeNull();
+  act(() => useUi.getState().openSession("s-wait"));
   expect(screen.queryByRole("region", { name: "Diff của b.txt" })).toBeNull();
   expect(screen.getByRole("textbox", { name: /nhắn/i })).toHaveValue("draft");
 });
@@ -64,7 +65,7 @@ test("the keys do not answer a request from behind a diff; they do again once th
   await user.keyboard("a");
   await user.keyboard("d");
   expect(answers(api)).toHaveLength(0);
-  await user.click(screen.getByRole("button", { name: "Quay lại chat" }));
+  act(() => useUi.getState().openSession("s-perm"));
   await user.keyboard("aa"); // risky permission still needs confirmation after returning from the viewer
   await waitFor(() => expect(answers(api)).toHaveLength(1));
   expect(answers(api)[0]!.args).toEqual(["s-perm", "req-1", { type: "allow" }]);
@@ -72,27 +73,28 @@ test("the keys do not answer a request from behind a diff; they do again once th
 
 // S-DT-3, S-TM-2
 test("a terminal session shows its terminal, a diff over it goes back to it, and no tab offers a shell", async () => {
-  const { api, user } = await renderOpen("s-sleep");
+  const { api } = await renderOpen("s-sleep");
   expect(await screen.findByTestId("terminal-slot")).toBeInTheDocument();
   expect(screen.queryByRole("tab")).toBeNull();
   openDiff("s-sleep");
   await screen.findByRole("region", { name: "Diff của b.txt" });
   expect(screen.queryByTestId("terminal-slot")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Quay lại terminal" }));
+  act(() => useUi.getState().openSession("s-sleep"));
   expect(await screen.findByTestId("terminal-slot")).toBeInTheDocument();
   expect(api.calls.filter(c => c.name === "ptyOpen").every(c => c.args[0] === "s-sleep")).toBe(true);
 });
 
-// S-DT-3
-test("English: Back to chat", async () => {
+// S-DT-3 (M28-T08): the diff's bar has no Back button in either language; the session's tab is the way back
+test("English: no Back to chat button", async () => {
   setLanguage("en");
   await renderOpen("s-wait");
   openDiff("s-wait");
-  expect(await screen.findByRole("button", { name: "Back to chat" })).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: "Diff of b.txt" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Back to chat" })).toBeNull();
 });
 
 // S-CH-7, S-DT-7
-test("a file open in the viewer hides the chat the same way: the keys do not answer, and Back brings the request back", async () => {
+test("a file open in the viewer hides the chat the same way: the keys do not answer, and the session's tab brings the request back", async () => {
   const api = new FakeApi();
   api.seed.filesBySession["s-perm"] = { "a.txt": "hello" };
   const { user } = await renderOpen("s-perm", api);
@@ -103,7 +105,7 @@ test("a file open in the viewer hides the chat the same way: the keys do not ans
   await user.keyboard("a");
   await user.keyboard("d");
   expect(answers(api)).toHaveLength(0);
-  await user.click(screen.getByRole("button", { name: "Quay lại chat" }));
+  act(() => useUi.getState().openSession("s-perm"));
   await user.keyboard("aa");
   await waitFor(() => expect(answers(api)).toHaveLength(1));
 });

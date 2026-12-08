@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from "vitest";
 import { setCurrentApi } from "../ipc/context";
 import { FakeApi } from "../ipc/fake";
+import type { TabRef } from "../bindings/TabRef";
 import { shareWorkspace } from "../test/factories";
 import { useTabs } from "./tabs";
 import { useUi } from "./ui";
@@ -19,7 +20,19 @@ async function open(...ids: string[]) {
 async function saved() {
   const state = await api.tabsGet();
   const open = state.workspaces.find(w => w.key === state.current);
-  return { current: state.current, active: open?.tabs.find(tab => tab.id === open.active)?.session_id ?? null };
+  const active = open?.tabs.find(tab => tab.id === open.active);
+  return { current: state.current, active: active ? label(active) : null };
+}
+/** A tab as these tests name it: its session for a session tab, else `kind:target`. */
+const label = (tab: TabRef) => (tab.kind === "session" ? tab.session_id : `${tab.kind}:${tab.target}`);
+/** The open workspace's tabs of every kind, in the order of the strip. */
+const strip = () => useTabs.getState().strip.map(label);
+const README = { kind: "file", sessionId: "s-run", path: "README.md" } as const;
+const REPORT = { kind: "diff", sessionId: "s-run", group: "changes", path: "src/queries/report.sql" } as const;
+/** Opens a file or a diff as the tree and the Changes list do, answered by the core before the next action. */
+async function view(viewer: typeof README | typeof REPORT) {
+  useUi.getState().openViewer(viewer);
+  await settle();
 }
 
 beforeEach(() => {
@@ -83,4 +96,60 @@ test("closing_the_current_tab_outside_chat_changes_no_view", async () => {
   expect(useTabs.getState().tabs).toEqual(["s-a1"]);
   await settle();
   expect(await saved()).toEqual({ current: "wt:wt-s-a1", active: "s-a1" });
+});
+
+// S-DT-7, S-DT-3 (M28-T08): a file and a diff open as tabs of their session's workspace, once each, and show in the main area.
+// A diff's target is `<group>:<path>`, the Changes group it came from.
+test("a_file_and_a_diff_open_as_tabs_of_their_workspace", async () => {
+  await open("s-run");
+  await view(README);
+  await view(REPORT);
+  await view(README);
+  expect(strip()).toEqual(["s-run", "file:README.md", "diff:changes:src/queries/report.sql"]);
+  expect(useTabs.getState().tabs).toEqual(["s-run"]);
+  expect(useUi.getState()).toMatchObject({ view: "chat", currentSessionId: "s-run", viewer: README });
+  expect(await saved()).toEqual({ current: "wt:wt-s-run", active: "file:README.md" });
+});
+
+// S-SH-4, S-DT-3 (M28-T08): opening a session shows its own tab and keeps the file tabs; they survive a workspace switch
+test("opening_a_session_keeps_its_file_tabs_across_a_workspace_switch", async () => {
+  await open("s-run");
+  await view(README);
+  await open("s-a1");
+  expect(strip()).toEqual(["s-a1"]);
+  await open("s-run");
+  expect(strip()).toEqual(["s-run", "file:README.md"]);
+  expect(useUi.getState()).toMatchObject({ currentSessionId: "s-run", viewer: null });
+  useUi.getState().openTab(useTabs.getState().strip[1]!);
+  expect(useUi.getState()).toMatchObject({ currentSessionId: "s-run", viewer: README });
+  await settle();
+  expect(await saved()).toEqual({ current: "wt:wt-s-run", active: "file:README.md" });
+});
+
+// S-SH-4, S-GL-4 (M28-T08): closing the file tab on screen (Ctrl W) shows the tab used before it; no session sleeps
+test("closing_a_file_tab_shows_the_tab_used_before_it_and_sleeps_nothing", async () => {
+  await open("s-run");
+  await view(REPORT);
+  await view(README);
+  useUi.getState().closeViewer();
+  expect(strip()).toEqual(["s-run", "diff:changes:src/queries/report.sql"]);
+  expect(useUi.getState().viewer).toEqual(REPORT);
+  useUi.getState().closeViewer();
+  expect(strip()).toEqual(["s-run"]);
+  expect(useUi.getState()).toMatchObject({ currentSessionId: "s-run", viewer: null });
+  await settle();
+  expect(await saved()).toEqual({ current: "wt:wt-s-run", active: "s-run" });
+  expect(api.calls.some(call => call.name === "sessionSleep")).toBe(false);
+});
+
+// S-SH-4 (M28-T08): a session tab closed under a file tab leaves the file on screen; a closed session tab can hand over to a file tab
+test("closing_a_session_tab_keeps_its_file_tabs", async () => {
+  await open("s-run");
+  await view(README);
+  useUi.getState().closeTab("s-run");
+  expect(strip()).toEqual(["file:README.md"]);
+  expect(useUi.getState()).toMatchObject({ currentSessionId: "s-run", viewer: README });
+  await open("s-run");
+  useUi.getState().closeTab("s-run");
+  expect(useUi.getState()).toMatchObject({ currentSessionId: "s-run", viewer: README });
 });

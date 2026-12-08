@@ -82,7 +82,7 @@ test("each_workspace_keeps_its_active_tab_and_order_of_use", async () => {
 test("closing_the_active_tab_picks_the_most_recent_one", async () => {
   shareWorkspace(api, ["s-a1", "s-a2", "s-a3"]);
   await open("s-a1", "s-a2", "s-a3", "s-a1");
-  expect(store().closeMany(["s-a1"])).toBe("s-a3");
+  expect(store().closeMany(["s-a1"])?.session_id).toBe("s-a3");
   expect(strip()).toEqual(["s-a2", "s-a3"]);
   await settle();
   expect((await saved()).workspaces).toEqual([{ key: "wt:wt-s-a1", tabs: ["s-a2", "s-a3"], active: "s-a3" }]);
@@ -107,14 +107,14 @@ test("load_reopens_the_open_workspace_at_its_active_tab", async () => {
   shareWorkspace(api, ["s-a1", "s-a2", "s-a3"]);
   for (const id of ["s-run", "s-a1", "s-a2", "s-a3", "s-a2"]) await api.tabsOpen(target(id));
   const before = writes().length;
-  expect(await store().load(api)).toBe("s-a2");
+  expect((await store().load(api))?.session_id).toBe("s-a2");
   expect(store().loaded).toBe(true);
   expect(store().current).toBe("wt:wt-s-a1");
   expect(strip()).toEqual(["s-a1", "s-a2", "s-a3"]);
   expect(store().workspaces.map(w => w.key)).toEqual(["wt:wt-s-run", "wt:wt-s-a1"]);
   expect(writes()).toHaveLength(before);
   // nothing says which tab was used before the restart, so closing the active one picks its right neighbour
-  expect(store().closeMany(["s-a2"])).toBe("s-a3");
+  expect(store().closeMany(["s-a2"])?.session_id).toBe("s-a3");
 });
 
 // S-SH-4 (M28-T07): an open workspace whose active tab went opens at its first tab; with none open, the home screen stays
@@ -123,7 +123,7 @@ test("load_opens_the_first_tab_when_the_active_one_is_gone_and_nothing_when_no_w
   await api.tabsOpen(target("s-a1"));
   const gone = await api.tabsOpen(target("s-a2"));
   await api.tabsClose([gone.active!]);
-  expect(await store().load(api)).toBe("s-a1");
+  expect((await store().load(api))?.session_id).toBe("s-a1");
   store().reset();
   await api.tabsActivate(null);
   expect(await store().load(api)).toBeNull();
@@ -221,4 +221,29 @@ test("remove_drops_a_deleted_session", async () => {
   store().remove("s-a1");
   expect(store().current).toBeNull();
   expect(store().workspaces).toEqual([]);
+});
+
+// S-SH-4 (M28-T08): start-up reopens the file tab that was active: `load` resolves with that tab, not only its session
+test("load_reopens_a_file_tab", async () => {
+  await api.tabsOpen(target("s-run"));
+  await api.tabsOpen({ session_id: "s-run", kind: "file", target: "README.md" });
+  expect(await store().load(api)).toMatchObject({ kind: "file", session_id: "s-run", target: "README.md" });
+  expect(store().strip.map(tab => tab.kind)).toEqual(["session", "file"]);
+});
+
+// S-SH-7 (M28-T08): a file tab is moved and pinned by its id inside its group, as a session tab is
+test("a_file_tab_moves_and_pins_by_its_id", async () => {
+  await open("s-run");
+  store().open("s-run", { kind: "file", target: "README.md" });
+  await settle();
+  const file = store().strip[1]!;
+  expect(file).toMatchObject({ kind: "file", target: "README.md" });
+  store().move(file.id, 0);
+  expect(store().strip.map(tab => tab.kind)).toEqual(["file", "session"]);
+  store().pin("s-run", true);
+  expect(store().strip.map(tab => tab.kind)).toEqual(["session", "file"]);
+  store().pin(file.id, true);
+  expect(store().strip.map(tab => `${tab.kind}${tab.pinned ? "*" : ""}`)).toEqual(["session*", "file*"]);
+  await settle();
+  expect((await api.tabsGet()).workspaces[0]!.tabs.map(tab => `${tab.kind}${tab.pinned ? "*" : ""}`)).toEqual(["session*", "file*"]);
 });

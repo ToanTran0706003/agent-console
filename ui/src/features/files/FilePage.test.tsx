@@ -31,15 +31,17 @@ async function renderFile(path: string, api = new FakeApi(), id = SID) {
 const calls = (api: FakeApi, name: string) => api.calls.filter(c => c.name === name);
 
 // S-DT-7
-test("a file takes the place of the chat inside the session view, with a way back and its path", async () => {
-  const { user } = await renderFile("src/queries/orders.sql");
+// M28-T08: the bar has no Back button; the session's own tab (here: opening the session) is the way back to the chat
+test("a file takes the place of the chat inside the session view, with its path, and the session's tab goes back", async () => {
+  await renderFile("src/queries/orders.sql");
   expect(await screen.findByRole("region", { name: "Nội dung của orders.sql" })).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "Tối ưu truy vấn" })).toBeInTheDocument();
   expect(screen.queryByTestId("chat-body")).toBeNull();
-  const bar = screen.getByRole("button", { name: "Quay lại chat" }).closest("header")!;
+  const bar = screen.getByLabelText("src/queries/orders.sql").closest("header")!;
   expect(within(bar).getByText("src/queries/")).toBeInTheDocument();
   expect(within(bar).getByText("orders.sql")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Quay lại chat" }));
+  expect(within(bar).queryByRole("button")).toBeNull();
+  act(() => useUi.getState().openSession(SID));
   expect(useUi.getState().viewer).toBeNull();
   expect(await screen.findByTestId("chat-body")).toBeInTheDocument();
 });
@@ -48,9 +50,9 @@ test("a file takes the place of the chat inside the session view, with a way bac
 test("a terminal session's file goes back to its terminal", async () => {
   const api = new FakeApi();
   api.seed.filesBySession["s-sleep"] = { "a.txt": "x" };
-  const { user } = await renderFile("a.txt", api, "s-sleep");
+  await renderFile("a.txt", api, "s-sleep");
   await screen.findByRole("region", { name: "Nội dung của a.txt" });
-  await user.click(screen.getByRole("button", { name: "Quay lại terminal" }));
+  act(() => useUi.getState().openSession("s-sleep"));
   expect(await screen.findByTestId("terminal-slot")).toBeInTheDocument();
 });
 
@@ -223,10 +225,9 @@ test("opening any session closes the viewer, and a file of another session is no
 });
 
 // S-DT-7
-test("English: Back to chat, the reading note and the refusals", async () => {
+test("English: the reading note and the refusals", async () => {
   setLanguage("en");
   await renderFile("data/dump.sql");
-  expect(await screen.findByRole("button", { name: "Back to chat" })).toBeInTheDocument();
   expect(await screen.findByText(/larger than 1 MB \(5\.0 MB\)/)).toBeInTheDocument();
   act(() => useUi.getState().openViewer({ kind: "file", sessionId: SID, path: "assets/app.exe" }));
   expect(await screen.findByText(/binary file \(4\.0 KB\)/)).toBeInTheDocument();

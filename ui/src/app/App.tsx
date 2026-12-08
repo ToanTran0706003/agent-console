@@ -166,10 +166,10 @@ function AppBody() {
     void useProjects.getState().load(api).catch(() => undefined);
     void useHosts.getState().load(api).catch(() => undefined);
     void useSessions.getState().load(api).catch(() => undefined);
-    // S-SH-4 (M28-T07): the workspaces of the last run; the one that was open opens at its active tab, unless the user already
-    // opened a session. Nothing is woken: a sleeping session's tab shows it asleep.
+    // S-SH-4 (M28-T07): the workspaces of the last run; the one that was open opens at its active tab (a file or diff tab too,
+    // M28-T08), unless the user already opened a session. Nothing is woken: a sleeping session's tab shows it asleep.
     void useTabs.getState().load(api).then(focused => {
-      if (live && focused !== null && useUi.getState().currentSessionId === null) useUi.getState().openSession(focused);
+      if (live && focused !== null && useUi.getState().currentSessionId === null) useUi.getState().openTab(focused);
     });
     return () => {
       live = false;

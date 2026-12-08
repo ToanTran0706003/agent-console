@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { TabKind } from "../bindings/TabKind";
 import type { TabRef } from "../bindings/TabRef";
 import type { TabsState } from "../bindings/TabsState";
 import type { WorkspaceTabs } from "../bindings/WorkspaceTabs";
@@ -14,6 +15,14 @@ import { resetters } from "./registry";
 
 /** A workspace as this window holds it: the core's tabs and active tab, and the order of use, which only this run knows. */
 export type Workspace = { key: string; tabs: TabRef[]; active: string | null; recent: string[] };
+/**
+ * A file or a diff a session's tab shows (M28-T08). A file's target is its path in the session's folder; a diff's is
+ * `<group>:<path>`, the Changes group it was opened from (`staged`, `changes` or `untracked`) and the path (`useUi`'s viewer).
+ */
+export type TabItem = { kind: Exclude<TabKind, "session">; target: string };
+/** What a tab is, whatever its id: its kind, its session and its target. */
+type Identity = Pick<TabRef, "kind" | "session_id" | "target">;
+const sameTab = (a: Identity, b: Identity) => a.kind === b.kind && a.session_id === b.session_id && a.target === b.target;
 
 type TabsData = {
   /** The workspaces that have tabs, in the core's order. */
@@ -22,6 +31,8 @@ type TabsData = {
   current: string | null;
   /** Sessions opened whose tab the core has not returned yet: until it does, their workspace is not known. */
   opening: Set<string>;
+  /** The open workspace's tabs of every kind, in the order of the strip. */
+  strip: TabRef[];
   /** The open workspace's session tabs, by session id, in the order of the strip. */
   tabs: string[];
   /** Those of them that are pinned. */
@@ -35,20 +46,25 @@ type TabsData = {
 type TabsStore = TabsData & {
   /**
    * Reads what the last run left, before anything is drawn from it, and reopens the workspace that was open. Resolves with the
-   * session to show: that workspace's active tab, else its first one. A session opened while the read was pending wins. A read
+   * tab to show: that workspace's active tab, else its first one. A tab opened while the read was pending wins. A read
    * writes nothing; one that fails shows the error once and leaves no tab.
    */
-  load(api: Api): Promise<string | null>;
-  /** Opens the session's tab (added at the end of its workspace, once) and its workspace. Closes nothing, ends nothing. */
-  open(id: string): void;
+  load(api: Api): Promise<TabRef | null>;
   /**
-   * Removes the sessions' tabs. When the open workspace's active tab goes, the tab used before it takes over, else its right
-   * neighbour, else its left one: resolves with that tab's session. Null when the active tab stays or no tab is left.
+   * Opens the session's own tab, or with `item` one of its file or diff tabs (added at the end of its workspace, once), and
+   * that workspace. Closes nothing, ends nothing.
    */
-  closeMany(ids: string[]): string | null;
-  /** Pins the tab at the end of its workspace's pinned tabs, or unpins it to the start of the others. */
+  open(id: string, item?: TabItem): void;
+  /**
+   * Removes tabs of any kind by tab id. When the open workspace's active tab goes, the tab used before it takes over, else its
+   * right neighbour, else its left one: resolves with that tab. Null when the active tab stays or no tab is left.
+   */
+  close(ids: string[]): TabRef | null;
+  /** `close` for the sessions' own tabs, by session id. */
+  closeMany(ids: string[]): TabRef | null;
+  /** Pins the tab (a tab id, or a session id for its own tab) at the end of its workspace's pinned tabs, or unpins it to the start of the others. */
   pin(id: string, on: boolean): void;
-  /** Moves the tab to index `to` of its workspace, kept inside its group (pinned or not). */
+  /** Moves the tab (a tab id, or a session id for its own tab) to index `to` of its workspace, kept inside its group (pinned or not). */
   move(id: string, to: number): void;
   /** A session was deleted: its tabs go here at once (the core drops them with it), and nothing is selected for them. */
   remove(id: string): void;
@@ -56,14 +72,18 @@ type TabsStore = TabsData & {
 };
 
 const initial = (): TabsData => ({
-  workspaces: [], current: null, opening: new Set(), tabs: [], pinned: new Set(), recent: [], loaded: false,
+  workspaces: [], current: null, opening: new Set(), strip: [], tabs: [], pinned: new Set(), recent: [], loaded: false,
 });
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((value, i) => value === b[i]);
 
-/** The open workspace's session tabs for the strip, as `tabs`, `pinned` and `recent`; a list that did not change keeps its reference. */
+/** The same tabs in the same order and pins: the strip keeps its reference (a drag in flight is not cancelled by an answer). */
+const sameStrip = (a: TabRef[], b: TabRef[]) => a.length === b.length && a.every((tab, i) => tab.id === b[i]!.id && tab.pinned === b[i]!.pinned);
+
+/** The open workspace's tabs for the strip, and its session tabs as `tabs`, `pinned` and `recent`; a list that did not change keeps its reference. */
 function view(s: TabsData): TabsData {
   const open = s.workspaces.find(w => w.key === s.current);
+  const strip = open?.tabs ?? [];
   const sessionTabs = open?.tabs.filter(tab => tab.kind === "session") ?? [];
   const tabs = sessionTabs.map(tab => tab.session_id);
   const pinned = sessionTabs.filter(tab => tab.pinned).map(tab => tab.session_id);
@@ -72,23 +92,30 @@ function view(s: TabsData): TabsData {
   const recent = [...used, ...tabs.filter(id => !used.includes(id))];
   return {
     ...s,
+    strip: sameStrip(strip, s.strip) ? s.strip : strip,
     tabs: same(tabs, s.tabs) ? s.tabs : tabs,
     pinned: same(pinned, [...s.pinned]) ? s.pinned : new Set(pinned),
     recent: same(recent, s.recent) ? s.recent : recent,
   };
 }
 
-/** A session's own tab, and its workspace. */
-function find(workspaces: Workspace[], id: string): { workspace: Workspace; tab: TabRef } | undefined {
+/** The tab that matches, and its workspace. */
+function find(workspaces: Workspace[], match: (tab: TabRef) => boolean): { workspace: Workspace; tab: TabRef } | undefined {
   for (const workspace of workspaces) {
-    const tab = workspace.tabs.find(t => t.kind === "session" && t.session_id === id);
+    const tab = workspace.tabs.find(match);
     if (tab) return { workspace, tab };
   }
   return undefined;
 }
 
+const identity = (id: string, item?: TabItem): Identity => ({ kind: item?.kind ?? "session", session_id: id, target: item?.target ?? null });
+/** A tab by its id, or a session's own tab by the session's id (ids never clash: the core makes tab ids). */
+const byId = (id: string) => (tab: TabRef) => tab.id === id || (tab.kind === "session" && tab.session_id === id);
+
 /** A session's own tab in any workspace, for the closing flows (S-SH-7: a pinned tab is not closed). */
-export const sessionTab = (id: string): TabRef | undefined => find(useTabs.getState().workspaces, id)?.tab;
+export const sessionTab = (id: string): TabRef | undefined => find(useTabs.getState().workspaces, tab => sameTab(tab, identity(id)))?.tab;
+/** A session's file or diff tab in any workspace. */
+export const itemTab = (id: string, item: TabItem): TabRef | undefined => find(useTabs.getState().workspaces, tab => sameTab(tab, identity(id, item)))?.tab;
 
 /** The tab ids of workspace `key` replaced by `tabs`; an emptied workspace goes, and an emptied open one is no longer open. */
 function withTabs(s: TabsData, key: string, tabs: TabRef[], change: Partial<Workspace> = {}): Pick<TabsData, "workspaces" | "current"> {
@@ -148,8 +175,8 @@ function replaced(s: TabsData, state: TabsState): Pick<TabsData, "workspaces" | 
   return { workspaces, current: workspaces.some(w => w.key === s.current) ? s.current : null };
 }
 
-/** The session the user opened last: the core's answer for an earlier one leaves the strip where the user is. */
-let wanted: string | null = null;
+/** The tab the user opened last: the core's answer for an earlier one leaves the strip where the user is. */
+let wanted: Identity | null = null;
 /** The calls to the core, one after the other. A failed one is shown, and the window reads the core again. */
 let calls: Promise<unknown> = Promise.resolve();
 
@@ -181,29 +208,31 @@ export const useTabs = create<TabsStore>()((set, get) => ({
         return view({ ...s, ...read, current: read.current ?? (wanted === null ? state.current : null), loaded: true });
       });
       const open = state.workspaces.find(w => w.key === state.current);
-      const tab = open?.tabs.find(t => t.id === open.active) ?? open?.tabs[0];
-      return tab?.session_id ?? null;
+      return open?.tabs.find(t => t.id === open.active) ?? open?.tabs[0] ?? null;
     }, error => {
       set({ loaded: true });
       flash(describeError(error));
       return null;
     });
   },
-  open: id => {
-    wanted = id;
-    const found = find(get().workspaces, id);
+  open: (id, item) => {
+    const me = identity(id, item);
+    wanted = me;
+    const session = me.kind === "session";
+    const found = find(get().workspaces, tab => sameTab(tab, me));
     set(s => {
-      if (!found) return { opening: new Set(s.opening).add(id) };
+      // a file or diff tab not known yet just waits for the core's answer; its session's tab is already in the strip
+      if (!found) return session ? { opening: new Set(s.opening).add(id) } : s;
       const { workspace, tab } = found;
       const opened = { ...workspace, active: tab.id, recent: [tab.id, ...workspace.recent.filter(other => other !== tab.id)] };
       return view({ ...s, workspaces: s.workspaces.map(w => (w === workspace ? opened : w)), current: workspace.key });
     });
     send(async api => {
       try {
-        const workspace = await api.tabsOpen({ session_id: id, kind: "session", target: null });
-        const tab = workspace.tabs.find(t => t.kind === "session" && t.session_id === id)!;
-        // the session the user still wants: its workspace opens at its tab, as the core did
-        const opens = wanted === id;
+        const workspace = await api.tabsOpen(me);
+        const tab = workspace.tabs.find(t => sameTab(t, me))!;
+        // the tab the user still wants: its workspace opens at it, as the core did
+        const opens = wanted === me;
         set(s => {
           const known = s.workspaces.find(w => w.key === workspace.key);
           const change = opens || !known ? { active: tab.id, recent: [tab.id, ...(known?.recent ?? []).filter(other => other !== tab.id)] } : {};
@@ -211,19 +240,21 @@ export const useTabs = create<TabsStore>()((set, get) => ({
           return view({ ...next, current: opens ? workspace.key : next.current });
         });
       } finally {
-        set(s => {
-          const opening = new Set(s.opening);
-          return opening.delete(id) ? { opening } : s;
-        });
+        if (session) {
+          set(s => {
+            const opening = new Set(s.opening);
+            return opening.delete(id) ? { opening } : s;
+          });
+        }
       }
     });
   },
-  closeMany: ids => {
+  close: ids => {
     const s = get();
-    const closing = new Set(ids);
-    const gone = new Set(s.workspaces.flatMap(w => w.tabs).filter(tab => tab.kind === "session" && closing.has(tab.session_id)).map(tab => tab.id));
+    const gone = new Set(s.workspaces.flatMap(w => w.tabs).filter(tab => ids.includes(tab.id)).map(tab => tab.id));
     if (!gone.size) return null;
-    if (wanted !== null && closing.has(wanted)) wanted = null;
+    const lost = wanted;
+    if (lost !== null && s.workspaces.some(w => w.tabs.some(tab => gone.has(tab.id) && sameTab(tab, lost)))) wanted = null;
     const open = s.workspaces.find(w => w.key === s.current);
     const next = open?.active != null && gone.has(open.active) ? successor(open, gone) : undefined;
     const after = without(s, gone);
@@ -236,10 +267,14 @@ export const useTabs = create<TabsStore>()((set, get) => ({
       set(t => (back(t) ? view({ ...t, ...without(t, gone) }) : t));
       if (next) await api.tabsActivate(next.id);
     });
-    return next?.session_id ?? null;
+    return next ?? null;
+  },
+  closeMany: ids => {
+    const closing = new Set(ids);
+    return get().close(get().workspaces.flatMap(w => w.tabs).filter(tab => tab.kind === "session" && closing.has(tab.session_id)).map(tab => tab.id));
   },
   pin: (id, on) => {
-    const found = find(get().workspaces, id);
+    const found = find(get().workspaces, byId(id));
     if (!found || found.tab.pinned === on) return;
     const { workspace, tab } = found;
     const others = workspace.tabs.filter(other => other !== tab);
@@ -248,7 +283,7 @@ export const useTabs = create<TabsStore>()((set, get) => ({
     send(async api => answer(await api.tabsPin(tab.id, on)));
   },
   move: (id, to) => {
-    const found = find(get().workspaces, id);
+    const found = find(get().workspaces, byId(id));
     if (!found || !Number.isInteger(to)) return;
     const { workspace, tab } = found;
     const index = workspace.tabs.indexOf(tab);

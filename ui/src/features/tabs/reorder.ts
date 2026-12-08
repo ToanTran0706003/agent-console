@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
+import type { TabRef } from "../../bindings/TabRef";
 import { useTabs } from "../../state/tabs";
 import { composing } from "../../ui/hotkeys";
 
@@ -18,8 +19,9 @@ type Drag = {
   strip: HTMLDivElement;
   button: HTMLButtonElement;
   wrappers: HTMLElement[];
+  /** The tab ids, of every kind (M28-T08), as drawn. */
   ids: string[];
-  order: string[];
+  order: TabRef[];
   rects: Rect[];
   group: Group;
   from: number;
@@ -96,8 +98,8 @@ export function useTabDrag() {
     if (drag.button.hasPointerCapture?.(drag.pointerId)) drag.button.releasePointerCapture(drag.pointerId);
     if (!commit || drag.to === drag.from) return;
     const tabs = useTabs.getState();
-    if (tabs.tabs !== drag.order) return;
-    tabs.move(drag.ids[drag.from]!, tabs.tabs.indexOf(drag.ids[drag.to]!));
+    if (tabs.strip !== drag.order) return;
+    tabs.move(drag.ids[drag.from]!, tabs.strip.findIndex(tab => tab.id === drag.ids[drag.to]));
   }, []);
 
   useEffect(() => {
@@ -110,7 +112,7 @@ export function useTabDrag() {
     window.addEventListener("keydown", escape, true);
     // A removed tab can lose capture after it leaves the strip, where React's delegated handler cannot hear it.
     const unsubscribe = useTabs.subscribe(state => {
-      if (pending.current && pending.current.order !== state.tabs) finish(false);
+      if (pending.current && pending.current.order !== state.strip) finish(false);
     });
     return () => {
       window.removeEventListener("keydown", escape, true);
@@ -124,15 +126,16 @@ export function useTabDrag() {
     suppressClick.current = false;
     const origin = event.target;
     if (!(origin instanceof Element) || origin.closest(".session-tab-close")) return;
-    const button = origin.closest<HTMLButtonElement>("button[data-tab-session]");
+    const button = origin.closest<HTMLButtonElement>("button[data-tab-id]");
     if (!button) return;
     const strip = event.currentTarget;
-    const buttons = [...strip.querySelectorAll<HTMLButtonElement>("button[data-tab-session]")];
+    const buttons = [...strip.querySelectorAll<HTMLButtonElement>("button[data-tab-id]")];
     const from = buttons.indexOf(button);
     if (from === -1) return;
     const wrappers = buttons.map(tab => tab.parentElement!);
-    const ids = buttons.map(tab => tab.dataset.tabSession!);
-    const { tabs: order, pinned } = useTabs.getState();
+    const ids = buttons.map(tab => tab.dataset.tabId!);
+    const order = useTabs.getState().strip;
+    const pinned = new Set(order.filter(tab => tab.pinned).map(tab => tab.id));
     const pinnedCount = ids.filter(id => pinned.has(id)).length;
     const group = from < pinnedCount ? { start: 0, end: pinnedCount - 1 } : { start: pinnedCount, end: ids.length - 1 };
     pending.current = {

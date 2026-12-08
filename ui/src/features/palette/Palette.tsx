@@ -193,8 +193,9 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
     // After unmount, let Modal finish restoring its opener before checking for lost focus.
     queueMicrotask(() => {
       const ui = useUi.getState();
+      // the file's path, first in its view's bar (M28-T08: the bar has no Back button; Tab goes on into the file)
       if (document.activeElement === document.body && ui.view === "chat" && ui.viewer === viewer) {
-        document.querySelector<HTMLButtonElement>(".chat-panel .vw-back")?.focus();
+        document.querySelector<HTMLElement>('.chat-panel .vw-title [tabindex="0"]')?.focus();
       }
     });
   }, []);
