@@ -1268,6 +1268,8 @@ pub struct FileMatches {
 #[ts(export)]
 pub struct TabRef {
     pub session_id: String,
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 /// The tabs the user has open, in the order of the strip, and the one that has the focus. The UI writes the whole state after

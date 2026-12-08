@@ -25,5 +25,9 @@ export const SHORTCUTS: { combo: string; labelKey: Key }[] = [
   { combo: "", labelKey: "settings.shortcut.close-tab" },
   { combo: "", labelKey: "settings.shortcut.nav-back" },
   { combo: "", labelKey: "settings.shortcut.nav-forward" },
+  { combo: "", labelKey: "settings.shortcut.pin-tab" },
+  { combo: "", labelKey: "settings.shortcut.move-tab-left" },
+  { combo: "", labelKey: "settings.shortcut.move-tab-right" },
+  { combo: "", labelKey: "settings.shortcut.new-tab" },
   { combo: "Ctrl F", labelKey: "settings.shortcut.settings.search" },
 ];

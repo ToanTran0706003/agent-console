@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "../../bindings/Session";
 import type { SessionState } from "../../bindings/SessionState";
 import type { WorkStatus } from "../../bindings/WorkStatus";
-import { useT } from "../../i18n";
+import { t, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { useUi } from "../../state/ui";
@@ -29,6 +29,17 @@ const CAN_WAKE: SessionState[] = ["sleeping", "exited"];
 /** The workers that stopping the team ends (S-TEAM-9): the lead's own worker sessions that can be put to sleep. A queued worker is no session yet. */
 export function runningWorkers(byId: Record<string, Session>, leadId: string): Session[] {
   return Object.values(byId).filter(s => s.team?.role === "worker" && s.team.lead_id === leadId && CAN_SLEEP.includes(s.state));
+}
+
+export function copySessionText(text: string): void {
+  if (!navigator.clipboard) {
+    flash(text);
+    return;
+  }
+  void navigator.clipboard.writeText(text).then(
+    () => flash(t("session.copied", { text })),
+    () => flash(text),
+  );
 }
 
 /**
@@ -59,13 +70,6 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
     return () => { live = false; };
   }, [api, session.id]);
   const fail = (e: unknown) => flash(describeError(e));
-  const copy = (text: string) => {
-    if (!navigator.clipboard) return flash(text);
-    navigator.clipboard.writeText(text).then(
-      () => flash(t("session.copied", { text })),
-      () => flash(text),
-    );
-  };
   const branch = session.worktree?.branch;
 
   const items: MenuItem[] = [
@@ -109,8 +113,8 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
     ...(general.open_in.length
       ? general.open_in.map((app): MenuItem => ({ kind: "item", label: t("session.openInApp", { app: app.label }), icon: "external-link", onSelect: () => void api.openIn(app.id, session.cwd).catch(fail) }))
       : [{ kind: "item", label: t("session.openInCode"), icon: "external-link", onSelect: () => void api.openInEditor(session.cwd).catch(fail) } satisfies MenuItem]),
-    { kind: "item", label: t("session.copyPath"), icon: "copy", onSelect: () => copy(session.cwd) },
-    ...(branch ? [{ kind: "item", label: t("session.copyBranch"), icon: "branch", onSelect: () => copy(branch) } satisfies MenuItem] : []),
+    { kind: "item", label: t("session.copyPath"), icon: "copy", onSelect: () => copySessionText(session.cwd) },
+    ...(branch ? [{ kind: "item", label: t("session.copyBranch"), icon: "branch", onSelect: () => copySessionText(branch) } satisfies MenuItem] : []),
     // S-UB-12: the first of two presses; the terminal shows the second (its bar, or Ctrl K).
     ...(isTmuxTerminal(session) ? [{ kind: "item", label: t("ub24.clearMenu"), icon: "x", onSelect: () => {
       useUi.getState().openSession(session.id);

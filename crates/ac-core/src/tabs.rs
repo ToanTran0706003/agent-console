@@ -16,24 +16,28 @@ pub const MAX_TABS: usize = 200;
 pub fn get(db: &Db) -> Result<TabsState> {
     let conn = db.conn();
     let mut statement = conn.prepare(
-        "SELECT t.session_id, t.focused FROM open_tabs t JOIN sessions s ON s.id = t.session_id ORDER BY t.position",
+        "SELECT t.session_id, t.focused, t.pinned FROM open_tabs t JOIN sessions s ON s.id = t.session_id ORDER BY t.position",
     )?;
     let rows = statement.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? == 1))
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, bool>(1)?,
+            row.get::<_, bool>(2)?,
+        ))
     })?;
     let mut state = TabsState::default();
     for row in rows {
-        let (session_id, focused) = row?;
+        let (session_id, focused, pinned) = row?;
         if focused {
             state.focused = Some(session_id.clone());
         }
-        state.tabs.push(TabRef { session_id });
+        state.tabs.push(TabRef { session_id, pinned });
     }
     Ok(state)
 }
 
-/// Replaces the saved tabs with `state`, cleaned of duplicates, unknown sessions and a focus that is not a tab, and returns
-/// what it saved.
+/// Replaces the saved tabs with `state`, cleaned of duplicates, unknown sessions and a focus that is not a tab.
+/// Pinned tabs are stored first, preserving the order within each group.
 pub fn set(db: &Db, state: TabsState) -> Result<TabsState> {
     let mut conn = db.conn();
     let transaction = conn.transaction()?;
@@ -52,14 +56,16 @@ pub fn set(db: &Db, state: TabsState) -> Result<TabsState> {
             tabs.push(tab);
         }
     }
+    tabs.sort_by_key(|tab| !tab.pinned);
     let focused = state.focused.filter(|id| seen.contains(id));
     transaction.execute("DELETE FROM open_tabs", [])?;
     {
-        let mut insert = transaction
-            .prepare("INSERT INTO open_tabs(session_id, position, focused) VALUES (?1, ?2, ?3)")?;
+        let mut insert = transaction.prepare(
+            "INSERT INTO open_tabs(session_id, position, focused, pinned) VALUES (?1, ?2, ?3, ?4)",
+        )?;
         for (position, tab) in tabs.iter().enumerate() {
             let focus = i64::from(focused.as_deref() == Some(tab.session_id.as_str()));
-            insert.execute(params![tab.session_id, position as i64, focus])?;
+            insert.execute(params![tab.session_id, position as i64, focus, tab.pinned])?;
         }
     }
     transaction.commit()?;
@@ -101,10 +107,75 @@ mod tests {
                 .iter()
                 .map(|id| TabRef {
                     session_id: (*id).to_string(),
+                    pinned: false,
                 })
                 .collect(),
             focused: focused.map(str::to_string),
         }
+    }
+
+    // S-SH-7
+    #[test]
+    fn tabs_set_keeps_pinned_tabs_first_in_their_order() {
+        let db = db_with_sessions(&["a", "b", "c", "d"]);
+        let input = serde_json::from_value(serde_json::json!({
+            "tabs": [
+                {"session_id": "a"}, {"session_id": "d", "pinned": true},
+                {"session_id": "c"}, {"session_id": "b", "pinned": true},
+                {"session_id": "a", "pinned": true}, {"session_id": "ghost", "pinned": true}
+            ],
+            "focused": "c"
+        }))
+        .unwrap();
+        let saved = set(&db, input).unwrap();
+        let ids: Vec<_> = saved
+            .tabs
+            .iter()
+            .map(|tab| tab.session_id.as_str())
+            .collect();
+        assert_eq!(ids, ["d", "b", "a", "c"]);
+        assert_eq!(saved.focused.as_deref(), Some("c"));
+    }
+
+    // S-SH-7
+    #[test]
+    fn pinned_round_trips_through_get() {
+        let db = db_with_sessions(&["a", "b"]);
+        let expected = serde_json::json!({
+            "tabs": [{"session_id": "b", "pinned": true}, {"session_id": "a", "pinned": false}],
+            "focused": "a"
+        });
+        set(&db, serde_json::from_value(expected.clone()).unwrap()).unwrap();
+        assert_eq!(serde_json::to_value(get(&db).unwrap()).unwrap(), expected);
+    }
+
+    // S-SH-7: migrate an existing tab rather than inserting a new tab into the new schema.
+    #[test]
+    fn migration_adds_pinned_defaulting_to_unpinned() {
+        let dir = crate::testing::temp_dir();
+        let path = dir.path().join("tabs.db");
+        {
+            let db = Db::open_at_version(&path, 25);
+            db.conn().execute_batch(
+                "INSERT INTO projects(id, name, root_path, kind, color, created_at)
+                   VALUES ('p', 'p', 'C:/p', 'folder', 'red', 't');
+                 INSERT OR IGNORE INTO hosts(id, kind, name) VALUES ('local', 'local', 'pc');
+                 INSERT INTO sessions(id, project_id, host_id, title, creature, agent, mode, state, created_at, updated_at)
+                   VALUES ('a', 'p', 'local', 't', 'otter', 'claude', 'chat', 'waiting_input', 't', 't');
+                 INSERT INTO open_tabs(session_id, position, focused) VALUES ('a', 0, 1);",
+            ).unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        let conn = db.conn();
+        let saved: (i64, i64) = conn
+            .query_row(
+                "SELECT pinned, focused FROM open_tabs WHERE session_id = 'a'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(saved, (0, 1));
+        assert!(conn.execute("UPDATE open_tabs SET pinned = 2", []).is_err());
     }
 
     // S-SH-4
@@ -194,7 +265,7 @@ mod tests {
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap();
-        assert_eq!(columns, ["session_id", "position", "focused"]);
+        assert_eq!(columns, ["session_id", "position", "focused", "pinned"]);
         set(&db, state(&["a", "b"], Some("a"))).unwrap();
         // the unique partial index refuses a second focused tab
         let second = db.conn().execute(

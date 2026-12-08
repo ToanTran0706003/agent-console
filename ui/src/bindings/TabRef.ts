@@ -4,4 +4,4 @@
  * One open tab of the title bar (S-SH-4, M20-T27 phase 1): a session. A struct, so that a later phase adds a tab id and a
  * kind without breaking the Api.
  */
-export type TabRef = { session_id: string, };
+export type TabRef = { session_id: string, pinned: boolean, };

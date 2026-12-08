@@ -58,7 +58,7 @@ const item = (name: string) => within(box()).getByRole("menuitem", { name });
 test("commands_button_follows_plus_and_replaces_the_command_button", async () => {
   await menu([], null, <TitleBar />);
   const banner = screen.getByRole("banner");
-  const plus = within(banner).getByRole("button", { name: "Phiên mới" });
+  const plus = within(banner).getByRole("button", { name: "Tab mới" });
   const more = within(banner).getByRole("button", { name: "Thêm lệnh và thao tác" });
   expect(plus.closest(".tooltip-trigger")!.nextElementSibling).toBe(more.closest(".tooltip-trigger"));
   expect(more).toHaveAttribute("aria-haspopup", "menu");

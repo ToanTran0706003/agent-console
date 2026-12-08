@@ -37,6 +37,10 @@ const keywords: Record<string, string[]> = {
   "close-tab": ["close tab", "end session tab", "đóng tab phiên"],
   "nav-back": ["back tab", "navigation history", "quay lại tab"],
   "nav-forward": ["forward tab", "navigation history", "tiến tới tab"],
+  "pin-tab": ["pin tab", "unpin tab", "ghim tab"],
+  "move-tab-left": ["move tab left", "reorder tabs", "dời tab sang trái"],
+  "move-tab-right": ["move tab right", "reorder tabs", "dời tab sang phải"],
+  "new-tab": ["new tab", "tab search", "tìm tab mới"],
   "settings.search": ["search settings", "find settings", "tìm cài đặt", "tìm trong cài đặt"],
 };
 

@@ -1,9 +1,11 @@
 import { showSession } from "../../app/sessionKeys";
+import { openNewTab } from "../../app/newSession";
 import { useSessions } from "../../state/sessions";
 import { useTabs } from "../../state/tabs";
 import { useUi } from "../../state/ui";
 import { useHotkey } from "../../ui/hotkeys";
 import { requestCloseTab } from "./closing";
+import { moveTabBy, toggleTabPin } from "./TabMenu";
 
 // S-GL-4, S-SH-4 (M20-T27): the keys of the session tabs. They read the stores when pressed, so they never draw anything.
 
@@ -51,4 +53,17 @@ export function useTabKeys(ready: boolean, inSettings: boolean) {
     const id = selected();
     if (id !== null) requestCloseTab(id);
   }, { ...options, actionId: "close-tab" });
+  useHotkey("", () => {
+    const id = selected();
+    if (id !== null) toggleTabPin(id);
+  }, { ...options, actionId: "pin-tab" });
+  useHotkey("", () => {
+    const id = selected();
+    if (id !== null) moveTabBy(id, -1);
+  }, { ...options, actionId: "move-tab-left" });
+  useHotkey("", () => {
+    const id = selected();
+    if (id !== null) moveTabBy(id, 1);
+  }, { ...options, actionId: "move-tab-right" });
+  useHotkey("", openNewTab, { ...options, actionId: "new-tab" });
 }
