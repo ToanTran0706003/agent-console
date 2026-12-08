@@ -1376,12 +1376,14 @@ Plan: `docs/plans/M20-new-look.md`, task M20-T27 (phase 1 of the tab model: one 
   workspace's tabs within the places they already hold. There is no event: the UI is the one writer.
 - **IPC.** The six commands run through `blocking`, like `session_focus`. `Api.tabsGet()`, `tabsOpen`, `tabsActivate`,
   `tabsClose`, `tabsPin` and `tabsMove` have a `FakeApi` that computes the same keys from its seed.
-- **UI.** `ui/src/state/tabs.ts` (`useTabs`: `tabs`, `pinned`, `recent`, `loaded`; `load` reads before anything is drawn from it and
-  merges the tabs opened meanwhile; `save` is fire-and-forget, one write after the other, and waits for a read in flight).
-  Until M28-T07 the strip still shows the session tabs of every workspace (`flatten`), and `save` sends the core only what
-  changed since its last answer: closed tabs, new ones, pins, the order inside each workspace, then the focus. Order across
-  workspaces is not kept across launches in that interim.
-  `useUi.openSession` opens or selects the tab and saves the focus; `useUi.closeTab` picks the neighbour.
+- **UI** (M28-T07). `ui/src/state/tabs.ts` (`useTabs`) holds `workspaces` (each with its tabs, active tab and order of use,
+  `recent`, which only this run knows) and `current`, the open workspace; `tabs`, `pinned` and `recent` are the open
+  workspace's session tabs for the strip, with stable references. Each action (`open`, `closeMany`, `pin`, `move`) changes
+  this copy at once and queues its one core call; the calls run one after the other, and a failed one is shown and followed by
+  a fresh `tabsGet`. A session whose tab the core has not returned yet is in `opening`: its workspace is known from the answer,
+  which opens it unless the user has opened another session since. `load` reads before anything is drawn from it and reopens
+  the workspace that was open. `useUi.openSession` opens the session's workspace at its tab; `useUi.closeTab` shows the
+  workspace's tab used before it, else a neighbour, else the home screen. The strip keeps each workspace's scroll position.
   `ui/src/features/tabs/` holds the strip (`SessionTabs`, `SessionTab`), the tab menu (`TabMenu`), pointer reordering
   (`reorder.ts`), the close entry points (`closing.ts`) and the tab keys (`tabKeys.ts`). Bulk close uses the same Sleep flow
   as the sidebar (`features/sidebar/bulkSleep.tsx`). The palette's `tab` mode handles the `+` search.

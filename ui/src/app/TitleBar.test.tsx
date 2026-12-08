@@ -89,7 +89,7 @@ test("commands_menu_opens_the_palette", async () => {
 // S-SH-1: one drag region for the whole bar; the tabs and the buttons are the controls Tauri's drag script skips
 test("drag_region_is_deep_and_the_tabs_are_buttons", async () => {
   const { banner } = await bar();
-  act(() => useUi.getState().openSession("s-run"));
+  await act(async () => { useUi.getState().openSession("s-run"); await new Promise(resolve => setTimeout(resolve, 0)); });
   expect(banner).toHaveAttribute("data-tauri-drag-region", "deep");
   const list = within(banner).getByRole("tablist");
   // a focusable tablist would count as a control and stop the drag

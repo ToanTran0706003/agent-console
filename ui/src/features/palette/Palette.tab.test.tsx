@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
@@ -6,17 +6,22 @@ import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useTabs } from "../../state/tabs";
 import { useUi } from "../../state/ui";
+import { shareWorkspace } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { Palette } from "./Palette";
 
 // Use the same palette the title bar and Ctrl+K mount.
 async function setup(api = new FakeApi(), ...tabs: string[]) {
+  shareWorkspace(api, api.sessions.map(session => session.id)); // the open tabs are one workspace's (M28-T07)
   const result = renderWithApi(<Palette />, api);
   await act(async () => {
     setLanguage("vi");
     useSettings.getState().set(api.seed.settings);
     await useSessions.getState().load(api);
-    for (const id of tabs) useUi.getState().openSession(id);
+    for (const id of tabs) {
+      useUi.getState().openSession(id);
+      await new Promise(resolve => setTimeout(resolve, 0)); // the core's answer places the tab
+    }
     useUi.getState().setPaletteOpen(true, "tab");
   });
   return result;
@@ -47,7 +52,7 @@ test("enter_on_a_session_without_a_tab_opens_it_and_its_tab", async () => {
   expect(screen.getByRole("option", { name: /^Tối ưu truy vấn/ })).toHaveAttribute("aria-selected", "true");
   enter();
   expect(useUi.getState().currentSessionId).toBe("s-run");
-  expect(useTabs.getState().tabs).toEqual(["s-a1", "s-run"]);
+  await waitFor(() => expect(useTabs.getState().tabs).toEqual(["s-a1", "s-run"]));
   expect(screen.queryByRole("combobox")).toBeNull();
 });
 

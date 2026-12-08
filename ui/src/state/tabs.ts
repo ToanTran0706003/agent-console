@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { TabRef } from "../bindings/TabRef";
 import type { TabsState } from "../bindings/TabsState";
 import type { WorkspaceTabs } from "../bindings/WorkspaceTabs";
 import type { Api } from "../ipc/api";
@@ -7,16 +8,25 @@ import { describeError } from "../ipc/errorText";
 import { flash } from "../ui/flash";
 import { resetters } from "./registry";
 
-// S-SH-4 (M20-T27): the open tabs of the title bar. The core keeps them per workspace (M28-T06: `tabs_get`, `tabs_open`, …);
-// this is the copy the window draws from. A tab is a session id. The store never imports `useUi`: the caller says which tab
-// has the focus when it saves.
+// S-SH-4 (M28-T07): the tabs of the title bar, per workspace: a worktree, a folder project on one host, or a session whose
+// worktree row is gone. The core keeps them and says which workspace a session's tab is in (M28-T06). Each action changes this
+// copy at once and sends the core that one change; the calls run one after the other. The store never imports `useUi`.
+
+/** A workspace as this window holds it: the core's tabs and active tab, and the order of use, which only this run knows. */
+export type Workspace = { key: string; tabs: TabRef[]; active: string | null; recent: string[] };
 
 type TabsData = {
-  /** The open tabs, in the order of the strip. */
+  /** The workspaces that have tabs, in the core's order. */
+  workspaces: Workspace[];
+  /** The key of the open workspace, whose tabs the strip shows; none on the home screen. */
+  current: string | null;
+  /** Sessions opened whose tab the core has not returned yet: until it does, their workspace is not known. */
+  opening: Set<string>;
+  /** The open workspace's session tabs, by session id, in the order of the strip. */
   tabs: string[];
-  /** The pinned prefix of the strip, restored and saved with the tabs. */
+  /** Those of them that are pinned. */
   pinned: Set<string>;
-  /** The same ids, the most recently used first (Ctrl Tab). Not saved. */
+  /** Those of them by use, the most recent first (Ctrl Tab); the ones not used in this run follow in strip order. */
   recent: string[];
   /** The core's copy has been read (or could not be). */
   loaded: boolean;
@@ -24,189 +34,240 @@ type TabsData = {
 
 type TabsStore = TabsData & {
   /**
-   * Reads what the last run left, before anything is drawn from it. Resolves with the tab that had the focus, for the caller
-   * to open. A tab opened while the read was pending stays, after the restored ones. A read is not a change: nothing is
-   * saved. A read that fails shows the error once and leaves no tab.
+   * Reads what the last run left, before anything is drawn from it, and reopens the workspace that was open. Resolves with the
+   * session to show: that workspace's active tab, else its first one. A session opened while the read was pending wins. A read
+   * writes nothing; one that fails shows the error once and leaves no tab.
    */
   load(api: Api): Promise<string | null>;
-  /** Adds the tab at the end when it is not there, and makes it the most recent. */
+  /** Opens the session's tab (added at the end of its workspace, once) and its workspace. Closes nothing, ends nothing. */
   open(id: string): void;
-  /** Removes the tab and returns the one to select next: the right neighbour, else the left one, else null. */
-  close(id: string): string | null;
-  /** Removes tabs together. Put the selected tab first to choose its next neighbour. */
+  /**
+   * Removes the sessions' tabs. When the open workspace's active tab goes, the tab used before it takes over, else its right
+   * neighbour, else its left one: resolves with that tab's session. Null when the active tab stays or no tab is left.
+   */
   closeMany(ids: string[]): string | null;
+  /** Pins the tab at the end of its workspace's pinned tabs, or unpins it to the start of the others. */
   pin(id: string, on: boolean): void;
+  /** Moves the tab to index `to` of its workspace, kept inside its group (pinned or not). */
   move(id: string, to: number): void;
-  /** A session was deleted: its tab goes, and nothing is selected for it. */
+  /** A session was deleted: its tabs go here at once (the core drops them with it), and nothing is selected for them. */
   remove(id: string): void;
-  /** Queues a save of the state with `focused` as the tab that has the focus: the core gets what changed. Fire and forget, one after the other. */
-  save(focused: string | null): void;
   reset(): void;
 };
 
-const initial = (): TabsData => ({ tabs: [], pinned: new Set(), recent: [], loaded: false });
+const initial = (): TabsData => ({
+  workspaces: [], current: null, opening: new Set(), tabs: [], pinned: new Set(), recent: [], loaded: false,
+});
 
-/**
- * The session tabs of every workspace, flattened into today's single strip: the workspaces in the core's order, and the
- * focus as the open workspace's active tab. Until the strip shows one workspace (M28-T07), file and diff tabs are left out.
- */
-export function flatten(state: TabsState): { tabs: { session_id: string; pinned: boolean }[]; focused: string | null } {
-  const tabs = state.workspaces.flatMap(w => w.tabs.filter(tab => tab.kind === "session").map(({ session_id, pinned }) => ({ session_id, pinned })));
-  const current = state.workspaces.find(w => w.key === state.current);
-  const active = current?.tabs.find(tab => tab.id === current.active);
-  return { tabs, focused: active?.kind === "session" ? active.session_id : null };
+const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((value, i) => value === b[i]);
+
+/** The open workspace's session tabs for the strip, as `tabs`, `pinned` and `recent`; a list that did not change keeps its reference. */
+function view(s: TabsData): TabsData {
+  const open = s.workspaces.find(w => w.key === s.current);
+  const sessionTabs = open?.tabs.filter(tab => tab.kind === "session") ?? [];
+  const tabs = sessionTabs.map(tab => tab.session_id);
+  const pinned = sessionTabs.filter(tab => tab.pinned).map(tab => tab.session_id);
+  const sessionOf = new Map(sessionTabs.map(tab => [tab.id, tab.session_id]));
+  const used = (open?.recent ?? []).flatMap(id => sessionOf.get(id) ?? []);
+  const recent = [...used, ...tabs.filter(id => !used.includes(id))];
+  return {
+    ...s,
+    tabs: same(tabs, s.tabs) ? s.tabs : tabs,
+    pinned: same(pinned, [...s.pinned]) ? s.pinned : new Set(pinned),
+    recent: same(recent, s.recent) ? s.recent : recent,
+  };
 }
 
-/** What the core holds, from its last answers: each session tab (by session id), each workspace's session tabs in order, the focus. */
-let core = { tabs: new Map<string, { id: string; key: string; pinned: boolean }>(), order: new Map<string, string[]>(), focused: null as string | null };
-
-function remember(workspace: WorkspaceTabs): void {
-  const sessions = workspace.tabs.filter(tab => tab.kind === "session");
-  for (const tab of sessions) core.tabs.set(tab.session_id, { id: tab.id, key: workspace.key, pinned: tab.pinned });
-  core.order.set(workspace.key, sessions.map(tab => tab.session_id));
+/** A session's own tab, and its workspace. */
+function find(workspaces: Workspace[], id: string): { workspace: Workspace; tab: TabRef } | undefined {
+  for (const workspace of workspaces) {
+    const tab = workspace.tabs.find(t => t.kind === "session" && t.session_id === id);
+    if (tab) return { workspace, tab };
+  }
+  return undefined;
 }
 
-/**
- * Sends the core what changed since its last answer, one tab at a time (M28-T06 has no whole-state write): closed tabs, new
- * ones, pins, the order inside each workspace, then the focus. A failed call leaves `core` as the core is, so the next save
- * sends what is still missing.
- */
-async function sync(api: Api, tabs: string[], pinned: Set<string>, focused: string | null): Promise<void> {
-  const gone = [...core.tabs.keys()].filter(id => !tabs.includes(id));
-  if (gone.length) {
-    await api.tabsClose(gone.map(id => core.tabs.get(id)!.id));
-    for (const id of gone) {
-      const { key } = core.tabs.get(id)!;
-      core.tabs.delete(id);
-      core.order.set(key, core.order.get(key)!.filter(other => other !== id));
-    }
-    if (core.focused !== null && gone.includes(core.focused)) core.focused = null;
-  }
-  for (const id of tabs) {
-    if (!core.tabs.has(id)) {
-      remember(await api.tabsOpen({ session_id: id, kind: "session", target: null }));
-      core.focused = id;
-    }
-    const tab = core.tabs.get(id)!;
-    if (tab.pinned !== pinned.has(id)) remember(await api.tabsPin(tab.id, pinned.has(id)));
-  }
-  for (const key of core.order.keys()) {
-    const want = tabs.filter(id => core.tabs.get(id)?.key === key);
-    for (const [index, id] of want.entries()) {
-      if (core.order.get(key)![index] !== id) remember(await api.tabsMove(core.tabs.get(id)!.id, index));
-    }
-  }
-  // a focus that is not a tab counts as none, as the core's old whole-state write had it
-  const tab = focused === null ? undefined : core.tabs.get(focused);
-  if ((tab ? focused : null) !== core.focused) {
-    await api.tabsActivate(tab?.id ?? null);
-    core.focused = tab ? focused : null;
-  }
+/** A session's own tab in any workspace, for the closing flows (S-SH-7: a pinned tab is not closed). */
+export const sessionTab = (id: string): TabRef | undefined => find(useTabs.getState().workspaces, id)?.tab;
+
+/** The tab ids of workspace `key` replaced by `tabs`; an emptied workspace goes, and an emptied open one is no longer open. */
+function withTabs(s: TabsData, key: string, tabs: TabRef[], change: Partial<Workspace> = {}): Pick<TabsData, "workspaces" | "current"> {
+  const ids = new Set(tabs.map(tab => tab.id));
+  const old = s.workspaces.find(w => w.key === key);
+  const workspace: Workspace = {
+    key,
+    tabs,
+    active: old?.active != null && ids.has(old.active) ? old.active : null,
+    recent: (old?.recent ?? []).filter(id => ids.has(id)),
+    ...change,
+  };
+  // a tab whose session changed workspace (its worktree row went) leaves the one it was in
+  const others = s.workspaces.flatMap(w => {
+    if (w.key === key) return [];
+    const kept = w.tabs.filter(tab => !ids.has(tab.id));
+    return kept.length === w.tabs.length ? [w] : kept.length ? [{ ...w, tabs: kept }] : [];
+  });
+  const at = s.workspaces.findIndex(w => w.key === key);
+  const workspaces = tabs.length ? (at === -1 ? [...others, workspace] : [...others.slice(0, at), workspace, ...others.slice(at)]) : others;
+  return { workspaces, current: workspaces.some(w => w.key === s.current) ? s.current : null };
 }
 
-/** The saves run one after the other; a failed one is shown, and the next carries the whole state, so nothing is lost. */
-let saves: Promise<void> = Promise.resolve();
-/**
- * The read in flight, if any. A save made before it ends waits for it and then carries the merged state: otherwise the first
- * session the user opens at launch would replace what the last run left with a list of one tab.
- */
-let reading: Promise<void> | null = null;
+/** The tabs removed from every workspace (`active` and `recent` follow); emptied workspaces go. */
+function without(s: TabsData, gone: Set<string>): Pick<TabsData, "workspaces" | "current"> {
+  const workspaces = s.workspaces.flatMap(w => {
+    const tabs = w.tabs.filter(tab => !gone.has(tab.id));
+    if (tabs.length === w.tabs.length) return [w];
+    if (!tabs.length) return [];
+    return [{ ...w, tabs, active: w.active !== null && gone.has(w.active) ? null : w.active, recent: w.recent.filter(id => !gone.has(id)) }];
+  });
+  return { workspaces, current: workspaces.some(w => w.key === s.current) ? s.current : null };
+}
+
+/** What takes over from a closing active tab: the tab used before it, else its right neighbour, else its left one. */
+function successor(workspace: Workspace, gone: Set<string>): TabRef | undefined {
+  const kept = (tab: TabRef) => !gone.has(tab.id);
+  const used = workspace.recent.find(id => !gone.has(id));
+  const index = workspace.tabs.findIndex(tab => tab.id === workspace.active);
+  return workspace.tabs.find(tab => tab.id === used)
+    ?? workspace.tabs.slice(index + 1).find(kept) ?? workspace.tabs.slice(0, index).reverse().find(kept);
+}
+
+/** The whole state the core returned, keeping what only this run knows (the order of use, and the active tabs it chose). */
+function replaced(s: TabsData, state: TabsState): Pick<TabsData, "workspaces" | "current"> {
+  const workspaces = state.workspaces.map(w => {
+    const old = s.workspaces.find(o => o.key === w.key);
+    const ids = new Set(w.tabs.map(tab => tab.id));
+    return {
+      key: w.key,
+      tabs: w.tabs,
+      active: old?.active != null && ids.has(old.active) ? old.active : w.active,
+      // nothing says how recently each tab was used before the restart: only the active one counts as used
+      recent: (old?.recent ?? (w.active === null ? [] : [w.active])).filter(id => ids.has(id)),
+    };
+  });
+  return { workspaces, current: workspaces.some(w => w.key === s.current) ? s.current : null };
+}
+
+/** The session the user opened last: the core's answer for an earlier one leaves the strip where the user is. */
+let wanted: string | null = null;
+/** The calls to the core, one after the other. A failed one is shown, and the window reads the core again. */
+let calls: Promise<unknown> = Promise.resolve();
+
+function send(step: (api: Api) => Promise<void>): void {
+  const api = currentApi();
+  calls = calls.then(() => step(api)).catch(async error => {
+    flash(describeError(error));
+    try {
+      const state = await api.tabsGet();
+      useTabs.setState(s => view({ ...s, ...replaced(s, state) }));
+    } catch {
+      // the error is shown already; the next answer brings its workspace back
+    }
+  });
+}
+
+/** The core's answer for one workspace: its tabs as they are now. */
+const answer = (workspace: WorkspaceTabs) => useTabs.setState(s => view({ ...s, ...withTabs(s, workspace.key, workspace.tabs) }));
 
 export const useTabs = create<TabsStore>()((set, get) => ({
   ...initial(),
   load: api => {
-    const run = (async () => {
-      let state;
-      try {
-        state = await api.tabsGet();
-      } catch (error) {
-        set({ loaded: true });
-        flash(describeError(error));
-        return null;
-      }
-      core = { tabs: new Map(), order: new Map(), focused: null };
-      state.workspaces.forEach(remember);
-      const saved = flatten(state);
-      core.focused = saved.focused;
-      const restored = saved.tabs.map(tab => tab.session_id);
-      // nothing says how recently each tab was used before the restart: the focused one first, the rest in the order of the strip
-      const order = saved.focused ? [saved.focused, ...restored.filter(id => id !== saved.focused)] : restored;
+    const read = calls.then(() => api.tabsGet());
+    calls = read.catch(() => undefined);
+    return read.then(state => {
       set(s => {
-        const pinned = new Set([...saved.tabs.filter(tab => tab.pinned).map(tab => tab.session_id), ...s.pinned]);
-        const merged = [...restored, ...s.tabs.filter(id => !restored.includes(id))];
-        return {
-          tabs: [...merged.filter(id => pinned.has(id)), ...merged.filter(id => !pinned.has(id))],
-          pinned,
-          recent: [...s.recent, ...order.filter(id => !s.recent.includes(id))],
-          loaded: true,
-        };
+        const read = replaced(s, state);
+        // the workspace that was open, unless the user already opened a session in this run
+        return view({ ...s, ...read, current: read.current ?? (wanted === null ? state.current : null), loaded: true });
       });
-      return saved.focused;
-    })();
-    const done = run.then(() => undefined);
-    reading = done;
-    void done.then(() => { if (reading === done) reading = null; });
-    return run;
+      const open = state.workspaces.find(w => w.key === state.current);
+      const tab = open?.tabs.find(t => t.id === open.active) ?? open?.tabs[0];
+      return tab?.session_id ?? null;
+    }, error => {
+      set({ loaded: true });
+      flash(describeError(error));
+      return null;
+    });
   },
-  open: id => set(s => ({
-    tabs: s.tabs.includes(id) ? s.tabs : [...s.tabs, id],
-    recent: [id, ...s.recent.filter(other => other !== id)],
-  })),
-  close: id => get().closeMany([id]),
+  open: id => {
+    wanted = id;
+    const found = find(get().workspaces, id);
+    set(s => {
+      if (!found) return { opening: new Set(s.opening).add(id) };
+      const { workspace, tab } = found;
+      const opened = { ...workspace, active: tab.id, recent: [tab.id, ...workspace.recent.filter(other => other !== tab.id)] };
+      return view({ ...s, workspaces: s.workspaces.map(w => (w === workspace ? opened : w)), current: workspace.key });
+    });
+    send(async api => {
+      try {
+        const workspace = await api.tabsOpen({ session_id: id, kind: "session", target: null });
+        const tab = workspace.tabs.find(t => t.kind === "session" && t.session_id === id)!;
+        // the session the user still wants: its workspace opens at its tab, as the core did
+        const opens = wanted === id;
+        set(s => {
+          const known = s.workspaces.find(w => w.key === workspace.key);
+          const change = opens || !known ? { active: tab.id, recent: [tab.id, ...(known?.recent ?? []).filter(other => other !== tab.id)] } : {};
+          const next = { ...s, ...withTabs(s, workspace.key, workspace.tabs, change) };
+          return view({ ...next, current: opens ? workspace.key : next.current });
+        });
+      } finally {
+        set(s => {
+          const opening = new Set(s.opening);
+          return opening.delete(id) ? { opening } : s;
+        });
+      }
+    });
+  },
   closeMany: ids => {
-    const { tabs, pinned, recent } = get();
-    const closing = new Set(ids.filter(id => tabs.includes(id)));
-    const first = closing.values().next().value;
-    if (first === undefined) return null;
-    const keep = (id: string) => !closing.has(id);
-    const index = tabs.indexOf(first);
-    const next = tabs.slice(index + 1).find(keep) ?? tabs.slice(0, index).reverse().find(keep) ?? null;
-    const keptPins = [...pinned].filter(keep);
-    set({ tabs: tabs.filter(keep), recent: recent.filter(keep), pinned: keptPins.length === pinned.size ? pinned : new Set(keptPins) });
-    return next;
+    const s = get();
+    const closing = new Set(ids);
+    const gone = new Set(s.workspaces.flatMap(w => w.tabs).filter(tab => tab.kind === "session" && closing.has(tab.session_id)).map(tab => tab.id));
+    if (!gone.size) return null;
+    if (wanted !== null && closing.has(wanted)) wanted = null;
+    const open = s.workspaces.find(w => w.key === s.current);
+    const next = open?.active != null && gone.has(open.active) ? successor(open, gone) : undefined;
+    const after = without(s, gone);
+    if (next) after.workspaces = after.workspaces.map(w => (w.key === open!.key ? { ...w, active: next.id } : w));
+    set(view({ ...s, ...after }));
+    const back = (t: TabsData) => t.workspaces.some(w => w.tabs.some(tab => gone.has(tab.id)));
+    send(async api => {
+      await api.tabsClose([...gone]);
+      // an answer that came between this close and its call brought the closed tabs back: they go again
+      set(t => (back(t) ? view({ ...t, ...without(t, gone) }) : t));
+      if (next) await api.tabsActivate(next.id);
+    });
+    return next?.session_id ?? null;
   },
   pin: (id, on) => {
-    const { tabs, pinned } = get();
-    if (!tabs.includes(id) || pinned.has(id) === on) return;
-    const nextPinned = new Set(pinned);
-    const nextTabs = tabs.filter(other => other !== id);
-    if (on) nextPinned.add(id);
-    else nextPinned.delete(id);
-    nextTabs.splice(on ? nextPinned.size - 1 : nextPinned.size, 0, id);
-    set({ tabs: nextTabs, pinned: nextPinned });
+    const found = find(get().workspaces, id);
+    if (!found || found.tab.pinned === on) return;
+    const { workspace, tab } = found;
+    const others = workspace.tabs.filter(other => other !== tab);
+    const tabs = [...others.filter(other => other.pinned), { ...tab, pinned: on }, ...others.filter(other => !other.pinned)];
+    set(s => view({ ...s, ...withTabs(s, workspace.key, tabs) }));
+    send(async api => answer(await api.tabsPin(tab.id, on)));
   },
   move: (id, to) => {
-    const { tabs, pinned } = get();
-    const index = tabs.indexOf(id);
-    if (index === -1 || !Number.isInteger(to)) return;
-    const start = pinned.has(id) ? 0 : pinned.size;
-    const end = pinned.has(id) ? pinned.size - 1 : tabs.length - 1;
+    const found = find(get().workspaces, id);
+    if (!found || !Number.isInteger(to)) return;
+    const { workspace, tab } = found;
+    const index = workspace.tabs.indexOf(tab);
+    const pinnedCount = workspace.tabs.filter(other => other.pinned).length;
+    const [start, end] = tab.pinned ? [0, pinnedCount - 1] : [pinnedCount, workspace.tabs.length - 1];
     const target = Math.max(start, Math.min(end, to));
     if (target === index) return;
-    const next = [...tabs];
-    next.splice(index, 1);
-    next.splice(target, 0, id);
-    set({ tabs: next });
+    const tabs = workspace.tabs.filter(other => other !== tab);
+    tabs.splice(target, 0, tab);
+    set(s => view({ ...s, ...withTabs(s, workspace.key, tabs) }));
+    send(async api => answer(await api.tabsMove(tab.id, target)));
   },
   remove: id => set(s => {
-    const pinned = s.pinned.has(id) ? new Set([...s.pinned].filter(other => other !== id)) : s.pinned;
-    return { tabs: s.tabs.filter(other => other !== id), recent: s.recent.filter(other => other !== id), pinned };
+    const gone = new Set(s.workspaces.flatMap(w => w.tabs).filter(tab => tab.session_id === id).map(tab => tab.id));
+    return gone.size ? view({ ...s, ...without(s, gone) }) : s;
   }),
-  save: focused => {
-    const waiting = reading;
-    // the state as it is at the action, unless a read was pending: then as it is once that read has been merged in
-    const state = waiting ? null : get();
-    const api = currentApi();
-    saves = saves.then(async () => {
-      await waiting;
-      const { tabs, pinned } = state ?? get();
-      await sync(api, tabs, pinned, focused);
-    }).catch(error => { flash(describeError(error)); });
-  },
   reset: () => {
-    saves = Promise.resolve();
-    reading = null;
-    core = { tabs: new Map(), order: new Map(), focused: null };
+    calls = Promise.resolve();
+    wanted = null;
     set(initial());
   },
 }));

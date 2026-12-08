@@ -3,6 +3,7 @@ import type { TeamView } from "../bindings/TeamView";
 import type { QueuedWorker } from "../bindings/QueuedWorker";
 import type { SpawnRequest } from "../bindings/SpawnRequest";
 import type { Worktree } from "../bindings/Worktree";
+import type { FakeApi } from "../ipc/fake";
 import { noSwitch } from "../ipc/seed";
 
 /** A worktree with sane defaults; a test names only the fields it cares about. */
@@ -50,6 +51,15 @@ export function mkView(o: Partial<TeamView> = {}): TeamView {
 
 export function mkQueued(o: Partial<QueuedWorker> = {}): QueuedWorker {
   return { queue_id: "q1", lead_id: "s-wait", handle: "w3", title: "Queued worker", agent: "claude", edit: false, position: 1, reason: "session_limit", ...o };
+}
+
+/**
+ * Puts the fake's sessions `ids` in the worktree of the first one, so their tabs share one workspace (S-SH-4, M28-T07):
+ * each seed session has a worktree of its own, so its tab is alone in its workspace.
+ */
+export function shareWorkspace(api: FakeApi, ids: string[]): void {
+  const [first, ...rest] = ids.map(id => api.sessions.find(session => session.id === id)!);
+  for (const session of rest) session.worktree = first!.worktree;
 }
 
 export function mkSpawn(o: Partial<SpawnRequest> = {}): SpawnRequest {
