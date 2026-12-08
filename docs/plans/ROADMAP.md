@@ -60,16 +60,16 @@ Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 | M22 | Phát hành bản đầu Termplex 0.3.0: số phiên bản, bộ cài NSIS chưa ký số, kiểm bản build trên dữ liệu riêng, kiểm phiên Terminal trên máy thật WSL, SSH và Docker (bạn chốt 06/12/2026: chưa phát hành khi máy ảo chưa chạy được), bạn thử bộ cài thật, GitHub Release (nháp trước, bạn duyệt rồi mới công bố) | M21, M20, M24 (đã đóng) | – | [M22-first-release.md](M22-first-release.md) |
 | M25 | **Lịch sử phiên** (CEO duyệt 02/12/2026 theo hướng người dùng 01/12: "làm như app tham chiếu, bằng Rust, nhanh hơn"): xem mọi hội thoại Claude Code và Codex đã lưu trên máy, kể cả hội thoại mở ngoài Termplex (tìm, sắp xếp, nhóm, xem lời nhắn đầu), và Tiếp tục một hội thoại thành phiên Termplex bình thường đúng thư mục và tài khoản của nó; chỉ đọc tệp của CLI, không bao giờ mở tệp đăng nhập; chỉ mục SQLite đọc phần mới, quét nền ưu tiên thấp | M24 (giữ ưu tiên), thời điểm phát hành do người dùng chốt | – | [M25-session-history.md](M25-session-history.md) |
 | M26 | **Lệnh chạy nền trong chat** (người dùng chốt 03/12/2026: làm đầu tiên sau 0.3.0): lệnh shell agent chạy nền hiện thành thẻ "đang chạy" phía trên ô soạn tin, nút "N lệnh nền", Dừng từng lệnh | M22 | – | [M26-background-commands.md](M26-background-commands.md) |
-| M27 | **Thanh bên theo worktree**: mỗi worktree một thẻ (thẻ nhà cho bản checkout chính), nhóm "N agent" trong thẻ, ẩn worktree tự tìm thấy; giai đoạn B ("Agent mới ở đây") chờ người dùng duyệt bản mẫu | M22, M26 | – | [M27-sidebar-worktrees.md](M27-sidebar-worktrees.md) |
 | M28 | **Giao diện ngang app tham chiếu, đợt 1** (người dùng 08/12/2026: "về giao diện, đang làm rất tệ"): thẻ Xem song song cao bằng nhau, menu và hộp thoại có viền, độ sâu và chuyển động, chat gọn (dòng công cụ mảnh, gói lượt đã xong), nút worker thay dải thẻ nhóm, menu model thật (phiên bản, mức suy luận, Fast, Ultracode), tab theo không gian worktree (có file và diff) | M22 | – | [M28-ui-parity.md](M28-ui-parity.md) |
+| M27 | **Worktree là một không gian, như app tham chiếu** (người dùng chốt 08/12/2026): nhiều agent và terminal là các tab của một worktree; nút "+" mở menu tab mới (tìm trong không gian đang mở, Terminal mới, Claude và Codex chạy ngay trong worktree đó, không tạo nhánh mới); tab terminal (Ctrl+T, "Terminal N", còn sau khi mở lại app); bấm thẻ ở thanh bên mở đúng tab dùng lần cuối. Sau 0.3.0: thư mục chính của repo thành một không gian, chọn shell (PowerShell, Command Prompt, Git Bash, WSL), thanh bên mỗi worktree một thẻ có dòng agent (chờ duyệt bản mẫu), worktree tìm thấy | M28 | – | [M27-worktree-workspace.md](M27-worktree-workspace.md) |
 
 ## Thứ tự hiện tại (08/12/2026)
 
 Thứ tự này thắng quy tắc "milestone thấp nhất còn mở" của AGENTS.md (người dùng chốt: phát hành trước).
 
-0. **M28 đợt 1 trước bản 0.3.0** (người dùng chốt 08/12/2026: chờ đợt 1 rồi mới phát hành). M22-T03 chạy lại trên bản build cuối sau M28.
+0. **M28 đợt 1 trước bản 0.3.0** (người dùng chốt 08/12/2026: chờ đợt 1 rồi mới phát hành). Bản 0.3.0 cũng chờ M27-T01…T06: tab terminal, menu "+", nhiều phiên chung một worktree (người dùng chốt 08/12/2026 tối: "chờ tab mới rồi mới phát hành"). M22-T03 chạy lại trên bản build cuối sau M28 và M27-T01…T06.
 1. **Bản 0.3.0 — tạm dừng từ 06/12/2026** (bạn chốt: chưa phát hành khi phiên Terminal chưa chạy được trên máy ảo): M22-T03 xong, rồi M22-T03b (phiên Terminal Claude, Codex, Blank trên WSL, SSH và Docker thật, trong distro thử riêng của nhóm, chạy trên máy Windows thứ hai có WSL), các bản sửa mà T03b tìm ra, T01 → T03 chạy lại nếu code đổi, rồi T04 → T05.
-2. **Ngay sau 0.3.0 (0.4.0):** M26 (việc đầu tiên, người dùng chốt 03/12/2026) → M27 (M27-T00 chờ người dùng duyệt bản mẫu) → M25. M23 (gồm M20-T24) chạy khi người dùng cho phép WSL. M24-T10 và T11 để đợt chống đơ sau (người dùng chốt 02/12/2026).
+2. **Ngay sau 0.3.0 (0.4.0):** M26 (việc đầu tiên, người dùng chốt 03/12/2026) → phần còn lại của M27 (từ M27-T07; các thẻ thanh bên chờ người dùng duyệt bản mẫu ở M27-T09) → M25. M23 (gồm M20-T24) chạy khi người dùng cho phép WSL. M24-T10 và T11 để đợt chống đơ sau (người dùng chốt 02/12/2026).
 3. **Về sau:** M18, M12. Phần chạy thật của M11-T24 làm trong M22-T03b; M11-T23, M13-T01, M13-T26, M14-T01, M14-T09 và M14-T19 vẫn chờ (máy dùng một lần, nhóm agent trên máy từ xa).
 4. **M15 đã bỏ (26/11/2026):** các ô còn lại của M15 không làm.
 
@@ -563,21 +563,6 @@ Duyệt 03/12/2026; bắt đầu sau bản 0.3.0. Plan: `docs/plans/M26-backgrou
 - [ ] M26-T03 Giao diện: thẻ trên ô soạn, nút đếm, danh sách và Dừng, Api và FakeApi (U)
 - [ ] M26-T04 Đóng milestone: SPEC, PROTOCOLS, ROADMAP, truy vết (L)
 
-### M27 — Thanh bên theo worktree
-Duyệt 03/12/2026. Plan: `docs/plans/M27-sidebar-worktrees.md`. T00 chờ người dùng duyệt bản mẫu; giai đoạn B chờ lời đồng ý tại bản mẫu.
-- [ ] M27-T00 Đặc tả, bản mẫu và người dùng duyệt trước khi viết mã (L+U)
-- [ ] M27-T01 Danh mục worktree, khóa đường dẫn dùng chung, bộ nhớ đệm và sự kiện (R)
-- [ ] M27-T02 Lưu trạng thái hiện/ẩn, bỏ qua và khóa đường dẫn duy nhất (R)
-- [ ] M27-T03 Trạng thái cửa sổ, Api và FakeApi, đồng hồ dùng chung (U)
-- [ ] M27-T04 Hàm thuần nhóm agent theo worktree (U)
-- [ ] M27-T05 Thẻ worktree, nhóm agent và dòng agent (U)
-- [ ] M27-T06 Dòng worktree tìm thấy đang ẩn, Hiện, Giữ ẩn và Bỏ qua (U)
-- [ ] M27-T07 Menu, chọn nhiều dòng và bàn phím (U)
-- [ ] M27-T08 Áp dụng vào thanh bên, cập nhật test và kiểm toàn bộ (U)
-- [ ] M27-T09 Giai đoạn B: thêm agent vào worktree có sẵn, quy tắc xóa và khôi phục (R)
-- [ ] M27-T10 Giai đoạn B: Agent mới tại đây, hộp tạo và xác nhận xóa (U)
-- [ ] M27-T11 Tùy chọn P2: nhảy tới worktree trong Ctrl K, sau khi người dùng xem thẻ (U)
-
 ### M28 — Giao diện ngang app tham chiếu, đợt 1
 Người dùng duyệt 08/12/2026. Plan: `docs/plans/M28-ui-parity.md`.
 - [x] M28-T01 Thẻ Xem song song cao bằng nhau (U)
@@ -591,6 +576,29 @@ Người dùng duyệt 08/12/2026. Plan: `docs/plans/M28-ui-parity.md`.
 - [x] M28-T09 Bảng lệnh, phím tắt và dáng thanh tab (U)
 - [x] M28-T10 Dải tab dễ đọc hơn và phím tắt tab đổi được (R+U)
 - [x] M28-T11 Thanh tab trông như app tham chiếu (U)
+
+### M27 — Worktree là một không gian, như app tham chiếu
+Viết lại 08/12/2026 theo quyết định của người dùng (thay plan thanh bên theo worktree duyệt 03/12/2026). Plan: `docs/plans/M27-worktree-workspace.md`. Bản 0.3.0 chờ T01–T06; phần còn lại làm sau 0.3.0. Chỉ các task thẻ thanh bên (T13–T17) chờ người dùng duyệt bản mẫu ở T09.
+- [ ] M27-T01 Tab terminal trong core: số nhỏ nhất còn trống, shell trong thư mục của phiên, migration 0030 (R)
+- [ ] M27-T01b Báo cho cửa sổ khi shell của tab terminal kết thúc (R)
+- [ ] M27-T02 Tab terminal trên thanh tab và vùng chính, Ctrl+T (U)
+- [ ] M27-T03 Nút "+" mở menu tab mới như app tham chiếu (U)
+- [ ] M27-T04 Bấm thẻ ở thanh bên mở không gian ở tab dùng lần cuối, thẻ đếm số terminal (U)
+- [ ] M27-T05 Nhiều phiên dùng chung một worktree (R)
+- [ ] M27-T06 Claude và Codex chạy ngay trong worktree đang mở; các phiên của một worktree đứng cùng nhau ở thanh bên (U)
+- [ ] M27-T07 Thư mục chính của repo là một không gian, trong core (R)
+- [ ] M27-T07b "Mở thư mục chính" trong menu dự án (U)
+- [ ] M27-T08 Chọn shell cho terminal mới, thêm WSL (R+U)
+- [ ] M27-T09 Bản mẫu và đặc tả thanh bên, chờ người dùng duyệt (L+U)
+- [ ] M27-T10 Danh mục worktree, khóa đường dẫn dùng chung, bộ nhớ đệm và sự kiện (R)
+- [ ] M27-T11 Hiện/ẩn, bỏ qua, khóa đường dẫn duy nhất và nhận worktree bên ngoài (R)
+- [ ] M27-T12 Kho trạng thái cửa sổ và đồng hồ dùng chung (U)
+- [ ] M27-T13 Hàm thuần nhóm agent theo worktree (U)
+- [ ] M27-T14 Thẻ worktree, dòng agent và thẻ nhà (U)
+- [ ] M27-T15 Dòng worktree tìm thấy đang ẩn, Hiện, Giữ ẩn và Bỏ qua (U)
+- [ ] M27-T16 Menu, chọn nhiều dòng và bàn phím (U)
+- [ ] M27-T17 Áp dụng vào thanh bên, cập nhật test và kiểm toàn bộ (U)
+- [ ] M27-T18 Tùy chọn: nhảy tới worktree trong Ctrl K (U)
 
 ## Sau v1 (chưa lập plan)
 
