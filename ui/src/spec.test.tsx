@@ -36,13 +36,17 @@ describe("the stylesheets", () => {
   // and the palette's one input, which has the caret and the dialog around it.
   const NOT_A_TAB_STOP = new Set([".menu", ".modal", ".cw-chip select", ".palette-input input"]);
 
+  // M28-T02: a menu row is no Tab stop (the arrow keys move between rows); its focus is the menu's see-through highlight.
+  const HIGHLIGHT_FOCUS = new Set([".menu-item:hover, .menu-item:focus-visible"]);
+
   it("S-GL-6 give every focus style that removes the outline a ring of its own", () => {
     const bare: string[] = [];
     for (const [file, raw] of Object.entries(styles)) {
       for (const [, selector, body] of withoutComments(raw).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
         if (!/outline\s*:\s*(?:none|0)\b/.test(body!)) continue;
         const name = selector!.trim().replace(/\s+/g, " ");
-        const hasRing = /box-shadow|border-color|outline-color/.test(body!);
+        const hasRing = /box-shadow|border-color|outline-color/.test(body!)
+          || (HIGHLIGHT_FOCUS.has(name) && /background:\s*var\(--focus-fill-menu\)/.test(body!));
         if (/:focus/.test(name) ? !hasRing : !NOT_A_TAB_STOP.has(name)) bare.push(`${file}: ${name}`);
       }
     }

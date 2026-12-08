@@ -38,6 +38,21 @@ the `--need-*` tokens, the diff tokens, the shadows of menus and dialogs, `--ove
 
 These two are the same in both themes: `--radius-bubble: 18px` and `--font-data: var(--font-sans)`.
 
+**Floating surfaces (M28-T02, 08/12/2026).** Menus, popovers, dialogs, toasts and tooltips take the reference app's edges,
+depth and motion. In dark the edges are see-through, so they stand out from the surface's own fill (measured on
+`--popover`). Radii: menu 12 (`--radius-menu`), dialog and toast 10 (`--radius-lg`).
+
+| Token | Dark | Light |
+|---|---|---|
+| `--menu-border` (menu, popover, palette, menu separator) | `rgb(255 255 255 / 0.08)`, 1.28:1 | `#e4e4e7` |
+| `--dialog-border` (dialog, toast) | `rgb(255 255 255 / 0.13)`, 1.51:1 | `#e4e4e7` |
+| `--shadow-menu` | `0 12px 32px rgb(0 0 0 / 0.45)` + highlight | unchanged |
+| `--shadow-dialog` | `0 24px 72px rgb(0 0 0 / 0.55)` + highlight | unchanged |
+| `--shadow-toast` (new) | `0 16px 40px -8px rgb(0 0 0 / 0.5), 0 3px 8px rgb(0 0 0 / 0.3)` + highlight | `0 12px 32px -8px rgb(0 0 0 / 0.16), 0 2px 6px rgb(0 0 0 / 0.08)` |
+| `--focus-fill-menu` (menu row highlight) | `rgb(255 255 255 / 0.14)` | `rgb(0 0 0 / 0.08)` |
+
+The highlight is a 1 px top line, `inset 0 1px 0 rgb(255 255 255 / 0.06)`, in dark only.
+
 
 **T29 measured contrast NOTE (02/12/2026).** The table above preserves Appendix G. These ink/edge exceptions use the first passing uniform 8-bit RGB step toward white (dark) or black (light), clamping at 0/255; one smaller step fails. All text floors stay 4.5:1 and mark/edge floors 3:1. The checks include the twelve opaque surfaces and default wallpaper plates at both extreme pixels. Backgrounds and terminal tokens stay as planned.
 
@@ -425,10 +440,10 @@ Rules: weights 400/500/600 only (no 700). Numbers that change (counts, usage %, 
 | User message, option tile, dialog | 10 (`--radius-lg`) | 12 x 8 / 8 12 / 24 | dialog `--shadow-dialog` |
 | Menu, popover, palette | 12 (`--radius-menu`) | 6 (menu), 12 (popover) | `--shadow-menu` |
 | Settings group | 8 (`--radius-md`) | 20 x 0 rows | none |
-| Composer, permission/question card, toast | 14 (`--radius-xl`), toast 10 | 12, 16, 12 | toast `--shadow-floating` |
+| Composer, permission/question card, toast | 14 (`--radius-xl`), toast 10 | 12, 16, 12 | toast `--shadow-toast` |
 | Code block, table | 8 | 12 | none |
 
-Spacing is the 4 px scale (section 2.3). Defaults: gap between icon and label 6-8; row gap in lists 2; section gap 24; settings row vertical padding 14; dialog padding 24, internal gap 16; chat paragraph gap 12.
+Spacing is the 4 px scale (section 2.3). Defaults: gap between icon and label 6-8; row gap in lists 2; section gap 24; settings row vertical padding 14; dialog padding 24, internal gap 16 (confirm and form dialogs 20 and 12); chat paragraph gap 12.
 
 Z-index scale (replaces 2/20/30/40/60/80): sticky 10, dialog + palette 50, popover 60, menu 70, tooltip 90, toast 100.
 
@@ -495,7 +510,7 @@ Gap 8 (xs 4, sm 6). Icon-only buttons need `aria-label` and a Tooltip. Pills (`b
 
 ### 7.3 Fields
 
-Input: h32 (`--h-field`), line/padding-sized with `padding-block: calc((var(--h-field) - 22px) / 2)` to preserve Vietnamese capitals (UI_AUDIT_4), 14/20, `1 px solid var(--input)`, radius 6, `--background` fill in both themes, no shadow, placeholder `--muted-foreground`. Textarea: `min-height 64`, `py 8`. Compact: h28, input line-height 18 (UI_AUDIT_4), `px 8`, `bg --input/50`, no shadow. Select: native `<select>` (tests use `user.selectOptions`), `appearance: none`, h32, `padding-right 32`, chevron as a CSS mask in `--muted-foreground` at right 12, same border/radius as input. Label above control or in the row (14/500); helper 12.5 muted; error 12 `--destructive`. Checkbox: 16 px, radius 4, `--control-border`, checked = `--primary` fill + check. Switch: 32 x 18, off `--control-border`-tinted `--input` track, on `--primary`, thumb 14 `--background`, `role="switch"` button. Rule: checkbox = chosen now, committed later with the form (dialogs); switch = applies immediately (Settings).
+Input: h32 (`--h-field`), line/padding-sized with `padding-block: calc((var(--h-field) - 22px) / 2)` to preserve Vietnamese capitals (UI_AUDIT_4), 14/20, `1 px solid var(--input)`, radius 6, `--background` fill in both themes, no shadow, placeholder `--muted-foreground`. Textarea: `min-height 64`, `py 8`. Inside a dialog an input, text area or select has no fill of its own, so it never sinks below the dialog (M28-T02). Compact: h28, input line-height 18 (UI_AUDIT_4), `px 8`, `bg --input/50`, no shadow. Select: native `<select>` (tests use `user.selectOptions`), `appearance: none`, h32, `padding-right 32`, chevron as a CSS mask in `--muted-foreground` at right 12, same border/radius as input. Label above control or in the row (14/500); helper 12.5 muted; error 12 `--destructive`. Checkbox: 16 px, radius 4, `--control-border`, checked = `--primary` fill + check. Switch: 32 x 18, off `--control-border`-tinted `--input` track, on `--primary`, thumb 14 `--background`, `role="switch"` button. Rule: checkbox = chosen now, committed later with the form (dialogs); switch = applies immediately (Settings).
 
 ### 7.4 Card / settings group / row
 
@@ -503,11 +518,11 @@ Group: `border: 1px solid var(--border); border-radius: var(--radius-md)` (8px),
 
 ### 7.5 Menu / popover
 
-Menu surface (the reference app `menu-surface.ts`): `radius 12; border 1px solid var(--menu-border); background: var(--popover); padding: 6; box-shadow: var(--shadow-menu)`, `min-width 176`, z 70. Item: `flex; gap 8; padding 5px 10px; radius 8; 13/16 400`; icon 15 px stroke 1.5 in `--muted-foreground`; hover/focus `background: var(--focus-fill-menu)`; disabled opacity .4; destructive item: text `color-mix(in srgb, var(--destructive) 78%, black)` (dark: `--destructive`), focus bg destructive 10% (dark 20%); section label 11/16 500 muted, `px 10 pt 6 pb 2`; separator 1 px `--border`, margin 4 0; check mark right or left 15 px. Popover: same surface, `padding 12`, `width 256` default, z 60. Menus anchor to their trigger (below, left-aligned, flip at viewport edge), never over the trigger's own row.
+Menu surface (the reference app `menu-surface.ts`): `radius 12; border 1px solid var(--menu-border); background: var(--popover); padding: 6; box-shadow: var(--shadow-menu)`, `min-width 176`, z 70. Item: `flex; gap 8; padding 5px 10px; radius 8; 13/16 400`; icon 15 px stroke 1.5 in `--muted-foreground`; hover/focus `background: var(--focus-fill-menu)`, and keyboard focus has no ring (forced colours keep the outline); a highlighted row draws its description, shortcut and destructive label in `--foreground` (S-GL-9), the icons keep their colour; disabled opacity .4; destructive item: text `--destructive-text`; section label 11/16 600 muted, `px 10 pt 6 pb 2`; separator 1 px `--menu-border`, margin `6 -6` (full width); shortcut plain text 12/16 muted, `padding-left 16`, not a key cap; check mark right or left 15 px. Enter: fade + scale .98 + a 4 px slide away from the anchor, `--dur-base` `--ease-out`; exit: fade + scale .98, `--dur-exit` `--ease-in` (M28-T02). Popover: same surface, `padding 12`, `width 256` default, z 60. Menus anchor to their trigger (below, left-aligned, flip at viewport edge), never over the trigger's own row.
 
 ### 7.6 Dialog
 
-Overlay `--overlay` (black 55%). Content: `radius 10; border 1px solid var(--dialog-border); background: var(--dialog-surface); padding 24; gap 16; box-shadow: var(--shadow-dialog)`; widths: confirm 420, form 480, list 520, default 512 (`max-width: calc(100% - 2rem)`). Title 18/28 600 (15/21 unified); description 14/20 muted (13 unified); footer `flex; justify-content:flex-end; gap:8`, primary last; the destructive confirm puts Cancel as the focused default. Close: icon-xs 24 at `top 16 right 16`, 16 px icon, opacity .7 -> 1 on hover, no grey disc. Enter: fade + scale .95 -> 1, `--dur-enter` `--ease-out`; exit `--dur-exit` `--ease-in`. Focus trapped, `Esc` closes, focus returns to the trigger (`escape-routes`).
+Overlay `--overlay` (black 55%). Content: `radius 10; border 1px solid var(--dialog-border); background: var(--dialog-surface); padding 24; gap 16; box-shadow: var(--shadow-dialog)`; widths: confirm 420, form 480, list 520, default 512 (`max-width: calc(100% - 2rem)`). Title 18/28 600; description 14/20 muted. Confirm and form dialogs (`size="confirm"` / `"form"`, class `.modal-compact`, the reference app's unified layout): padding 20, gap 12, title 15/21, description 13/18, footer buttons 32 at 13 px (M28-T02). footer `flex; justify-content:flex-end; gap:8`, primary last; the destructive confirm puts Cancel as the focused default. Close: icon-xs 24 at `top 16 right 16`, 16 px icon, opacity .7 -> 1 on hover, no grey disc. Enter: fade + scale .95 -> 1, `--dur-enter` `--ease-out`, the overlay fades in; exit: the overlay fades out and the dialog scales to .95, `--dur-exit` `--ease-in`. Focus trapped, `Esc` closes, focus returns to the trigger (`escape-routes`).
 
 ### 7.7 Tabs
 
@@ -515,11 +530,11 @@ Segmented (dialog modes, Details tabs when 3 or fewer short labels): track `--mu
 
 ### 7.8 Tooltip
 
-`background: var(--foreground); color: var(--background); radius 8; padding 6px 12px; 12/16; z 90; max-width 260`; open after 500 ms of hover, instantly on keyboard focus-visible, close on `Esc`/blur/leave; 150 ms fade, 100 ms from the second tooltip within 1 s; arrow 10 px rotated square radius 2. Content = the accessible name plus the shortcut in a `.kbd` when one exists. Native `title=` is removed in the package that touches the file (70 sites).
+`background: var(--foreground); color: var(--background); radius 8; padding 6px 12px; 12/16; z 90; max-width 260`; open after 500 ms of hover, instantly on keyboard focus-visible, close on `Esc`/blur/leave; 150 ms fade + scale .96 in (`--dur-base`), out in `--dur-exit` (M28-T02), 100 ms delay for the second tooltip within 1 s; arrow 10 px rotated square radius 2. Content = the accessible name plus the shortcut in a `.kbd` when one exists. Native `title=` is removed in the package that touches the file (70 sites).
 
 ### 7.9 Toast
 
-Width `min(26rem, 100vw - 2rem)`, radius 10, `background: var(--popover)`, 1 px `--border`, `--shadow-floating`, padding 12 14, icon 16 (success `--status-success`, error `--destructive`, warning `--status-warning-text`, info `--muted-foreground`), title 14/20 500, body 12.5 muted, action = ghost sm. Bottom-right, offset 16, stack gap 8, z 100. Duration 5 s (8 s with an action, persistent for errors that block work). Enter slide-up 8 px + fade `--dur-enter`; `role="status"` (errors `role="alert"`). No toast when the affected session is the focused one (existing core rule).
+Width `min(26rem, 100vw - 2rem)`, radius 10, `background: var(--popover)`, 1 px `--dialog-border`, `--shadow-toast` (M28-T02), padding 12 14, icon 16 (success `--status-success`, error `--destructive`, warning `--status-warning-text`, info `--muted-foreground`), title 14/20 500, body 12.5 muted, action = ghost sm. Bottom-right, offset 16, stack gap 8, z 100. Duration 5 s (8 s with an action, persistent for errors that block work). Enter slide-up 8 px + fade `--dur-enter`; `role="status"` (errors `role="alert"`). No toast when the affected session is the focused one (existing core rule).
 
 ### 7.10 Sidebar and title bar (shell)
 
@@ -569,11 +584,14 @@ Empty state: centred column `max-width 360`; 32 px icon (stroke 1.5, `--muted-fo
 | Use | Duration | Easing | Properties |
 |---|---|---|---|
 | Hover, focus, selected | 120-150 ms | standard | colour, background, border, shadow, opacity |
-| Dialog, popover, menu enter | 200 ms | ease-out | opacity, transform (scale .95 -> 1 or translateY 4 -> 0) |
-| Exit | 140 ms | ease-in | same |
+| Dialog enter | 200 ms (`--dur-enter`) | ease-out | opacity, transform (scale .95 -> 1) |
+| Menu, popover, tooltip enter | 150 ms (`--dur-base`) | ease-out | opacity, transform (scale .98 or .96, translateY 4 -> 0) |
+| Exit | 140 ms (`--dur-exit`) | ease-in | same |
 | Panel / toast slide | 200-300 ms | ease-out | transform, opacity |
 | Chevron / caret rotate | 150 ms | standard | transform |
 | Spinners | linear, 0.8-1 s | | transform |
+
+Exit (M28-T02): the owner unmounts a menu, dialog or tooltip at once, so focus, Esc and the accessibility tree move on at once. A copy marked `[data-closing]`, `aria-hidden` and `inert`, without ids, plays the exit animation and is removed on `animationend` (`leaveClosingCopy` in `ui/src/ui/overlay.ts`). Under reduced motion, or without an exit rule, there is no copy.
 
 Rules: transform and opacity only for movement (no animating width/height/top/left); one or two animated things per view; every animation expresses a cause (open, close, change of state); never block input; interruptible. Reduced motion: keep the existing `base.css` block (`animation: none !important; transition: none !important`) so the spinner/`tr-in` tests keep passing; replace spinners with a static "working" glyph + text when reduced. Message-row entrance `tr-in` (0.22 s translateY 6) is removed from list rows (it replays on re-mount); only a newly streamed message may fade in.
 
