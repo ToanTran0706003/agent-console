@@ -61,11 +61,13 @@ Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 | M25 | **Lịch sử phiên** (CEO duyệt 02/12/2026 theo hướng người dùng 01/12: "làm như app tham chiếu, bằng Rust, nhanh hơn"): xem mọi hội thoại Claude Code và Codex đã lưu trên máy, kể cả hội thoại mở ngoài Termplex (tìm, sắp xếp, nhóm, xem lời nhắn đầu), và Tiếp tục một hội thoại thành phiên Termplex bình thường đúng thư mục và tài khoản của nó; chỉ đọc tệp của CLI, không bao giờ mở tệp đăng nhập; chỉ mục SQLite đọc phần mới, quét nền ưu tiên thấp | M24 (giữ ưu tiên), thời điểm phát hành do người dùng chốt | – | [M25-session-history.md](M25-session-history.md) |
 | M26 | **Lệnh chạy nền trong chat** (người dùng chốt 03/12/2026: làm đầu tiên sau 0.3.0): lệnh shell agent chạy nền hiện thành thẻ "đang chạy" phía trên ô soạn tin, nút "N lệnh nền", Dừng từng lệnh | M22 | – | [M26-background-commands.md](M26-background-commands.md) |
 | M27 | **Thanh bên theo worktree**: mỗi worktree một thẻ (thẻ nhà cho bản checkout chính), nhóm "N agent" trong thẻ, ẩn worktree tự tìm thấy; giai đoạn B ("Agent mới ở đây") chờ người dùng duyệt bản mẫu | M22, M26 | – | [M27-sidebar-worktrees.md](M27-sidebar-worktrees.md) |
+| M28 | **Giao diện ngang app tham chiếu, đợt 1** (người dùng 08/12/2026: "về giao diện, đang làm rất tệ"): thẻ Xem song song cao bằng nhau, menu và hộp thoại có viền, độ sâu và chuyển động, chat gọn (dòng công cụ mảnh, gói lượt đã xong), nút worker thay dải thẻ nhóm, menu model thật (phiên bản, mức suy luận, Fast, Ultracode), tab theo không gian worktree (có file và diff) | M22 | – | [M28-ui-parity.md](M28-ui-parity.md) |
 
-## Thứ tự hiện tại (03/12/2026)
+## Thứ tự hiện tại (08/12/2026)
 
 Thứ tự này thắng quy tắc "milestone thấp nhất còn mở" của AGENTS.md (người dùng chốt: phát hành trước).
 
+0. **M28 đợt 1 trước bản 0.3.0** (người dùng chốt 08/12/2026: chờ đợt 1 rồi mới phát hành). M22-T03 chạy lại trên bản build cuối sau M28.
 1. **Bản 0.3.0 — tạm dừng từ 06/12/2026** (bạn chốt: chưa phát hành khi phiên Terminal chưa chạy được trên máy ảo): M22-T03 xong, rồi M22-T03b (phiên Terminal Claude, Codex, Blank trên WSL, SSH và Docker thật, trong distro thử riêng của nhóm, chạy trên máy Windows thứ hai có WSL), các bản sửa mà T03b tìm ra, T01 → T03 chạy lại nếu code đổi, rồi T04 → T05.
 2. **Ngay sau 0.3.0 (0.4.0):** M26 (việc đầu tiên, người dùng chốt 03/12/2026) → M27 (M27-T00 chờ người dùng duyệt bản mẫu) → M25. M23 (gồm M20-T24) chạy khi người dùng cho phép WSL. M24-T10 và T11 để đợt chống đơ sau (người dùng chốt 02/12/2026).
 3. **Về sau:** M18, M12. Phần chạy thật của M11-T24 làm trong M22-T03b; M11-T23, M13-T01, M13-T26, M14-T01, M14-T09 và M14-T19 vẫn chờ (máy dùng một lần, nhóm agent trên máy từ xa).
@@ -572,6 +574,18 @@ Duyệt 03/12/2026. Plan: `docs/plans/M27-sidebar-worktrees.md`. T00 chờ ngư�
 - [ ] M27-T09 Giai đoạn B: thêm agent vào worktree có sẵn, quy tắc xóa và khôi phục (R)
 - [ ] M27-T10 Giai đoạn B: Agent mới tại đây, hộp tạo và xác nhận xóa (U)
 - [ ] M27-T11 Tùy chọn P2: nhảy tới worktree trong Ctrl K, sau khi người dùng xem thẻ (U)
+
+### M28 — Giao diện ngang app tham chiếu, đợt 1
+Người dùng duyệt 08/12/2026. Plan: `docs/plans/M28-ui-parity.md`.
+- [ ] M28-T01 Thẻ Xem song song cao bằng nhau (U)
+- [ ] M28-T02 Menu, hộp thoại, popover, toast và tooltip có viền, độ sâu và chuyển động (U)
+- [ ] M28-T03 Chat gọn: dòng công cụ mảnh và gói lượt đã xong (U)
+- [ ] M28-T04 Nút worker thay dải thẻ nhóm (U)
+- [ ] M28-T05 Menu model: model thật, mức suy luận, Fast và Ultracode (R+U)
+- [ ] M28-T06 Không gian worktree và tab của nó trong core, migration 0029 (R)
+- [ ] M28-T07 Thanh tab hiện không gian đang mở (U)
+- [ ] M28-T08 File và diff mở thành tab của không gian (U)
+- [ ] M28-T09 Bảng lệnh, phím tắt và dáng thanh tab (U)
 
 ## Sau v1 (chưa lập plan)
 
