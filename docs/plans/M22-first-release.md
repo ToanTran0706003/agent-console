@@ -150,7 +150,7 @@ visibility-only exception in `crates/ac-core/src/ops/wsl.rs` to reuse its regist
 
 **Scope excludes:** the remote Changes mutation and cleanup sweep gaps (K3/K4).
 
-### Task M22-T01e (W1): "Reload window" recovers a page stuck in JavaScript
+### Task M22-T01e (U): "Reload window" recovers a page stuck in JavaScript
 
 > NOTE (W1, 06/12/2026, from the M22-T03 hang drill, AC8): on the smoke build of 14b3c651 the page was frozen by an
 > endless loop sent through CDP. The hung-window dialog came at 30 s and "Chờ thêm" worked (the dialog asks again later,

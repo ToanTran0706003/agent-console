@@ -21,9 +21,9 @@ const SLEEPS: SessionState[] = ["working", "needs_permission", "waiting_input"];
 
 /**
  * M22-T01n: the actions of the removed session header, for the commands menu: open the worktree in VS Code (through the
- * session's host when it is remote, which must be up), open each of this session's dev servers (S-OPS-11), and Sleep while
- * the agent runs (with the team question of S-TEAM-9 and the confirmation of S-SE-10). `session` is the open session while
- * the chat view shows it, else undefined (no items). The dialogs belong to the session they were asked about.
+ * session's host when it is remote, which must be up), open each of this session's dev servers (S-OPS-11), compact an idle
+ * chat (S-CX-2), and Sleep while the agent runs (with the team question of S-TEAM-9 and the confirmation of S-SE-10).
+ * `session` is the open session while the chat view shows it, else undefined. The dialogs belong to the session they were asked about.
  */
 export function useSessionActions(session: Session | undefined): { items: MenuItem[]; dialogs: ReactNode } {
   const t = useT();
@@ -64,6 +64,10 @@ export function useSessionActions(session: Session | undefined): { items: MenuIt
       else if (confirmRunning && BUSY.includes(session.state)) setConfirmId(session.id);
       else sleep(session.id);
     } });
+    if (session.mode === "chat" && session.agent !== "blank" && session.state === "waiting_input") {
+      items.push({ kind: "item", label: t("titlebar.compactContext"), icon: "layers",
+        onSelect: () => void api.sessionCompact(session.id).catch(fail) });
+    }
   }
 
   const confirmFor = confirming ? confirmId : null;

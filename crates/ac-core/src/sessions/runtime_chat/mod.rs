@@ -2756,6 +2756,10 @@ mod tests {
         messages: Arc<Mutex<Vec<String>>>,
     }
     fn maintenance_rig() -> (crate::testing::TestDir, crate::Core, Session) {
+        maintenance_rig_for(AgentKind::Claude)
+    }
+
+    fn maintenance_rig_for(kind: AgentKind) -> (crate::testing::TestDir, crate::Core, Session) {
         let data = crate::testing::temp_dir();
         let core = crate::Core::open_with_runtime(
             data.path(),
@@ -2775,6 +2779,7 @@ mod tests {
             .sessions
             .create(CreateSessionInput {
                 project_id: project.id,
+                agent: kind,
                 ..Default::default()
             })
             .unwrap();
@@ -2788,6 +2793,38 @@ mod tests {
             .unwrap();
         session.host_id = host.id;
         (data, core, session)
+    }
+
+    // S-CX-2
+    #[test]
+    fn failed_codex_compact_write_returns_error_and_restores_idle() {
+        let (_data, core, session) = maintenance_rig_for(AgentKind::Codex);
+        let id = &session.id;
+        // Keep the runtime active independently of the closed pipe, so exit handling
+        // cannot reset the session state and hide a failed rollback.
+        let agent = core.chat.agent(id);
+        agent.state.lock().unwrap().active = true;
+        *agent.handle.lock().unwrap() = Some(Box::new(
+            crate::agents::codex::CodexHandle::test_with_broken_input_pipe(),
+        ));
+        core.sessions
+            .set_state_input(id, StateInput::Spawned)
+            .unwrap();
+        core.sessions
+            .set_state_input(id, StateInput::UserStopped)
+            .unwrap();
+        assert_eq!(
+            core.sessions.get(id).unwrap().state,
+            SessionState::WaitingInput
+        );
+
+        let result = core.chat.compact(id);
+        assert!(matches!(result, Err(CoreError::Process(_))), "{result:?}");
+        assert!(core.chat.is_running(id));
+        assert_eq!(
+            core.sessions.get(id).unwrap().state,
+            SessionState::WaitingInput
+        );
     }
 
     // S-CH-17
