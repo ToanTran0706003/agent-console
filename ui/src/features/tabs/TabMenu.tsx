@@ -1,21 +1,29 @@
+import type { TabRef } from "../../bindings/TabRef";
 import { useT } from "../../i18n";
 import { useSessions } from "../../state/sessions";
 import { DEFAULT_SIDEBAR, useSettings } from "../../state/settings";
 import { useTabs } from "../../state/tabs";
-import { sidebarIsCollapsed, useUi } from "../../state/ui";
+import { sidebarIsCollapsed, useUi, viewerOf } from "../../state/ui";
 import { Menu, type MenuItem } from "../../ui/Menu";
+import { absolutePath } from "../files/tree";
 import { copySessionText } from "../sidebar/SessionMenu";
 import { useBulkSleep } from "../sidebar/bulkSleep";
 import { requestCloseTab, requestCloseTabs } from "./closing";
 
+/** A tab of the open workspace's strip, by its tab id, or a session's own tab by the session's id (the keys pass that). */
+const stripIndex = (id: string) => useTabs.getState().strip.findIndex(tab => tab.id === id || (tab.kind === "session" && tab.session_id === id));
+
 export function toggleTabPin(id: string): void {
-  const { tabs, pinned, pin } = useTabs.getState();
-  if (tabs.includes(id)) pin(id, !pinned.has(id));
+  const { strip, pin } = useTabs.getState();
+  const tab = strip[stripIndex(id)];
+  if (tab) pin(tab.id, !tab.pinned);
 }
 
+/** One place left or right in the strip, past file and session tabs alike, inside its group (pinned or not). */
 export function moveTabBy(id: string, direction: -1 | 1): void {
-  const { tabs, move } = useTabs.getState();
-  move(id, tabs.indexOf(id) + direction);
+  const { strip, move } = useTabs.getState();
+  const index = stripIndex(id);
+  if (index !== -1) move(strip[index]!.id, index + direction);
 }
 
 function revealInSidebar(id: string): void {
@@ -35,17 +43,37 @@ function revealInSidebar(id: string): void {
   }));
 }
 
-/** S-SH-7: actions on the tab, independent of the sidebar's session menu. */
-export function TabMenu({ id, anchor, onClose }: { id: string; anchor: HTMLButtonElement; onClose(): void }) {
+/** S-SH-7: actions on the tab, independent of the sidebar's session menu. A file or diff tab (M28-T08) has only its own. */
+export function TabMenu({ tab, anchor, onClose }: { tab: TabRef; anchor: HTMLButtonElement; onClose(): void }) {
   const t = useT();
+  const id = tab.session_id;
   const session = useSessions(s => s.byId[id]);
+  const strip = useTabs(s => s.strip);
   const tabs = useTabs(s => s.tabs);
   const pinned = useTabs(s => s.pinned);
   // requestCloseTabs waits for a bulk Sleep that is already running or asking
   const bulkBusy = useBulkSleep(s => s.busy || s.question !== null);
+  const at = strip.findIndex(other => other.id === tab.id);
+  if (!session || at < 0) return null;
+  const isPinned = strip[at]!.pinned;
+  const arrange: MenuItem[] = [
+    { kind: "item", label: t(isPinned ? "tabs.unpin" : "tabs.pin"), icon: "pin", onSelect: () => toggleTabPin(tab.id) },
+    { kind: "item", label: t("tabs.moveLeft"), icon: "chevl", disabled: at === 0 || strip[at - 1]!.pinned !== isPinned, onSelect: () => moveTabBy(tab.id, -1) },
+    { kind: "item", label: t("tabs.moveRight"), icon: "chevr", disabled: at === strip.length - 1 || strip[at + 1]!.pinned !== isPinned, onSelect: () => moveTabBy(tab.id, 1) },
+  ];
+  if (tab.kind !== "session") {
+    // closing a file or diff tab only removes it: no session sleeps, so the session-only items are not here
+    const { path } = viewerOf(tab);
+    const items: MenuItem[] = [
+      { kind: "item", label: t("palette.closeTab"), icon: "x", disabled: isPinned, onSelect: () => useUi.getState().closeFileTabs([tab.id]) },
+      { kind: "sep" },
+      ...arrange,
+      { kind: "sep" },
+      { kind: "item", label: t("session.copyPath"), icon: "copy", onSelect: () => copySessionText(absolutePath(session.cwd, path)) },
+    ];
+    return <Menu label={t("tabs.menu", { title: path.slice(path.lastIndexOf("/") + 1) })} anchor={anchor} items={items} onClose={onClose} />;
+  }
   const index = tabs.indexOf(id);
-  if (!session || index < 0) return null;
-  const isPinned = pinned.has(id);
   const all = tabs.filter(other => !pinned.has(other));
   const others = all.filter(other => other !== id);
   const right = tabs.slice(index + 1).filter(other => !pinned.has(other));
@@ -55,9 +83,7 @@ export function TabMenu({ id, anchor, onClose }: { id: string; anchor: HTMLButto
     { kind: "item", label: t("tabs.closeRight"), disabled: bulkBusy || !right.length, onSelect: () => requestCloseTabs(right) },
     { kind: "item", label: t("tabs.closeAll"), disabled: bulkBusy || !all.length, onSelect: () => requestCloseTabs(all) },
     { kind: "sep" },
-    { kind: "item", label: t(isPinned ? "tabs.unpin" : "tabs.pin"), icon: "pin", onSelect: () => toggleTabPin(id) },
-    { kind: "item", label: t("tabs.moveLeft"), icon: "chevl", disabled: index === 0 || pinned.has(tabs[index - 1]!) !== isPinned, onSelect: () => moveTabBy(id, -1) },
-    { kind: "item", label: t("tabs.moveRight"), icon: "chevr", disabled: index === tabs.length - 1 || pinned.has(tabs[index + 1]!) !== isPinned, onSelect: () => moveTabBy(id, 1) },
+    ...arrange,
     { kind: "sep" },
     { kind: "item", label: t("tabs.revealInSidebar"), icon: "sidebar", onSelect: () => revealInSidebar(id) },
     { kind: "item", label: t("session.copyPath"), icon: "copy", onSelect: () => copySessionText(session.cwd) },

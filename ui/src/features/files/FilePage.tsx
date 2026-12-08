@@ -165,7 +165,7 @@ export function FilePage(props: { session: Session; viewer: Extract<Viewer, { ki
 
   return (
     <div className="vw">
-      <ViewerBar backLabel={t(session.mode === "terminal" ? "viewer.backTerminal" : "viewer.backChat")} onBack={() => useUi.getState().closeViewer()}>
+      <ViewerBar backLabel={t(session.mode === "terminal" ? "viewer.backTerminal" : "viewer.backChat")} onBack={() => useUi.getState().openSession(session.id)}>
         <Tooltip content={path}>
         <span className="fv-path" tabIndex={0} aria-label={path}>
           {slash > 0 ? <span className="dir">{path.slice(0, slash)}</span> : null}

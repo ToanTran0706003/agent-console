@@ -644,6 +644,9 @@ export const en = {
   "details.tab.changes": "Changes",
   "viewer.backChat": "Back to chat",
   "viewer.backTerminal": "Back to terminal",
+  // a file or diff tab of the strip, and its key (M28-T08)
+  "tabs.file": "File {path}",
+  "settings.shortcut.close-file-tab": "Close file or diff tab",
   // the Details pane's Files tab and the file viewer (S-DT-4..8)
   "details.tab.files": "Files",
   "files.tree": "Session files",

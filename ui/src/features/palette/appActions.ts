@@ -20,7 +20,8 @@ export function appActions(t: typeof import("../../i18n").t, options: { onLost?:
     return sid ? useSessions.getState().byId[sid]?.project_id : undefined;
   };
   const ui = useUi.getState();
-  const selectedTab = ui.view === "chat" ? ui.currentSessionId : null;
+  // a file or diff tab on screen is not its session's tab: "Đóng tab" must not put that session to sleep (M28-T08)
+  const selectedTab = ui.view === "chat" && ui.viewer === null ? ui.currentSessionId : null;
   const { tabs, pinned } = useTabs.getState();
   return [
     action("split", t("sidebar.splitView"), "grid", () => useUi.getState().setView("grid"), 1),
