@@ -74,8 +74,8 @@ test("the Details pane defaults to Changes, and the chosen tab is kept while the
   expect(useUi.getState()).toMatchObject({ detailsOpen: true, detailsTab: "changes" });
 });
 
-// S-DT-3
-test("a viewer takes the main area for one file's diff; any session opened, or a reset, closes it", () => {
+// S-DT-3 (M28-T08: the viewer is the diff tab on screen; opening a session shows its own tab instead)
+test("a viewer takes the main area for one file's diff; any session opened shows its own tab instead, and a reset clears it", () => {
   const diff = { kind: "diff", sessionId: "s-a1", group: "changes", path: "a.txt" } as const;
   expect(useUi.getState().viewer).toBeNull();
   useUi.getState().openViewer(diff);

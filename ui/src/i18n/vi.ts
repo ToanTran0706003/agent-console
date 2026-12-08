@@ -641,8 +641,9 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "details.tabs": "Mục của bảng chi tiết",
   "details.tab.details": "Chi tiết",
   "details.tab.changes": "Thay đổi",
-  "viewer.backChat": "Quay lại chat",
-  "viewer.backTerminal": "Quay lại terminal",
+  // a file or diff tab of the strip, and its key (M28-T08)
+  "tabs.file": "Tệp {path}",
+  "settings.shortcut.close-file-tab": "Đóng tab tệp hoặc diff",
   // the Details pane's Files tab and the file viewer (S-DT-4..8)
   "details.tab.files": "Tệp",
   "files.tree": "Tệp của phiên",

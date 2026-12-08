@@ -23,6 +23,8 @@ export const SHORTCUTS: { combo: string; labelKey: Key }[] = [
   { combo: "Ctrl Shift ] / Ctrl Shift [", labelKey: "settings.shortcut.tab-cycle" },
   { combo: "Ctrl Tab / Ctrl Shift Tab", labelKey: "settings.shortcut.tab-recent" },
   { combo: "", labelKey: "settings.shortcut.close-tab" },
+  // M28-T08: Ctrl W closes the file or diff tab on screen, outside a terminal (there it stays the shell's)
+  { combo: "Ctrl W", labelKey: "settings.shortcut.close-file-tab" },
   { combo: "", labelKey: "settings.shortcut.nav-back" },
   { combo: "", labelKey: "settings.shortcut.nav-forward" },
   { combo: "", labelKey: "settings.shortcut.pin-tab" },

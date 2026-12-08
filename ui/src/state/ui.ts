@@ -3,16 +3,17 @@ import type { AgentKind } from "../bindings/AgentKind";
 import type { Language } from "../bindings/Language";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { Session } from "../bindings/Session";
+import type { TabRef } from "../bindings/TabRef";
 import type { Theme } from "../bindings/Theme";
 import { setLanguage as applyLanguage, type UiLanguage } from "../i18n";
-import type { Selection } from "../features/changes/diff";
+import type { Group, Selection } from "../features/changes/diff";
 import { currentApi } from "../ipc/context";
 import { describeError } from "../ipc/errorText";
 import { flash } from "../ui/flash";
 import { anyOpen } from "../ui/overlay";
 import { resetters } from "./registry";
 import { useSessions } from "./sessions";
-import { useTabs } from "./tabs";
+import { itemTab, useTabs, type TabItem } from "./tabs";
 import { useNav } from "./nav";
 import { useTranscript } from "./transcript";
 import { flushDrafts } from "./unsent";
@@ -25,11 +26,32 @@ export type SettingsTarget = { pane: string; sectionId?: string; intent?: string
 /** The tabs of the Details pane (user decision 17/11/2026): the session's facts, its git changes, and the files of its folder. */
 export type DetailsTab = "details" | "changes" | "files";
 /**
- * What the main area shows in place of the session's chat or terminal (user decision 17/11/2026): one file's diff, opened
- * from the Details pane's Changes tab, or one file of the session's folder, opened from its Files tab. It belongs to one
- * session and closes when any session is opened.
+ * What the main area shows in place of the session's chat or terminal: one file's diff, opened from the Details pane's Changes
+ * tab, or one file of the session's folder, opened from its Files tab or the palette. Each is a tab of the session's workspace
+ * (M28-T08): `viewer` is the file or diff tab on screen, and null while the session's own tab is.
  */
 export type Viewer = ({ kind: "diff"; sessionId: string } & Selection) | { kind: "file"; sessionId: string; path: string };
+
+const GROUPS: Group[] = ["staged", "changes", "untracked"];
+/** The tab a viewer is: a file's target is its path, a diff's `<group>:<path>` (the group never holds a colon). */
+export const viewerItem = (viewer: Viewer): TabItem =>
+  viewer.kind === "file" ? { kind: "file", target: viewer.path } : { kind: "diff", target: `${viewer.group}:${viewer.path}` };
+/** What a file or diff tab shows; a diff target without a known group reads as Changes. */
+export function viewerOf(tab: TabRef): Viewer {
+  const target = tab.target ?? "";
+  if (tab.kind !== "diff") return { kind: "file", sessionId: tab.session_id, path: target };
+  const colon = target.indexOf(":");
+  const group = GROUPS.find(g => g === target.slice(0, colon)) ?? "changes";
+  return { kind: "diff", sessionId: tab.session_id, group, path: target.slice(colon + 1) };
+}
+/** The tab on screen, as `kind`, session and target joined by new lines: a file or diff tab, else the open session's own tab; none off the chat. */
+export function shownTabKey(s: Pick<UiData, "view" | "currentSessionId" | "viewer">): string | null {
+  if (s.view !== "chat" || s.currentSessionId === null) return null;
+  // a viewer shows over its own session only (ChatView); the open session's own tab is on screen otherwise
+  const item = s.viewer?.sessionId === s.currentSessionId ? viewerItem(s.viewer) : null;
+  return `${item?.kind ?? "session"}\n${s.currentSessionId}\n${item?.target ?? ""}`;
+}
+export const tabKey = (tab: TabRef) => `${tab.kind}\n${tab.session_id}\n${tab.target ?? ""}`;
 /** Dialogs opened through `openDialog`; later milestones add kinds. */
 export type Dialog = { kind: "addProject"; returnTo?: "createWorktree" };
 export type CreatePrefill = { name?: string; projectId?: string; parentId?: string; agent?: AgentKind };
@@ -74,17 +96,22 @@ type UiState = UiData & {
   /** Switch the view. The session whose chat is on screen is the one the core keeps read: leaving the chat tells it so. */
   setView(view: View): void;
   openGrid(kind: GridTarget): void;
-  /** Show a session: its chat or terminal (by its mode), closing any viewer; expand its project, load its transcript (which marks it read). */
+  /** Show a session's own tab: its chat or terminal (by its mode); its file tabs stay. Expand its project, load its transcript (which marks it read). */
   openSession(id: string): void;
+  /** What a click on a tab does: a session tab opens its session, a file or diff tab shows it. */
+  openTab(tab: TabRef): void;
   /** Takes the session's tab off its workspace (S-SH-4) and shows the tab used before it, or the home screen when none is left. Ending the session is not its job. */
   closeTab(id: string): void;
   closeTabs(ids: string[]): void;
   toggleSelected(id: string): void;
   selectRange(toId: string, orderedIds: string[], positions?: { from: number; to: number }): void;
   clearSelection(): void;
-  /** Put a viewer in the main area, in place of the chat or terminal. */
+  /** Open a file or a diff as a tab of its session's workspace (once) and show it over that session's chat or terminal. */
   openViewer(viewer: Viewer): void;
+  /** Close the file or diff tab on screen (Ctrl W; a diff whose file is no longer changed) and show the tab used before it. Never sleeps a session. */
   closeViewer(): void;
+  /** Close file and diff tabs by tab id; when the one on screen goes, the tab used before it shows. Never sleeps a session. */
+  closeFileTabs(ids: string[]): void;
   /** Collapse or expand the sidebar and save the choice in `settings.sidebar.collapsed`. */
   setSidebarCollapsed(collapsed: boolean): void;
   /** Resize the open sidebar: clamped to 220-480 px, saved in the page's storage (not in the settings) and written to `--sidebar-w`. */
@@ -198,44 +225,15 @@ export const useUi = create<UiState>()((set, get) => ({
     set({ gridTarget: { kind }, hostFilter: null });
     get().setView("grid");
   },
-  openSession: id => {
-    if (id !== get().currentSessionId) flushDrafts();
-    const reveal = (s: Session) => ({ openProjects: new Set(get().openProjects).add(s.project_id) });
-    const known = useSessions.getState().byId[id];
-    set({ currentSessionId: id, selectionAnchor: id, view: "chat", viewer: null, ...(known ? reveal(known) : {}) });
-    if (!known) {
-      // the sessions have not arrived yet (the app has only just started): expand the sidebar's project when this one does
-      const off = useSessions.subscribe(state => {
-        if (get().currentSessionId !== id) return off(); // the user went elsewhere: nothing to settle
-        const found = state.byId[id];
-        if (!found) return;
-        off();
-        set(reveal(found));
-      });
-    }
-    useTranscript
-      .getState()
-      .fetch(currentApi(), id)
-      .catch(e => flash(describeError(e)));
-    // S-SH-4 (M28-T07): every way to open a session ends here, so every way opens its workspace at its tab; nothing sleeps
-    useTabs.getState().open(id);
-    useNav.getState().push(id);
-  },
+  openSession: id => show(id, null),
+  openTab: tab => (tab.kind === "session" ? show(tab.session_id, null) : show(tab.session_id, viewerOf(tab))),
   closeTab: id => get().closeTabs([id]),
   closeTabs: ids => {
     if (!ids.length) return;
-    const { currentSessionId, view } = get();
+    const { currentSessionId, viewer } = get();
     const next = useTabs.getState().closeMany(ids);
-    if (currentSessionId === null || !ids.includes(currentSessionId)) return;
-    // the open session's tab: the workspace's tab used before it shows in the chat; elsewhere (Split view, Database) no screen
-    // changes. With no tab left in the workspace, the home screen.
-    if (view === "chat" && next !== null) {
-      get().openSession(next);
-      return;
-    }
-    set({ currentSessionId: null, viewer: null });
-    // the home screen shows: no chat is on screen, and the core is told as `setView` tells it
-    if (view === "chat") currentApi().sessionFocus(null).catch(e => console.error("could not tell the core which chat is on screen", e));
+    // only the open session's own tab changes the screen: a file tab of it on screen stays (M28-T08)
+    if (currentSessionId !== null && ids.includes(currentSessionId) && viewer?.sessionId !== currentSessionId) replace(next);
   },
   toggleSelected: id => set(s => ({ selectedSessions: toggled(s.selectedSessions, id), selectionAnchor: id })),
   selectRange: (toId, orderedIds, positions) => set(s => {
@@ -246,8 +244,27 @@ export const useUi = create<UiState>()((set, get) => ({
     return { selectedSessions: new Set(orderedIds.slice(Math.min(from, to), Math.max(from, to) + 1)) };
   }),
   clearSelection: () => set(s => s.selectedSessions.size ? { selectedSessions: new Set() } : s),
-  openViewer: viewer => set({ viewer }),
-  closeViewer: () => set({ viewer: null }),
+  // the Details pane and the palette open a file of the open session; a tab of the strip (`openTab`) also switches session
+  openViewer: viewer => {
+    set({ viewer });
+    useTabs.getState().open(viewer.sessionId, viewerItem(viewer));
+  },
+  closeViewer: () => {
+    const { viewer } = get();
+    if (!viewer) return;
+    const tab = itemTab(viewer.sessionId, viewerItem(viewer));
+    // ponytail: a tab the core has not returned yet stays; the session's own tab shows, as its Back does
+    if (tab) get().closeFileTabs([tab.id]);
+    else show(viewer.sessionId, null);
+  },
+  closeFileTabs: ids => {
+    const { viewer, currentSessionId } = get();
+    const open = viewer ? itemTab(viewer.sessionId, viewerItem(viewer)) : undefined;
+    const next = useTabs.getState().close(ids);
+    if (!open || !ids.includes(open.id)) return;
+    if (viewer!.sessionId === currentSessionId) replace(next);
+    else set({ viewer: null });
+  },
   setSidebarCollapsed: collapsed => {
     set({ sidebarCollapsed: collapsed, sidebarPinnedOpen: !collapsed });
     // `settings.sidebar` is saved whole, so start from what is stored now: it also holds the M2 list options.
@@ -320,6 +337,46 @@ export const useUi = create<UiState>()((set, get) => ({
 }));
 
 resetters.push(() => useUi.getState().reset());
+
+/** Show a session's own tab (`viewer` null) or one of its file or diff tabs, and open that tab in its workspace. */
+function show(id: string, viewer: Viewer | null): void {
+  const switching = id !== useUi.getState().currentSessionId;
+  if (switching) flushDrafts();
+  const reveal = (s: Session) => ({ openProjects: new Set(useUi.getState().openProjects).add(s.project_id) });
+  const known = useSessions.getState().byId[id];
+  useUi.setState({ currentSessionId: id, selectionAnchor: id, view: "chat", viewer, ...(known ? reveal(known) : {}) });
+  if (!known) {
+    // the sessions have not arrived yet (the app has only just started): expand the sidebar's project when this one does
+    const off = useSessions.subscribe(state => {
+      if (useUi.getState().currentSessionId !== id) return off(); // the user went elsewhere: nothing to settle
+      const found = state.byId[id];
+      if (!found) return;
+      off();
+      useUi.setState(reveal(found));
+    });
+  }
+  // another file of the open session needs no new read of its transcript
+  if (switching || viewer === null) {
+    useTranscript
+      .getState()
+      .fetch(currentApi(), id)
+      .catch(e => flash(describeError(e)));
+  }
+  // S-SH-4 (M28-T07): every way to open a session ends here, so every way opens its workspace at its tab; nothing sleeps
+  useTabs.getState().open(id, viewer ? viewerItem(viewer) : undefined);
+  useNav.getState().push(id);
+}
+/** The tab on screen was closed: `next` shows in the chat; with none, or elsewhere (Split view, Database), no session is open. */
+function replace(next: TabRef | null): void {
+  const { view } = useUi.getState();
+  if (view === "chat" && next !== null) {
+    useUi.getState().openTab(next);
+    return;
+  }
+  useUi.setState({ currentSessionId: null, viewer: null });
+  // the home screen shows: no chat is on screen, and the core is told as `setView` tells it
+  if (view === "chat") currentApi().sessionFocus(null).catch(e => console.error("could not tell the core which chat is on screen", e));
+}
 
 /** The only writer of `--sidebar-w`, which app/layout.css turns into the sidebar column; no React render per pixel of a drag. */
 const applySidebarWidth = (width: number) => document.documentElement.style.setProperty("--sidebar-w", `${width}px`);

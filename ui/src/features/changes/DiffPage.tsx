@@ -17,7 +17,7 @@ type Shown = { key: string; text: string } | { key: string; error: DescribedErro
 /**
  * One file's diff in the main area, in place of the chat or terminal (S-DT-3). It follows the file: staged from the Changes
  * tab, the file moves to Staged and the staged side shows; once the file is no longer changed (committed, discarded, put
- * back by the agent) there is nothing left to show and the view closes. The diff is read again with every new status,
+ * back by the agent) there is nothing left to show and its tab closes (M28-T08). The diff is read again with every new status,
  * and the status itself is kept fresh here (S-CG-4), so it follows the agent even with the Details pane shut.
  */
 export function DiffPage(props: { session: Session; viewer: Extract<Viewer, { kind: "diff" }> }) {
@@ -57,7 +57,7 @@ export function DiffPage(props: { session: Session; viewer: Extract<Viewer, { ki
 
   return (
     <div className="vw">
-      <ViewerBar backLabel={t(session.mode === "terminal" ? "viewer.backTerminal" : "viewer.backChat")} onBack={() => useUi.getState().closeViewer()}>
+      <ViewerBar>
         {look ? (
           <span className={`chg-st ${look.look}`} role="img" aria-label={t(look.word)}>
             <span aria-hidden="true">{letter}</span><span className="sr-only">{t(look.word)}</span>

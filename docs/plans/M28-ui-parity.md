@@ -195,7 +195,7 @@ ROADMAP.
 **Depends:** T07. **Size:** M. **Files:** the file reader and diff view mounts, `ui/src/features/tabs/**`, tests, SPEC
 S-DT-3, -7, -9, this plan, ROADMAP.
 
-- [ ] Opening a file or a diff from a session adds a tab to that session's workspace. The tab survives switching away
+- [x] Opening a file or a diff from a session adds a tab to that session's workspace. The tab survives switching away
   and back, and Ctrl+W closes it.
 
 ### Task M28-T09 (U): Palette, keys and the strip's own look

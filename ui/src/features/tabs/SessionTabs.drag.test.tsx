@@ -147,3 +147,24 @@ it("a_drag_cleans_up_when_its_tab_disappears", async () => {
   expect(order()).toEqual(ids.slice(1));
   expect(saves()).toHaveLength(0);
 });
+
+// S-SH-7 (M28-T08): a file tab is dragged like a session tab, inside its workspace, and the core gets its tab id
+it("a_file_tab_is_dragged_like_a_session_tab", async () => {
+  const { list, saves } = await strip();
+  await act(async () => {
+    useUi.getState().openViewer({ kind: "file", sessionId: "s-run", path: "README.md" });
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  const tabs = screen.getAllByRole("tab");
+  tabs.forEach((tab, i) => {
+    tab.parentElement!.getBoundingClientRect = () => new DOMRect(i * 120 - list.scrollLeft, 5, 118, 26);
+  });
+  const file = tabs[4]!;
+  expect(file).toHaveAttribute("data-tab-kind", "file");
+  down(file, 500);
+  move(file, 10);
+  up(file, 10);
+  expect(screen.getAllByRole("tab")[0]).toBe(file);
+  await waitFor(() => expect(saves()).toHaveLength(1));
+  expect(saves()[0]).toEqual([file.dataset.tabId, 0]);
+});
