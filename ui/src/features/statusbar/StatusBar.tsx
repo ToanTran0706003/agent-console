@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeepAwake } from "../../bindings/KeepAwake";
 import type { Provider } from "../../bindings/Provider";
-import { useT } from "../../i18n";
+import type { StatusbarSettings } from "../../bindings/StatusbarSettings";
+import { t, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { describeError } from "../../ipc/errorText";
 import { sessionsListReady, useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
@@ -13,9 +13,12 @@ import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { ChipLabel } from "../../ui/ChipLabel";
 import { Icon } from "../../ui/Icon";
+import { Menu, type MenuItem } from "../../ui/Menu";
+import { composing } from "../../ui/hotkeys";
 import { Tooltip } from "../../ui/Tooltip";
 import { StateGlyph } from "../../ui/StateGlyph";
 import { NeedsQueue } from "../needs/NeedsQueue";
+import { useSettingsBlock } from "../settings/useSettingsBlock";
 import { providerChip, sessionCounts } from "./chips";
 import { UsagePopover } from "./UsagePopover";
 import { MonitorChips } from "./MonitorChips";
@@ -23,6 +26,21 @@ import "./statusbar.css";
 
 /** What a click on the keep-awake button sets next: Auto → On → Off → Auto. */
 const NEXT: Record<KeepAwake, KeepAwake> = { auto: "on", on: "off", off: "auto" };
+
+const VISIBILITY_ROWS = [
+  ["show_claude", "status.provider.claude"],
+  ["show_codex", "status.provider.codex"],
+  ["show_monitor", "statusbar.cpuRam"],
+] as const;
+
+function statusBarMenu(settings: StatusbarSettings, save: (next: StatusbarSettings) => void): MenuItem[] {
+  return VISIBILITY_ROWS.map(([field, label]) => ({
+    kind: "item",
+    label: t(label),
+    checked: settings[field],
+    onSelect: () => save({ ...settings, [field]: !settings[field] }),
+  }));
+}
 
 /**
  * The 24 px ledger (S-VI-6, S-UX-9). Provider usage opens account details; keep-awake cycles its setting;
@@ -35,8 +53,11 @@ export function StatusBar() {
   const byId = useSessions(s => s.byId);
   const sessionsReady = useSessions(sessionsListReady);
   const mode = useSettings(s => s.settings?.keep_awake) ?? "auto";
-  const statusbar = useSettings(s => s.settings?.statusbar) ?? SETTINGS_BLOCK_DEFAULTS.statusbar;
+  const [statusbar, saveStatusbar] = useSettingsBlock("statusbar");
   const [open, setOpen] = useState<{ provider: Provider; anchor: HTMLElement } | null>(null);
+  const [visibility, setVisibility] = useState<{ anchor?: HTMLElement; point?: { x: number; y: number } } | null>(null);
+  const pendingSave = useRef(Promise.resolve());
+  const awakeButton = useRef<HTMLButtonElement>(null);
   const shown = (provider: Provider) => provider === "claude" ? statusbar.show_claude : statusbar.show_codex;
   useEffect(() => {
     if (open && !(open.provider === "claude" ? statusbar.show_claude : statusbar.show_codex)) setOpen(null);
@@ -62,8 +83,46 @@ export function StatusBar() {
     }
   }
 
+  function saveVisibility(next: StatusbarSettings) {
+    const changed = VISIBILITY_ROWS.find(([field]) => statusbar[field] !== next[field]);
+    if (!changed) return;
+    const [field] = changed;
+    const anchor = visibility?.anchor;
+    // The API replaces whole blocks. Apply each choice to the latest saved block once earlier writes have finished.
+    pendingSave.current = pendingSave.current.then(async () => {
+      const current = useSettings.getState().settings?.statusbar ?? statusbar;
+      const restoreFocus = anchor === document.activeElement;
+      await saveStatusbar({ ...current, [field]: next[field] });
+      if (restoreFocus) requestAnimationFrame(() => {
+        if (!anchor?.isConnected && document.activeElement === document.body) awakeButton.current?.focus({ preventScroll: true });
+      });
+    }).catch(e => flash(describeError(e)));
+  }
+
   return (
-    <footer className="statusbar" role="contentinfo" aria-label={t("statusbar.label")}>
+    <footer
+      className="statusbar"
+      role="contentinfo"
+      aria-label={t("statusbar.label")}
+      onContextMenu={e => {
+        if (!(e.target instanceof Element) || !e.currentTarget.contains(e.target)) return;
+        e.preventDefault();
+        const anchor = e.target.closest<HTMLButtonElement>("button.sbi, button.needs-trigger");
+        setOpen(null);
+        setVisibility(anchor ? { anchor } : { point: { x: e.clientX, y: e.clientY } });
+      }}
+      onKeyDown={e => {
+        if (composing(e) || !(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) return;
+        if (!(e.target instanceof HTMLButtonElement) || !e.currentTarget.contains(e.target)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(null);
+        setVisibility({ anchor: e.target });
+      }}
+      onClickCapture={e => {
+        if (e.target instanceof Node && visibility?.anchor?.contains(e.target)) setVisibility(null);
+      }}
+    >
       <div className="slot" data-slot="left">
         {(["claude", "codex"] as const).filter(shown).map(provider => {
           const chip = chips.find(chip => chip.provider === provider);
@@ -97,7 +156,7 @@ export function StatusBar() {
       <div className="sp" />
       <div className="slot" data-slot="right">
         <Tooltip content={awakeLabel} side="top">
-          <button type="button" className="btn btn-ghost btn-xs sbi sbi-awake" aria-label={awakeLabel} onClick={() => void cycleAwake()}>
+          <button ref={awakeButton} type="button" className="btn btn-ghost btn-xs sbi sbi-awake" aria-label={awakeLabel} onClick={() => void cycleAwake()}>
             <ChipLabel value={awakeLabel} options={(["auto", "on", "off"] as const).map(value => t("status.p8.awakeLabel", { value: t(`status.p8.awake.${value}`) }))} />
           </button>
         </Tooltip>
@@ -111,6 +170,14 @@ export function StatusBar() {
         <NeedsQueue trigger="ledger" />
       </div>
       {open && shown(open.provider) ? <UsagePopover provider={open.provider} anchor={open.anchor} onClose={() => setOpen(null)} /> : null}
+      {visibility && <Menu
+        {...visibility}
+        placement="above"
+        returnFocusOnTab
+        label={t("statusbar.menu")}
+        items={statusBarMenu(statusbar, saveVisibility)}
+        onClose={() => setVisibility(null)}
+      />}
     </footer>
   );
 }

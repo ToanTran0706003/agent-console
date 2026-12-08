@@ -15,6 +15,12 @@ import primitivesCss from "../../ui/primitives.css?raw";
 
 const codex = (used_percent: number): UsageSnapshot => ({ account_id: "system:codex", provider: "codex", window: "seven_day", used_percent, resets_at: null });
 
+// S-VI-6
+test("status_bar_segments_have_no_borders", () => {
+  expect(css.match(/\.statusbar\s*\{[^}]*\}/)?.[0]).not.toMatch(/border-top\s*:/);
+  expect(css).not.toMatch(/\.statusbar[^{}]*\{[^}]*border-(?:left|right)\s*:\s*1px/);
+});
+
 // S-ST-2
 test("status_bar_shows_chips_counts_and_cycles_keep_awake", async () => {
   const { api, user } = renderWithApi(<StatusBar />);
