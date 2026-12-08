@@ -526,21 +526,23 @@ and the full UI suite.
 > NOTE: Found by an independent security review of the release commit, 08/12/2026.
 
 **Files:** `crates/ac-core/src/{chat_image.rs,open.rs}`, `ui/src/features/chat/images/{ChatPictures.tsx,TranscriptImages.test.tsx}`,
-`ui/src/i18n/settings/{t.en.ts,t.vi.ts}`, `docs/product/SPEC.md`, `docs/RELEASE.md`, `CHANGELOG.md`, this plan and ROADMAP.
+`ui/src/i18n/settings/{t.en.ts,t.vi.ts}`, `ui/src/features/settings/panes/terminal/TerminalSettings.test.tsx`,
+`docs/product/{SPEC.md,TRACEABILITY.md}`, `docs/RELEASE.md`, `CHANGELOG.md`, this plan and ROADMAP.
 
-- [ ] Core guard: `chat_image::read` refuses (`ImageRefused`) a path that is not on a local disk (`\\server\share\…`,
+- [x] Core guard: `chat_image::read` refuses (`ImageRefused`) a path that is not on a local disk (`\\server\share\…`,
   `\\?\UNC\…`, `\\.\…`) before any file-system call, unless it lexically lies under a session folder that is itself a
-  network path (WSL, `\\wsl.localhost\…`); a transcript-named network path is refused too. It reuses
-  `open::local_disk_path`. Open and Show in folder run the same read first, so they are covered.
-- [ ] UI guard: `localSource` returns null for a `\\…` address (also percent-encoded) unless it lies under the session
+  network path (WSL, `\\wsl.localhost\…`); a transcript-named network path is refused too, and is never touched while
+  matching another picture. It reuses `open::local_disk_path`. Open and Show in folder run the same read first, so they
+  are covered.
+- [x] UI guard: `localSource` returns null for a `\\…` address (also percent-encoded) unless it lies under the session
   folder (case-insensitive, folder boundary); drive and relative paths behave as before.
-- [ ] Trust hint (en + vi): the **Trust workspace** switch is not applied yet; Chat sessions load the folder's own Claude
+- [x] Trust hint (en + vi): the **Trust workspace** switch is not applied yet; Chat sessions load the folder's own Claude
   Code settings, hooks and MCP servers without asking, so open only folders you trust.
-- [ ] SPEC S-IMG-3: one sentence, a network path is never read unless it lies under a session folder that is itself a
+- [x] SPEC S-IMG-3: one sentence, a network path is never read unless it lies under a session folder that is itself a
   network path (WSL).
-- [ ] Known limits (docs/RELEASE.md, CHANGELOG.md): Chat sessions start Claude Code without its folder-trust prompt; open
+- [x] Known limits (docs/RELEASE.md, CHANGELOG.md): Chat sessions start Claude Code without its folder-trust prompt; open
   only repositories you trust; the Trust workspace switch is not applied yet.
-- [ ] Light checks: `node scripts/check-version.mjs`, `node scripts/traceability.mjs --check`, a grep of the diff and
+- [x] Light checks: `node scripts/check-version.mjs`, `node scripts/traceability.mjs --check`, a grep of the diff and
   commit messages for home paths, user names, e-mail addresses, private ids and worker names.
 
 **Verify:** One failing Rust test and one failing Vitest case before the fix (each failing on its assertion), then

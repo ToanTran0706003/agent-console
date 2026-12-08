@@ -571,8 +571,10 @@ a reason users left a competitor into a tested promise, or brings chat images to
 - **S-IMG-3** Which images the transcript may read. A chat image is read through the core only when the file is a regular
   file (no link or reparse point), at most 20 MB, a PNG, JPEG, GIF or WebP by content (never SVG), and its path is inside
   the session's folder, inside the app's pasted-images folder, or a path that the session's own transcript names as an
-  attachment or as a read tool's file. Anything else is refused and drawn as the file chip. The picture is drawn from a
-  `blob:` address; the UI keeps at most 64 pictures or 96 MB and lets go of the oldest that are not on screen.
+  attachment or as a read tool's file. Anything else is refused and drawn as the file chip. A network path
+  (`\\server\share`) is never read, not even one the transcript names, unless it lies under a session folder that is
+  itself a network path (WSL). The picture is drawn from a `blob:` address; the UI keeps at most 64 pictures or 96 MB
+  and lets go of the oldest that are not on screen.
 - **S-IMG-4** Image viewer. A click on a thumbnail or tile opens the image in a dialog: it fits the window, **Ctrl** with
   the wheel or **Ctrl +**, **Ctrl −** zoom (5 %–1600 %, as the file viewer of S-DT-9), **Ctrl 0** fits again, ← and →
   move through the images of the same session in transcript order with "3 / 7", **Esc** closes. Actions: **Sao chép ảnh**

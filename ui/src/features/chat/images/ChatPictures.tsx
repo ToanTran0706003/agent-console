@@ -36,7 +36,8 @@ export function ReadPicture({ sessionId, path }: { sessionId: string; path: stri
   return state === "loading" ? <span ref={ref} className="img-probe" aria-hidden="true" /> : null;
 }
 
-/** `src` of a Markdown image as the core can read it, or null for any address with a scheme (http, data, file…). */
+/** `src` of a Markdown image as the core can read it, or null for any address with a scheme (http, data, file…) and
+ * for a network path (`\\host\share`) outside the session folder (S-IMG-3). */
 export function localSource(src: string, cwd: string | undefined): string | null {
   let path = src;
   try {
@@ -44,7 +45,12 @@ export function localSource(src: string, cwd: string | undefined): string | null
   } catch {
     // keep it as written
   }
-  if (/^[a-z]:[\\/]/i.test(path) || path.startsWith("\\\\")) return path;
+  if (/^[a-z]:[\\/]/i.test(path)) return path;
+  if (path.startsWith("\\\\")) {
+    // Touching \\host\share can send the user's Windows sign-in to that host; only a network session folder (WSL) holds one.
+    const root = cwd?.replace(/[\\/]+$/, "").toLowerCase();
+    return root && path.toLowerCase().startsWith(`${root}\\`) ? path : null;
+  }
   if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("//") || !cwd) return null;
   const rel = path.replace(/^\.[\\/]/, "").replace(/\//g, "\\");
   return `${cwd.replace(/[\\/]+$/, "")}\\${rel}`;

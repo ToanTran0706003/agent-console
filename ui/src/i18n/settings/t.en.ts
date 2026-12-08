@@ -111,7 +111,7 @@ export default {
   "settings.t.codex.args": "Codex arguments",
   "settings.t.codex.env": "Codex environment",
   "settings.t.trust_workspace": "Trust workspace",
-  "settings.t.trustHint": "Save the trust preference; automatic trust is not yet supported. Applies from the next agent start.",
+  "settings.t.trustHint": "Not applied yet. Chat sessions load the folder's own Claude Code settings, hooks and MCP servers without asking, so open only folders you trust.",
   "settings.t.argsHint": "Extra command-line arguments. Applies from the next agent start.",
   "settings.t.envHint": "One KEY=VALUE per line; Shift+Enter adds a line. Applies from the next agent start.",
   "settings.t.envInvalid": "Use KEY=VALUE on every non-empty line.",
