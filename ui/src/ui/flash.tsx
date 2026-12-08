@@ -86,7 +86,6 @@ function Toast({ message }: { message: Message }) {
   const { id, action } = message;
   const root = useRef<HTMLDivElement>(null);
   const holds = useRef(new Set<"pointer" | "focus" | "details">());
-  const hasDetails = Boolean(message.detail);
   const kind = message.kind ?? "info";
 
   function hold(reason: "pointer" | "focus" | "details", active: boolean) {
@@ -97,9 +96,11 @@ function Toast({ message }: { message: Message }) {
   }
 
   useLayoutEffect(() => {
-    // A keyed update can remove an open disclosure while keeping the same toast.
-    if (!hasDetails && holds.current.delete("details") && !holds.current.size) resume(id);
-  }, [hasDetails, id]);
+    // A keyed update can remove an open disclosure or a focused button without firing toggle or blur.
+    if (!message.detail) holds.current.delete("details");
+    if (!root.current?.contains(document.activeElement)) holds.current.delete("focus");
+    if (!holds.current.size) resume(message.id);
+  }, [message]);
 
   useLayoutEffect(() => {
     const element = root.current;

@@ -47,6 +47,19 @@ test("timer_pauses_while_the_pointer_or_focus_is_on_the_toast", () => {
   expect(screen.queryByRole("status")).toBeNull();
 });
 
+test("timer_resumes_when_keyed_update_removes_the_focused_action", () => {
+  vi.useFakeTimers();
+  render(<Flash />);
+  act(() => flash("Undo available", { key: "same", action: { label: "Undo", onClick() {} } }));
+  act(() => screen.getByRole("button", { name: "Undo" }).focus());
+  act(() => flash("Saved", { key: "same" }));
+  expect(screen.getByRole("status")).toHaveTextContent("Saved");
+  act(() => vi.advanceTimersByTime(4999));
+  expect(screen.getByRole("status")).toBeInTheDocument();
+  act(() => vi.advanceTimersByTime(1));
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
 test("only_three_toasts_show_with_a_more_row", () => {
   render(<Flash />);
   act(() => {
