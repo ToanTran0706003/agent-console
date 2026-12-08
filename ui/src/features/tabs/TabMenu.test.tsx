@@ -6,7 +6,7 @@ import { teamSeed } from "../../ipc/seed";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
-import { useTabs } from "../../state/tabs";
+import { flatten, useTabs } from "../../state/tabs";
 import { useUi } from "../../state/ui";
 import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
@@ -138,7 +138,7 @@ test("pinned_tabs_have_no_x_ignore_middle_click_and_survive_bulk_closes", async 
   choose("s-exit", "Close all tabs");
   expect(order()).toEqual(["s-run"]);
   expect(sleeping(api)).toEqual([]);
-  await waitFor(async () => expect((await api.tabsGet()).tabs).toEqual([{ session_id: "s-run", pinned: true }]));
+  await waitFor(async () => expect(flatten(await api.tabsGet()).tabs).toEqual([{ session_id: "s-run", pinned: true }]));
   choose("s-run", "Unpin tab");
   expect(tab("s-run").querySelector(".session-tab-close")).toBeInTheDocument();
 });

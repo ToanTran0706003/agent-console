@@ -45,6 +45,8 @@ import type { Session } from "../bindings/Session";
 import type { SessionPatch } from "../bindings/SessionPatch";
 import type { SessionPeek } from "../bindings/SessionPeek";
 import type { TabsState } from "../bindings/TabsState";
+import type { TabTarget } from "../bindings/TabTarget";
+import type { WorkspaceTabs } from "../bindings/WorkspaceTabs";
 import type { Settings } from "../bindings/Settings";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { TranscriptPage } from "../bindings/TranscriptPage";
@@ -451,8 +453,24 @@ export class TauriApi implements Api {
     return invoke<TabsState>("tabs_get");
   }
 
-  tabsSet(state: TabsState): Promise<TabsState> {
-    return invoke<TabsState>("tabs_set", { tabs: state });
+  tabsOpen(target: TabTarget): Promise<WorkspaceTabs> {
+    return invoke<WorkspaceTabs>("tabs_open", { target });
+  }
+
+  tabsActivate(id: string | null): Promise<WorkspaceTabs | null> {
+    return invoke<WorkspaceTabs | null>("tabs_activate", { id });
+  }
+
+  tabsClose(ids: string[]): Promise<void> {
+    return invoke<void>("tabs_close", { ids });
+  }
+
+  tabsPin(id: string, pinned: boolean): Promise<WorkspaceTabs> {
+    return invoke<WorkspaceTabs>("tabs_pin", { id, pinned });
+  }
+
+  tabsMove(id: string, to: number): Promise<WorkspaceTabs> {
+    return invoke<WorkspaceTabs>("tabs_move", { id, to });
   }
 
   sessionSleep(id: string): Promise<Session> {
