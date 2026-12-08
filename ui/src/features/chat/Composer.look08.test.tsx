@@ -65,12 +65,12 @@ test("live_activity_above_the_frame", async () => {
   act(() => useTranscript.getState().load("s-run", [{ seq: 1, at: "2026-11-30T08:00:00Z",
     event: { type: "tool_started", id: "live-tool", name: "Bash", input: { command: "sleep 60" } } }]));
   const line = container.querySelector(".composer-status")!;
-  expect(line).toHaveTextContent(/Bash.*0:42/);
+  expect(line).toHaveTextContent(/Run sleep 60.*0:42/);
   await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-  expect(line).toHaveTextContent(/Bash.*0:43/);
+  expect(line).toHaveTextContent(/Run sleep 60.*0:43/);
   act(() => useTranscript.getState().append("s-run", { seq: 2, at: "2026-11-30T08:00:43Z",
     event: { type: "tool_finished", id: "live-tool", ok: true, output_preview: "" } }));
-  expect(line).not.toHaveTextContent("Bash");
+  expect(line).not.toHaveTextContent("sleep 60");
   expect(line).toHaveTextContent("Working");
   unmount();
   expect(vi.getTimerCount()).toBe(0);
