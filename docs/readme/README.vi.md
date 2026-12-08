@@ -28,8 +28,9 @@
 
 ### Chat hoặc terminal
 
-Chạy phiên dạng chat: câu trả lời hiện dần, các lệnh agent chạy gom vào một dòng, diff từng file, dán ảnh, và tin nhắn
-tự xếp hàng khi agent đang làm. Hoặc chạy chính CLI trong terminal. Bạn chọn cho từng phiên.
+Chạy phiên dạng chat: câu trả lời hiện dần, mỗi lần agent gọi công cụ là một dòng mảnh bấm vào để xem, lượt đã xong gói
+lại sau một dòng, diff từng file, dán ảnh, và tin nhắn tự xếp hàng khi agent đang làm. Hoặc chạy chính CLI trong
+terminal. Bạn chọn cho từng phiên.
 
 ### Trả lời ngay chỗ agent hỏi
 
@@ -43,13 +44,13 @@ khi bạn thấy ổn.
 
 ### Xem song song
 
-Xem song song đặt mọi phiên đang mở vào một lưới. Lọc ra những phiên cần bạn và làm bằng bàn phím: A cho phép, D từ
-chối, R trả lời, O mở phiên.
+Xem song song đặt mọi phiên chưa xong vào một lưới thẻ cao bằng nhau. Lọc ra những phiên cần bạn và làm bằng bàn phím:
+A cho phép, D từ chối, R trả lời, O mở phiên.
 
 ### Nhóm agent
 
-Một phiên chat chính có thể mở các phiên worker, mỗi phiên một worktree riêng, sau khi bạn đồng ý. Theo dõi cả nhóm
-trong một màn hình và dừng cả nhóm bằng một nút.
+Một phiên chat chính có thể mở các phiên worker, mỗi phiên một worktree riêng, sau khi bạn đồng ý. Một nút ở cuối
+cuộc trò chuyện liệt kê các worker và việc chúng cần bạn, và dừng cả nhóm khi bấm hai lần.
 
 ### PostgreSQL có sẵn
 
@@ -60,7 +61,7 @@ kết quả. Cho agent đọc cơ sở dữ liệu thì chưa có.
 
 - Phiên terminal trên WSL và máy SSH, giữ sống trong tmux và tự nối lại khi rớt mạng.
 - CPU, RAM và ổ đĩa của từng máy, cùng hạn mức Claude và Codex của bạn, ngay trên thanh trạng thái.
-- Bảng lệnh (Ctrl K) để tìm phiên, dự án và cài đặt.
+- Bảng lệnh (Ctrl K) để tìm tab đang mở, phiên, dự án và cài đặt.
 - Tiếng Việt và tiếng Anh, giao diện tối và sáng, dùng được mọi phông đã cài. Phông đủ dấu tiếng Việt được xếp lên đầu.
 
 ## Agent hỗ trợ
@@ -76,7 +77,11 @@ hình nào.
 
 ## Có gì mới trong 0.3.0
 
-- Giao diện kiểu Mac sáng và tối, các phiên đang mở nằm thành tab trên thanh tiêu đề.
+- Giao diện kiểu Mac sáng và tối. Mỗi worktree là một không gian làm việc có dải tab riêng trên thanh tiêu đề: phiên của
+  nó, cùng các tệp và diff bạn mở từ phiên đó. Chuyển không gian không cho phiên nào ngủ.
+- Chat gọn hơn: mỗi lần gọi công cụ là một dòng mảnh, lượt đã xong gói lại sau một dòng.
+- Menu model có danh sách model thật của agent, chỉ các mức suy luận model đó hỗ trợ, cùng công tắc Nhanh và Ultracode
+  khi model có.
 - Nhẹ hơn khi nhiều agent chạy cùng lúc: năm thay đổi giảm việc cửa sổ phải làm khi nhiều agent chạy cùng lúc.
 - Phiên mới trên máy này mà không lưu được thì không để lại worktree hay nhánh nào.
 - Cài đặt chia năm nhóm; thay đổi tự lưu.

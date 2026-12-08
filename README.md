@@ -28,8 +28,9 @@
 
 ### Chat or terminal
 
-Run a session as a chat: streamed answers, tool runs folded into one line, file diffs, pasted images, and messages
-that queue while the agent works. Or run the real CLI in a terminal. You choose per session.
+Run a session as a chat: streamed answers, each tool call as one quiet row that opens on click, finished turns folded
+behind one line, file diffs, pasted images, and messages that queue while the agent works. Or run the real CLI in a
+terminal. You choose per session.
 
 ### Answer where it asks
 
@@ -43,13 +44,13 @@ and sync when you are happy with it.
 
 ### Side by side
 
-Split view puts every open session in one grid. Filter to the ones that need you and work from the keyboard: A allows,
-D denies, R replies, O opens.
+Split view puts every session that is not done in one grid of equal-height cards. Filter to the ones that need you and
+work from the keyboard: A allows, D denies, R replies, O opens.
 
 ### Agent teams
 
-A lead chat session can start worker sessions, each in its own worktree, once you approve. Follow the whole team in
-one view and stop it with one click.
+A lead chat session can start worker sessions, each in its own worktree, once you approve. A pill at the end of the
+chat lists the workers and what they need from you, and stops the whole team with two presses.
 
 ### PostgreSQL, built in
 
@@ -60,7 +61,7 @@ results. Letting an agent read a database is not available yet.
 
 - Terminal sessions on WSL and SSH hosts, kept alive in tmux and reconnected after a drop.
 - CPU, RAM and disk for every machine, and your Claude and Codex usage limits, in the status bar.
-- A command palette (Ctrl K) for sessions, projects and settings.
+- A command palette (Ctrl K) for open tabs, sessions, projects and settings.
 - Vietnamese and English, dark and light themes, and any installed font. Fonts with full Vietnamese support are listed
   first.
 
@@ -76,7 +77,11 @@ Termplex starts the CLIs you already have, signed in with your own accounts. It 
 
 ## What is new in 0.3.0
 
-- A Mac-style interface in light and dark, with your open sessions as tabs in the title bar.
+- A Mac-style interface in light and dark. Each worktree is a workspace with its own tabs in the title bar: its session
+  and the files and diffs you open from it. Switching workspace puts nothing to sleep.
+- A quieter chat: each tool call is one plain row, and a finished turn folds behind one line.
+- A model menu with the agent's real models, only the efforts each model offers, and the Fast and Ultracode switches
+  where a model offers them.
 - Quicker under load: five changes reduce the work the window does when many agents stream at once.
 - A new session on this computer that cannot be saved leaves no worktree or branch behind.
 - Settings in five groups; changes save by themselves.
