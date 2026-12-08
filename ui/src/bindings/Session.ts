@@ -15,7 +15,12 @@ export type Session = { limits?: SessionLimits, team_limits?: SessionLimits, rec
 /**
  * How freely the agent may act without asking (S-PM-1); `Ask` for a terminal or blank session, which has no such control.
  */
-permission_mode: PermissionMode, model: string | null, effort: string | null, context_usage: ContextUsage | null, cost_usd: number | null, team?: TeamRole | null, watchdog_frozen?: boolean, 
+permission_mode: PermissionMode, model: string | null, effort: string | null, 
+/**
+ * S-MD-1: Fast as the user last set it, `None` while it follows the CLI. Memory only: kept across Sleep/Wake, gone
+ * when the app restarts (ponytail: a `fast` column, with the next migration, if it must outlive the app).
+ */
+fast?: boolean, context_usage: ContextUsage | null, cost_usd: number | null, team?: TeamRole | null, watchdog_frozen?: boolean, 
 /**
  * S-RS-7: a working chat session whose agent has said nothing for `STALL_AFTER`: since when (RFC 3339). Memory
  * only; its next output, a stop, a sleep or an exit clears it.

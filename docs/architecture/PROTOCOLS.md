@@ -98,7 +98,7 @@ Recorded with `node tools/record-fixture.mjs --agent claude --scenario commands 
 | **Prompt**: a command or skill that is text for the model | project commands (`/greet world`, `/team:ping`), a project skill (`/shout`), the bundled `/doctor` (the other bundled skills, `/init`, `/simplify`… are of this kind by their descriptions; not run) | `system/status` `requesting`, then a normal turn (`assistant`, tools, permission asks), `result` with `num_turns` ≥ 1 and no `local_command`. The expanded prompt is never echoed. |
 | **`/compact [instructions]`** | | `system/status` `compacting`, `system/status` with `compact_result:"success"`, `system/init`, `system/compact_boundary` with `compact_metadata {trigger:"manual"\|"auto", pre_tokens, post_tokens, cumulative_dropped_tokens, duration_ms}`, a `user` line whose `content` is the whole summary string (`isSynthetic:true`; ignored: it holds the conversation), a `user` line `<local-command-stdout>Compacted </local-command-stdout>` (`isReplay:true`), `result` with `local_command:"compact"` and `result:""`. The automatic compaction is expected to send the same `compact_boundary` with `trigger:"auto"` (the SDK's type has both values; never seen here). |
 | **`/clear`** | | `{"type":"conversation_reset","new_conversation_id":…,"trigger":"clear",…}`, `system/background_tasks_changed`, `system/init` with a **new `session_id`**, `result` with `local_command:"clear"`. The conversation really restarts (asked afterwards what it was told before, the model did not know), so `agent_ref` must follow the new id or a later `--resume` brings the cleared conversation back. |
-| A name the CLI knows but this mode cannot do | `/help`, `/focus`, `/fast` | the same synthetic answer as a local command, with the reason: `/help isn't available in this environment.`, `/focus isn't available here yet`, `Fast mode unavailable: Fast mode is not available in the Agent SDK` |
+| A name the CLI knows but this mode cannot do | `/help`, `/focus`, `/fast` | the same synthetic answer as a local command, with the reason: `/help isn't available in this environment.`, `/focus isn't available here yet`, `Fast mode unavailable: Fast mode is not available in the Agent SDK` (Fast itself is the `fastMode` flag setting: "Model menu" below) |
 | A name nobody knows | `/nonexistent foo` | sent to the model as plain text; it answers that the command does not exist and lists the ones that do |
 
 `/model <name>`, `/effort`, `/color` and `/rename` answer "… (this session only)" / "for this session only": they change the running process, so after Sleep and Wake (a new process with `--resume`) they are not known to apply again; not checked. `/rename` also emits `system/session_title_changed`, which the app ignores: its own title is the session's title. `/mcp` and `/config` without arguments print a one-line summary / usage instead of opening the picker. `/doctor` ran tools and ended with an `AskUserQuestion` permission ask, which arrives as the usual `can_use_tool` request.
@@ -128,6 +128,42 @@ The raw stream-json recording shows an `assistant` calling `Agent` (named `Task`
 Inner `assistant` blocks emit `TaskStep` with optional `message.model`; inner `user` tool results have no model. The new model, usage and last-tool fields default to null when absent, so stored task rows from older versions remain readable without migration.
 
 Only `task_started` lines with `task_type: "local_agent"` (a subagent) or `is_backgrounded: true` (a shell left running in the background, `task_type: "local_bash"`, no agent type) start a task; a foreground tool that is stopped also gets `task_started`/`task_notification` (`claude-interrupt.jsonl`) and stays a plain tool row. Progress and the notification count only for a started task. A task line without `tool_use_id` is ignored. Claude never sends file-change events, so the Changes tab does not refresh by itself for files a subagent edits (as for the main agent); Refresh reads them. Inner `assistant` and `user` lines carry a non-empty `parent_tool_use_id` and are omitted from the top-level transcript. The parent agent's lines have `parent_tool_use_id: null`. Subagent `control_request` permission asks still reach the user.
+
+### Model menu (claude 2.1.339, codex-cli 0.174.0, 2026-12-08, `claude-model-controls.jsonl`, `codex-model-list.jsonl`)
+
+Recorded by the live tests `live_claude_model_controls` and `live_codex_model_list` (`crates/ac-core/tests/live_agents.rs`,
+`AC_LIVE=1`, `AC_LIVE_RECORD=<folder>` writes the raw exchange) on `haiku`, with no user turn, so no tokens were spent.
+The fixtures keep the replies whole except: the `initialize` reply is reduced to its models and fast-mode facts, the
+`get_settings` replies to `applied`, three `effective` keys and the names of the `sources`, and lines about the
+machine's own hooks, commands and remote control are left out.
+
+**Claude.**
+- `list_models` (`{"subtype":"list_models"}`) answers success with `{models:[…]}`: the same 14 entries, in the same
+  order, as `initialize.models`. So the adapter keeps reading `initialize` and sends no `list_models`.
+- An entry is `{value, resolvedModel, displayName, description, supportsEffort, supportedEffortLevels,
+  supportsFastMode?, supportsAutoMode, supportsAdaptiveThinking, supportsThinkingOff, overflow?}`.
+  - The aliases `default`, `opus`, `fable`, `sonnet`, `haiku` resolve to `claude-opus-5-5`, `claude-fable-5-2`,
+    `claude-sonnet-5-5`, `claude-haiku-5-5`, which have no entry of their own; the others are full ids that resolve to
+    themselves.
+  - `overflow: true` marks the nine older ones (Fable 5.1 … Sonnet 4.6), the CLI's own "more models".
+  - `supportsFastMode: true` only on Opus 5.5, Fable 5.2, Opus 5 and Opus 4.8; absent elsewhere.
+  - Levels are `low, medium, high, xhigh, max`; Opus 4.6 and Sonnet 4.6 lack `xhigh`; Haiku 4.5 lists none.
+- The `initialize` reply also says `fast_mode_state: "off"` and `fast_mode_disabled_reason: "sdk_opt_in_required"`.
+- `get_settings` answers `{applied, effective, sources, served_settings_state, …}`. `applied` is what runs:
+  `{model, effort, ultracode, ultracodeRequested, ultracodeAvailable, ultrathinkAvailable, …}`; `effective` is the
+  merged settings (`effortLevel`, `fastMode`, `ultracode` once set); `sources` names `userSettings`, then
+  `flagSettings` after a flag setting. The app does not send it yet.
+- `apply_flag_settings {"fastMode":true}` and `{"effortLevel":"xhigh","ultracode":true}` answer success with no body.
+  After them `effective.fastMode` is true, `applied.effort` is `xhigh`, `applied.ultracodeRequested` is true, and
+  `applied.ultracode` stays false on Haiku 5.5 (`ultracodeAvailable: false` there). `{"effortLevel":"high",
+  "ultracode":false}` and `{"fastMode":false}` turn them back. Whether a turn then runs fast was not measured (no turn).
+- `set_model` with a full id (`claude-haiku-5-5`) answers success `{model:"claude-haiku-5-5"}`, as it does for an alias.
+
+**Codex.** `model/list` answers 8 models. Each has `serviceTiers:[{id,name,description}]` and the deprecated
+`additionalSpeedTiers`. Every model lists a tier named `Fast` whose id is `priority` (GPT-6.2-Sol also `ultrafast`,
+"Ultrafast"); `defaultServiceTier` is null. Levels can include `ultra` after `max`. `codex app-server
+generate-json-schema` gives `turn/start` a `serviceTier` ("Override the service tier for this turn and subsequent
+turns"; `"default"` is the standard speed), so the app sends it on `turn/start`.
 
 ## 2. Codex (chat mode)
 
@@ -243,7 +279,7 @@ The thread reports what it took in the `thread/start` result (`approvalPolicy`, 
 
 Implemented and tested offline against the schemas in `docs/research/feature-gaps-claude-codex.md`; synthetic exchanges are inline in `crates/ac-core/tests/agent_controls.rs`, not presented as new live recordings.
 
-- **Models/effort:** Claude's initialize reply supplies `models[{value,displayName,supportedEffortLevels}]` (`claude-mode.jsonl` includes the catalog). Send `control_request` with `request:{subtype:"set_model",model}` or `{subtype:"apply_flag_settings",settings:{effortLevel}}`; keep each selection only on its matching successful reply. Spawn with the saved `--model`, reapply effort after initialize and before the first message. Codex calls `model/list` after initialize and uses `result.data[{model,displayName,supportedReasoningEfforts:[{reasoningEffort}],defaultReasoningEffort,isDefault}]`; model/effort go on each following `turn/start`, never `turn/steer`. Session model/effort are nullable; an unset choice starts with the CLI default.
+- **Models/effort:** Claude's initialize reply supplies `models[{value,resolvedModel,displayName,supportedEffortLevels,supportsFastMode,overflow}]` (`claude-model-controls.jsonl`). The adapter keys one row per `resolvedModel`, names it from that id ("Opus 5.5"), folds the aliases into it and sorts the levels weakest first. Send `control_request` with `request:{subtype:"set_model",model}`, `{subtype:"apply_flag_settings",settings:{effortLevel}}` (Ultracode: `{effortLevel:"xhigh",ultracode:true}`; leaving it adds `ultracode:false`) or `{…settings:{fastMode}}`; keep each selection only on its matching successful reply. Spawn with the saved `--model`, reapply effort and Fast after initialize and before the first message. Codex calls `model/list` after initialize and uses `result.data[{model,displayName,supportedReasoningEfforts:[{reasoningEffort}],defaultReasoningEffort,isDefault,serviceTiers}]`; model, effort and `serviceTier` go on each following `turn/start`, never `turn/steer`. Session model/effort are nullable; an unset choice starts with the CLI default.
 - **Additional approvals:** Claude returns `permission_suggestions` unchanged as `updatedPermissions` alongside `behavior:"allow"` and the original `updatedInput`. Codex returns the supplied string `"acceptForSession"` or the complete supplied `{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":[…]}}` as `result.decision`. These are offered only for the request that supplied them; an unavailable choice leaves it unanswered. `claude-deny.jsonl` and `codex-steer.jsonl` contain the real suggestion shapes.
 - **Context:** after each Claude `result`, a worker sends `{subtype:"get_context_usage"}` (never a blocking write from the stdout reader); the nested control response supplies `totalTokens`, `maxTokens`, `percentage`. Codex notifications give the latest response count in `tokenUsage.last.totalTokens` and the window in `tokenUsage.modelContextWindow`. Codex emits a reading when both are present and the window is positive. Both agents' readings become `AgentEvent::ContextUsage`, persisted with the session. Compact is Claude user text `/compact` or Codex `thread/compact/start {threadId}`, allowed only in an idle running chat.
 - **Cost:** `claude-commands.jsonl` proves `total_cost_usd` is cumulative: `/model` repeats the previous cost and `/clear` resets it. Store the last agent counter and add only its increase (or the new counter after a reset); retain the session total across Wake. Codex reports no cost in this protocol, so the UI shows unknown, not zero.

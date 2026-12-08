@@ -23,7 +23,7 @@
 .ctools-trailing > .tooltip-trigger:first-child { flex: 0 1 auto; min-width: 0; }
 .ctools .cchip-model {
   flex: 0 1 auto;
-  max-width: 200px;
+  max-width: 256px;
   min-width: 0;
   height: var(--h-sm);
   border: 0;
@@ -56,18 +56,53 @@
   min-height: 32px;
 }
 .composer-model-option[data-active="true"], .composer-model-option:hover { background: var(--hover-fill); }
-.composer-model-resolved, .composer-model-empty { color: var(--muted-foreground); }
+.composer-model-tag, .composer-model-more, .composer-model-empty { color: var(--muted-foreground); }
+.composer-model-tag { font-size: 12px; }
+.composer-model-more svg { transition: transform var(--dur-base); }
+.composer-model-more[data-open="true"] svg { transform: rotate(180deg); }
 .composer-model-empty { padding: 8px; font-size: 13px; }
 .composer-effort {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  padding: 6px 8px 2px;
+  gap: 8px;
+  padding: 4px 8px;
   margin-top: 4px;
   border-top: 1px solid var(--border);
 }
+/* The label column is as wide as the longest label it can show: every label sits in one grid cell, only the current
+   one visible, so the track keeps its length while the value changes. */
+.composer-effort-label {
+  display: grid;
+  flex: none;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.composer-effort-label > * { grid-area: 1 / 1; }
+.composer-effort-label > [aria-hidden="true"] { visibility: hidden; }
 .composer-effort-slider { position: relative; display: flex; flex: 1; min-width: 72px; }
+.composer-effort-dimmed { opacity: 0.5; }
+.composer-effort-slider input[data-unset="true"]::-webkit-slider-thumb { opacity: 0; }
+/* Off is a quiet ghost, on is a cyan tint with cyan text, so the state reads at a glance in both themes. The
+   `.composer-effort .btn` prefix outranks the outline variant and its dark-theme rule; focus keeps its ring. */
+.composer-effort .btn.composer-effort-toggle {
+  flex: none;
+  gap: 4px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted-foreground);
+}
+.composer-effort .btn.composer-effort-toggle:hover { background: var(--hover-fill); color: var(--foreground); }
+.composer-effort .btn.composer-effort-toggle[aria-pressed="true"] {
+  border-color: var(--selection-mark);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--link);
+}
+.composer-effort .btn.composer-effort-toggle[aria-pressed="true"]:hover {
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
+}
+.composer-effort .btn.composer-effort-toggle:focus-visible { border-color: var(--ring); box-shadow: 0 0 0 3px var(--ring-halo); }
 .composer-effort-dots {
   position: absolute;
   inset: 0 6px;
@@ -107,15 +142,6 @@
   border: 2px solid var(--popover);
   border-radius: var(--radius-full);
   background: var(--ring);
-}
-.composer-effort-value {
-  flex: 0 0 11em;
-  min-width: 0;
-  overflow-x: clip;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 @media (forced-colors: active) {
   .composer-effort-slider input { appearance: auto; }
