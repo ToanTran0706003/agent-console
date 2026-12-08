@@ -69,6 +69,9 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
 - On a remote host, the Changes tab only shows status and diffs: stage, unstage, discard and commit from there are
   refused. Termplex does not sweep leftover worktrees or branches on a remote host for you; remove them by hand.
 - A Terminal session in a Docker container does not reconnect by itself after a drop; press Reconnect.
+- Chat sessions start Claude Code without its folder-trust prompt, so a repository's own Claude Code settings, hooks and
+  MCP servers load when a Chat session starts. Open only repositories you trust. The **Trust workspace** switch is not
+  applied yet.
 
 ## Build
 

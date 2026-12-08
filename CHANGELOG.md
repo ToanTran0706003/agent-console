@@ -26,6 +26,7 @@
 - Trên máy từ xa (SSH hoặc WSL), phiên không lưu được sẽ bị gỡ worktree nhưng có thể để lại nhánh mới trên máy đó, và lần tạo hỏng giữa chừng có thể để lại một thư mục worktree ở đó. Gỡ chúng bằng `git worktree remove` và `git branch -d` trên máy đó.
 - Trên máy từ xa, tab Thay đổi chỉ để xem trạng thái và diff: stage, bỏ stage, huỷ thay đổi và commit từ đó bị từ chối. Termplex cũng không tự dọn worktree hoặc nhánh còn sót trên máy từ xa; hãy dọn bằng tay.
 - Phiên Terminal trong Docker container không tự nối lại sau khi rớt kết nối; bạn bấm Kết nối lại.
+- Phiên Chat khởi chạy Claude Code mà không qua bước hỏi tin cậy thư mục, nên cấu hình Claude Code, hook và MCP riêng của repo được dùng ngay khi phiên Chat bắt đầu. Chỉ mở repo bạn tin cậy. Công tắc **Tin cậy thư mục làm việc** chưa được áp dụng.
 
 ## 0.2.0 — Beta
 

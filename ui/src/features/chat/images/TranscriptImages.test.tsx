@@ -98,6 +98,16 @@ test("remote_markdown_image_stays_text", async () => {
   expect(localSource("C:%5Cw%5Ca.png", undefined)).toBe("C:\\w\\a.png");
 });
 
+// S-IMG-3: a network path can send the user's Windows sign-in to the host it names; only a network session folder (WSL) may hold one.
+test("network_markdown_image_stays_text", () => {
+  expect(localSource("\\\\host\\share\\a.png", "C:\\w")).toBeNull();
+  expect(localSource("%5C%5Chost%5Cshare%5Ca.png", "C:\\w")).toBeNull();
+  expect(localSource("\\\\host\\share\\a.png", undefined)).toBeNull();
+  expect(localSource("\\\\wsl.localhost\\Ubuntu\\home\\u\\r\\a.png", "\\\\wsl.localhost\\Ubuntu\\home\\u\\r")).toBe("\\\\wsl.localhost\\Ubuntu\\home\\u\\r\\a.png");
+  expect(localSource("\\\\WSL.localhost\\Ubuntu\\home\\u\\r\\a.png", "\\\\wsl.localhost\\Ubuntu\\home\\u\\r\\")).toBe("\\\\WSL.localhost\\Ubuntu\\home\\u\\r\\a.png");
+  expect(localSource("\\\\wsl.localhost\\Ubuntu\\home\\u\\rx\\a.png", "\\\\wsl.localhost\\Ubuntu\\home\\u\\r")).toBeNull();
+});
+
 // S-IMG-2
 test("tiles_keep_size_while_loading", async () => {
   const api = new FakeApi();

@@ -593,9 +593,11 @@ test.each(["en", "vi"] as const)("launch descriptions refer to the next agent st
   setLanguage(language);
   const { container } = renderWithApi(<SettingsPage initialSection="agents" />);
   await screen.findByRole("heading", { name: language === "en" ? "All agents" : "Mọi agent" });
-  for (const row of container.querySelectorAll(".terminal-launch [data-settings-row]")) {
+  // The trust switch is not applied yet, so its hint says that instead (M22-T01s).
+  for (const row of container.querySelectorAll(".terminal-launch [data-settings-row]:not([data-row='agents_launch.trust_workspace'])")) {
     expect(row.querySelector(".settings-description")).toHaveTextContent(language === "en" ? "Applies from the next agent start" : "Áp dụng từ lần khởi chạy agent tiếp theo");
   }
+  expect(container.querySelector("[data-row='agents_launch.trust_workspace'] .settings-description")).toHaveTextContent(language === "en" ? "Not applied yet" : "Chưa được áp dụng");
   for (const editor of container.querySelectorAll(".terminal-launch textarea")) expect(editor).toHaveAttribute("rows", "3");
 });
 
