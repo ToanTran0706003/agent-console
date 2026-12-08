@@ -1,5 +1,6 @@
 // The diff of a file picked in the Details pane's Changes tab: it opens in the MAIN area, in place of the chat or the
-// terminal, with a way back (user decision 17/11/2026). The tests of the old Changes tab's diff half live here now.
+// terminal (user decision 17/11/2026); the session's own tab is the way back (M28-T08). The tests of the old Changes tab's
+// diff half live here now.
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { GitFileStatus } from "../../bindings/GitFileStatus";
@@ -80,13 +81,15 @@ test("the diff has line numbers and colours by kind", async () => {
 });
 
 // S-DT-3
-test("the bar says which file it is and how it stands, and Back goes to the chat", async () => {
+// M28-T08: the bar has no Back button; the session's own tab (here: opening the session) is the way back to the chat
+test("the bar says which file it is and how it stands, and the session's tab goes back to the chat", async () => {
   const { user } = await renderPair();
   await pick(user, /^thay đổi/i, "b.txt");
-  const bar = (await screen.findByRole("button", { name: "Quay lại chat" })).closest("header")!;
+  const bar = (await screen.findByRole("region", { name: "Diff của b.txt" })).closest(".vw")!.querySelector("header")!;
   expect(within(bar).getByText("b.txt")).toBeInTheDocument();
   expect(within(bar).getByText("M")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Quay lại chat" }));
+  expect(within(bar).queryByRole("button")).toBeNull();
+  act(() => useUi.getState().openSession(SID));
   expect(useUi.getState().viewer).toBeNull();
   expect(await screen.findByTestId("chat-body")).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Diff của b.txt" })).toBeNull();
@@ -251,9 +254,7 @@ test("a terminal session's diff goes back to its terminal", async () => {
   });
   expect(await screen.findByRole("region", { name: "Diff của t.txt" })).toBeInTheDocument();
   expect(screen.queryByTestId("terminal-slot")).toBeNull();
-  await act(async () => {
-    screen.getByRole("button", { name: "Quay lại terminal" }).click();
-  });
+  act(() => useUi.getState().openSession("s-sleep"));
   expect(await screen.findByTestId("terminal-slot")).toBeInTheDocument();
 });
 
@@ -262,5 +263,5 @@ test("English labels", async () => {
   const { user } = await renderPair();
   await pick(user, /^changes/i, "b.txt");
   expect(await screen.findByRole("region", { name: "Diff of b.txt" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Back to chat" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Back to chat" })).toBeNull();
 });

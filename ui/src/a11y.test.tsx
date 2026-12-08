@@ -158,7 +158,7 @@ describe("the chat view with a session open", () => {
     act(() => useUi.getState().openViewer({ kind: "diff", sessionId: "s-run", group: "changes", path: "src/queries/report.sql" }));
     await screen.findByRole("region", { name: "Diff của src/queries/report.sql" });
     await settle();
-    expect(screen.getByRole("button", { name: "Quay lại chat" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Quay lại chat" })).toBeNull(); // M28-T08: the session's tab is the way back
     expect(audit()).toEqual([]);
   });
 

@@ -656,8 +656,6 @@ export const en = {
   "details.tabs": "Details pane sections",
   "details.tab.details": "Details",
   "details.tab.changes": "Changes",
-  "viewer.backChat": "Back to chat",
-  "viewer.backTerminal": "Back to terminal",
   // a file or diff tab of the strip, and its key (M28-T08)
   "tabs.file": "File {path}",
   "settings.shortcut.close-file-tab": "Close file or diff tab",

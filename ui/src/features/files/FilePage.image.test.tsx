@@ -55,7 +55,8 @@ test("a picture opens as a picture in the main area, in place of the binary noti
   expect(img.getAttribute("src")).toMatch(/^blob:/);
   expect(screen.getByRole("region", { name: "Nội dung của logo.png" })).toContainElement(img);
   expect(screen.queryByText(/nhị phân/)).toBeNull();
-  expect(screen.getByRole("button", { name: "Quay lại chat" })).toBeInTheDocument();
+  expect(screen.getByLabelText(LOGO).closest("header")).toBeInTheDocument(); // the bar of S-DT-3, with no Back button (M28-T08)
+  expect(screen.queryByRole("button", { name: "Quay lại chat" })).toBeNull();
   expect(container.querySelector(".fv-code, .fv-doc, .fv-refuse")).toBeNull();
 });
 

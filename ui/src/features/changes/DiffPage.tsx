@@ -57,7 +57,7 @@ export function DiffPage(props: { session: Session; viewer: Extract<Viewer, { ki
 
   return (
     <div className="vw">
-      <ViewerBar backLabel={t(session.mode === "terminal" ? "viewer.backTerminal" : "viewer.backChat")} onBack={() => useUi.getState().openSession(session.id)}>
+      <ViewerBar>
         {look ? (
           <span className={`chg-st ${look.look}`} role="img" aria-label={t(look.word)}>
             <span aria-hidden="true">{letter}</span><span className="sr-only">{t(look.word)}</span>
