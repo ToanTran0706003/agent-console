@@ -115,3 +115,37 @@ test("finished_pane_shows_receipt", () => {
   expect(container.querySelector(".turn-receipt")).not.toHaveTextContent("0 lệnh");
   expect(api.calls.filter(c => c.name === "sessionTranscriptPage")).toHaveLength(0);
 });
+
+// S-SV-1: a receipt of the turn before the question would make the tallest pane taller still, and every pane shares its height
+test("pending_permission_drops_the_receipt", () => {
+  const receipt: TranscriptItem = { seq: 4, at: "2026-12-01T11:00:00Z", event: { type: "turn_completed", duration_ms: 112000, input_tokens: 18000, output_tokens: 412, cost_usd: 0.09 } };
+  const pending_permission = { request_id: "r", tool: "Bash", input_summary: "git push -u origin main", deadline: "2026-12-01T11:10:00Z", risky: false };
+  const { container } = renderWithApi(<GridPane {...props} session={{ ...session, state: "needs_permission" }} peek={{ ...basePeek, last_turn_completed: receipt, pending_permission }} />);
+  expect(container.querySelector(".turn-receipt")).toBeNull();
+});
+
+// S-SV-1: the command waiting for the user is a full-width block, a shell command after a `$`, at most two lines; the tool
+// name moves to the state line, so the block spends no line on it
+test.each([
+  ["Bash", "git push -u origin main", true],
+  ["PowerShell", "Remove-Item -Recurse dist", true],
+  ["Edit", "C:\work\src\app.ts", false],
+] as const)("permission_command_is_a_full_width_block: %s", (tool, command, shell) => {
+  const pending_permission = { request_id: "r", tool, input_summary: command, deadline: "2026-12-01T11:10:00Z", risky: false };
+  const { container } = renderWithApi(<GridPane {...props} session={{ ...session, state: "needs_permission" }} peek={{ ...basePeek, pending_permission }} />);
+  expect(container.querySelector(".gp-chip .gp-tool")).toHaveTextContent(tool);
+  expect(container.querySelector(".gp-need .gp-tool")).toBeNull();
+  const cmd = container.querySelector(".gp-need.perm .gp-cmd");
+  expect(cmd).toHaveTextContent(command);
+  if (shell) expect(cmd).toHaveClass("shell");
+  else expect(cmd).not.toHaveClass("shell");
+  expect(gridCss).toMatch(/\.gp-need\.perm\s*\{[^}]*align-items:\s*stretch/);
+  expect(gridCss).toMatch(/\.gp-cmd > span\s*\{[^}]*white-space:\s*pre-wrap;[^}]*-webkit-line-clamp:\s*2;/);
+  expect(gridCss).toMatch(/\.gp-cmd\.shell > span::before\s*\{[^}]*content:\s*"\$ "/);
+});
+
+// S-SV-3: the title takes the free width of its line; the agent, project and host take what they need, up to a cap
+test("pane_title_takes_the_free_width", () => {
+  expect(gridCss).toMatch(/\.gp-head\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) auto;/);
+  expect(gridCss).toMatch(/\.gp-meta\s*\{[^}]*max-width:\s*11rem;/);
+});
