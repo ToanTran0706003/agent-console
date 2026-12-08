@@ -1,6 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError, Weak};
 use std::time::{Duration, Instant};
 
@@ -183,6 +183,8 @@ pub struct ChatRuntime {
     stall_after_ms: AtomicU64,
     stall_check_ms: AtomicU64,
     stall_rearm: Arc<tokio::sync::Notify>,
+    /// The agents' callbacks that run now, and whether new ones still reach the runtime (`close_callbacks`).
+    callbacks: Arc<(AtomicBool, AtomicUsize)>,
     #[cfg(any(test, feature = "testing"))]
     test_programs: Mutex<Vec<TestProgram>>,
     #[cfg(test)]
@@ -237,6 +239,7 @@ impl ChatRuntime {
             stall_after_ms: AtomicU64::new(STALL_AFTER.as_millis() as u64),
             stall_check_ms: AtomicU64::new(STALL_CHECK.as_millis() as u64),
             stall_rearm: Arc::new(tokio::sync::Notify::new()),
+            callbacks: Arc::default(),
             #[cfg(any(test, feature = "testing"))]
             test_programs: Mutex::new(Vec::new()),
             #[cfg(test)]
@@ -620,6 +623,17 @@ impl ChatRuntime {
 
     pub(crate) fn begin_shutdown(&self) {
         self.shutting_down.store(true, Ordering::Release);
+    }
+
+    /// For `Core::drop`: agent output no longer reaches the runtime, and the callbacks already running get at most `wait`
+    /// to end, so none is left holding the runtime (and its database) after the Core has dropped.
+    pub(crate) fn close_callbacks(&self, wait: Duration) {
+        let (closed, running) = &*self.callbacks;
+        closed.store(true, Ordering::SeqCst);
+        let deadline = Instant::now() + wait;
+        while running.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     #[cfg(any(test, feature = "testing"))]
@@ -1740,18 +1754,29 @@ impl ChatRuntime {
             let callback_generation = generation.clone();
             let callback_agent = Arc::downgrade(&agent);
             let kind = session.agent;
+            let callbacks = self.callbacks.clone();
             super::hooks::spawn::chat_agent(
                 &settings,
                 session.agent,
                 opts,
                 Arc::new(move |inbound| {
-                    let Some(runtime) = weak.upgrade() else {
-                        return;
-                    };
-                    let Some(agent) = callback_agent.upgrade() else {
-                        return;
-                    };
-                    runtime.on_agent_callback(&agent, &id, &callback_generation, kind, inbound);
+                    // Counted before the check: `close_callbacks` sees this one running, or this one sees it closed.
+                    let (closed, running) = &*callbacks;
+                    running.fetch_add(1, Ordering::SeqCst);
+                    if !closed.load(Ordering::SeqCst) {
+                        if let (Some(runtime), Some(agent)) =
+                            (weak.upgrade(), callback_agent.upgrade())
+                        {
+                            runtime.on_agent_callback(
+                                &agent,
+                                &id,
+                                &callback_generation,
+                                kind,
+                                inbound,
+                            );
+                        }
+                    }
+                    running.fetch_sub(1, Ordering::SeqCst);
                 }),
                 team_args,
                 team_worker,

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ac_core::agents::event::{AgentEvent, PermissionDecision};
-use ac_core::events::{CoreEvent, RecordingSink};
+use ac_core::events::{CoreEvent, EventSink, RecordingSink};
 use ac_core::model::{
     AddMode, AddProjectInput, AgentKind, CreateSessionInput, Session, SessionMode, SessionState,
 };
@@ -209,6 +209,114 @@ async fn core_drops_inside_tokio_test() {
     drop(core);
     assert!(sessions.upgrade().is_none());
     assert!(chat.upgrade().is_none());
+}
+
+/// A Claude chat whose first turn runs until the test interrupts it; the agent then waits for an interrupt that never
+/// comes. The Core, the repository and the session id.
+fn turn_until_interrupt(data: &Path, sink: Arc<dyn EventSink>) -> (Core, TestRepo, String) {
+    use serde_json::json;
+    let core = Core::open(data, sink).unwrap();
+    let repo = TestRepo::new();
+    let project = core
+        .projects
+        .add(AddProjectInput {
+            path: repo.path.to_string_lossy().into_owned(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    let interrupt = json!({"_dir":"host->cli","msg":{"type":"control_request","request":{"subtype":"interrupt"}}});
+    let replay = [
+        json!({"_dir":"host->cli","msg":{"type":"control_request","request":{"subtype":"initialize"}}}),
+        json!({"_dir":"host->cli","msg":{"type":"user"}}),
+        interrupt.clone(),
+        json!({"_dir":"cli->host","msg":{"type":"result","subtype":"success","is_error":false,"result":""}}),
+        interrupt,
+    ]
+    .map(|row| row.to_string())
+    .join("\n");
+    let fixture = data.join("replay.jsonl");
+    std::fs::write(&fixture, replay).unwrap();
+    core.chat.set_test_program(
+        AgentKind::Claude,
+        env!("CARGO_BIN_EXE_fake-agent").into(),
+        vec![(
+            "AC_FAKE_FIXTURE".into(),
+            fixture.to_string_lossy().into_owned(),
+        )],
+    );
+    let id = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: project.id,
+            name: Some("t".into()),
+            agent: AgentKind::Claude,
+            mode: SessionMode::Chat,
+            ..Default::default()
+        })
+        .unwrap()
+        .id;
+    core.chat.send(&id, "first", vec![], false).unwrap();
+    (core, repo, id)
+}
+
+/// Drops the Core and removes its data folder at once: nothing of the Core may still hold it.
+fn drop_and_remove(core: Core, data: &Path) {
+    drop(core);
+    std::fs::remove_dir_all(data).expect("the data folder is still in use after the Core dropped");
+}
+
+// A runtime worker (the queue's send at the end of a turn) may hold the chat runtime as the Core drops. The drop must
+// still let go of the data folder: the runtime and its database go with the Core, not later on that worker.
+#[tokio::test]
+async fn core_drop_waits_for_a_chat_worker_that_holds_the_runtime() {
+    let data = ac_core::testing::temp_dir();
+    let (core, _repo, id) = turn_until_interrupt(data.path(), RecordingSink::new());
+    assert!(matches!(
+        core.chat.send(&id, "later", vec![], false).unwrap(),
+        ac_core::model::SendOutcome::Queued { .. }
+    ));
+    let (entered, inside) = std::sync::mpsc::channel();
+    core.chat.set_before_handoff(move |_| {
+        let _ = entered.send(());
+        std::thread::sleep(Duration::from_millis(500));
+    });
+    core.chat
+        .with_test_handle(&id, |_, handle| handle.interrupt())
+        .unwrap();
+    inside
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the queue's send did not start");
+    drop_and_remove(core, data.path());
+}
+
+/// Once armed, holds the next event half a second, on the thread that emits it.
+struct SlowSink(std::sync::Mutex<Option<std::sync::mpsc::Sender<()>>>);
+
+impl EventSink for SlowSink {
+    fn emit(&self, _: CoreEvent) {
+        if let Some(entered) = self.0.lock().unwrap().take() {
+            let _ = entered.send(());
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+}
+
+// The same for an agent's callback (its reader thread routing the end of the turn) that runs as the Core drops.
+#[tokio::test]
+async fn core_drop_waits_for_an_agent_callback_that_holds_the_runtime() {
+    let data = ac_core::testing::temp_dir();
+    let sink = Arc::new(SlowSink(Default::default()));
+    let (core, _repo, id) = turn_until_interrupt(data.path(), sink.clone());
+    let (entered, inside) = std::sync::mpsc::channel();
+    *sink.0.lock().unwrap() = Some(entered);
+    core.chat
+        .with_test_handle(&id, |_, handle| handle.interrupt())
+        .unwrap();
+    inside
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the agent's callback did not emit");
+    drop_and_remove(core, data.path());
 }
 
 // S-SB-7, S-CH-10
