@@ -39,7 +39,8 @@ export function tabEvents(pinned: boolean, open: () => void, close: () => void, 
 /**
  * One tab of the title bar: a session you opened (S-SH-4). It selects only primitives of its session, so a streaming session
  * (its transcript, its usage, its time) never draws the strip again (CEO N1). The × is a span for the pointer: the tab is the one
- * control, and Delete closes it from the keyboard.
+ * control, and Delete closes it from the keyboard. As in the reference app (M28-T11): one agent icon; before it the state glyph only
+ * while the session works, waits on a permission or failed, or a bell while it has an unseen finished turn (a live state wins).
  */
 export const SessionTab = memo(function SessionTab({ id, tabId, selected, tabbable, onOpen, onClose, onMenu }: {
   id: string;
@@ -61,21 +62,21 @@ export const SessionTab = memo(function SessionTab({ id, tabId, selected, tabbab
   const unread = useSessions(s => s.byId[id]?.unread === true);
   const pinned = useTabs(s => s.pinned.has(id));
   if (title === undefined || agent === undefined || visual === undefined || state === undefined) return null;
-  // Below 140 px the strip drops the agent icon (tabs.css), so the name and the tooltip say which agent runs the session
   const name = `${title} · ${t(`agent.${agent}`)}`;
+  const bell = unread && state !== "working" && state !== "needs_permission";
+  const glyph = !bell && (visual === "work" || visual === "attention" || visual === "fail");
 
   return <Tooltip content={name}>
-    <button type="button" role="tab" className={`session-tab${selected ? " selected" : ""}${unread ? " unread" : ""}${pinned ? " pinned" : ""}`}
+    <button type="button" role="tab" className={`session-tab${selected ? " selected" : ""}${bell ? " unread" : ""}${pinned ? " pinned" : ""}`}
       aria-selected={selected} tabIndex={tabbable ? 0 : -1} aria-label={name} aria-describedby={describedBy}
       aria-haspopup="menu" data-tab-id={tabId} data-tab-session={id} data-agent={agent}
       {...tabEvents(pinned, () => onOpen(id), () => onClose(id), anchor => onMenu(tabId, anchor))}>
-      <StateGlyph visual={visual} />
-      <Icon name={agent === "blank" ? "terminal" : agent} size={14} />
-      {!pinned && <>
-        <span className="session-tab-title">{title}</span>
-        <span className="session-tab-close" aria-hidden="true"><Icon name="x" size={12} /></span>
-      </>}
-      <span id={describedBy} hidden>{t(stateKey(state))}</span>
+      {bell && <span className="tab-bell" aria-hidden="true"><Icon name="bell" size={12} /></span>}
+      {glyph && <StateGlyph visual={visual} />}
+      <Icon name={agent === "blank" ? "terminal" : agent} size={12} />
+      <span className="session-tab-title">{title}</span>
+      {!pinned && <span className="session-tab-close" aria-hidden="true"><Icon name="x" size={12} /></span>}
+      <span id={describedBy} hidden>{bell ? `${t("sidebar.unread")} ${t(stateKey(state))}` : t(stateKey(state))}</span>
     </button>
   </Tooltip>;
 });

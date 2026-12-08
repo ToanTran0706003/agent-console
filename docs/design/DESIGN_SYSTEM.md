@@ -26,7 +26,8 @@ the `--need-*` tokens, the diff tokens, the shadows of menus and dialogs, `--ove
 | `--field` (new; search and filter) | `#35373c` | `#dcdce0` |
 | `--field-raised` (new; inputs, text areas) | `#26272b` | `#f4f4f6` |
 | `--selection-fill` (new) | `#324e59` | `#c9d7de` |
-| `--tab-on` (new) | `#3a3c41` | `#ffffff` |
+| `--tab-on` (new; M28-T11: `--foreground` 19 % / 14 % over `--chrome`, the reference app's selected tab) | `#4c4c50` | `#cdcdd0` |
+| `--tab-divider` (M28-T11; the line between two unselected tabs) | `rgb(255 255 255 / 0.16)` | `rgb(0 0 0 / 0.1)` |
 | `--tab-shadow` (new) | `0 1px 2px rgb(0 0 0 / 0.35)` | `0 1px 2px rgb(0 0 0 / 0.1), 0 0 0 1px #d6d6db` |
 | `--segment-on` (new) | `#4a4c52` | `#ffffff` |
 | `--chat-user-bg` | `#2e3034` | `#f0f0f2` |
@@ -528,13 +529,20 @@ Overlay `--overlay` (black 55%). Content: `radius 10; border 1px solid var(--dia
 
 Segmented (dialog modes, Details tabs when 3 or fewer short labels): track `--muted`, padding 3, radius 10 (`rounded-lg`), h36 / sm h28; trigger radius 8, `px 8`, 14 (sm 12) 500, `--foreground` at 60% -> 100% on hover, active = `--background` + `--shadow-sm` (dark: `--input` 30% + border). Line variant (Details/Changes/Files): list transparent, gap 4, h28, active text `--foreground` + 2 px underline `--foreground` (underline sits on the pane's bottom border), count chip after the label. `role="tablist"`, arrow-key navigation (already present in `DetailsPane`).
 
-Title-bar tab strip (S-SH-4, M28-T09): pill h26, radius 8, `px 8`, 12/16 400, gap 6 inside and between tabs, no separator
-lines; a tab is as wide as its title, 88 to 220 (title cut beyond), and never shrinks: the strip scrolls; the × has a fixed 16
-slot after the title, hidden but kept. Pinned tab 40. On overflow only: ‹ › ghost buttons 20×26 at the strip's ends,
-disabled at the end reached, plus an 8 px `mask-image` fade on each side that hides tabs. M28-T10: the strip starts 12 after
+Title-bar tab strip (S-SH-4, M28-T09; M28-T11 takes the reference app's look, compared in `docs/reviews/M28-T11-tab-strip.md`):
+pill h26, radius 8, 1 px transparent border, `px 8`, 12/16 400, gap 4 inside, 6 between tabs, a 6 inset at each end of the
+strip. Unselected transparent in `--muted-foreground`; hover `--hover-fill` + `--foreground`; selected `--tab-on` +
+`--foreground`, flat (no shadow); no pressed state and no colour transition. A 1 px `--tab-divider` line (a border, so forced colours
+keep it), 6 short of the pill's top and bottom, centred in the gap, stands between two tabs neither selected nor hovered. Leading: the agent icon 12 (opacity
+.7 unless selected; a file or diff icon 12 in `--muted-foreground` unless selected), after the state glyph only for work,
+attention and fail, or a filled 12 bell in `--agent-question-text` with a 10 % `--agent-question` wash for an unseen finished
+turn. A tab is as wide as its title, 88 to 220 (title cut beyond), and tabs shrink evenly toward 88 before the strip scrolls;
+the × has a fixed 16 slot after the title, hidden but kept, hover `--muted`; a pinned tab keeps its title and has no ×. The
+dragged tab: `--popover`, `--menu-border`, `--shadow-floating`. On overflow only: ‹ › ghost buttons 20×26 at the strip's ends,
+disabled at the end reached; no edge fade. M28-T10: the strip starts 12 after
 back / forward, and its ‹ › are quieter than theirs: icon 12 in `--muted-foreground`, `--foreground` and the hover fill only on
-hover. A diff tab shows its file's status letter (the Changes list's `.chg-st`, 12/16 600 in its status colour) after the name,
-in the strip, the Ctrl Tab list and the palette. Ctrl Tab list: the menu surface, width `min(360, 100vw - 48)`, `top 12vh`, rows
+hover. A diff tab shows its file's status letter (the Changes list's `.chg-st`, 12/16 600 in its status colour; 10 px with
+`.025em` tracking in a 10 slot in the strip) after the name, in the strip, the Ctrl Tab list and the palette. Ctrl Tab list: the menu surface, width `min(360, 100vw - 48)`, `top 12vh`, rows
 h26 12/16 with the selection fill, no pointer events.
 
 ### 7.8 Tooltip

@@ -92,7 +92,8 @@
   --field: #dcdce0;
   --field-raised: #f4f4f6;
   --selection-fill: #c9d7de;
-  --tab-on: #ffffff;
+  --tab-on: #cdcdd0;          /* M28-T11: the selected tab, as the reference app: --foreground 14% over the strip's --chrome, no shadow */
+  --tab-divider: rgb(0 0 0 / 0.1);  /* M28-T11: the line between two unselected tabs, 1.24:1 on --chrome */
   --tab-shadow: 0 1px 2px rgb(0 0 0 / 0.1), 0 0 0 1px #d6d6db;
   --segment-on: #ffffff;
   --composer-bg: #ffffff;
@@ -187,7 +188,8 @@
   --field: #35373c;
   --field-raised: #26272b;
   --selection-fill: #324e59;
-  --tab-on: #3a3c41;
+  --tab-on: #4c4c50;          /* M28-T11: --foreground 19% over --chrome (the reference's 20% leaves the fail glyph at 2.95:1, S-GL-9) */
+  --tab-divider: rgb(255 255 255 / 0.16);
   --tab-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
   --segment-on: #4a4c52;
   --composer-bg: #26272b;

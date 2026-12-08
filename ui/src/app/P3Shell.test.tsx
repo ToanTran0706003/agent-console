@@ -40,11 +40,13 @@ test("title_bar_has_no_brand_and_starts_after_the_sidebar", async () => {
 });
 
 // S-VI-19, S-SH-4
-test("tabs_are_26px_pills_selected_is_raised", () => {
+// M28-T11: the selected tab is a flat fill, as the reference app's: no shadow
+test("tabs_are_26px_pills_selected_is_a_flat_fill", () => {
   expect(tabs).toMatch(/\.session-tab\s*\{[^}]*height:\s*26px/);
   expect(tabs).toMatch(/\.session-tab\s*\{[^}]*border-radius:\s*8px/);
-  expect(tabs).toMatch(/\.session-tabs > \.tooltip-trigger\s*\{[^}]*flex:\s*none[^}]*min-width:\s*88px[^}]*max-width:\s*220px/);
-  expect(tabs).toMatch(/\.session-tab\.selected\s*\{[^}]*background:\s*var\(--tab-on\)[^}]*box-shadow:\s*var\(--tab-shadow\)/);
+  expect(tabs).toMatch(/\.session-tabs > \.tooltip-trigger\s*\{[^}]*flex:\s*0 1 auto[^}]*min-width:\s*88px[^}]*max-width:\s*220px/);
+  expect(tabs).toMatch(/\.session-tab\.selected\s*\{\s*background:\s*var\(--tab-on\);\s*color:\s*var\(--foreground\);\s*\}/);
+  expect(tabs).not.toContain("--tab-shadow");
   expect(tabs).not.toContain("inset 0 -2px");
 });
 

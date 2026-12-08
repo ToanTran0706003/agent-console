@@ -46,8 +46,8 @@ export const FileTab = memo(function FileTab({ tab, selected, tabbable, onOpen, 
       aria-selected={selected} tabIndex={tabbable ? 0 : -1} aria-label={t(diff ? "changes.diffOf" : "tabs.file", { path })}
       aria-haspopup="menu" data-tab-id={tab.id} data-tab-kind={tab.kind}
       {...tabEvents(tab.pinned, () => onOpen(tab), () => onClose(tab), anchor => onMenu(tab.id, anchor))}>
-      <Icon name={diff ? "diff" : "file"} size={14} />
-      {!tab.pinned && <span className="session-tab-title">{path.slice(path.lastIndexOf("/") + 1)}</span>}
+      <Icon name={diff ? "diff" : "file"} size={12} />
+      <span className="session-tab-title">{path.slice(path.lastIndexOf("/") + 1)}</span>
       {diff && <DiffLetter tab={tab} />}
       {!tab.pinned && <span className="session-tab-close" aria-hidden="true"><Icon name="x" size={12} /></span>}
     </button>

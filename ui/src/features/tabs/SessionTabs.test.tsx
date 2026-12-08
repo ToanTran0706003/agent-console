@@ -59,10 +59,13 @@ test("tab_shows_glyph_agent_title_unread_and_full_title_tooltip", async () => {
   expect(tab("s-sleep")).toHaveAttribute("data-agent", "codex");
   expect(tab("s-exit")).toHaveAttribute("data-agent", "blank");
   expect(within(tab("s-run")).getByText("Tối ưu truy vấn")).toBeInTheDocument();
-  // an unread session reads bold; the others do not (opening a session marks it read, so the flag comes after)
-  expect(tab("s-perm")).not.toHaveClass("unread");
+  // an unseen finished turn is marked (M28-T11: a bell); a session waiting on a permission keeps its glyph instead (opening a session
+  // marks it read, so the flag comes after)
+  expect(tab("s-exit")).not.toHaveClass("unread");
+  act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-exit"]!, unread: true }));
   act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-perm"]!, unread: true }));
-  expect(tab("s-perm")).toHaveClass("unread");
+  expect(tab("s-exit")).toHaveClass("unread");
+  expect(tab("s-perm")).not.toHaveClass("unread");
   expect(tab("s-run")).not.toHaveClass("unread");
   fireEvent.pointerEnter(tab("s-perm").parentElement!, { pointerType: "mouse" });
   // the pointer's tooltip waits 500 ms; a loaded machine gets more than the default second
@@ -130,8 +133,8 @@ test("many_tabs_scroll_and_keep_the_selected_one_in_view", async () => {
   expect(tabsCss).toMatch(/\.session-tabs\s*\{[^}]*scrollbar-width:\s*none/);
 });
 
-// S-SH-4 (M28-T09): a tab is as wide as its title, 88 to 220 px, 6 px from the next, with no line between them;
-// 12 px text, 8 px at each side, a 26 px pill; the agent icon stays at every width
+// S-SH-4 (M28-T09, M28-T11): a tab is as wide as its title, 88 to 220 px (shrinking toward 88 before the strip scrolls), 6 px from the
+// next; 12 px text, 8 px at each side, a 26 px pill; the agent icon stays at every width
 test("tab_width_follows_the_title_between_88_and_220px", async () => {
   const { api } = await strip();
   await open(...api.sessions.slice(0, 3).map(session => session.id));
@@ -141,12 +144,12 @@ test("tab_width_follows_the_title_between_88_and_220px", async () => {
     expect(tab.parentElement?.parentElement).toHaveClass("session-tabs");
     const direct = [...tab.children].filter(child => child.classList.contains("i"));
     expect(direct).toHaveLength(1);
-    expect(tab.querySelector(":scope > .state-glyph")).not.toBeNull();
   }
   expect(tabsCss).toMatch(/\.session-tabs\s*\{[^}]*gap:\s*6px/);
-  expect(tabsCss).toMatch(/\.session-tabs > \.tooltip-trigger\s*\{[^}]*flex:\s*none[^}]*min-width:\s*88px[^}]*max-width:\s*220px/);
+  expect(tabsCss).toMatch(/\.session-tabs > \.tooltip-trigger\s*\{[^}]*flex:\s*0 1 auto[^}]*min-width:\s*88px[^}]*max-width:\s*220px/);
   expect(tabsCss).toMatch(/\.session-tab\s*\{[^}]*height:\s*26px[^}]*padding:\s*0 8px[^}]*font-size:\s*12px/);
-  // no separator lines, no container that would fix every tab at one width, no rule that drops the agent icon
+  // the line between tabs is the strip's own (--tab-divider), no container that would fix every tab at one width, no rule that drops
+  // the agent icon
   expect(tabsCss).not.toContain("--separator");
   expect(tabsCss).not.toMatch(/container:|@container|contain-intrinsic/);
 });
@@ -169,9 +172,9 @@ test("the_close_x_keeps_a_16px_slot_while_hidden", async () => {
   expect(tabsCss).not.toMatch(/\.session-tab\.selected \.session-tab-title\s*\{[^}]*padding-right/);
 });
 
-// S-SH-4 (M28-T09): an overflowing strip gets scroll buttons at both ends, disabled at the end it has reached, and an 8 px fade on
-// each side that hides tabs; the wheel still scrolls; a strip that fits has neither
-test("an_overflowing_strip_gets_scroll_buttons_and_a_fade", async () => {
+// S-SH-4 (M28-T09, M28-T11): an overflowing strip gets scroll buttons at both ends, disabled at the end it has reached, and no edge
+// fade (the reference app has none); the wheel still scrolls; a strip that fits has no buttons
+test("an_overflowing_strip_gets_scroll_buttons", async () => {
   await strip();
   await open("s-run", "s-a1", "s-a2", "s-a3");
   const list = screen.getByRole("tablist");
@@ -188,8 +191,6 @@ test("an_overflowing_strip_gets_scroll_buttons_and_a_fade", async () => {
   size(0);
   expect(left()).toBeDisabled();
   expect(right()).toBeEnabled();
-  expect(list).toHaveAttribute("data-more-after");
-  expect(list).not.toHaveAttribute("data-more-before");
   const scrollBy = vi.fn();
   list.scrollBy = scrollBy;
   fireEvent.click(right()!);
@@ -197,25 +198,19 @@ test("an_overflowing_strip_gets_scroll_buttons_and_a_fade", async () => {
   size(250);
   expect(left()).toBeEnabled();
   expect(right()).toBeEnabled();
-  expect(list).toHaveAttribute("data-more-before");
-  expect(list).toHaveAttribute("data-more-after");
   fireEvent.click(left()!);
   expect(scrollBy).toHaveBeenLastCalledWith(expect.objectContaining({ left: -300 }));
   size(500);
   expect(right()).toBeDisabled();
-  expect(list).not.toHaveAttribute("data-more-after");
   // the wheel still scrolls the strip
   fireEvent.wheel(list, { deltaY: -40 });
   expect(list.scrollLeft).toBe(460);
-  // it fits again: no buttons, no fade
+  // it fits again: no buttons
   size(0, 400);
   expect(left()).toBeNull();
-  expect(list).not.toHaveAttribute("data-more-before");
-  expect(list).not.toHaveAttribute("data-more-after");
-  // the buttons are 20 x 26 px; the fade is 8 px
+  // the buttons are 20 x 26 px; no fade
   expect(tabsCss).toMatch(/\.tab-strip-scroll\s*\{[^}]*width:\s*20px[^}]*height:\s*26px/);
-  expect(tabsCss).toMatch(/\[data-more-before\][^{]*\{[^}]*mask-image:[^}]*8px/);
-  expect(tabsCss).toMatch(/\[data-more-after\][^{]*\{[^}]*mask-image:[^}]*8px/);
+  expect(tabsCss).not.toMatch(/mask-image/);
 });
 
 // S-SH-4 (M28-T10): the strip's scroll buttons never pass for back and forward, which stand right before the strip: names of their
@@ -236,8 +231,10 @@ test("the_scroll_buttons_stand_apart_from_back_and_forward", async () => {
   expect(screen.getByRole("button", { name: "Scroll the tab strip left" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Scroll the tab strip right" })).toBeInTheDocument();
   act(() => setLanguage("vi"));
-  const gap = /\.tab-strip\s*\{[^}]*margin-left:\s*(\d+)px/.exec(tabsCss)?.[1];
-  expect(Number(gap)).toBeGreaterThanOrEqual(10);
+  // the strip's margin plus its inset (M28-T11)
+  const margin = /\.tab-strip\s*\{[^}]*margin-left:\s*(\d+)px/.exec(tabsCss)?.[1];
+  const inset = /\.session-tabs\s*\{[^}]*padding:\s*0 (\d+)px/.exec(tabsCss)?.[1];
+  expect(Number(margin) + Number(inset)).toBeGreaterThanOrEqual(10);
   expect(tabsCss).toMatch(/\.tab-strip-scroll\s*\{[^}]*color:\s*var\(--muted-foreground\)/);
   expect(tabsCss).toMatch(/\.tab-strip-scroll:hover\s*\{[^}]*color:\s*var\(--foreground\)/);
   expect(tabsCss).toMatch(/\.tab-strip-scroll \.i\s*\{[^}]*width:\s*12px[^}]*height:\s*12px/);

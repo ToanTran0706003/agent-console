@@ -238,6 +238,43 @@ and the palette; RED core tests for a keybindings file that binds the tab action
 table. Then typecheck, the whole Vitest suite, `cargo test -p ac-core --all-features`, clippy, fmt, `traceability --check`,
 and screenshots at 1536×816.
 
+### Task M28-T11 (U): The tab strip looks like the reference app's
+
+**Depends:** T10. **Size:** S–M. **Files:** `ui/src/features/tabs/{SessionTab,FileTab,SessionTabs}.tsx`, `tabs.css`,
+`SessionTabs.test.tsx`, the new `SessionTabs.look.test.tsx`, `ui/src/app/P3Shell.test.tsx`,
+`ui/src/styles/{tokens.css,tokens.test.ts}`, `docs/reviews/M28-T11-tab-strip.md`, SPEC S-SH-4, S-SH-7 and S-CH-1,
+DESIGN_SYSTEM (the tokens and the strip), DESIGN.md (one line), TRACEABILITY, this plan, ROADMAP.
+
+The owner looked at wave 1 and said the strip does not show tabs as the reference app does. This time the comparison comes
+from the reference's code, line by line: `docs/reviews/M28-T11-tab-strip.md`. Its look wins over SPEC and DESIGN; the colours
+map onto our tokens.
+
+- [x] The selected tab is a flat fill with no shadow: `--tab-on` is `--foreground` at 14 % (light) or 19 % (dark) over the
+  strip's `--chrome`. Dark uses 19 % rather than the reference's 20 % so the fail glyph keeps 3:1. Tabs have no pressed state and
+  no colour transition, and a 1 px transparent border.
+- [x] One agent icon, 12 px, dimmed when the tab is not selected. The state glyph shows before it only while the session works,
+  needs the user or failed. An unseen finished turn shows a filled bell and a faint wash, with no bold. A live state wins.
+- [x] A 1 px line (`--tab-divider`) stands between two tabs that are neither selected nor under the pointer.
+- [x] Tabs shrink evenly toward 88 px before the strip scrolls. The strip has a 6 px inset and no edge fade. A pill has 4 px
+  between its parts, and the × turns `--muted` under the pointer.
+- [x] A pinned tab keeps its title and has no ×.
+- [x] File and diff icons are 12 px, and a diff's letter is 10 px. A dragged tab floats on the popover surface.
+
+Left as they are, with the reason in the comparison:
+- the title bar's surface;
+- back and forward over the sidebar;
+- "+" (with the tab model, in M28-T12 and after);
+- the scroll thumb;
+- docking the selected tab;
+- file-type icons;
+- the drag's insertion bar;
+- the hover card.
+
+**Verify:** RED jsdom tests for the one leading icon, the glyph only while live or failed, the bell, the flat selected tab, the
+line only between two unselected tabs out of the pointer, the pinned tab's title, the shrink and the inset, the 12 px icons and
+the dragged tab. Then typecheck, the whole Vitest suite, `traceability --check`, and screenshots at 1536×816 and 960×816 in
+dark vi and light en, before and after.
+
 ## Later (wave 2, not planned yet)
 
 - Sidebar polish.
