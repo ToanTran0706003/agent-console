@@ -1642,6 +1642,8 @@ export class FakeApi implements Api {
       }
     }
     this.seed.sessions.splice(this.seed.sessions.indexOf(session), 1);
+    // its tabs go with it, and the shells of its terminal tabs end (M27-T01)
+    this.liveTabs();
     this.teamBudgets.delete(id);
     this.removedWorkerTokens.delete(id);
     for (const child of this.seed.sessions) if (child.parent_id === id) child.parent_id = null;
@@ -1780,14 +1782,35 @@ export class FakeApi implements Api {
 
   async tabsOpen(target: TabTarget): Promise<WorkspaceTabs> {
     this.log("tabsOpen", target);
-    const session = this.sessionById(target.session_id);
-    if ((target.kind === "session") !== (target.target === null) || target.target === "") {
-      throw new Error(`[invalid] a ${target.kind} tab ${target.kind === "session" ? "has no" : "needs a"} target`);
+    const terminal = target.kind === "terminal";
+    if (terminal && target.shell !== undefined) {
+      // As the core: a shell must be one it knows and installed here (the fake's WSL always is).
+      const installed: Record<string, boolean> = {
+        pwsh: this.availableShells.powershell7, powershell: this.availableShells.windows_powershell,
+        cmd: this.availableShells.cmd, "git-bash": this.availableShells.git_bash, wsl: true,
+      };
+      if (!(target.shell in installed)) throw new Error(`[invalid] unknown shell "${target.shell}"`);
+      if (!installed[target.shell]) throw new Error(`[invalid] ${target.shell} was not found on PATH`);
     }
-    let tab = this.liveTabs().find(t => t.session_id === session.id && t.kind === target.kind && t.target === target.target);
+    const session = this.sessionById(target.session_id);
+    if (((target.kind === "session" || terminal) !== (target.target === null)) || target.target === "") {
+      throw new Error(`[invalid] a ${target.kind} tab ${target.kind === "session" || terminal ? "has no" : "needs a"} target`);
+    }
+    if (!terminal && target.shell !== undefined) throw new Error(`[invalid] a ${target.kind} tab has no shell`);
+    if (terminal && session.host_id !== "local") throw new Error("[local_host_required] a terminal tab runs a shell on this computer only");
+    let tab = terminal ? undefined : this.liveTabs().find(t => t.session_id === session.id && t.kind === target.kind && t.target === target.target);
     if (!tab) {
       if (this.tabRows.length >= 500) throw new Error("[invalid] at most 500 tabs are open");
-      tab = { id: `tab-${++this.tabSeq}`, kind: target.kind, session_id: session.id, target: target.target, pinned: false };
+      // M27-T01: a terminal tab is always a new one, with the lowest number free in its workspace
+      const number = () => {
+        const key = this.tabKey({ id: "", kind: "terminal", session_id: session.id, target: null, pinned: false });
+        const taken = new Set(this.liveTabs().filter(t => t.kind === "terminal" && this.tabKey(t) === key).map(t => Number(t.target)));
+        let n = 1;
+        while (taken.has(n)) n++;
+        return String(n);
+      };
+      tab = { id: `tab-${++this.tabSeq}`, kind: target.kind, session_id: session.id, target: terminal ? number() : target.target, pinned: false };
+      if (terminal && target.shell !== undefined) tab.shell = target.shell;
       this.tabRows.push(tab);
     }
     return structuredClone(this.activateTab(tab));
@@ -1806,6 +1829,56 @@ export class FakeApi implements Api {
     this.log("tabsClose", ids);
     // ponytail: an emptied workspace's entry stays; nothing shows it (`tabsGet` lists workspaces from their tabs)
     this.tabRows = this.liveTabs().filter(tab => !ids.includes(tab.id));
+    // M27-T01: a closed terminal tab's shell ends with it
+    for (const id of ids) this.endTabShell(id);
+  }
+
+  /** M27-T01: the tab's shell (PTY `tab:<id>`) starts when none runs; output, subscription and keys as in `ptyOpen`. */
+  async termOpen(tabId: string, cols: number, rows: number, onData: (data: string) => void): Promise<PtyAttach> {
+    this.log("termOpen", tabId, cols, rows, onData);
+    const tab = this.tabById(tabId);
+    if (tab.kind !== "terminal") throw new Error(`[invalid] tab ${tabId} is not a terminal`);
+    const session = this.sessionById(tab.session_id);
+    if (session.host_id !== "local") throw new Error("[local_host_required] a terminal tab runs a shell on this computer only");
+    const key = `tab:${tabId}`;
+    if (!this.ptys.has(key)) {
+      const limit = this.seed.settings.terminal.max_terminals;
+      if (this.ptyInfos.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
+      this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: `Terminal ${tab.target}` });
+    }
+    this.ptys.set(key, onData);
+    const subscription = this.nextPtySubscription++;
+    this.ptySubscriptions.set(key, subscription);
+    onData(`fake shell${tab.shell ? ` (${tab.shell})` : ""}\r\n${session.cwd}> `);
+    return { subscription };
+  }
+
+  async termWrite(tabId: string, data: string): Promise<void> {
+    this.log("termWrite", tabId, data);
+    const write = this.ptys.get(`tab:${tabId}`);
+    if (!write) throw new Error(`[pty_not_attached] PTY not attached: tab:${tabId}`);
+    write(data.replace(/\r/g, "\r\n> "));
+  }
+
+  async termResize(tabId: string, cols: number, rows: number): Promise<void> {
+    this.log("termResize", tabId, cols, rows);
+  }
+
+  /** S-RS-5: recorded only, as `ptyAck`. */
+  async termAck(tabId: string, subscription: number, units: number): Promise<void> {
+    this.log("termAck", tabId, subscription, units);
+  }
+
+  async termDetach(tabId: string, subscription: number): Promise<void> {
+    this.log("termDetach", tabId, subscription);
+    this.dropPtySubscription(`tab:${tabId}`, subscription);
+  }
+
+  private endTabShell(tabId: string): void {
+    const key = `tab:${tabId}`;
+    this.ptys.delete(key);
+    this.ptyInfos.delete(key);
+    this.ptySubscriptions.delete(key);
   }
 
   async tabsPin(id: string, pinned: boolean): Promise<WorkspaceTabs> {
@@ -1836,9 +1909,10 @@ export class FakeApi implements Api {
     return folder ? `dir:${session.project_id}@${session.host_id}` : `s:${session.id}`;
   }
 
-  /** The tabs in the core's order; a tab never outlives its session (ON DELETE CASCADE). */
+  /** The tabs in the core's order; a tab never outlives its session (ON DELETE CASCADE), and a terminal tab's shell goes with it. */
   private liveTabs(): TabRef[] {
     const known = new Set(this.seed.sessions.map(session => session.id));
+    for (const tab of this.tabRows) if (!known.has(tab.session_id)) this.endTabShell(tab.id);
     this.tabRows = this.tabRows.filter(tab => known.has(tab.session_id));
     return this.tabRows;
   }
