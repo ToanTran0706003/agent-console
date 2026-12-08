@@ -2,7 +2,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { setLanguage, t } from "../../i18n";
 import { defaultSeed } from "../../ipc/seed";
 import { useUi } from "../../state/ui";
-import { buildResults, fold, registerPaletteSource, type PaletteData } from "./search";
+import { buildResults, buildTabResults, fold, registerPaletteSource, type PaletteData } from "./search";
 import { buildSettingsIndex, searchSettings } from "../settings/filter";
 import { settingsPanes, settingsRegistry } from "../settings/registry";
 
@@ -57,6 +57,20 @@ test("caps_sessions_at_8_when_searching", () => {
   const d = data();
   d.sessions = Array.from({ length: 20 }, (_, i) => ({ ...d.sessions[0]!, id: `s-${i}`, title: `matching ${i}` }));
   expect(buildResults("matching", d, t)[0]!.items).toHaveLength(8);
+});
+
+// S-SH-6: a keystroke scans 5,000 titles locally, including the last one.
+test("omnibox_filters_five_thousand_sessions_in_a_frame", () => {
+  const base = data().sessions[0]!;
+  const sessions = Array.from({ length: 5_000 }, (_, i) => ({ ...base, id: `s-${i}`, title: `Đơn hàng ${i}` }));
+  const find = () => buildTabResults("don hang 4999", sessions, [], t);
+  expect(find().flatMap(group => group.items.map(item => item.id))).toEqual(["s-4999"]);
+  const times = Array.from({ length: 7 }, () => {
+    const start = performance.now();
+    find();
+    return performance.now() - start;
+  }).sort((a, b) => a - b);
+  expect(times[3]).toBeLessThan(16);
 });
 
 // S-PA-2

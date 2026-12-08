@@ -20,7 +20,7 @@ import { flushDrafts } from "./unsent";
 export type View = "chat" | "grid" | "db" | "settings";
 export type GridTarget = "running" | "errors";
 export type SettingsSection = string;
-type PaletteMode = "all" | "files" | "contents";
+type PaletteMode = "all" | "files" | "contents" | "tab";
 export type SettingsTarget = { pane: string; sectionId?: string; intent?: string };
 /** The tabs of the Details pane (user decision 17/11/2026): the session's facts, its git changes, and the files of its folder. */
 export type DetailsTab = "details" | "changes" | "files";
@@ -45,6 +45,7 @@ type UiData = {
   sidebarCollapsed: boolean;
   sidebarNarrow: boolean;
   sidebarPinnedOpen: boolean;
+  sidebarReveal: string | null;
   /** The open sidebar's width in px (S-SB-12), always within `SIDEBAR_WIDTH`; the 60 px rail ignores it. */
   sidebarWidth: number;
   hostFilter: string | null;
@@ -77,6 +78,7 @@ type UiState = UiData & {
   openSession(id: string): void;
   /** Takes the session's tab off the strip (S-SH-4) and shows the neighbour, or the home screen when none is left. Ending the session is not its job. */
   closeTab(id: string): void;
+  closeTabs(ids: string[]): void;
   toggleSelected(id: string): void;
   selectRange(toId: string, orderedIds: string[], positions?: { from: number; to: number }): void;
   clearSelection(): void;
@@ -148,6 +150,7 @@ const initial = (): UiData => ({
   sidebarCollapsed: false,
   sidebarNarrow: false,
   sidebarPinnedOpen: false,
+  sidebarReveal: null,
   sidebarWidth: restoreSidebarWidth(),
   hostFilter: null,
   theme: "system",
@@ -219,11 +222,14 @@ export const useUi = create<UiState>()((set, get) => ({
     useNav.getState().push(id);
     useTabs.getState().save(id);
   },
-  closeTab: id => {
+  closeTab: id => get().closeTabs([id]),
+  closeTabs: ids => {
+    if (!ids.length) return;
     const tabs = useTabs.getState();
     const { currentSessionId, view } = get();
-    const next = tabs.close(id);
-    if (currentSessionId !== id) {
+    const closesCurrent = currentSessionId !== null && ids.includes(currentSessionId);
+    const next = tabs.closeMany(closesCurrent ? [currentSessionId, ...ids] : ids);
+    if (!closesCurrent) {
       tabs.save(currentSessionId);
       return;
     }

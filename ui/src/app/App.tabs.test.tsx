@@ -8,7 +8,7 @@ import { renderWithApi } from "../test/render";
 import { useFlash } from "../ui/flash";
 import App from "./App";
 
-const tab = (session_id: string) => ({ session_id });
+const tab = (session_id: string) => ({ session_id, pinned: false });
 
 // S-SH-4: every launch brings the tabs back, in order, and opens the one that had the focus
 test("tabs_come_back_and_the_focused_one_opens", async () => {

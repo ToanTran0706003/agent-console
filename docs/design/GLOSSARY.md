@@ -39,6 +39,7 @@ Approved with identity B on 26/11/2026 (review C1); extended 27/11/2026 (the nam
 | compact the app's data (Settings › Nâng cao) | Thu gọn dữ liệu, as Access's “Thu gọn và Sửa chữa” | Thu gọn cơ sở dữ liệu |
 | the palette button in the title bar (M20-T27) | Lệnh (English: Command); the palette itself keeps its name | Tìm kiếm, Bảng lệnh (as the button's name) |
 | a session opened in the title bar (M20-T27) | tab (Đóng tab; Chuyển tab) | thẻ |
+| pin a tab | ghim (Ghim tab; Bỏ ghim tab) | |
 
 ## Format rules
 - Use new-style tone marks: huỷ, xoá, tuỳ, khoẻ, thuỷ, khoá.

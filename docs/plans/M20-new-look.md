@@ -2610,6 +2610,7 @@ useTabs: { tabs: string[]; recent: string[]; loaded: boolean; load(api): Promise
 > NOTE (CEO DECISION 02/12/2026 12:52): T28a trước bản 0.3.0 chỉ làm UI: Behaviour 1 (+ vẫn mở Phiên mới), 2, 3, 4, 10 (hai dòng điều hướng chưa gán phím), 11–13; D3, D4, D7, D9, D10. T28b chuyển sang M23-T03 sau bản 0.3.0: lõi Rust pinned, menu tab, ghim, kéo đổi thứ tự, đóng nhiều tab với bulk Sleep dùng chung, ô tìm + và bốn dòng phím còn lại. Chi tiết T28b giữ bên dưới; T28a dùng cổng UI nhanh.
 
 - [x] **M20-T28a:** phần UI trong NOTE trên đã hoàn tất; CEO duyệt vòng 2 ngày 02/12/2026. Menu ···, ẩn/hiện thanh bên, lịch sử lùi/tiến, hai dòng phím chưa gán, D10 và nút Lệnh cố định đã có test; cổng UI xanh 341 tệp / 4041 test, 48 ảnh đã kiểm tra. Các ô T28b bên dưới vẫn thuộc M23-T03.
+- [x] **M20-T28b (M23-T03):** ghim tab và lưu trạng thái ghim, menu tab, kéo đổi thứ tự, đóng nhiều tab với bulk Sleep dùng chung, ô tìm + và bốn dòng phím chưa gán.
 
 > APPROVED by the CEO on 02/12/2026 as M20-T28, with D1-D9 accepted as written (review `work/reviews/r7-bar-plan-review.md`). It belongs to the new look
 > because the user's own reference picture for T27 shows the ··· menu, the sidebar toggle and back / forward next to the tabs; the release waits for M20 by the user's word.
@@ -2706,7 +2707,7 @@ into `(session_id, tab_id, kind)`, so this task adds its one column (`pinned`) t
 - **S-SH-1** becomes: the bar is the logo; the ··· menu; the sidebar toggle; back and forward; the session tabs; "+" (the tab omnibox); the Command button; the window controls.
 - **S-GL-4** gains the six unbound rows.
 
-**Strings** (`look28`): `tabs.pin`, `tabs.unpin`, `tabs.closeOthers`, `tabs.closeRight`, `tabs.closeAll`, `tabs.moveLeft`, `tabs.moveRight`, `tabs.revealInSidebar`, `tabs.copyPath`, `nav.back` ("Quay lại: {title}"), `nav.forward`, `bar.menu` ("Menu"),
+**Strings** (`look28`): `tabs.pin`, `tabs.unpin`, `tabs.closeOthers`, `tabs.closeRight`, `tabs.closeAll`, `tabs.moveLeft`, `tabs.moveRight`, `tabs.revealInSidebar` (the menu reuses `palette.closeTab` and `session.copyPath`; sentence case), `nav.back` ("Quay lại: {title}"), `nav.forward`, `bar.menu` ("Menu"),
 `bar.menu.quit`, `omnibox.placeholder`, `omnibox.newClaude`, `omnibox.newCodex`, `omnibox.newTerminal`, `omnibox.recent`, and six `settings.shortcut.*` rows. Words follow GLOSSARY (`tab`, `phiên`); GLOSSARY gains "ghim" for pin.
 
 **Failing tests first** (`// S-SH-1`, `S-SH-4`, `S-SH-5` to `S-SH-8`, `S-GL-4`, `S-SE-10`)

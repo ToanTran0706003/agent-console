@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { Palette } from "../features/palette/Palette";
 import { FakeApi } from "../ipc/fake";
 import { useSessions } from "../state/sessions";
 import { useUi } from "../state/ui";
@@ -8,7 +9,7 @@ import { TitleBar } from "./TitleBar";
 
 async function bar() {
   const api = new FakeApi();
-  const result = renderWithApi(<TitleBar />, api);
+  const result = renderWithApi(<><TitleBar /><Palette /></>, api);
   await useSessions.getState().load(api);
   return { ...result, api, banner: screen.getByRole("banner") };
 }
@@ -20,7 +21,7 @@ test("title_bar_order_tabs_plus_commands_drag_space_details_window_controls", as
   act(() => useUi.getState().openSession("s-run"));
   const parts = [
     within(banner).getByRole("tablist"),
-    within(banner).getByRole("button", { name: "Phiên mới" }),
+    within(banner).getByRole("button", { name: "Tab mới" }),
     within(banner).getByRole("button", { name: "Thêm lệnh và thao tác" }),
     banner.querySelector(".tb-fill")!,
     within(banner).getByRole("button", { name: "Chi tiết" }),
@@ -44,7 +45,7 @@ test("bar_order_menu_sidebar_toggle_back_forward_strip_plus_commands_details_con
     within(banner).getByRole("button", { name: /^Quay lại/ }),
     within(banner).getByRole("button", { name: /^Tiến tới/ }),
     within(banner).getByRole("tablist"),
-    within(banner).getByRole("button", { name: "Phiên mới" }),
+    within(banner).getByRole("button", { name: "Tab mới" }),
     within(banner).getByRole("button", { name: "Thêm lệnh và thao tác" }),
     banner.querySelector(".tb-fill")!,
     within(banner).getByRole("button", { name: "Chi tiết" }),
@@ -66,12 +67,13 @@ test("no_needs_pill_and_no_settings_button_in_the_bar", async () => {
   expect(banner.querySelector(".gsearch")).toBeNull();
 });
 
-// S-SH-4: "+" is what Ctrl N does
-test("plus_opens_create_for_the_open_sessions_project", async () => {
+// S-SH-6
+test("plus_opens_the_omnibox_with_its_placeholder", async () => {
   const { banner } = await bar();
   act(() => useUi.getState().openSession("s-a1"));
-  fireEvent.click(within(banner).getByRole("button", { name: "Phiên mới" }));
-  expect(useUi.getState().createDialog).toMatchObject({ open: true, projectId: "a" });
+  fireEvent.click(within(banner).getByRole("button", { name: "Tab mới" }));
+  expect(screen.getByPlaceholderText("Tìm tab, phiên, tệp, agent...")).toHaveFocus();
+  expect(useUi.getState().createDialog.open).toBe(false);
 });
 
 // S-SH-1: the search field is gone; the commands menu (M22-T01m) opens the palette and names its key

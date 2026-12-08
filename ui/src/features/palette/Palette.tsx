@@ -1,6 +1,7 @@
 import { ErrorMessage } from "../../ui/ErrorState";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { shallow } from "zustand/shallow";
+import { openCreateForOpenSession } from "../../app/newSession";
 import type { FileMatches } from "../../bindings/FileMatches";
 import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
@@ -18,12 +19,17 @@ import { useHotkey } from "../../ui/hotkeys";
 import { useOverlayStore } from "../../ui/overlay";
 import { statusVisual } from "../sidebar/status";
 import { useSessionSearchSource } from "../usage/useSessionSearchSource";
-import { buildResults, type Group, type PaletteItem, type PaletteSession } from "./search";
+import { buildResults, buildTabResults, fold, type Group, type PaletteItem, type PaletteSession } from "./search";
 import { appActions } from "./appActions";
 import "./palette.css";
 import { LostSessions } from "../hosts/LostSessions";
 
 const FILE_LIMIT = 50;
+const AGENT_ROWS = [
+  { agent: "claude", icon: "claude", label: "omnibox.newClaude" },
+  { agent: "codex", icon: "codex", label: "omnibox.newCodex" },
+  { agent: "blank", icon: "terminal", label: "omnibox.newTerminal" },
+] as const;
 
 function usePaletteSessions() {
   const snapshot = useRef<{ byId: Record<string, Session>; rows: PaletteSession[] }>(undefined);
@@ -85,17 +91,19 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
   const paletteMode = useUi(s => s.paletteMode);
   const filesMode = paletteMode === "files";
   const contentsMode = paletteMode === "contents";
+  const tabMode = paletteMode === "tab";
   const currentSessionId = useUi(s => s.currentSessionId);
   // S-SH-4: the tab that is selected now (the chat shows its session), the one "Đóng tab" closes
   const selectedTab = useUi(s => s.view === "chat" ? s.currentSessionId : null);
-  useTabs(s => selectedTab !== null && s.tabs.includes(selectedTab));
-  const session = filesMode && currentSessionId ? byId.get(currentSessionId) : undefined;
+  useTabs(s => selectedTab !== null && s.tabs.includes(selectedTab) && !s.pinned.has(selectedTab));
+  const openTabs = useTabs(s => tabMode ? s.tabs : null);
+  const session = (filesMode || tabMode) && currentSessionId ? byId.get(currentSessionId) : undefined;
   const [query, setQuery] = useState("");
-  const sessionSearchError = useSessionSearchSource(filesMode ? "" : query);
+  const sessionSearchError = useSessionSearchSource(filesMode || tabMode ? "" : query);
   const fileResult = useFileSearch(session?.id, query.trim());
   const matches = fileResult && "paths" in fileResult ? fileResult : undefined;
   const fileError = fileResult && "error" in fileResult ? fileResult.error : undefined;
-  const searchError = filesMode ? fileError : sessionSearchError;
+  const searchError = filesMode || tabMode ? fileError : sessionSearchError;
   const [selected, setSelected] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const row = useRef<HTMLDivElement>(null);
@@ -108,50 +116,71 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
     const sid = useUi.getState().currentSessionId;
     return sid ? useSessions.getState().byId[sid]?.project_id : undefined;
   };
-  const actions = appActions(t, { onLost, onGoToFile: () => {
+  const resetQuery = () => {
     setQuery("");
     setSelected(0);
-    useUi.getState().setPaletteMode("files");
-  } });
-  const goToFile = actions.find(action => action.id === "go-to-file")!;
-  const groups: Group[] = filesMode ? [] : buildResults(query, {
+  };
+  const actions = tabMode || filesMode ? [] : appActions(t, {
+    onLost,
+    onGoToFile: () => {
+      resetQuery();
+      useUi.getState().setPaletteMode("files");
+    },
+    onNewTab: () => {
+      resetQuery();
+      useUi.getState().setPaletteMode("tab");
+    },
+  });
+  const modeActions = actions.filter(action => action.id === "go-to-file" || action.id === "new-tab");
+  const groups: Group[] = openTabs ? buildTabResults(query, sessions, openTabs, t) : filesMode ? [] : buildResults(query, {
     sessions, projects, actions,
     onCreate: name => useUi.getState().openCreate({ name, projectId: currentProject() }),
   }, t).filter(group => !contentsMode || group.id === "session-contents");
   const paths = matches?.paths.slice(0, FILE_LIMIT) ?? [];
+  let fileItems: PaletteItem[] = [];
   if (session && paths.length) {
+    fileItems = paths.map(path => {
+      const split = path.lastIndexOf("/");
+      return {
+        id: path, icon: "file", title: path.slice(split + 1), sub: path.slice(0, Math.max(0, split)), badge: "",
+        run: () => {
+          const ui = useUi.getState();
+          if (ui.view !== "chat" || ui.currentSessionId !== session.id) ui.openSession(session.id);
+          ui.openViewer({ kind: "file", sessionId: session.id, path });
+        },
+      };
+    });
+    groups.push({ id: "files", label: t("details.tab.files"), items: fileItems });
+  }
+  if (tabMode) {
+    const q = fold(query.trim());
+    const agents = AGENT_ROWS.map(({ agent, icon, label }): PaletteItem => ({
+      id: agent, icon, title: t(label), badge: "",
+      run: () => useUi.getState().openCreate({ agent, projectId: currentProject() }),
+    })).filter(item => fold(item.title).includes(q));
     groups.push({
-      id: "files",
-      label: t("details.tab.files"),
-      items: paths.map(path => {
-        const split = path.lastIndexOf("/");
-        return {
-          id: path, icon: "file", title: path.slice(split + 1), sub: path.slice(0, Math.max(0, split)), badge: "",
-          run: () => {
-            const ui = useUi.getState();
-            if (ui.view !== "chat" || ui.currentSessionId !== session.id) ui.openSession(session.id);
-            ui.openViewer({ kind: "file", sessionId: session.id, path });
-          },
-        };
-      }),
+      id: "create", label: t("palette.createGroup"),
+      items: [...agents, { id: "new-session", icon: "plus", title: t("omnibox.newSession"), badge: "", run: openCreateForOpenSession }],
     });
   }
-  const title = filesMode ? session ? t("palette.filesTitle", { name: session.title }) : t("palette.goToFile") : contentsMode ? t("settings.s.contents") : t("palette.title");
+  const title = filesMode ? session ? t("palette.filesTitle", { name: session.title }) : t("palette.goToFile")
+    : tabMode ? t("settings.shortcut.new-tab") : contentsMode ? t("settings.s.contents") : t("palette.title");
+  const placeholder = tabMode ? t("omnibox.placeholder") : filesMode || contentsMode ? title : t("palette.placeholder");
   const emptyLine = filesMode
     ? !session ? t("palette.filesNoSession") : !query.trim() ? t("palette.filesHint") : matches ? t("palette.filesNone") : ""
     : contentsMode ? t(query.trim() ? "palette.contentsNone" : "palette.contentsHint") : t("palette.empty");
   const items = groups.flatMap(g => g.items);
-  const mixedKinds = query.trim() !== "" && new Set(groups.map(g => g.id === "recent" ? "sessions" : g.id === "create" ? "actions" : g.id)).size > 1;
+  const mixedKinds = !tabMode && query.trim() !== "" && new Set(groups.map(g => g.id === "recent" ? "sessions" : g.id === "create" ? "actions" : g.id)).size > 1;
   const index = Math.min(selected, Math.max(0, items.length - 1));
   const run = (item = items[index]) => {
     if (!item) return;
-    if (filesMode) {
+    if (fileItems.includes(item)) {
       item.run();
       openedFile.current = useUi.getState().viewer;
       close();
       return;
     }
-    if (item !== goToFile) close();
+    if (!modeActions.includes(item)) close();
     item.run();
   };
   const options = { allowInInput: true, allowWithOverlay: true, enabled: isTop };
@@ -181,7 +210,7 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
           <Icon name="search" size={20} />
           <input ref={input} autoFocus role="combobox" aria-label={title} aria-autocomplete="list" aria-expanded="true"
             aria-controls={listId} aria-activedescendant={items[index] ? `${id}-option-${index}` : undefined}
-            placeholder={filesMode || contentsMode ? title : t("palette.placeholder")} value={query} onChange={e => { setQuery(e.target.value); setSelected(0); }} />
+            placeholder={placeholder} value={query} onChange={e => { setQuery(e.target.value); setSelected(0); }} />
         </div>
         {searchError && <div role="alert" className="settings-error"><ErrorMessage error={searchError} /></div>}
         <div id={listId} role="listbox" aria-label={title} className="palette-list">

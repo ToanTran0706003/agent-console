@@ -28,3 +28,19 @@
 .session-tab.selected .session-tab-close { background: var(--tab-on); }
 .session-tab.selected .session-tab-close, .session-tab:hover .session-tab-close, .session-tab:focus-visible .session-tab-close { visibility: visible; }
 .session-tab-close:hover { background: var(--border); color: var(--foreground); }
+
+/* S-SH-7: pinned tabs keep the state and agent glyphs at every strip width. */
+.session-tabs > .tooltip-trigger:has(> .session-tab.pinned) {
+  flex: 0 0 40px;
+  min-width: 40px;
+  max-width: 40px;
+  contain-intrinsic-inline-size: 40px;
+}
+.session-tab.pinned { justify-content: center; gap: 4px; padding: 0; }
+.session-tab.pinned > .i { display: block; }
+
+/* S-SH-7: the pointer moves the lifted tab directly; the other tabs slide out of its way. */
+.session-tab { touch-action: pan-y; }
+.session-tabs[data-reordering] > .tooltip-trigger { transition: transform var(--dur-base) var(--ease-standard); }
+.session-tabs[data-reordering] > [data-tab-dragged] { z-index: 1; transition: none; }
+.session-tabs[data-reordering] > [data-tab-dragged] > .session-tab { cursor: grabbing; background: var(--tab-on); box-shadow: var(--tab-shadow); }

@@ -112,7 +112,7 @@ describe("the window", () => {
     expect(bar.querySelector(".gsearch")).toBeNull();
     expect(within(bar).getByRole("tablist", { name: "Phiên đang mở" })).toBeInTheDocument();
     const names = [...bar.querySelectorAll("button")].map(b => b.getAttribute("aria-label") ?? b.textContent);
-    expect(names).toEqual(expect.arrayContaining(["Phiên mới", "Thu nhỏ", "Phóng to", "Đóng"]));
+    expect(names).toEqual(expect.arrayContaining(["Tab mới", "Thu nhỏ", "Phóng to", "Đóng"]));
     expect(names).not.toContain("VI");
     expect(names).not.toContain("EN");
     // Settings is the sidebar's, the needs-you queue the status bar's: the bar keeps only the window controls on the right
