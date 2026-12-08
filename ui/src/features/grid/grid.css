@@ -66,10 +66,11 @@
 .gbar > .tooltip-trigger {
   margin-left: auto;
 }
-/* Each row is as tall as its tallest pane's content, and the panes of a row share that height, so the reply boxes line up (S-SV-1, C4). */
+/* Every row is as tall as the tallest pane of the whole grid (the grid has no set height, so 1fr is that pane's content): the
+   cards are equal and the reply boxes line up across the grid (S-SV-1). Every block of a pane is clamped, so that height stays small. */
 .gridv {
   display: grid;
-  grid-auto-rows: min-content;
+  grid-auto-rows: 1fr;
   flex: none;
   gap: 0;
   min-height: 0;
@@ -104,7 +105,8 @@
 /* Title and metadata share the first row; the state spans the row below. */
 .gp-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
   flex: none;
   padding: 8px 12px;
 }
@@ -145,9 +147,11 @@
   font: 400 11px/16px var(--font-data);
   font-variant-numeric: tabular-nums;
 }
+/* what it needs, up to a cap, so a long project name never leaves the title only a few letters */
 .gp-meta {
   align-self: center;
   min-width: 0;
+  max-width: 11rem;
   overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -172,6 +176,13 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+/* each of the last three lines is one line, cut at the edge */
+.gp-terminal > div {
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
 /* a lead's "n worker · m cần bạn": one more 16 px line under the state, which ellipsizes instead of wrapping */
 .gp-team {
   grid-column: 1 / -1;
@@ -186,7 +197,7 @@
 }
 .gp-need {
   min-height: 0;
-  padding: 0 12px; /* the text clamps at three lines (.gp-text): the cap; the rest is in the session */
+  padding: 0 12px; /* the text and an error clamp at three lines, a command at two: the cap; the rest is in the session */
   overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 18px;
@@ -194,8 +205,7 @@
 .gp-need.perm {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+  align-items: stretch;
 }
 .gp-need > .tooltip-trigger {
   max-width: 100%;
@@ -211,37 +221,47 @@
   overflow-wrap: anywhere;
 }
 .gp-err {
-  display: block;
+  display: -webkit-box;
+  margin-top: -3px;
+  padding-top: 3px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   border-left: 2px solid var(--destructive);
   padding-left: 8px;
   color: var(--destructive-text);
 }
-.gp-tool {
-  color: var(--muted-foreground);
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-}
+/* the tool that asks, on the state line after a dot */
+.gp-tool { font-weight: 500; }
+.gp-tool::before { content: "·"; margin-right: 6px; font-weight: 400; }
+/* the command that waits for the user: the pane's full width, two lines at most (the tooltip has it all) */
 .gp-cmd {
   display: block;
   width: 100%;
-  max-width: 100%;
-  padding: 4px 8px;
-  overflow-x: clip;
   min-width: 0;
+  padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--code-surface);
   font: 400 12px/18px var(--font-mono);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
+.gp-cmd > span {
+  display: -webkit-box;
+  margin-top: -3px;
+  padding-top: 3px;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.gp-cmd.shell > span::before { content: "$ "; color: var(--muted-foreground); }
 .gp-act {
   display: flex;
   flex: none;
   flex-direction: column;
   gap: 8px;
-  margin-top: auto; /* at the foot of a pane its row stretched */
+  margin-top: auto; /* at the foot of the pane, so the reply boxes line up across the grid */
   padding: 8px 12px 12px;
 }
 .gp-btns {

@@ -696,11 +696,14 @@ test("split_pane_layout_guard", () => {
   expect(line).not.toMatch(/(?:^|[;\s])overflow:\s*hidden/);
   expect(css).toMatch(/\.gp-head\s*\{[^}]*display:\s*grid/);
   expect(line).toMatch(/grid-column:\s*1\s*\/\s*-1/);
-  // what spec.test.tsx measures on the same sheet (S-SV-1) must not move: a pane is 88 px high at least, its chip one 16 px line,
-  // its text clamps at three lines, its reply box sits at the foot
+  // what spec.test.tsx measures on the same sheet (S-SV-1) must not move: every row is as tall as the tallest pane of the
+  // grid, a pane is 88 px high at least, its chip one 16 px line, its text clamps at three lines and a command at two, its
+  // reply box sits at the foot
+  expect(css).toMatch(/\.gridv\s*\{[^}]*grid-auto-rows:\s*1fr;/);
   expect(css).toMatch(/\.gp\s*\{[^}]*min-height:\s*88px;/);
   expect(css).toMatch(/\.gp-chip\s*\{[^}]*line-height:\s*16px;\s*white-space:\s*nowrap;/);
   expect(css).toMatch(/\.gp-text\s*\{[^}]*-webkit-line-clamp:\s*3\b/);
+  expect(css).toMatch(/\.gp-cmd > span\s*\{[^}]*-webkit-line-clamp:\s*2\b/);
   expect(css.match(/\.gp-need\s*\{([^}]*)\}/)?.[1]).not.toMatch(/flex:\s*1|max-height/);
   expect(css).toMatch(/\.gp-act\s*\{[^}]*margin-top:\s*auto;/);
 });
