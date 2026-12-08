@@ -1,14 +1,24 @@
 import { beforeEach, expect, test } from "vitest";
 import { setCurrentApi } from "../ipc/context";
 import { FakeApi } from "../ipc/fake";
+import { defaultSeed } from "../ipc/seed";
 import { useFlash } from "../ui/flash";
-import { useTabs } from "./tabs";
+import { flatten, useTabs } from "./tabs";
 
 let api: FakeApi;
 const ids = () => useTabs.getState().tabs;
 /** The saves are serialised promises: let them all run. */
 const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 const tab = (session_id: string, pinned = false) => ({ session_id, pinned });
+/** The core's write calls (M28-T06), by name, in order. */
+const writes = () => api.calls.map(call => call.name).filter(name => name !== "tabsGet" && name.startsWith("tabs"));
+
+/** What the last run left: these session tabs, in order, and `focused` (or none) with the focus. */
+async function lastRun(ids: string[], focused: string | null) {
+  const tabs = new Map<string, string>();
+  for (const id of ids) tabs.set(id, (await api.tabsOpen({ session_id: id, kind: "session", target: null })).tabs.find(t => t.session_id === id)!.id);
+  await api.tabsActivate(focused === null ? null : tabs.get(focused)!);
+}
 
 beforeEach(() => {
   api = new FakeApi();
@@ -28,7 +38,7 @@ test("pin_moves_the_tab_to_the_end_of_the_pinned_group_and_unpin_to_the_start_of
   expect(ids()).toEqual(["s-wait", "s-run", "s-a1"]);
   store.save("s-run");
   await settle();
-  expect(await api.tabsGet()).toEqual({ tabs: [tab("s-wait", true), tab("s-run"), tab("s-a1")], focused: "s-run" });
+  expect(flatten(await api.tabsGet())).toEqual({ tabs: [tab("s-wait", true), tab("s-run"), tab("s-a1")], focused: "s-run" });
   store.reset();
   await store.load(api);
   expect(useTabs.getState().pinned).toEqual(new Set(["s-wait"]));
@@ -91,25 +101,26 @@ test("recent_order_follows_use", () => {
 
 // S-SH-4
 test("load_restores_tabs_and_returns_the_focused_one", async () => {
-  await api.tabsSet({ tabs: [tab("s-a1"), tab("s-wait")], focused: "s-wait" });
+  await lastRun(["s-a1", "s-wait"], "s-wait");
+  const before = writes().length;
   const focused = await useTabs.getState().load(api);
   expect(ids()).toEqual(["s-a1", "s-wait"]);
   expect(focused).toBe("s-wait");
   expect(useTabs.getState().loaded).toBe(true);
   // nothing saved yet: the read is not a change
-  expect(api.calls.filter(call => call.name === "tabsSet")).toHaveLength(1);
+  expect(writes()).toHaveLength(before);
 });
 
 // S-SH-4: a tab opened while the read was pending stays, after the restored ones
 test("load_keeps_tabs_opened_before_the_read_finished", async () => {
   useTabs.getState().open("s-run");
-  await api.tabsSet({ tabs: [tab("s-a1"), tab("s-wait")], focused: "s-a1" });
+  await lastRun(["s-a1", "s-wait"], "s-a1");
   await useTabs.getState().load(api);
   expect(ids()).toEqual(["s-a1", "s-wait", "s-run"]);
   expect(useTabs.getState().recent[0]).toBe("s-run");
 });
 
-// S-SH-4: the whole state goes with every save, in the order the actions happened
+// S-SH-4: every save sends the core what changed, in the order the actions happened
 test("every_change_is_saved_in_order", async () => {
   const store = useTabs.getState();
   store.open("s-a1");
@@ -119,26 +130,39 @@ test("every_change_is_saved_in_order", async () => {
   store.close("s-a1");
   store.save("s-wait");
   await settle();
-  expect(api.calls.filter(call => call.name === "tabsSet").map(call => call.args[0])).toEqual([
-    { tabs: [tab("s-a1")], focused: "s-a1" },
-    { tabs: [tab("s-a1"), tab("s-wait")], focused: "s-wait" },
-    { tabs: [tab("s-wait")], focused: "s-wait" },
-  ]);
-  expect(await api.tabsGet()).toEqual({ tabs: [tab("s-wait")], focused: "s-wait" });
+  expect(writes()).toEqual(["tabsOpen", "tabsOpen", "tabsClose"]);
+  expect(flatten(await api.tabsGet())).toEqual({ tabs: [tab("s-wait")], focused: "s-wait" });
 });
 
-// S-SH-4 (CEO N2): a failed save is toasted, and the next action's save carries the whole state
+// S-SH-4: a failed save is toasted, and the next action's save sends what is still missing
 test("a_failed_save_is_toasted_and_the_next_one_still_runs", async () => {
   const store = useTabs.getState();
   store.open("s-a1");
-  api.failNext("tabsSet", "disk is full");
+  api.failNext("tabsOpen", "disk is full");
   store.save("s-a1");
   await settle();
   expect(useFlash.getState().messages.some(message => message.text.includes("disk is full") || message.detail?.includes("disk is full"))).toBe(true);
   store.open("s-wait");
   store.save("s-wait");
   await settle();
-  expect(await api.tabsGet()).toEqual({ tabs: [tab("s-a1"), tab("s-wait")], focused: "s-wait" });
+  expect(flatten(await api.tabsGet())).toEqual({ tabs: [tab("s-a1"), tab("s-wait")], focused: "s-wait" });
+});
+
+// S-SH-7: a move inside one workspace reaches the core (M28-T06: the core keeps the order per workspace)
+test("a_move_inside_a_workspace_reaches_the_core", async () => {
+  const seed = defaultSeed();
+  const [a1, a2] = ["s-a1", "s-a2"].map(id => seed.sessions.find(session => session.id === id)!);
+  a2!.worktree = a1!.worktree; // two sessions of one worktree share its workspace
+  api = new FakeApi(seed);
+  setCurrentApi(api);
+  const store = useTabs.getState();
+  for (const id of ["s-a1", "s-a2", "s-run"]) store.open(id);
+  store.save("s-run");
+  store.move("s-a2", 0);
+  store.save("s-run");
+  await settle();
+  expect(writes()).toContain("tabsMove");
+  expect(flatten(await api.tabsGet())).toEqual({ tabs: [tab("s-a2"), tab("s-a1"), tab("s-run")], focused: "s-run" });
 });
 
 // S-SH-4: a deleted session leaves the strip at once

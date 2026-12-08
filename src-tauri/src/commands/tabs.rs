@@ -1,21 +1,49 @@
-use ac_core::model::TabsState;
+use ac_core::model::{TabTarget, TabsState, WorkspaceTabs};
 use tauri::AppHandle;
 
 use super::blocking;
 use crate::state;
 
-/// S-SH-4: the title bar's tabs as the last run left them, in order, only for sessions that still exist.
+/// S-SH-4 (M28-T06): every workspace with its tabs as the last run left them, and the open one.
 #[tauri::command]
 pub async fn tabs_get(app: AppHandle) -> Result<TabsState, String> {
     let core = state::core(&app)?;
     blocking(move || core.tabs_get()).await
 }
 
-/// S-SH-4: replaces the saved tabs with the whole state of the strip, after a user action; returns what the core kept.
+/// Opens a session, a file or a diff as a tab of its session's workspace, and that workspace.
 #[tauri::command]
-pub async fn tabs_set(app: AppHandle, tabs: TabsState) -> Result<TabsState, String> {
+pub async fn tabs_open(app: AppHandle, target: TabTarget) -> Result<WorkspaceTabs, String> {
     let core = state::core(&app)?;
-    blocking(move || core.tabs_set(tabs)).await
+    blocking(move || core.tabs_open(target)).await
+}
+
+/// Makes a tab the active one of its workspace and that workspace the open one; `null`: none is open.
+#[tauri::command]
+pub async fn tabs_activate(
+    app: AppHandle,
+    id: Option<String>,
+) -> Result<Option<WorkspaceTabs>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.tabs_activate(id.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn tabs_close(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.tabs_close(&ids)).await
+}
+
+#[tauri::command]
+pub async fn tabs_pin(app: AppHandle, id: String, pinned: bool) -> Result<WorkspaceTabs, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.tabs_pin(&id, pinned)).await
+}
+
+#[tauri::command]
+pub async fn tabs_move(app: AppHandle, id: String, to: usize) -> Result<WorkspaceTabs, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.tabs_move(&id, to)).await
 }
 
 #[cfg(test)]
@@ -26,7 +54,26 @@ mod tests {
         let source = include_str!("tabs.rs");
         for (head, call) in [
             ("fn tabs_get(", "blocking(move||core.tabs_get()).await"),
-            ("fn tabs_set(", "blocking(move||core.tabs_set(tabs)).await"),
+            (
+                "fn tabs_open(",
+                "blocking(move||core.tabs_open(target)).await",
+            ),
+            (
+                "fn tabs_activate(",
+                "blocking(move||core.tabs_activate(id.as_deref())).await",
+            ),
+            (
+                "fn tabs_close(",
+                "blocking(move||core.tabs_close(&ids)).await",
+            ),
+            (
+                "fn tabs_pin(",
+                "blocking(move||core.tabs_pin(&id,pinned)).await",
+            ),
+            (
+                "fn tabs_move(",
+                "blocking(move||core.tabs_move(&id,to)).await",
+            ),
         ] {
             let handler = source
                 .split_once(head)

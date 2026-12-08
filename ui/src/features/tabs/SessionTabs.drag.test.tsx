@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Profiler } from "react";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { useSessions } from "../../state/sessions";
 import { useTabs } from "../../state/tabs";
 import { useUi } from "../../state/ui";
@@ -25,7 +25,12 @@ async function strip(pinned: string[] = [], width = 480) {
   tabs.forEach((tab, i) => {
     tab.parentElement!.getBoundingClientRect = () => new DOMRect(i * 120 - list.scrollLeft, 5, 118, 26);
   });
-  const saves = () => api.calls.filter(({ name }) => name === "tabsSet").slice(ids.length);
+  // the store's saves from here on (M28-T06: a save sends the core only what changed, so the strip's saves are counted here)
+  const original = useTabs.getState().save;
+  const save = vi.fn(original);
+  useTabs.setState({ save });
+  onTestFinished(() => useTabs.setState({ save: original }));
+  const saves = () => save.mock.calls;
   return { list, tabs, onRender, saves };
 }
 
@@ -54,10 +59,8 @@ it("dragging_a_tab_moves_it_and_saves_once", async () => {
   expect(useUi.getState().currentSessionId).toBe("s-run");
   expect(source!.parentElement!.style.transform).toBe("");
   await waitFor(() => expect(saves()).toHaveLength(1));
-  expect(saves()[0]!.args[0]).toMatchObject({
-    focused: "s-run",
-    tabs: order().map(session_id => ({ session_id })),
-  });
+  expect(saves()[0]).toEqual(["s-run"]);
+  expect(useTabs.getState().tabs).toEqual(order());
 });
 
 // S-SH-7

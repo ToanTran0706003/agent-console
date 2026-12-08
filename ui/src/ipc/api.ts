@@ -1,5 +1,7 @@
 import type { ChatImage } from "../bindings/ChatImage";
 import type { TabsState } from "../bindings/TabsState";
+import type { TabTarget } from "../bindings/TabTarget";
+import type { WorkspaceTabs } from "../bindings/WorkspaceTabs";
 import type { StorageInfo } from "../bindings/StorageInfo";
 import type { CompactResult } from "../bindings/CompactResult";
 import type { Account } from "../bindings/Account";
@@ -281,10 +283,18 @@ export interface Api {
   sessionMarkUnread(id: string): Promise<void>;
   /** The session whose chat is on screen, or `null`: what arrives for it does not make it unread. */
   sessionFocus(id: string | null): Promise<void>;
-  /** S-SH-4: the title bar's tabs as the last run left them, in order, only for sessions that still exist. */
+  /** S-SH-4 (M28-T06): every workspace that has tabs, with its tabs in order (pinned first), and the open one, as the last run left them. */
   tabsGet(): Promise<TabsState>;
-  /** S-SH-4: replaces the saved tabs with `state` and resolves with what the core kept: no duplicates, no unknown sessions, no focus that is not a tab. */
-  tabsSet(state: TabsState): Promise<TabsState>;
+  /** Opens a session, a file or a diff as a tab of its session's workspace (added at the end, once), and makes it that workspace's active tab and that workspace the open one. Resolves with the workspace. Rejects an unknown session (`not_found`), a target that does not fit the kind, or one tab too many (`invalid`). */
+  tabsOpen(target: TabTarget): Promise<WorkspaceTabs>;
+  /** Makes the tab the active one of its workspace and that workspace the open one; `null` leaves no workspace open. */
+  tabsActivate(id: string | null): Promise<WorkspaceTabs | null>;
+  /** Removes the tabs; an id that is not a tab is skipped. A workspace left with no tab is no longer open. */
+  tabsClose(ids: string[]): Promise<void>;
+  /** Pins the tab at the end of its workspace's pinned tabs, or unpins it to the start of the others. */
+  tabsPin(id: string, pinned: boolean): Promise<WorkspaceTabs>;
+  /** Moves the tab to index `to` of its workspace, kept inside its group (pinned or not). */
+  tabsMove(id: string, to: number): Promise<WorkspaceTabs>;
   /** Ends the session's process (the agent, or the terminal's shell) and keeps its worktree and transcript. Resolves with the session, now `sleeping`. */
   sessionSleep(id: string): Promise<Session>;
   /** Starts the session again (a chat session resumes its conversation) and resolves with it, now `starting`. Rejects, leaving it as it was, when the process cannot start. */
