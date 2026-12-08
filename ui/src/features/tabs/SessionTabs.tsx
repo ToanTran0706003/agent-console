@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type WheelEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type WheelEvent } from "react";
 import { useT } from "../../i18n";
+import { resetters } from "../../state/registry";
 import { useSessions } from "../../state/sessions";
 import { useTabs } from "../../state/tabs";
 import { useUi } from "../../state/ui";
@@ -19,13 +20,18 @@ function StopLead({ id }: { id: string }) {
   return <StopLeadDialog n={n} onClose={() => useClosing.setState({ asking: null })} onChoose={stopWorkers => { void stopLeadThenClose(id, stopWorkers); }} />;
 }
 
+/** Each workspace's strip scroll position (M28-T07), for its return; this run only. */
+const scrolls = new Map<string, number>();
+resetters.push(() => scrolls.clear());
+
 /**
- * The sessions you opened, as tabs in the title bar (S-SH-4). A click opens the session; × (and middle-click, Delete, the
+ * The tabs of the open workspace, in the title bar (S-SH-4, M28-T07). A click opens the session; × (and middle-click, Delete, the
  * palette's "Đóng tab") puts it to sleep as Sleep does, through the same questions, and then removes the tab.
  */
 export function SessionTabs() {
   const t = useT();
   const ids = useTabs(s => s.tabs);
+  const workspace = useTabs(s => s.current);
   // a tab is drawn only for a session that exists; the key is a string, so it only changes when a session comes or goes
   const known = useSessions(s => ids.filter(id => Object.hasOwn(s.byId, id)).join("\n"));
   const selectedId = useUi(s => (s.view === "chat" ? s.currentSessionId : null));
@@ -42,6 +48,12 @@ export function SessionTabs() {
   const tabs = known ? known.split("\n") : [];
   // one tab stop: the selected tab, or the first one while another screen is open
   const tabbable = selectedId !== null && tabs.includes(selectedId) ? selectedId : tabs[0];
+
+  // another workspace's strip comes back where it was left; the selected tab's scroll below runs after this
+  useLayoutEffect(() => {
+    if (strip.current) strip.current.scrollLeft = workspace === null ? 0 : scrolls.get(workspace) ?? 0;
+  }, [workspace]);
+  const remember = () => { if (workspace !== null && strip.current) scrolls.set(workspace, strip.current.scrollLeft); };
 
   // the selected tab stays in view when there are more tabs than the bar has room for
   useEffect(() => {
@@ -78,7 +90,7 @@ export function SessionTabs() {
   };
 
   return <>
-    <div className="session-tabs" role="tablist" aria-label={t("tabs.label")} aria-orientation="horizontal" ref={strip} onKeyDown={move} onWheel={wheel} {...drag}>
+    <div className="session-tabs" role="tablist" aria-label={t("tabs.label")} aria-orientation="horizontal" ref={strip} onKeyDown={move} onWheel={wheel} onScroll={remember} {...drag}>
       {tabs.map(id => <SessionTab key={id} id={id} selected={id === selectedId} tabbable={id === tabbable} onOpen={openTab} onClose={requestCloseTab} onMenu={openMenu} />)}
     </div>
     {menu && tabs.includes(menu.id) && <TabMenu id={menu.id} anchor={menu.anchor} onClose={() => setMenu(null)} />}

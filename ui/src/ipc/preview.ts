@@ -33,6 +33,8 @@ function slowPreview(fake: FakeApi): FakeApi {
  * `?scenario=db-envs` (M20-T19) lists a PROD, a STAGING, a development and an unnamed connection, one in each status: connected, not connected, failed.
  * `?scenario=db-loading` never answers the status read (the working glyph); `?scenario=db-none` has no connection.
  * `?scenario=composer-menu` adds a model catalog and a context reading to the UAT session.
+ * `?scenario=workspaces` (M28-T07) puts "Báo cáo doanh thu" and "Tối ưu truy vấn" in the worktree of "Sửa lỗi đơn hàng", and
+ * "Đẩy nhánh lên remote" in the one of "UAT-95": two workspaces of several tabs each.
  * `lang=en` in the query opens it in English (UI_AUDIT_4).
  * ponytail: browser preview only; the Tauri window uses the real API.
  */
@@ -42,6 +44,14 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
   fake.orcaImport = { detected: true, claude: 1, codex: 0 };
   const lang = new URLSearchParams(location.search).get("lang");
   if (lang === "en" || lang === "vi") seed.settings.language = lang;
+  if (scenario === "workspaces") {
+    const share = (owner: string, ...ids: string[]) => {
+      const worktree = seed.sessions.find(session => session.id === owner)!.worktree;
+      for (const session of seed.sessions) if (ids.includes(session.id)) session.worktree = worktree;
+    };
+    share("s-a1", "s-a2", "s-run");
+    share("s-wait", "s-perm");
+  }
   if (scenario === "composer-menu") {
     const session = seed.sessions.find(session => session.id === "s-wait")!;
     session.context_usage = { used_tokens: 108700, max_tokens: 400000, percent: 27.175 };
