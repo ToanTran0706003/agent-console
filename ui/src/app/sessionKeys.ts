@@ -1,8 +1,9 @@
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import type { TabRef } from "../bindings/TabRef";
+import { useProjects } from "../state/projects";
 import { useSessions } from "../state/sessions";
-import { workspaceOf } from "../state/tabs";
+import { useTabs, workspaceOf } from "../state/tabs";
 import { sidebarIsCollapsed, useUi } from "../state/ui";
 import { composing, useHotkey } from "../ui/hotkeys";
 import { anyOpen } from "../ui/overlay";
@@ -42,14 +43,28 @@ function cycleSession(direction: -1 | 1) {
   showSession(ids[next]!);
 }
 
-/** Ctrl 1–9 (M28-T09): the workspace of the n-th session in sidebar order, at the tab it showed last; a session with no tab opens its own. */
-function openNumberedWorkspace(index: number) {
-  const id = [...sessionCards(document.querySelector(SIDEBAR)).keys()][index];
-  if (id === undefined) return;
-  const workspace = workspaceOf(id);
+/** The core's WorkspaceTabs key for a shared workspace, even if this session has no tab in it. */
+function sharedWorkspaceKey(id: string): string | undefined {
+  const session = useSessions.getState().byId[id];
+  if (!session) return;
+  if (session.worktree) return `wt:${session.worktree.id}`;
+  const project = useProjects.getState().projects.find(project => project.id === session.project_id);
+  if (project?.kind === "folder") return `dir:${project.id}@${session.host_id}`;
+}
+
+/** Open a session's workspace at the tab it showed last, falling back to the session's own tab. */
+export function openSessionWorkspace(id: string) {
+  const key = sharedWorkspaceKey(id);
+  const workspace = workspaceOf(id) ?? useTabs.getState().workspaces.find(workspace => workspace.key === key);
   const tab = workspace?.tabs.find(other => other.id === workspace.active) ?? workspace?.tabs[0];
   if (tab) showTab(tab);
   else showSession(id);
+}
+
+/** Ctrl 1–9 (M28-T09): open the workspace of the n-th distinct session in sidebar order. */
+function openNumberedWorkspace(index: number) {
+  const id = [...sessionCards(document.querySelector(SIDEBAR)).keys()][index];
+  if (id !== undefined) openSessionWorkspace(id);
 }
 
 function focusButton(card: HTMLButtonElement | undefined | null) {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { onSessionListKeyDown } from "../../app/sessionKeys";
+import { onSessionListKeyDown, openSessionWorkspace } from "../../app/sessionKeys";
 import type { Project } from "../../bindings/Project";
 import type { Session } from "../../bindings/Session";
 import type { WorkStatus } from "../../bindings/WorkStatus";
@@ -251,10 +251,9 @@ export function Sidebar() {
 
   const rememberSelectionAnchor = useCallback((card: HTMLButtonElement) => { rangeAnchor.current = card; }, []);
   const toggleSelection = useCallback((id: string) => useUi.getState().toggleSelected(id), []);
-  const openSession = useCallback((id: string) => {
-    const ui = useUi.getState();
-    ui.clearSelection();
-    ui.openSession(id);
+  const openWorkspace = useCallback((id: string) => {
+    useUi.getState().clearSelection();
+    openSessionWorkspace(id);
   }, []);
   const openMenu = useCallback((id: string, x: number, y: number) => setMenu({ id, x, y }), []);
   const selectRange = useCallback((id: string, target: HTMLButtonElement) => {
@@ -354,7 +353,7 @@ export function Sidebar() {
           onSelectionAnchor={rememberSelectionAnchor}
           onToggleSelection={toggleSelection}
           onSelectRange={selectRange}
-          onOpen={openSession}
+          onOpen={openWorkspace}
           onContextMenu={openMenu}
         />
       )];
