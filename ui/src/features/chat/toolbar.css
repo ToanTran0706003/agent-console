@@ -83,8 +83,26 @@
 .composer-effort-slider { position: relative; display: flex; flex: 1; min-width: 72px; }
 .composer-effort-dimmed { opacity: 0.5; }
 .composer-effort-slider input[data-unset="true"]::-webkit-slider-thumb { opacity: 0; }
-.composer-effort-toggle { flex: none; gap: 4px; }
-.composer-effort-toggle[aria-pressed="true"] { background: var(--fill); border-color: var(--foreground); }
+/* Off is a quiet ghost, on is a cyan tint with cyan text, so the state reads at a glance in both themes. The
+   `.composer-effort .btn` prefix outranks the outline variant and its dark-theme rule; focus keeps its ring. */
+.composer-effort .btn.composer-effort-toggle {
+  flex: none;
+  gap: 4px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted-foreground);
+}
+.composer-effort .btn.composer-effort-toggle:hover { background: var(--hover-fill); color: var(--foreground); }
+.composer-effort .btn.composer-effort-toggle[aria-pressed="true"] {
+  border-color: var(--selection-mark);
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--link);
+}
+.composer-effort .btn.composer-effort-toggle[aria-pressed="true"]:hover {
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
+}
+.composer-effort .btn.composer-effort-toggle:focus-visible { border-color: var(--ring); box-shadow: 0 0 0 3px var(--ring-halo); }
 .composer-effort-dots {
   position: absolute;
   inset: 0 6px;
