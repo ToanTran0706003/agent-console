@@ -183,10 +183,11 @@ thread ID. A later task on the same thread also includes the child turn ID.
   resolved `model`. An `interacted` item records another step for an active child.
 - **v1:** A completed `collabAgentToolCall` for `spawnAgent` supplies the assignment in `prompt` and each
   child ID in `receiverThreadIds`. Record the assignment as the task description and first step.
-- Child messages, commands, and edits become task steps. Completed file changes and permission requests use
-  the usual event and approval paths. If the user gives a reason for declining, steer the requesting child
-  turn. Convert cumulative child `thread/tokenUsage/updated` totals into per-task `TaskProgress`. Parent usage
-  and turn state follow the parent thread.
+- Child messages, commands, and edits become task steps only: a child's edit emits no `FileChanged`, as with
+  Claude's subagents. Permission requests use the usual approval path. If the user gives a reason for
+  declining, steer the requesting child turn. Convert cumulative child `thread/tokenUsage/updated` totals into
+  per-task `TaskProgress`, whose text is the newest step of that child turn. Parent usage and turn state
+  follow the parent thread.
 - A child's `turn/completed` supplies its status and any duration. At parent turn completion, use any recorded
   v2 completion or interruption activity or terminal v1 `agentsStates` entry to finish a child task that
   still has no terminal turn frame. Emit one `TaskFinished` per started task with the known usage.
