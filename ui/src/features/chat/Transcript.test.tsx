@@ -182,7 +182,8 @@ test("consecutive messages preserve first and last grouping classes", () => {
   ]);
 });
 
-test("a tool group says what ran, opens to its tools and closes again", async () => {
+// S-CH-2 (M28-T03)
+test("each tool call is its own row that opens to what it did, and closes again", async () => {
   const { user } = show([
     item({ type: "tool_started", id: "t1", name: "Bash", input: { command: "git status\n--short" } }),
     item({ type: "tool_finished", id: "t1", ok: true, output_preview: "clean" }),
@@ -190,48 +191,42 @@ test("a tool group says what ran, opens to its tools and closes again", async ()
     item({ type: "tool_finished", id: "t2", ok: false, output_preview: "denied by policy\nsecond line" }),
     item({ type: "tool_started", id: "t3", name: "Read", input: { file_path: "C:\\work\\b.txt" } }),
   ]);
-  const head = screen.getByRole("button", { name: "$ git status Ran 1 command, edited 1 file, used 1 tool, 1 failed" });
-  expect(head).toHaveAttribute("aria-expanded", "false");
-  expect(screen.queryByText("Write")).toBeNull();
-  await user.click(head);
-  expect(head).toHaveAttribute("aria-expanded", "true");
   const rows = screen.getAllByRole("listitem");
   expect(rows).toHaveLength(3);
-  expect(rows[0]).toHaveTextContent("Bash");
-  expect(rows[0]).toHaveTextContent("git status"); // the first line of the input only
-  expect(rows[0]).not.toHaveTextContent("--short");
-  expect(rows[1]).toHaveTextContent("C:\\work\\a.txt");
-  expect(rows[1]).toHaveTextContent("1 failed");
-  expect(rows[1]).toHaveTextContent("denied by policy");
-  expect(rows[1]).not.toHaveTextContent("second line");
-  const preview = rows[1]?.querySelector(".tg-out")!;
-  expect(preview).not.toHaveAttribute("title");
-  await user.hover(preview.parentElement!);
-  expect(await screen.findByRole("tooltip")).toHaveTextContent("denied by policy");
-  expect(rows[2]).toHaveTextContent("Working"); // started, not finished: still running
-  await user.click(head);
-  expect(head).toHaveAttribute("aria-expanded", "false");
-  expect(screen.queryByRole("listitem")).toBeNull();
+  const bash = screen.getByRole("button", { name: /^Run git status/ });
+  expect(bash).toHaveAttribute("aria-expanded", "false");
+  expect(bash).not.toHaveTextContent("--short"); // the first line of the command only
+  // a failed call starts open on the whole of its error
+  expect(screen.getByRole("button", { name: /^Write a\.txt C:\\work/ })).toHaveAttribute("aria-expanded", "true");
+  expect(rows[1]!.querySelector(".tg-out")?.textContent).toBe("denied by policy\nsecond line");
+  expect(within(rows[2]!).getByRole("img", { name: "Working" })).toBeInTheDocument(); // started, not finished: still running
+  await user.click(bash);
+  expect(bash).toHaveAttribute("aria-expanded", "true");
+  expect(rows[0]!.querySelector(".tg-cmd")?.textContent).toBe("$ git status\n--short");
+  expect(rows[0]!.querySelector(".tg-out")?.textContent).toBe("clean");
+  await user.click(bash);
+  expect(bash).toHaveAttribute("aria-expanded", "false");
+  expect(rows[0]!.querySelector(".tg-detail")).toBeNull();
 });
 
-test("an opened tool group shows a file change with its path, kind and diff", async () => {
+// S-CH-2 (M28-T03)
+test("a file change no call reported is a row with its change word, and opens to its diff", async () => {
   const diff = "@@ -1 +1 @@\n-old line\n+new line";
   const { user } = show([item({ type: "file_changed", id: "f1", path: "lib/total.dart", kind: "update", diff })]);
-  await user.click(screen.getByRole("button", { name: "lib/total.dart Edited 1 file" }));
+  await user.click(screen.getByRole("button", { name: /^Edit total\.dart lib/ }));
   const row = screen.getByRole("listitem");
-  expect(row).toHaveTextContent("lib/total.dart");
-  expect(row).toHaveTextContent("update");
+  expect(row).not.toHaveTextContent("update");
   const pre = row.querySelector("pre")!;
   expect(pre.textContent).toBe(diff);
   expect(pre.querySelector(".add")).toHaveTextContent("+new line");
   expect(pre.querySelector(".del")).toHaveTextContent("-old line");
 });
 
-test("thinking is collapsed under its label; with a summary it opens", async () => {
+// S-CH-2 (M28-T03)
+test("thinking with a summary is a button that opens it; thinking without one shows nothing", async () => {
   const { user } = show([item({ type: "thinking", id: "m:0", summary: "Weighing two indexes" }), item({ type: "thinking", id: "n:0", summary: null })]);
-  const toggles = screen.getAllByText("Thought");
-  expect(toggles).toHaveLength(2);
-  const button = screen.getByRole("button", { name: "Thought" }); // only the one with something to show is a button
+  expect(screen.getAllByText("Thought")).toHaveLength(1);
+  const button = screen.getByRole("button", { name: "Thought" });
   expect(button).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByText("Weighing two indexes")).toBeNull();
   await user.click(button);
