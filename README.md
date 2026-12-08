@@ -59,7 +59,9 @@ results. Letting an agent read a database is not available yet.
 
 **And more:**
 
-- Terminal sessions on WSL and SSH hosts, kept alive in tmux and reconnected after a drop.
+- Terminal sessions on WSL, SSH and Docker hosts, kept alive in tmux; WSL and SSH sessions reconnect after a drop.
+  **Experimental in 0.3.0:** they passed the automated tests but have not yet been run on a real host. Please report
+  problems in the repository's Issues.
 - CPU, RAM and disk for every machine, and your Claude and Codex usage limits, in the status bar.
 - A command palette (Ctrl K) for open tabs, sessions, projects and settings.
 - Vietnamese and English, dark and light themes, and any installed font. Fonts with full Vietnamese support are listed

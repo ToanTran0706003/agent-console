@@ -89,6 +89,11 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
   session row are gone. In a Claude chat, you can still send `/compact`. Codex compacts automatically near the
   limit.
 
+## Experimental
+
+- Terminal sessions on remote hosts (WSL, SSH and Docker containers) are experimental in 0.3.0: they passed the
+  automated tests but have not yet been run on a real host. Please report problems in the repository's Issues.
+
 ## Known limits
 
 - The installer is not code-signed, so Windows SmartScreen may warn before the first run (see Install in the README).
@@ -162,7 +167,7 @@ Run these checks in the installed Termplex using a throwaway local Git repositor
 7. Quit with a session that is mid-turn or just created → reopen → that session is Sleeping (the window is back where you left it). A session that had finished its turn comes back as it was, waiting for you; sending a message resumes it.
 8. In Team Chat, have the lead assign one task to an actual worker; verify the worker executes it and its result appears in Team Chat. The call shows as one readable line with **Open**, and a pill at the end of the transcript counts the worker; hovering or pressing it opens the worker list, a row opens the worker, and Esc returns to the lead.
 9. Verify the CPU/RAM chips and Hosts › This computer show live values, including available disk in the machine panel.
-10. In Settings › Hosts, confirm the Add host area displays Experimental / Thử nghiệm. Add a disposable test host, then confirm it appears in the list. Use a test target and leave unrelated remote systems alone.
+10. In Settings › Hosts, confirm the Add host area displays Experimental / Thử nghiệm. Add a disposable test host, then confirm it appears in the list. Use a test target and leave unrelated remote systems alone. Do not start a session on it: Terminal sessions on remote hosts are experimental in 0.3.0 and are not part of this smoke test.
 11. Change the default permissions in Settings › Agents, create a new session, and verify it uses that default. Restore the original default afterward.
 12. Verify Termplex appears in Windows Settings › Apps.
 13. On a clean Windows user account (a standard user, not an administrator, Developer Mode off), install the per-user build, start one Chat and one Terminal session, stage a file and Commit: no console window flashes at any point, and nothing fails for lack of symbolic-link rights.

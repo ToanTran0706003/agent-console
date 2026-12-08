@@ -47,6 +47,8 @@ shares its data folder with the "Agent Console" beta and with a development buil
   database ahead of its migrations); T03 checks it.
 - The installer files its folder, Start menu entry and Apps & features entry under the product name. So an "Agent
   Console" beta install stays beside Termplex until the user removes it.
+- Terminal sessions on WSL, SSH and Docker hosts are experimental (owner decision 08/12/2026, T01w): they passed the
+  automated tests but were not yet run on a real host (T03b, moved to 0.3.1); users are asked to report problems.
 
 ---
 
@@ -641,6 +643,35 @@ chat_question` several times, the whole `cargo test -p ac-core --all-features`, 
 - [x] Checks: `node --check` on both tools, `npm --prefix ui run typecheck`, `npm --prefix ui test`, and a grep of the
   diff for home paths, user names, e-mail addresses, private ids and the reference app's name.
 
+### Task M22-T01w (D): 0.3.0 ships with remote terminal sessions marked experimental
+
+**Depends:** none (docs only). **Size:** S.
+
+> NOTE: the owner decided on 08/12/2026 that 0.3.0 is released before Terminal sessions on WSL, SSH and Docker were
+> ever run on a real host. The release text marks them experimental, and the real-host check T03b moves to 0.3.1. This
+> replaces the hold of 06/12/2026. Unchanged: 0.3.0 still waits for M28 wave 1 (done) and for M27-T01 to T06 (the new
+> tab model); then T03 runs on the final build, then the owner's install test (T04) and the draft release (T05).
+
+**Goal:** the release text tells users, plainly, that Terminal sessions on WSL, SSH and Docker are experimental in
+0.3.0: they passed the automated tests but were not yet run on a real host; report problems.
+
+**Files:** `CHANGELOG.md`, `docs/RELEASE.md`, `README.md`, `docs/readme/README.vi.md`, this plan,
+`docs/plans/ROADMAP.md`.
+
+- [x] CHANGELOG.md (Vietnamese) gains a **Thử nghiệm** section under 0.3.0, as 0.2.0 has; docs/RELEASE.md (English)
+  gains an **Experimental** section before Known limits. Same sentence in both, without task ids.
+- [x] README.md and docs/readme/README.vi.md, in step: the remote Terminal line names WSL, SSH and Docker and says
+  experimental in 0.3.0. It claims reconnect after a drop for WSL and SSH only (a Docker session does not reconnect by
+  itself; T01g).
+- [x] docs/RELEASE.md smoke step 10 says that Terminal sessions on remote hosts are not part of the 0.3.0 smoke test.
+- [x] This plan: the same line under "Known limits, stated in the notes" (so T05's notes carry it); T03b marked moved to
+  0.3.1, its text kept.
+- [x] ROADMAP: "Thứ tự hiện tại" item 1 and the M22 row follow the decision; T03b sits after 0.3.0.
+- [x] No user-visible string in the app changes. SPEC and TRACEABILITY need no change: the S-VM-9 to S-VM-13 gap lines
+  already say real-host verification is open.
+- [x] Checks: `node scripts/traceability.mjs --check`, and a grep of the diff for home paths, user names, e-mail
+  addresses, private ids and the reference app's name.
+
 ### Task M22-T01g (D): Release text for the changes after the release commit
 
 **Depends:** T01c, T01d, T01e, T01f (merges last, before the new release sha). **Size:** S.
@@ -721,6 +752,10 @@ The CEO never runs the real installer: it would use the user's `com.agentconsole
 
 ### Task M22-T03b (CEO + lane): Terminal sessions on real WSL, SSH and Docker hosts
 
+> NOTE (the owner decided on 08/12/2026): **moved to 0.3.1.** 0.3.0 ships with Terminal sessions on WSL, SSH and
+> Docker marked experimental in the release text (T01w), so T04 and T05 no longer wait for this task, and the hold of
+> 06/12/2026 below is lifted. The text below is kept as written; it runs after 0.3.0, on a build of 0.3.1, and its
+> fixes ship in 0.3.1.
 > NOTE (owner order 06/12/2026): VM Terminal sessions must work before 0.3.0. 0.3.0 is on hold until Terminal
 > sessions (Claude, Codex and Blank, in tmux) work on real WSL, SSH and Docker hosts. Chat on a remote host is not in
 > scope.
