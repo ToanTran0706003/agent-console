@@ -9,7 +9,7 @@ import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { StateGlyph } from "../../ui/StateGlyph";
-import { agentError } from "../chat/group";
+import { agentError, COMMAND_TOOLS } from "../chat/group";
 import { TurnReceipt } from "../chat/TurnReceipt";
 import { useProjects } from "../../state/projects";
 import { useHosts } from "../../state/hosts";
@@ -90,13 +90,11 @@ export function GridPane(props: {
 
   let need = null;
   if (pending) {
+    // the tool's name is on the state line; a shell command reads after a `$`
     need = (
-      <>
-        <span className="gp-tool">{pending.tool}</span>
-        <Tooltip content={pending.input_summary}><span className="gp-cmd">
-          {pending.input_summary}
-        </span></Tooltip>
-      </>
+      <Tooltip content={pending.input_summary}><span className={`gp-cmd${COMMAND_TOOLS.has(pending.tool) ? " shell" : ""}`}>
+        <span>{pending.input_summary}</span>
+      </span></Tooltip>
     );
   } else if (peek?.last_error != null) {
     const { title, detail } = agentError(peek.last_error, t);
@@ -124,6 +122,7 @@ export function GridPane(props: {
         <span className={`gp-chip ${visual}`}>
           <StateGlyph visual={visual} size={12} />
           {t(stateKey(s.state))}
+          {pending ? <span className="gp-tool">{pending.tool}</span> : null}
           <time dateTime={s.updated_at} title={formatDateTime(s.updated_at)}>{formatDateTime(s.updated_at).slice(-5)}</time>
         </span>
         {counts ? <span className="gp-team">{counts}</span> : null}
@@ -132,7 +131,8 @@ export function GridPane(props: {
       {s.mode === "terminal" && s.agent === "blank" && peek?.terminal_tail?.length ? <div className="gp-terminal" translate="no">
         {peek.terminal_tail.slice(-3).map((line, i) => <div key={i}>{line}</div>)}
       </div> : null}
-      {peek?.last_turn_completed ? <TurnReceipt block={{ kind: "receipt", item: peek.last_turn_completed, commands: 0, files: 0, added: 0, removed: 0 }} /> : null}
+      {/* the turn before a question: its receipt would make the tallest pane, which every pane matches, taller still (S-SV-1) */}
+      {!pending && peek?.last_turn_completed ? <TurnReceipt block={{ kind: "receipt", item: peek.last_turn_completed, commands: 0, files: 0, added: 0, removed: 0 }} /> : null}
       <div className="gp-act">
         {pending ? (
           <div className="gp-btns">
