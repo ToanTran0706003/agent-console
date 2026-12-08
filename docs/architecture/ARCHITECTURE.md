@@ -268,7 +268,7 @@ pub trait RuntimeReporter: Send + Sync {
 
 `Session.cwd` is the worktree path, or the project's `root_path` for folder projects, which have no worktree. Runtimes use it as the process working directory.
 
-A session can join an existing worktree via `CreateSessionInput.worktree_id`. The core verifies the project, repo, and host, and uses the worktree's repo when `repo_id` is omitted. It links to the existing row and uses its branch and working directory. The joining session can be auto-named, while its first message leaves the branch alone. Team workers are created in their own worktrees.
+A session can join an existing worktree via `CreateSessionInput.worktree_id`. The core verifies the project, repo, and host, and uses the worktree's repo when `repo_id` is omitted. It links to the existing row and uses its branch and working directory. Joining clears pending first-message branch renames for every session using that worktree. Session titles can still be auto-named. Team workers have exclusive worktrees.
 
 Sessions that share a worktree use the workspace key `wt:<id>`. Only deletion of the final session can remove the worktree and its registration. Every persisted reference counts, including live, sleeping, and completed or exited sessions, because those sessions still have the worktree as their working directory. Automatic workspace cleanup keeps shared worktrees.
 

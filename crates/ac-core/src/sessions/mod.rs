@@ -172,6 +172,8 @@ pub struct SessionService {
     focused: Mutex<Option<String>>,
     // Reserve creature names and paths until the new row exists, including concurrent creates.
     pub(crate) worktrees: Mutex<()>,
+    // Serialize joins with first-prompt branch changes without taking the deletion lock from a running turn.
+    branch_names: Mutex<()>,
     first_message_prefixes: Mutex<HashMap<String, String>>,
     weak_self: Weak<SessionService>,
     lifecycle_stopped: AtomicBool,
@@ -414,6 +416,7 @@ impl SessionService {
             projects,
             focused: Mutex::new(None),
             worktrees: Mutex::new(()),
+            branch_names: Mutex::new(()),
             first_message_prefixes: Mutex::new(HashMap::new()),
             weak_self: weak.clone(),
             lifecycle_stopped: AtomicBool::new(false),
@@ -697,6 +700,11 @@ impl SessionService {
         let repo_id = current_repo.map(|repo| repo.id.clone());
         let project = current_project;
         let repo = pick_repo(&project, repo_id.as_deref())?;
+        let branch_name_reservation = joining_worktree.then(|| {
+            self.branch_names
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        });
         let existing = join()?;
         if let Some(w) = &existing {
             let stored_remote = queries::worktree_remote_repo(&self.db.conn(), &w.id)?;
@@ -922,6 +930,7 @@ impl SessionService {
             }
             return Err(error);
         }
+        drop(branch_name_reservation);
         drop(reservation);
         self.sink.emit(CoreEvent::SessionChanged(session.clone()));
         if let Some(text) = refresh_warning {
@@ -2013,6 +2022,7 @@ impl SessionService {
         }
         hooks::first_prompt::rename_from_first_message(
             &self.db,
+            &self.branch_names,
             &self.sink,
             &self.settings.get()?,
             id,
@@ -2458,6 +2468,88 @@ mod shared_worktree_tests {
     }
 
     #[test]
+    fn joining_a_worktree_stops_the_first_session_renaming_the_shared_branch() {
+        let f = Fixture::new();
+        let original = f.create();
+        let w = original.worktree.as_ref().unwrap();
+        f.join(w);
+
+        f.core
+            .sessions
+            .rename_from_first_message(&original.id, "Keep the shared branch")
+            .unwrap();
+
+        assert_eq!(
+            f.core.sessions.get(&original.id).unwrap().title,
+            "Keep the shared branch"
+        );
+        assert_eq!(
+            git::run_git(Path::new(&w.path), &["branch", "--show-current"])
+                .unwrap()
+                .trim(),
+            w.branch
+        );
+    }
+
+    #[test]
+    fn joining_during_first_prompt_branch_checks_cancels_the_pending_rename() {
+        let f = Fixture::new();
+        let original = f.create();
+        let w = original.worktree.as_ref().unwrap();
+        let cwd = Path::new(&w.path);
+        let hook = f.repo.dir.path().join("pause-branch-check");
+        std::fs::write(
+            &hook,
+            "#!/bin/sh\n: > rename-check-started\ni=0\nwhile [ \"$i\" -lt 600 ] && [ ! -f rename-check-released ]; do\n  sleep 0.1\n  i=$((i+1))\ndone\nexit 1\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        git::run_git(
+            cwd,
+            &[
+                "config",
+                "core.fsmonitor",
+                &hook.to_str().unwrap().replace('\\', "/"),
+            ],
+        )
+        .unwrap();
+
+        std::thread::scope(|scope| {
+            let prompt = scope.spawn(|| {
+                f.core
+                    .sessions
+                    .rename_from_first_message(&original.id, "Keep the shared branch")
+            });
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while !cwd.join("rename-check-started").exists() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "branch check did not start"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let joining = f.join(w);
+            std::fs::write(cwd.join("rename-check-released"), "").unwrap();
+            prompt.join().unwrap().unwrap();
+
+            assert_eq!(
+                f.core.sessions.get(&joining.id).unwrap().worktree.as_ref(),
+                Some(w)
+            );
+            assert_eq!(
+                git::run_git(cwd, &["branch", "--show-current"])
+                    .unwrap()
+                    .trim(),
+                w.branch
+            );
+        });
+    }
+
+    #[test]
     fn create_here_refuses_a_worktree_of_another_project_or_host() {
         let repo = TestRepo::new();
         let f = Fixture::new();
@@ -2533,6 +2625,33 @@ mod shared_worktree_tests {
                 .is_err(),
             "a team worker must never join an existing worktree"
         );
+    }
+
+    #[test]
+    fn create_here_refuses_a_team_worker_worktree() {
+        let f = Fixture::new();
+        let lead = f
+            .core
+            .sessions
+            .create(CreateSessionInput {
+                team: Some(true),
+                ..f.input()
+            })
+            .unwrap();
+        let worker = f
+            .core
+            .sessions
+            .create_worker(f.input(), &lead.id, PermissionMode::Ask)
+            .unwrap();
+        let w = worker.worktree.as_ref().unwrap();
+
+        let error = f
+            .core
+            .sessions
+            .create(Fixture::join_input(f.input(), w))
+            .expect_err("a worker's worktree is exclusive");
+        assert!(error.to_string().contains("team worker"), "{error}");
+        assert_eq!(f.core.sessions.list().unwrap().len(), 2);
     }
 
     #[test]

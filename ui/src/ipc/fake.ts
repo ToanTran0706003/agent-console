@@ -1553,9 +1553,9 @@ export class FakeApi implements Api {
       const existing = references[0]?.worktree;
       const project = this.seed.projects.find(p => p.id === input.project_id);
       if (!existing || !project?.repos.some(r => r.id === existing.repo_id)
-        || references.some(s => s.project_id !== input.project_id || s.host_id !== hostId)
+        || references.some(s => s.project_id !== input.project_id || s.host_id !== hostId || s.team?.role === "worker")
         || (input.repo_id != null && existing.repo_id !== input.repo_id)) {
-        throw new Error("[invalid] worktree of another project/repo/host or worktree not found");
+        throw new Error("[invalid] worktree of another project/repo/host, worktree not found, or worktree reserved for a team worker");
       }
       worktree = existing;
     }

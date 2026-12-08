@@ -172,7 +172,15 @@ pub(crate) fn insert(
             s.note, s.pinned, s.ticket, s.created_at, s.updated_at, encode(&s.permission_mode)?, s.model, s.effort,
             team_columns(&s.team).0, team_columns(&s.team).1],
     )?;
-    if s.auto_named && !joining_worktree {
+    if joining_worktree {
+        if let Some(w) = &s.worktree {
+            // Sharing disables the pending branch rename for every session on this checkout.
+            tx.execute(
+                "UPDATE sessions SET auto_branch = NULL WHERE worktree_id = ?1 AND auto_branch IS NOT NULL",
+                [&w.id],
+            )?;
+        }
+    } else if s.auto_named {
         tx.execute(
             "UPDATE sessions SET auto_branch = ?2 WHERE id = ?1",
             params![s.id, s.worktree.as_ref().map(|w| &w.branch)],
@@ -194,7 +202,10 @@ pub(crate) fn worktree_for_join(
          FROM worktrees w JOIN repos r ON r.id=w.repo_id
          WHERE w.id=?1 AND r.project_id=?2 AND (?3 IS NULL OR w.repo_id=?3)
            AND EXISTS (SELECT 1 FROM sessions WHERE worktree_id=w.id AND project_id=?2 AND host_id=?4)
-           AND NOT EXISTS (SELECT 1 FROM sessions WHERE worktree_id=w.id AND (project_id<>?2 OR host_id<>?4))",
+           AND NOT EXISTS (
+               SELECT 1 FROM sessions
+               WHERE worktree_id=w.id AND (project_id<>?2 OR host_id<>?4 OR team_role='worker')
+           )",
         params![id, project_id, repo_id, host_id],
         |row| Ok(Worktree {
             id: row.get(0)?,
@@ -205,7 +216,9 @@ pub(crate) fn worktree_for_join(
         }),
     )
     .optional()?
-    .ok_or_else(|| CoreError::Invalid("worktree of another project/repo/host or worktree not found".into()))
+    .ok_or_else(|| CoreError::Invalid(
+        "worktree of another project/repo/host, worktree not found, or worktree reserved for a team worker".into(),
+    ))
 }
 
 /// Every persisted reference counts, including sleeping, done and exited sessions.
@@ -224,6 +237,14 @@ pub(crate) fn worktree_has_other_session(
 pub(crate) fn worktree_remote_repo(conn: &Connection, id: &str) -> Result<Option<String>> {
     Ok(conn.query_row(
         "SELECT remote_repo_path FROM worktrees WHERE id = ?1",
+        [id],
+        |row| row.get(0),
+    )?)
+}
+
+pub(crate) fn auto_branch(conn: &Connection, id: &str) -> Result<Option<String>> {
+    Ok(conn.query_row(
+        "SELECT auto_branch FROM sessions WHERE id = ?1",
         [id],
         |row| row.get(0),
     )?)

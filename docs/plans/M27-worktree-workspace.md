@@ -520,7 +520,8 @@ pub struct CreateSessionInput {
   (through its repo) and the same host. Then it runs no `git worktree add` and no branch naming, sets `cwd` to the
   worktree's path, and `db::sessions::insert` writes no second worktree row (today it writes one whenever the session has
   a worktree, `db/sessions.rs:147-161`).
-- A joining session is never renamed by the first message: `auto_branch` stays NULL (`db/sessions.rs:174-178`, S-CW-9).
+- A joining session can still be auto-named. Joining clears `auto_branch` for every session on the worktree, so first
+  messages keep the shared branch name (S-CW-9).
 - Both sessions have the key `wt:<id>` (`tabs.rs:17`), so the strip shows both.
 - Delete removes the worktree folder (and deletes its branch when asked) only when no other session has the same
   `worktree_id` (`sessions/mod.rs:1583-1620`); `db::sessions::delete` removes the worktree row only then
@@ -528,23 +529,42 @@ pub struct CreateSessionInput {
 - The cleanup sweep (`cleanup.rs:753`, through `delete_checked`, `sessions/mod.rs:1547`) keeps a worktree another session
   still uses. Audit `ops/disk.rs:425-437`, `ops/backup.rs:578-586` and `recovery/mod.rs:382, 449, 580`, and write the
   finding for each as a NOTE under this task.
-- Team workers keep one worktree each.
+- Team workers keep one worktree each. Session creation refuses to join a checkout used by a team worker.
 - FakeApi: `sessionCreate` with `worktree_id` reuses that worktree object, and `sessionDelete` keeps it while another
   fake session uses it.
 - The deleted session's own file, diff and terminal tabs go with it (the 0029 cascade; T01 ends the shells). Handing
   them to another session of the worktree is not in this plan (see "Later").
 
-- [ ] **Failing tests:**
+> NOTE (audit):
+>
+> | Path | How it handles shared worktrees |
+> | --- | --- |
+> | Session delete, remote or local; DB delete | Recheck references under the same reservation used by create. Only the last delete can remove the folder, checkout registration, row, or optionally the branch. |
+> | Failed session create | Roll back only worktrees allocated by that create. A failed join leaves the checkout alone. |
+> | Git removal of a missing folder | Remove only the selected registration. A sibling registration also missing on disk remains intact. |
+> | Automatic and manual worktree cleanup | Skip shared checkouts when selecting candidates and recheck during deletion. |
+> | Remote disk scan and cleanup | Protect worktree directories and their ancestors. Keep shared worktree contents and recheck after acquiring the maintenance hold. |
+> | Work backups and startup backup sweep | Guard manual deletion, cancellation, and incomplete backup cleanup against overlapping local worktrees. Backup collection already deduplicates worktrees. Distro backup deletion removes archive files. |
+> | WSL restore and clone | Failed import cleanup preserves overlapping local worktrees. Registered import folders and the private export artifacts retain their existing lifetimes. |
+> | Session recovery and project removal | Recovery updates state and reattaches sessions. Project removal cascades all of that project's references and leaves the checkout on disk. |
+> | FakeApi | Join and deletion mirror core sharing. Its cleanup skips shared worktrees. |
+
+- [x] **Failing tests:**
   - `create_in_an_existing_worktree_runs_no_git_worktree_add`. RED: no `worktree_id`.
   - `deleting_one_of_two_sessions_keeps_the_worktree_folder_and_row`
   - `deleting_the_last_session_of_a_worktree_removes_it`
   - `a_joining_session_never_renames_the_branch`
+  - `joining_a_worktree_stops_the_first_session_renaming_the_shared_branch`
+  - `joining_during_first_prompt_branch_checks_cancels_the_pending_rename`
   - `create_here_refuses_a_worktree_of_another_project_or_host`
   - `team_workers_still_get_their_own_worktree`
+  - `create_here_refuses_a_team_worker_worktree`
   - `both_sessions_have_the_same_workspace_key`
   - `the_cleanup_sweep_keeps_a_shared_worktree`
+  - `the_cleanup_preview_skips_a_shared_worktree_under_the_inactive_rule`
+  - `removes_only_the_stale_registration_when_the_worktree_parent_is_missing`
   - Fake: `fake_create_in_an_existing_worktree_shares_it`.
-- [ ] **Verify:** the named tests, `export_bindings`, `npm --prefix ui test -- src/ipc/fake.sessions.test.ts`,
+- [x] **Verify:** the named tests, `export_bindings`, `npm --prefix ui test -- src/ipc/fake.sessions.test.ts`,
   typecheck, traceability; clippy, fmt and the full check in CI.
 
 ### Task M27-T06 (U): "Claude here", and one worktree's sessions together in the sidebar

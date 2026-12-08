@@ -59,7 +59,6 @@ export default {
   "settings.wc.reason.unchanged": "Unchanged",
   "settings.wc.reason.inactive": "Inactive",
   "settings.wc.cause.running": "Agent or terminal running",
-  "settings.wc.cause.shared_worktree": "Worktree shared by multiple sessions",
   "settings.wc.cause.uncommitted_changes": "Uncommitted changes",
   "settings.wc.cause.unpushed_commits": "Unpushed commits",
   "settings.wc.cause.ignored_files": "Ignored local files",

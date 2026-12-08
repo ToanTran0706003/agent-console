@@ -56,7 +56,6 @@ export default {
   "settings.wc.reason.unchanged": "Không thay đổi",
   "settings.wc.reason.inactive": "Không hoạt động",
   "settings.wc.cause.running": "Agent hoặc terminal đang chạy",
-  "settings.wc.cause.shared_worktree": "Nhiều phiên dùng chung worktree",
   "settings.wc.cause.uncommitted_changes": "Thay đổi chưa commit",
   "settings.wc.cause.unpushed_commits": "Commit chưa push",
   "settings.wc.cause.ignored_files": "Tệp cục bộ bị Git bỏ qua",
