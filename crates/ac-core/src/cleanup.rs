@@ -34,6 +34,7 @@ pub enum Reason {
 #[ts(export)]
 pub enum Cause {
     Running,
+    SharedWorktree,
     UncommittedChanges,
     UnpushedCommits,
     IgnoredFiles,
@@ -383,6 +384,13 @@ struct Service {
 impl Service {
     fn merged(&self, session: &Session) -> std::result::Result<bool, Cause> {
         let w = session.worktree.as_ref().ok_or(Cause::MainCheckout)?;
+        if self
+            .sessions
+            .worktree_is_shared(session, w)
+            .map_err(|_| Cause::GitError)?
+        {
+            return Err(Cause::SharedWorktree);
+        }
         let project = self
             .projects
             .get(&session.project_id)
@@ -1788,6 +1796,32 @@ mod tests {
     }
 
     // S-SE-13
+    #[test]
+    fn the_cleanup_sweep_keeps_a_shared_worktree() {
+        let f = Fixture::new();
+        let s = f.session();
+        let w = s.worktree.as_ref().unwrap();
+        f.rules(CleanupSettings {
+            merged: true,
+            ..Default::default()
+        });
+        assert_eq!(candidates(&f.core).unwrap().remove.len(), 1);
+        f.core.db.conn().execute(
+            "INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at)
+             SELECT 'other',project_id,worktree_id,host_id,'Second','otter','codex','chat','sleeping',created_at,updated_at
+             FROM sessions WHERE id=?1",
+            [&s.id],
+        ).unwrap();
+        let receipt = run(&f.core, Trigger::Manual, Some(vec![s.id.clone()])).unwrap();
+        assert!(receipt.removed.is_empty());
+        assert_eq!(receipt.kept_count, 2);
+        assert_eq!(receipt.freed_bytes, Some(0));
+        assert!(Path::new(&w.path).is_dir());
+        for id in [&s.id, "other"] {
+            assert_eq!(f.core.sessions.get(id).unwrap().worktree.as_ref(), Some(w));
+        }
+    }
+
     #[test]
     fn cleanup_confirmation_persists_and_startup_removes_only_reviewed_worktrees() {
         let f = Fixture::new();

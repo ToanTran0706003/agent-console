@@ -135,9 +135,40 @@ fn worktree_of<'a>(
     })
 }
 
+/// Never remove a worktree or its parent. Keep contents of shared worktrees, and only
+/// allow ignored build output in a worktree when its sole session has no live process.
+fn cleanup_blocked(
+    path: &str,
+    category: CleanupCategory,
+    worktrees: &[(String, String, bool)],
+) -> bool {
+    let path = path.trim_end_matches('/');
+    let build = matches!(
+        category,
+        CleanupCategory::BuildOutput | CleanupCategory::NodeModules
+    );
+    let inside = |path: &str, root: &str| {
+        path.strip_prefix(root)
+            .is_some_and(|rest| rest.starts_with('/'))
+    };
+    if worktrees.iter().any(|(root, _, _)| {
+        let root = root.trim_end_matches('/');
+        root == path || inside(root, path)
+    }) {
+        return true;
+    }
+    let mut owners = worktrees
+        .iter()
+        .filter(|(root, _, _)| inside(path, root.trim_end_matches('/')));
+    match owners.next() {
+        Some((_, _, live)) => owners.next().is_some() || (build && *live),
+        None => build,
+    }
+}
+
 /// The report of one scan's output (`host_id`, `ok` and `scanned_at` are the caller's). A build folder is cleanable only
-/// if git ignores it and it sits in an app worktree whose session has no live process; the other kinds only by their
-/// place. Without `@@end`, or after `@@partial`, the report is partial.
+/// if git ignores it and it sits in an app worktree with one idle session. Without `@@end`, or after `@@partial`,
+/// the report is partial.
 pub fn parse_disk_scan(text: &str, worktrees: &[(String, String, bool)]) -> DiskReport {
     let (mut section, mut home, mut root) = ("", "", "");
     let (mut top, mut cands, mut ignored) = (vec![], vec![], vec![]);
@@ -190,14 +221,13 @@ pub fn parse_disk_scan(text: &str, worktrees: &[(String, String, bool)]) -> Disk
         let Some(category) = category(path, home) else {
             continue;
         };
-        if matches!(
-            category,
-            CleanupCategory::BuildOutput | CleanupCategory::NodeModules
-        ) {
-            let live = worktree_of(path, worktrees).map(|(_, _, live)| *live);
-            if live != Some(false) || !ignored.contains(&path) {
-                continue;
-            }
+        if cleanup_blocked(path, category, worktrees)
+            || (matches!(
+                category,
+                CleanupCategory::BuildOutput | CleanupCategory::NodeModules
+            ) && !ignored.contains(&path))
+        {
+            continue;
         }
         if cleanable.iter().any(|item| item.path == path) {
             continue;
@@ -346,16 +376,18 @@ impl OpsService {
         if picked.iter().map(|item| item.kb).sum::<u64>() != confirmed_kb {
             return Err(CoreError::Conflict("cleanup_total_changed".into()));
         }
-        // A build folder whose session came back since the scan is no longer cleanable.
-        let worktrees = self.disk_worktrees(&host.id)?;
-        if picked.iter().any(|item| {
-            matches!(
-                item.category,
-                Some(CleanupCategory::BuildOutput | CleanupCategory::NodeModules)
-            ) && worktree_of(&item.path, &worktrees).is_none_or(|(_, _, live)| *live)
-        }) {
-            return Err(CoreError::Conflict("cleanup_session_live".into()));
-        }
+        // Recheck after the host hold as well, once any admitted session joins have finished.
+        let recheck = || -> Result<()> {
+            let worktrees = self.disk_worktrees(&host.id)?;
+            if items
+                .iter()
+                .any(|item| cleanup_blocked(&item.path, item.category, &worktrees))
+            {
+                return Err(CoreError::Conflict("cleanup_session_live".into()));
+            }
+            Ok(())
+        };
+        recheck()?;
         let _slot = self.guard(&host.id, None, OpKind::Cleanup)?;
         let need = self.backup_need(&host.id, OpKind::Cleanup)?;
         super::backup::require_backup(
@@ -366,6 +398,7 @@ impl OpsService {
             std::time::SystemTime::now(),
         )?;
         let _hold = crate::hosts::maintenance::hold_for_op(&host.id);
+        recheck()?;
         let sessions = self.sessions.list()?;
         let working =
             crate::hosts::maintenance::working_on(&host.id, &sessions, &self.team.queued_leads()?);
@@ -940,6 +973,33 @@ mod tests {
     const ALL_DELETED: &str = "@@deleted 1\n@@deleted 2\n@@deleted 3\n@@deleted 4\n@@end\n";
 
     // S-OPS-13
+    #[test]
+    fn disk_cleanup_keeps_a_shared_worktree_after_the_scan() {
+        let (_dir, core, runner, ops, host) = setup();
+        worktree_session(&core, &host.id, "s1", "/work/app-w1", "sleeping");
+        let report = scanned(&ops, &host, Duration::ZERO);
+        core.db.conn().execute(
+            "INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at)
+             SELECT 's2',project_id,worktree_id,host_id,'Second','otter','codex','terminal','sleeping',created_at,updated_at
+             FROM sessions WHERE id='s1'",
+            [],
+        ).unwrap();
+        let target = CleanupItem {
+            path: "/work/app-w1/target".into(),
+            category: CleanupCategory::BuildOutput,
+        };
+        let refreshed = parse_disk_scan(SCAN, &ops.disk_worktrees(&host.id).unwrap());
+        answers(&runner, ALL_DELETED);
+        let cleanup = ops.disk_cleanup(&host.id, &[target], 2_000_000, None);
+        assert_eq!(key(cleanup), "cleanup_session_live");
+        assert!(!refreshed
+            .cleanable
+            .iter()
+            .any(|item| item.path == "/work/app-w1/target"));
+        assert!(runner.calls.lock().unwrap().is_empty());
+        assert_eq!(report.cleanable.len(), 4);
+    }
+
     #[test]
     fn cleanup_refused_on_stale_scan() {
         let (_dir, core, runner, ops, host) = setup();

@@ -730,7 +730,7 @@ mod tests {
             "work_status":"todo","note":"","pinned":false,"ticket":null,"unread":false,"last_seen_seq":null,
             "created_at":"","updated_at":"","permission_mode":"ask","model":null,"effort":null,"context_usage":null,"cost_usd":null,"team":null
         })).unwrap();
-        crate::db::sessions::insert(&mut f.core.db.conn(), &session, None, None).unwrap();
+        crate::db::sessions::insert(&mut f.core.db.conn(), &session, None, None, false).unwrap();
         let error = f
             .core
             .provision_terminal(

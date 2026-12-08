@@ -36,6 +36,30 @@ test("FakeApi create → list → delete round trip and failNext", async () => {
   expect(await api.sessionDelete(s.id, true)).toBe(true);
 });
 
+test("fake_create_in_an_existing_worktree_shares_it", async () => {
+  const api = new FakeApi();
+  const initial: CreateSessionInput = {
+    project_id: "a", repo_id: "a-mobile", agent: "claude", mode: "chat", host_id: null,
+    name: null, base_ref: null, branch: null, account_id: null, parent_id: null, note: null,
+  };
+  const first = await api.sessionCreate(initial);
+  const input: CreateSessionInput = { ...initial, repo_id: null, agent: "codex", worktree_id: first.worktree!.id };
+  const joining = await api.sessionCreate(input);
+  expect(joining.id).not.toBe(first.id);
+  expect(joining.cwd).toBe(first.cwd);
+  expect(joining.worktree).toEqual(first.worktree);
+  for (const mismatch of [{ project_id: "b" }, { repo_id: "a-api" }, { host_id: "wsl:Ubuntu" }]) {
+    await expect(api.sessionCreate({ ...input, ...mismatch })).rejects.toThrow("worktree of another project/repo/host");
+  }
+  const preview = await api.cleanupPreview();
+  expect(preview.kept).toEqual(expect.arrayContaining([first.id, joining.id].map(session_id =>
+    expect.objectContaining({ session_id, cause: "shared_worktree" }),
+  )));
+  expect(await api.sessionDelete(first.id, true)).toBe(false);
+  expect((await api.sessionsList()).find(s => s.id === joining.id)?.worktree).toEqual(first.worktree);
+  expect(await api.sessionDelete(joining.id, true)).toBe(true);
+});
+
 // The seed ids and states below are what later milestones' tests rely on (M2-T05).
 test("seed sessions: the fixed ids, projects and states, and one session in every state", () => {
   const { sessions } = new FakeApi().seed;

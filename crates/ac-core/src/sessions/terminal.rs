@@ -6507,7 +6507,7 @@ echo "$T_ALT $T_MODE"
         let mut session = mk_session("demo", SessionMode::Terminal);
         session.project_id = "p".into();
         session.host_id = host.id.clone();
-        crate::db::sessions::insert(&mut db.conn(), &session, None, None).unwrap();
+        crate::db::sessions::insert(&mut db.conn(), &session, None, None, false).unwrap();
         let mut health = crate::hosts::health::parse_health(include_str!(
             "../../../../fixtures/protocol/ubuntu/health-2404.txt"
         ))

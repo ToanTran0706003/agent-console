@@ -293,9 +293,22 @@ pub fn add_worktree(
 pub fn remove_worktree(repo: &Path, path: &Path, force: bool) -> Result<(), GitError> {
     let dir = path;
     let path = path_arg(path)?;
-    if !dir.exists() {
-        // The user deleted the folder by hand; git refuses `remove` on it, `prune` drops the stale registration.
-        return run_git(repo, &["worktree", "prune"]).map(|_| ());
+    if dir
+        .symlink_metadata()
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    {
+        // Remove just this registration. A repository-wide prune can also drop other sessions' worktrees.
+        return match run_git(repo, &["worktree", "remove", path]) {
+            Err(GitError::Failed { stderr, .. })
+                if stderr.ends_with(" is not a working tree")
+                    && dir
+                        .symlink_metadata()
+                        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+            {
+                Ok(())
+            }
+            result => result.map(|_| ()),
+        };
     }
     // S-SE-5 / S-SE-13: `git worktree remove` follows a junction inside the worktree and deletes the junction's target,
     // with or without --force (proved 01/12/2026 with Git 2.53.0.windows.2). Every junction goes first; git runs only
