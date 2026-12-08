@@ -525,6 +525,7 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 - [x] M22-T01p Nội dung phát hành cho sáu thay đổi sau buổi duyệt bản ứng viên 0.3.0: menu model có ô tìm và thanh trượt mức suy luận, vòng ngữ cảnh cạnh model, thanh tiêu đề thấp hơn với nút …, bỏ hàng tên phiên (Khởi động lại và Kết nối lại nằm ngay chỗ lỗi), nút ẩn/hiện thanh bên cạnh biểu tượng ứng dụng; một dòng về những gì bản beta mất (D)
 - [x] M22-T01q Sửa năm lỗi của thanh tiêu đề và thanh bên được phát hiện khi rà soát trước phát hành (U)
 - [x] M22-T01r Sửa tài liệu phát hành cho khớp với mã: nhánh được đổi tên sau tin nhắn đầu (khi bật Tự đổi tên nhánh), README không hứa công cụ cơ sở dữ liệu cho agent, danh sách plugin trong kiến trúc, ô đã làm của T01g và T01i, bỏ tên lane (D)
+- [ ] M22-T01s Ảnh trong chat không bao giờ đọc đường dẫn mạng (`\\máy\thư mục`), trừ khi nằm trong thư mục phiên cũng là đường dẫn mạng (WSL); gợi ý công tắc Tin cậy thư mục làm việc nói rõ công tắc chưa được áp dụng và phiên Chat nạp cấu hình, hook, MCP của thư mục mà không hỏi (U)
 - [x] M22-T01g Nội dung phát hành cho các thay đổi sau commit phát hành: khung soạn, sửa máy từ xa, tải lại cửa sổ dựng lại cửa sổ, công tắc tự kết nối lại; giới hạn đã biết (Changes chỉ đọc, không dọn máy từ xa, Docker không tự nối lại) (D)
 - [ ] M22-T02 Build bộ cài từ commit phát hành, ghi tên, dung lượng, SHA-256, tên tệp exe
 - [ ] M22-T03 Kiểm bản build trên dữ liệu riêng (E2E, soak 3 phút, ảnh)
