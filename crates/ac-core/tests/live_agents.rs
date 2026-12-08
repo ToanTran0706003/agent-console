@@ -241,6 +241,55 @@ fn live_codex_permission_turn() {
     );
 }
 
+// S-VI-15
+#[test]
+#[ignore = "needs AC_LIVE=1 and a logged-in CLI"]
+fn live_codex_subagents_report_tasks() {
+    use ac_core::agents::event::TaskStatus;
+
+    if !live() {
+        return;
+    }
+    let model = std::env::var("AC_LIVE_CODEX_MODEL").unwrap_or_else(|_| "gpt-6-luna".into());
+    let prompt = format!(
+        "Explicitly spawn exactly two parallel Codex subagents. Use the built-in default agent type and \
+         model {model} with low effort for both. Ask one for 11 + 7 and the other for the first vowel. \
+         Wait for both answers, then report both. Do not use files, shell, network, or MCP, and tell the \
+         subagents to use no tools."
+    );
+    let turn = run_turn(AgentKind::Codex, model, &prompt, None);
+    assert!(matches!(
+        turn.events.last(),
+        Some(AgentEvent::TurnCompleted { .. })
+    ));
+    let tasks: Vec<_> = turn
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            AgentEvent::TaskStarted { id, .. } => Some(id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tasks.len(), 2, "expected two started tasks");
+    assert_ne!(tasks[0], tasks[1]);
+    for id in tasks {
+        assert!(turn.events.iter().any(|event| matches!(
+            event,
+            AgentEvent::TaskStep { task_id, text, model: None, .. }
+                if task_id == id && !text.is_empty()
+        )));
+        assert!(turn.events.iter().any(|event| matches!(
+            event,
+            AgentEvent::TaskFinished { id: finished, status: TaskStatus::Completed, .. }
+                if finished == id
+        )));
+    }
+    assert!(turn.asked.is_empty(), "the probe only needs subagent tools");
+    println!(
+        "codex: two distinct subagent tasks reported steps and completed before the parent turn"
+    );
+}
+
 // S-TEAM-5
 #[test]
 #[ignore = "needs AC_LIVE=1 and logged-in Claude and Codex CLIs"]

@@ -70,19 +70,38 @@ commands menu and that the successful transcript notice translates in both langu
     `docs/research/feature-gaps-claude-codex.md`) and which setting turns them on.
   - If they need an experimental flag, stop and ask the CEO. Turning one on is the user's decision; the proposal is
     an opt-in setting, off by default.
+
+> **NOTE (preflight, Codex CLI 0.171.0):** With `AC_LIVE=1`, a `gpt-6-luna` turn explicitly requested two
+> subagents. Both ran and answered using the same model. The app-server handshake sent `experimentalApi: false`
+> and reported `multiAgentMode: "explicitRequestOnly"`. No feature opt-in was supplied. The CLI lists
+> `features.multi_agent` as deprecated and enabled by default, and `features.multi_agent_v2` as stable. The
+> same activity arrived when `multi_agent_v2` was explicitly disabled for the probe. Explicit delegation works
+> without an experimental flag.
+>
+> The parent receives paired `item/started` and `item/completed` notifications for `subAgentActivity`. The item
+> has `id`, `kind` (observed `started` and `completed`), `agentThreadId`, `agentPath`, `model`, and
+> `reasoningEffort`. The last two were populated on start. Child `agentMessage`, `thread/tokenUsage/updated`,
+> and `turn/completed` notifications use the child's own `threadId` and `turnId`. The parent's collaboration
+> item was `collabAgentToolCall` with `tool: "wait"`, `id`, `status`, `senderThreadId`, `receiverThreadIds`,
+> `prompt`, `model`, `reasoningEffort`, and `agentsStates`. The model catalog selects v2 for `gpt-6-luna`.
+> A second protocol capture used a temporary catalog entry with `multi_agent_version: "v1"` for the same model.
+> It emitted `collabAgentToolCall` with `tool: "spawnAgent"`. On completion the item carried the child ID in
+> `receiverThreadIds` and the assignment in `prompt`. The later `wait` result reported each child's status
+> and message in `agentsStates`. This catalog override was used only for the recording.
+
 - **Step 2:** map them to the events Claude uses, so M20-T22's group and rows show them without UI changes:
   - `TaskStarted` with the description and agent type;
   - `TaskStep`;
   - `TaskProgress`, with usage when Codex reports it;
   - `TaskFinished`.
 
-- [ ] **Failing tests** (`// S-VI-15`, on the recorded fixture):
+- [x] **Failing tests** (`// S-VI-15`, on the recorded fixture):
   - `codex_collab_call_starts_a_task`;
   - `codex_subagent_activity_maps_steps`;
   - `codex_subagent_end_maps_status`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - `cargo test -p ac-core --all-features codex_`
-  - `npm run check`
+  - `npm run check` on the draft PR in CI
   - the live test with `AC_LIVE=1`, once.
 
 **Benchmark:** the Codex app lists its subagents under the call. Termplex shows them in the same group as Claude's.
