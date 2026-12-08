@@ -2,7 +2,14 @@ import type { GitFileStatus } from "../../bindings/GitFileStatus";
 import type { GitStatus } from "../../bindings/GitStatus";
 
 /** One line of a unified diff as the viewer draws it. `text` has no `+` / `-` / space sign and no trailing `\r`. */
-export type DiffLine = { kind: "meta" | "hunk" | "add" | "del" | "ctx" | "note"; text: string; oldNo?: number; newNo?: number };
+type FileNote = { rename?: string; mode?: string; binary?: true };
+export type DiffLine = {
+  kind: "meta" | "hunk" | "add" | "del" | "ctx" | "note";
+  text: string;
+  oldNo?: number;
+  newNo?: number;
+  fileNote?: FileNote;
+};
 
 /** How many lines the viewer draws before it offers "Show all": a huge diff must not freeze the window. */
 export const DIFF_RENDER_LIMIT = 3000;
@@ -45,6 +52,49 @@ export function parseUnifiedDiff(text: string): DiffLine[] {
     }
   }
   return lines;
+}
+
+/** Drop patch headers, folding each file's rename, mode and binary metadata into one display note. */
+export function visibleLines(lines: DiffLine[]): DiffLine[] {
+  const visible: DiffLine[] = [];
+  let renameFrom: string | undefined;
+  let oldMode: string | undefined;
+  let fileNote: FileNote = {};
+
+  function flushNote() {
+    if (fileNote.rename || fileNote.mode || fileNote.binary) {
+      visible.push({ kind: "note", text: "", fileNote });
+      fileNote = {};
+    }
+    renameFrom = undefined;
+    oldMode = undefined;
+  }
+
+  for (const line of lines) {
+    const { kind, text } = line;
+    if (kind === "meta") {
+      if (text.startsWith("diff --git ")) flushNote();
+      else if (text.startsWith("rename from ")) renameFrom = text.slice("rename from ".length);
+      else if (text.startsWith("rename to ") && renameFrom !== undefined) fileNote.rename = `${renameFrom} → ${text.slice("rename to ".length)}`;
+      else if (text.startsWith("old mode ")) oldMode = text.slice("old mode ".length);
+      else if (text.startsWith("new mode ") && oldMode !== undefined) fileNote.mode = `${oldMode} → ${text.slice("new mode ".length)}`;
+      else if (text === "GIT binary patch") fileNote.binary = true;
+    } else if (kind === "note" && text.startsWith("Binary files ")) {
+      fileNote.binary = true;
+    } else {
+      flushNote();
+      visible.push(line);
+    }
+  }
+  flushNote();
+  return visible;
+}
+
+/** Zero-based row indices of hunk headers in the given lines. */
+export function hunkStarts(lines: DiffLine[]): number[] {
+  const starts: number[] = [];
+  lines.forEach((line, index) => { if (line.kind === "hunk") starts.push(index); });
+  return starts;
 }
 
 /**

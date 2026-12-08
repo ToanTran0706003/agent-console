@@ -21,6 +21,8 @@ const PATHS = {
   chevd: '<path d="m6 9 6 6 6-6"/>',
   "chevrons-up-down": '<path d="m7 9 5-5 5 5"/><path d="m7 15 5 5 5-5"/>',
   "chevron-up": '<path d="m18 15-6-6-6 6"/>',
+  "arrow-up": '<path d="M12 19V5m-7 7 7-7 7 7"/>',
+  "arrow-down": '<path d="M12 5v14m-7-7 7 7 7-7"/>',
   "external-link": '<path d="M15 3h6v6M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/>',
   code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>',
   keyboard: '<path d="M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/>',
