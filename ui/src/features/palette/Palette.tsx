@@ -18,6 +18,7 @@ import "../../ui/primitives.css";
 import { composing, useHotkey } from "../../ui/hotkeys";
 import { useOverlayStore } from "../../ui/overlay";
 import { statusVisual } from "../sidebar/status";
+import { DiffLetter } from "../tabs/FileTab";
 import { useSessionSearchSource } from "../usage/useSessionSearchSource";
 import { buildOpenTabs, buildResults, buildTabResults, fold, type Group, type PaletteItem, type PaletteSession } from "./search";
 import { appActions } from "./appActions";
@@ -242,7 +243,7 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
                     className="palette-row" ref={i === index ? row : undefined}
                     onMouseEnter={() => setSelected(i)} onMouseMove={() => setSelected(i)} onMouseDown={e => e.preventDefault()} onClick={() => run(item)}>
                     {item.status ? <StateGlyph visual={session?.visual ?? "idle"} /> : <Icon name={item.icon ?? "search"} />}
-                    <span className="palette-text"><b>{item.title}</b>{item.sub && <small>{item.sub}</small>}</span>
+                    <span className="palette-text"><b>{item.title}</b>{item.diff && <DiffLetter tab={item.diff} />}{item.sub && <small>{item.sub}</small>}</span>
                     {item.chip && <span className="palette-chip badge badge-outline">{item.chip}</span>}
                     {item.age && <span className="palette-age">{item.age}</span>}
                     {item.kbd && <kbd className="kbd">{item.kbd}</kbd>}{mixedKinds && <span className="palette-badge badge badge-secondary">{group.id === "open-tabs" ? t("palette.openTab") : group.id === "sessions" || group.id === "recent" || group.id === "session-contents" ? t("palette.sessions") : group.id === "projects" ? t("palette.project") : group.id === "settings" ? t("sidebar.settings") : t("palette.action")}</span>}

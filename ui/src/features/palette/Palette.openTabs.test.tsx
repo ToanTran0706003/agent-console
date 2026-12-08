@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { setLanguage, t } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
@@ -98,4 +98,25 @@ test("open_tab_age_is_short", () => {
   expect(age(now - 5 * 60_000, now, t)).toBe("5 phút");
   expect(age(now - 3 * 3_600_000, now, t)).toBe("3 giờ");
   expect(age(now - 3 * 86_400_000, now, t)).toBe("3 ngày");
+});
+
+// S-PA-1, S-UX-7 (M28-T10): a diff tab's row carries its file's status letter after the name, and a screen reader hears which kind of
+// tab each file row is
+test("a_diff_tab_row_shows_its_status_letter_and_its_kind", async () => {
+  await setup();
+  await act(async () => {
+    useUi.getState().setPaletteOpen(false);
+    useUi.getState().openViewer({ kind: "diff", sessionId: "s-run", group: "staged", path: "src/queries/orders.sql" });
+    await tick();
+    useUi.getState().openViewer({ kind: "file", sessionId: "s-run", path: "src/queries/orders.sql" });
+    await tick();
+    useUi.getState().setPaletteOpen(true);
+  });
+  const [file, diff] = rows().filter(row => row.querySelector("b")?.textContent === "orders.sql");
+  await waitFor(() => expect(diff!.querySelector(".tab-letter")).toHaveTextContent("M"));
+  expect(diff!.querySelector(".tab-letter")).toHaveClass("chg-st", "mod");
+  expect(diff!.querySelector(".tab-letter")?.previousElementSibling?.tagName).toBe("B");
+  expect(file!.querySelector(".tab-letter")).toBeNull();
+  expect(diff).toHaveAttribute("aria-label", expect.stringMatching(/^orders\.sql · .* · Thay đổi$/));
+  expect(file).toHaveAttribute("aria-label", expect.stringMatching(/^orders\.sql · .* · Tệp$/));
 });

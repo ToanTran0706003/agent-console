@@ -77,3 +77,14 @@ export function reconcile(selected: Selection | null, status: GitStatus): Select
   const moved = GROUP_IDS.find(id => groups[id].some(f => f.path === selected.path));
   return moved ? { group: moved, path: selected.path } : null;
 }
+
+/**
+ * The status letter of a file whose diff is open (S-DT-3, M28-T10): its letter in the list it is in now (`M`, `A`, `D`, `?`…), null before
+ * the status is known or once the file is no longer changed.
+ */
+export function statusLetter(open: Selection, status: GitStatus | null): string | null {
+  if (!status) return null;
+  const now = reconcile(open, status);
+  const file = now && status.files.find(f => f.path === now.path);
+  return now && file ? (now.group === "staged" ? file.index : file.worktree) : null;
+}

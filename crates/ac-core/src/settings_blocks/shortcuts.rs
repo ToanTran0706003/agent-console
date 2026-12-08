@@ -3,14 +3,11 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// Action ids match the suffixes of the 11 label keys in
-/// ui/src/features/settings/shortcuts.ts, plus the two unassigned session actions and the session navigation
-/// (ORCA_GAPS #1). A binding is a list of combos; for the slot actions the position is the slot:
-/// `session-cycle` [previous, next] (Ctrl+Shift+ArrowUp / ArrowDown), `session-number` [1..9] (Alt+1..Alt+9).
-/// UI contract: palette, create, sidebar, changes, escape, send, steer, permission, panes, reply, open,
-/// new-claude-session, new-codex-session, session-cycle, session-number, focus-sessions, go-to-file, open-database,
-/// settings.search
-/// (Ctrl+Shift+D opens the database view, S-DB-5).
+/// Action ids: the suffixes of the label keys of every row in ui/src/features/settings/shortcuts.ts, so every row of
+/// Settings › Shortcuts can be rebound; `se_shortcut_actions_match_every_ui_shortcut_row` keeps the two lists equal. A binding is
+/// a list of combos; for the slot actions the position is the slot: `session-cycle` [previous, next] (Ctrl+Shift+ArrowUp /
+/// ArrowDown), `session-number` [1..9] (Ctrl+1..Ctrl+9), `tab-cycle` [next, previous] (Ctrl+Shift+] / [), `tab-recent`
+/// [next, previous] (Ctrl+Tab / Ctrl+Shift+Tab), `tab-number` [1..9] (Alt+1..Alt+9).
 /// Kept here as documentation rather than adding an IPC command.
 pub const SHORTCUT_ACTIONS: &[&str] = &[
     "palette",
@@ -32,6 +29,19 @@ pub const SHORTCUT_ACTIONS: &[&str] = &[
     "go-to-file",
     "open-database",
     "settings.search",
+    // the open workspace's tabs (S-SH-4, M28-T10)
+    "tab-cycle",
+    "tab-recent",
+    "tab-number",
+    "close-tab",
+    "close-file-tab",
+    "reopen-tab",
+    "nav-back",
+    "nav-forward",
+    "pin-tab",
+    "move-tab-left",
+    "move-tab-right",
+    "new-tab",
 ];
 
 // Priority for Ctrl, Alt or Meta combinations only. Plain keys stay in the terminal,
@@ -166,6 +176,33 @@ mod tests {
             let encoded = serde_json::to_value(&settings).unwrap();
             assert_eq!(serde_json::from_value::<ShortcutsSettings>(encoded).unwrap(), settings);
         }
+    }
+
+    // S-SE-6 (M28-T10): every row of the UI's shortcut table can be rebound, so the core knows each row's action id, and
+    // knows no id the table lost; a row added on one side only fails here
+    #[test]
+    fn se_shortcut_actions_match_every_ui_shortcut_row() {
+        let table = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../ui/src/features/settings/shortcuts.ts"),
+        )
+        .unwrap();
+        let mut ui: Vec<&str> = table
+            .split("labelKey: \"settings.shortcut.")
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        assert!(
+            ui.len() > 20,
+            "the guard must find the table's rows: {ui:?}"
+        );
+        ui.sort_unstable();
+        let mut core = SHORTCUT_ACTIONS.to_vec();
+        core.sort_unstable();
+        assert_eq!(
+            core, ui,
+            "the core's shortcut actions and the UI's rows differ"
+        );
     }
 
     // S-SE-6

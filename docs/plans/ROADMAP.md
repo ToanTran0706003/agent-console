@@ -588,6 +588,7 @@ Người dùng duyệt 08/12/2026. Plan: `docs/plans/M28-ui-parity.md`.
 - [x] M28-T07 Thanh tab hiện không gian đang mở (U)
 - [x] M28-T08 File và diff mở thành tab của không gian (U)
 - [x] M28-T09 Bảng lệnh, phím tắt và dáng thanh tab (U)
+- [x] M28-T10 Dải tab dễ đọc hơn và phím tắt tab đổi được (R+U)
 
 ## Sau v1 (chưa lập plan)
 

@@ -101,11 +101,12 @@ export function SessionTabs() {
     element?.scrollBy?.({ left: direction * Math.max(120, element.clientWidth * 0.75), behavior: still ? "auto" : "smooth" });
   };
 
-  // the selected tab stays in view when there are more tabs than the bar has room for
+  // the selected tab stays in view when there are more tabs than the bar has room for; the scroll buttons coming in take room from the
+  // strip, so their arrival puts it in view again (M28-T10)
   useEffect(() => {
     if (selectedId === null) return;
     strip.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(selectedId)}"]`)?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
-  }, [selectedId, known]);
+  }, [selectedId, known, edges.overflow]);
 
   // a tab that goes while its menu is open (a background Sleep closed it) takes the menu with it; the lost focus goes back to the strip
   useEffect(() => {
@@ -140,7 +141,7 @@ export function SessionTabs() {
     return <Tooltip content={label} side="bottom">
       <button type="button" className="btn btn-ghost btn-icon-xs tab-strip-scroll" aria-label={label}
         disabled={direction === 1 ? !edges.after : !edges.before} onClick={() => scrollStrip(direction)}>
-        <Icon name={direction === 1 ? "chevr" : "chevl"} size={14} />
+        <Icon name={direction === 1 ? "chevr" : "chevl"} size={12} />
       </button>
     </Tooltip>;
   };

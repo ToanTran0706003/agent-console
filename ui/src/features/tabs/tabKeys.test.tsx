@@ -95,6 +95,23 @@ test("ctrl_tab_shows_a_switcher_that_steps_and_opens_on_release", async () => {
   expect(current()).toBe("s-run");
 });
 
+// S-SH-4 (M28-T10): in the Ctrl Tab list too, a diff row carries its file's status letter after the name; the file's own row does not
+test("ctrl_tab_list_marks_a_diff_row_with_its_status_letter", async () => {
+  await ready();
+  await open("s-run");
+  await act(async () => { useUi.getState().openViewer({ kind: "file", sessionId: "s-run", path: "src/queries/report.sql" }); await tick(); });
+  await act(async () => { useUi.getState().openViewer({ kind: "diff", sessionId: "s-run", group: "changes", path: "src/queries/report.sql" }); await tick(); });
+  ctrlTab();
+  const [diff, file] = within(switcher()!).getAllByRole("option");
+  await waitFor(() => expect(diff!.querySelector(".tab-letter")).toHaveTextContent("M"));
+  expect(diff!.querySelector(".tab-letter")).toHaveClass("chg-st", "mod");
+  expect(diff!.querySelector(".tab-letter")?.previousElementSibling).toHaveClass("tab-switcher-title");
+  expect(file).toHaveTextContent("report.sql");
+  expect(file!.querySelector(".tab-letter")).toBeNull();
+  fireEvent.keyDown(window, { key: "Escape", code: "Escape", ctrlKey: true });
+  releaseCtrl();
+});
+
 // S-GL-4, S-SH-4: a quick Ctrl Tab is the previous recent tab, and Ctrl Shift Tab the other end of that list
 test("ctrl_tab_goes_to_the_previous_recent_tab_outside_a_terminal", async () => {
   await ready();

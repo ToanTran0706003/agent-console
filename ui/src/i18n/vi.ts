@@ -643,11 +643,14 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "details.tab.changes": "Thay đổi",
   // a file or diff tab of the strip, and its key (M28-T08)
   "tabs.file": "Tệp {path}",
+  // what kind of tab a file or diff tab is, in its tooltip and its palette row (M28-T10)
+  "tabs.kind.file": "Tệp",
+  "tabs.kind.diff": "Thay đổi",
   "settings.shortcut.close-file-tab": "Đóng tab tệp hoặc diff",
   // the strip's name, its scroll buttons, the Ctrl Tab list, the tab keys, and the palette's open tabs (M28-T09)
   "tabs.stripLabel": "Tab của không gian làm việc",
-  "tabs.scrollLeft": "Cuộn tab sang trái",
-  "tabs.scrollRight": "Cuộn tab sang phải",
+  "tabs.scrollLeft": "Cuộn dải tab sang trái",
+  "tabs.scrollRight": "Cuộn dải tab sang phải",
   "tabs.switcher": "Chuyển tab",
   "settings.shortcut.tab-number": "Chọn tab 1–9",
   "settings.shortcut.reopen-tab": "Mở lại tab vừa đóng",
