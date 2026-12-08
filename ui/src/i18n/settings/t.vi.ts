@@ -108,7 +108,7 @@ export default {
   "settings.t.codex.args": "Tham số Codex",
   "settings.t.codex.env": "Biến môi trường Codex",
   "settings.t.trust_workspace": "Tin cậy thư mục làm việc",
-  "settings.t.trustHint": "Lưu lựa chọn tin cậy, chưa tự động cấp quyền. Áp dụng từ lần khởi chạy agent tiếp theo.",
+  "settings.t.trustHint": "Chưa được áp dụng. Phiên Chat dùng cấu hình Claude Code, hook và MCP riêng của thư mục mà không hỏi, nên chỉ mở thư mục bạn tin cậy.",
   "settings.t.argsHint": "Thêm tham số dòng lệnh. Áp dụng từ lần khởi chạy agent tiếp theo.",
   "settings.t.envHint": "Mỗi dòng một KEY=VALUE; Shift+Enter để xuống dòng. Áp dụng từ lần khởi chạy agent tiếp theo.",
   "settings.t.envInvalid": "Mỗi dòng có nội dung phải theo dạng KEY=VALUE.",

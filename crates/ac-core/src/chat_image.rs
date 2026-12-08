@@ -74,11 +74,25 @@ fn open_regular(path: &Path) -> Result<fs::File> {
     Ok(file)
 }
 
+/// A path off the local disks (`\\server\share\…`, `\\?\UNC\…`, `\\.\…`) that does not lie, as written, under a session
+/// folder that is itself off the local disks (WSL, `\\wsl.localhost\…`). Touching such a path can send the user's Windows
+/// sign-in to the host it names, so `read` refuses it before any file-system call.
+fn network_refused(path: &Path, roots: &[PathBuf]) -> bool {
+    use crate::open::local_disk_path;
+    !local_disk_path(path)
+        && !roots
+            .iter()
+            .any(|root| !local_disk_path(root) && path.starts_with(root))
+}
+
 /// Reads `path` when it passes every S-IMG-3 rule. `roots` are folders whose files may be shown, `named` the files the
 /// session's transcript names; both are compared after `canonicalize`, so `..` or a link in a parent cannot lead outside.
 pub(crate) fn read(path: &Path, roots: &[PathBuf], named: &[PathBuf]) -> Result<ChatImage> {
     if !path.is_absolute() || path.components().any(|c| c == Component::ParentDir) {
         return Err(refused(path, "not a plain absolute path"));
+    }
+    if network_refused(path, roots) {
+        return Err(refused(path, "a network path outside the session"));
     }
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
@@ -105,10 +119,11 @@ pub(crate) fn read(path: &Path, roots: &[PathBuf], named: &[PathBuf]) -> Result<
         .iter()
         .filter_map(|root| fs::canonicalize(root).ok())
         .any(|root| at.starts_with(root));
-    // A relative name would resolve against the app's folder, not the session's, so only absolute ones count.
+    // A relative name would resolve against the app's folder, not the session's, so only absolute ones count; a network
+    // name is never touched either.
     let listed = named
         .iter()
-        .filter(|n| n.is_absolute())
+        .filter(|n| n.is_absolute() && !network_refused(n, roots))
         .filter_map(|n| fs::canonicalize(n).ok())
         .any(|n| n == at);
     if !inside && !listed {
@@ -334,6 +349,55 @@ mod tests {
             code(shown(&r, &missing).unwrap_err()),
             ErrorCode::ImageMissing
         );
+    }
+
+    // S-IMG-3: touching `\\host\share` can send the user's Windows sign-in to that host, so a network path is refused
+    // before any file-system call, even one the transcript names.
+    #[cfg(windows)]
+    #[test]
+    fn network_path_refused() {
+        let roots = [PathBuf::from(r"C:\w")];
+        for (path, is_named) in [
+            (r"\\termplex-test.invalid\share\a.png", true),
+            (r"\\?\UNC\termplex-test.invalid\share\a.png", true),
+            (r"\\.\termplex-test\a.png", false),
+        ] {
+            let path = Path::new(path);
+            let named = if is_named {
+                vec![path.to_path_buf()]
+            } else {
+                Vec::new()
+            };
+            let result = read(path, &roots, &named);
+            assert!(
+                matches!(
+                    result,
+                    Err(CoreError::Coded {
+                        code: ErrorCode::ImageRefused,
+                        ..
+                    })
+                ),
+                "{}: {result:?}",
+                path.display()
+            );
+        }
+    }
+
+    // S-IMG-3: a WSL session folder is a network path; pictures under it stay readable, nothing else on that host does.
+    #[cfg(windows)]
+    #[test]
+    fn network_session_folder_allowed() {
+        let wsl = [
+            PathBuf::from(r"C:\w"),
+            PathBuf::from(r"\\wsl.localhost\Ubuntu\home\u\r"),
+        ];
+        let refused = |path: &str| network_refused(Path::new(path), &wsl);
+        assert!(!refused(r"\\wsl.localhost\Ubuntu\home\u\r\a.png"));
+        assert!(refused(r"\\wsl.localhost\Ubuntu\home\u\rx\a.png"));
+        assert!(refused(r"\\wsl.localhost\Ubuntu\home\u\other\a.png"));
+        assert!(refused(r"\\host\share\a.png"));
+        assert!(!refused(r"C:\elsewhere\a.png"));
+        assert!(!refused(r"\\?\C:\w\a.png"));
     }
 
     // S-IMG-3

@@ -152,7 +152,7 @@ fn goto_args(path: &Path, line: u32, column: Option<u32>) -> Result<Vec<OsString
     ])
 }
 
-fn local_disk_path(path: &Path) -> bool {
+pub(crate) fn local_disk_path(path: &Path) -> bool {
     matches!(path.components().next(), Some(std::path::Component::Prefix(prefix))
         if matches!(prefix.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)))
 }

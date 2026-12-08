@@ -519,6 +519,37 @@ and the full UI suite.
 - [x] Light checks: `node scripts/check-version.mjs`, `node scripts/traceability.mjs --check`, a grep of the diff and
   commit message for home paths, user names, e-mail addresses, private ids and worker names.
 
+### Task M22-T01s (U): A chat picture never reaches a network path; the trust hint says what the switch does
+
+**Depends:** T01r. **Size:** S.
+
+> NOTE: Found by an independent security review of the release commit, 08/12/2026.
+
+**Files:** `crates/ac-core/src/{chat_image.rs,open.rs}`, `ui/src/features/chat/images/{ChatPictures.tsx,TranscriptImages.test.tsx}`,
+`ui/src/i18n/settings/{t.en.ts,t.vi.ts}`, `ui/src/features/settings/panes/terminal/TerminalSettings.test.tsx`,
+`docs/product/{SPEC.md,TRACEABILITY.md}`, `docs/RELEASE.md`, `CHANGELOG.md`, this plan and ROADMAP.
+
+- [x] Core guard: `chat_image::read` refuses (`ImageRefused`) a path that is not on a local disk (`\\server\share\…`,
+  `\\?\UNC\…`, `\\.\…`) before any file-system call, unless it lexically lies under a session folder that is itself a
+  network path (WSL, `\\wsl.localhost\…`); a transcript-named network path is refused too, and is never touched while
+  matching another picture. It reuses `open::local_disk_path`. Open and Show in folder run the same read first, so they
+  are covered.
+- [x] UI guard: `localSource` returns null for a `\\…` address (also percent-encoded) unless it lies under the session
+  folder (case-insensitive, folder boundary); drive and relative paths behave as before.
+- [x] Trust hint (en + vi): the **Trust workspace** switch is not applied yet; Chat sessions load the folder's own Claude
+  Code settings, hooks and MCP servers without asking, so open only folders you trust.
+- [x] SPEC S-IMG-3: one sentence, a network path is never read unless it lies under a session folder that is itself a
+  network path (WSL).
+- [x] Known limits (docs/RELEASE.md, CHANGELOG.md): Chat sessions start Claude Code without its folder-trust prompt; open
+  only repositories you trust; the Trust workspace switch is not applied yet.
+- [x] Light checks: `node scripts/check-version.mjs`, `node scripts/traceability.mjs --check`, a grep of the diff and
+  commit messages for home paths, user names, e-mail addresses, private ids and worker names.
+
+**Verify:** One failing Rust test and one failing Vitest case before the fix (each failing on its assertion), then
+`cargo test -p ac-core --all-features chat_image`, `cargo test -p ac-core --all-features --lib open`, `cargo fmt --all --
+--check`, `cargo clippy -p ac-core --all-features --all-targets -- -D warnings`, typecheck, the touched Vitest file and
+the i18n tests.
+
 ### Task M22-T01g (D): Release text for the changes after the release commit
 
 **Depends:** T01c, T01d, T01e, T01f (merges last, before the new release sha). **Size:** S.
