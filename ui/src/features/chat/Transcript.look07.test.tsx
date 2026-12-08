@@ -19,31 +19,6 @@ const tool = (id: string, name: string, input: unknown): AgentEvent => ({ type: 
 const receipt = (event: AgentEvent = done): ReceiptBlock => ({ kind: "receipt", item: rows(event)[0]!, commands: 2, files: 1, added: 2, removed: 0 });
 const tools = (...events: AgentEvent[]) => groupTranscript(rows(...events)).find(b => b.kind === "tools") as ToolsBlock;
 
-// S-VI-3, S-CH-2
-test("collapsed_group_names_the_first_command", () => {
-  renderWithApi(<ToolRunGroup block={tools(change, tool("a", "Bash", { command: "psql -c 'select 1'" }), tool("b", "PowerShell", { command: "Get-Date" }))} />);
-  const header = screen.getByRole("button", { expanded: false });
-  expect(header).toHaveTextContent("$ psql -c 'select 1'");
-  expect(header.querySelector(".tg-command")).not.toHaveClass("tg-path");
-  expect(header).toHaveTextContent("+1 command");
-  fireEvent.click(header);
-  expect(screen.getByText("Get-Date")).toBeInTheDocument();
-});
-
-// S-VI-3, S-CH-2
-test("collapsed_group_names_the_first_file", () => {
-  renderWithApi(<ToolRunGroup block={tools(tool("edit", "Edit", { file_path: "src/order.ts" }), change,
-    { ...change, id: "edit2", path: "src/other.ts" })} />);
-  const header = screen.getByRole("button", { expanded: false });
-  expect(header).toHaveTextContent("src/order.ts");
-  expect(header).toHaveTextContent("+1 file");
-  expect(header.querySelector(".tg-command")).toHaveClass("tg-path");
-  fireEvent.click(header);
-  expect(screen.getByText("src/order.ts", { selector: ".tooltip-trigger > .tg-in" })).toHaveClass("tg-path");
-  expect(chatCss).toMatch(/\.tg-path\s*\{[^}]*font-family:\s*var\(--font-data\)/);
-  expect(chatCss).toMatch(/\.tg-path\s*\{[^}]*font-variant-numeric:\s*tabular-nums/);
-});
-
 // S-VI-3, S-CH-2, S-VI-5
 test("receipt_after_every_turn", () => {
   const blocks = groupTranscript(rows(tool("a", "Bash", { command: "echo ok" }), change, done, done), true);

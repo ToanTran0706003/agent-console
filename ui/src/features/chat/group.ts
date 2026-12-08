@@ -146,8 +146,51 @@ export type TaskBlock = {
 export type TaskGroupBlock = { kind: "task-group"; tasks: TaskBlock[] };
 /** A lead's call to its team (create, message, wait for, stop a worker): its start, and its end once it came (S-TEAM-3). */
 export type TeamBlock = { kind: "team"; item: TranscriptItem; end: TranscriptItem | null };
+/** S-CH-2: a finished turn's line under its prompt, with its receipt, and whether the work it folds is open. */
+export type FoldBlock = { kind: "fold"; receipt: ReceiptBlock; open: boolean; folds: number };
 /** What the transcript shows, in order: one block per bubble, line or card. */
-export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error" | "unknown"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock | TaskBlock | TaskGroupBlock | ReceiptBlock | TeamBlock;
+export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error" | "unknown"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock | TaskBlock | TaskGroupBlock | ReceiptBlock | TeamBlock | FoldBlock;
+
+/** The work of a finished turn: tool runs, thinking, and the agent's text before its answer. */
+const FOLDS = new Set<Block["kind"]>(["tools", "thinking", "assistant"]);
+const foldLines = new WeakMap<ReceiptBlock, FoldBlock[]>();
+
+/**
+ * S-CH-2, as the reference app does: a finished turn (its prompt … its receipt) folds its work behind one line under the
+ * prompt that carries the receipt, and `open` (receipt seqs) opens it. The answer (the turn's last text), errors, notices,
+ * tasks, team calls, requests and changed files stay. A turn still waiting for the user, or with no prompt, does not fold.
+ */
+export function foldTurns(blocks: Block[], open: ReadonlySet<number>): Block[] {
+  const out: Block[] = [];
+  let prompt = -1;
+  for (const block of blocks) {
+    if (block.kind === "user" && !(block.item.event.type === "user_message" && block.item.event.steered)) prompt = out.length;
+    if (block.kind !== "receipt") {
+      out.push(block);
+      continue;
+    }
+    const work = prompt < 0 ? [] : out.slice(prompt + 1);
+    if (prompt < 0 || work.some(b => (b.kind === "permission" || b.kind === "question") && !b.resolved)) {
+      out.push(block);
+      prompt = -1;
+      continue;
+    }
+    let answer: Block | undefined;
+    for (let i = work.length - 1; i >= 0 && !answer; i--) if (work[i]!.kind === "assistant") answer = work[i];
+    const folded = new Set(work.filter(b => b !== answer && FOLDS.has(b.kind)));
+    const isOpen = open.has(block.item.seq);
+    // the same line object while nothing changed, so the memoised row does not draw again
+    const lines = foldLines.get(block) ?? [];
+    let line = lines.find(l => l.open === isOpen && l.folds === folded.size);
+    if (!line) {
+      line = { kind: "fold", receipt: block, open: isOpen, folds: folded.size };
+      foldLines.set(block, [...lines, line].slice(-2));
+    }
+    out.splice(prompt + 1, work.length, line, ...(isOpen ? work : work.filter(b => !folded.has(b))));
+    prompt = -1;
+  }
+  return out;
+}
 
 /** How Claude names the tools of the app's team server (PROTOCOLS §7): `mcp__ac_team__team_wait`. Codex reports none of them. */
 export const TEAM_TOOL = "mcp__ac_team__";
@@ -498,18 +541,6 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
     }
   }
   return { blocks, cut, checkpoint, originalTasks };
-}
-
-/** "Ran 3 commands, edited 2 files, 1 failed": the parts that are not zero, the first one with a capital. */
-export function toolSummary(b: ToolsBlock, t: Translate): string {
-  const parts = [
-    b.commands > 0 ? t("tools.ran", { n: b.commands }) : "",
-    b.edits > 0 ? t("tools.edited", { n: b.edits }) : "",
-    b.other > 0 ? t("tools.used", { n: b.other }) : "",
-    b.failed > 0 ? t("tools.failed", { n: b.failed }) : "",
-  ].filter(Boolean);
-  const text = parts.length > 0 ? parts.join(", ") : t("tools.used", { n: b.items.length });
-  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** The id of the newest permission request that has no answer yet (A and D answer it), or `undefined`. */
