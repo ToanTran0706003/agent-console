@@ -63,6 +63,7 @@
   --shadow-menu: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.08);
   --shadow-floating: 0 4px 16px rgba(15,17,21,.06);
   --shadow-dialog: 0 20px 60px rgb(0 0 0 / 0.28);
+  --shadow-toast: 0 12px 32px -8px rgb(0 0 0 / 0.16), 0 2px 6px rgb(0 0 0 / 0.08);
   --menu-border: #e4e4e7;
   --dialog-border: #e4e4e7;
   --focus-fill-menu: rgb(0 0 0 / 0.08);
@@ -152,11 +153,14 @@
   --dialog-surface: #2a2b2f;
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-sm: 0 1px 3px rgb(0 0 0 / 0.5), 0 1px 2px -1px rgb(0 0 0 / 0.5);
-  --shadow-menu: 0 12px 32px rgb(0 0 0 / 0.45);
+  /* M28-T02: one shadow per floating role, each with a 1 px top highlight; see-through edges, measured on the popover fill,
+     menu 1.28:1, dialog and toast 1.51:1, as in the reference app */
+  --shadow-menu: 0 12px 32px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.06);
   --shadow-floating: 0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.035);
-  --shadow-dialog: 0 24px 72px rgb(0 0 0 / 0.55);
-  --menu-border: #303236;
-  --dialog-border: #303236;
+  --shadow-dialog: 0 24px 72px rgb(0 0 0 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.06);
+  --shadow-toast: 0 16px 40px -8px rgb(0 0 0 / 0.5), 0 3px 8px rgb(0 0 0 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.06);
+  --menu-border: rgb(255 255 255 / 0.08);
+  --dialog-border: rgb(255 255 255 / 0.13);
   --focus-fill-menu: rgb(255 255 255 / 0.14);
   --chrome: #2a2b2f;
   --code-surface: #26272b;

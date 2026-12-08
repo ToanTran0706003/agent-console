@@ -1,6 +1,8 @@
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { flushSync } from "react-dom";
+import type { TabRef } from "../bindings/TabRef";
 import { useSessions } from "../state/sessions";
+import { workspaceOf } from "../state/tabs";
 import { sidebarIsCollapsed, useUi } from "../state/ui";
 import { composing, useHotkey } from "../ui/hotkeys";
 import { anyOpen } from "../ui/overlay";
@@ -25,6 +27,12 @@ export function showSession(id: string) {
   if (typing) document.querySelector<HTMLTextAreaElement>(COMPOSER)?.focus();
 }
 
+/** Show a tab of any kind: a session's own tab as `showSession` does, a file or diff tab over its session. */
+export function showTab(tab: TabRef) {
+  if (tab.kind === "session") showSession(tab.session_id);
+  else useUi.getState().openTab(tab);
+}
+
 function cycleSession(direction: -1 | 1) {
   const ui = useUi.getState();
   const ids = [...sessionCards(document.querySelector(SIDEBAR)).keys()];
@@ -34,9 +42,14 @@ function cycleSession(direction: -1 | 1) {
   showSession(ids[next]!);
 }
 
-function openNumberedSession(index: number) {
+/** Ctrl 1–9 (M28-T09): the workspace of the n-th session in sidebar order, at the tab it showed last; a session with no tab opens its own. */
+function openNumberedWorkspace(index: number) {
   const id = [...sessionCards(document.querySelector(SIDEBAR)).keys()][index];
-  if (id !== undefined) showSession(id);
+  if (id === undefined) return;
+  const workspace = workspaceOf(id);
+  const tab = workspace?.tabs.find(other => other.id === workspace.active) ?? workspace?.tabs[0];
+  if (tab) showTab(tab);
+  else showSession(id);
 }
 
 function focusButton(card: HTMLButtonElement | undefined | null) {
@@ -89,15 +102,15 @@ export function useSessionKeys(ready: boolean, inSettings: boolean) {
   const options = { enabled: ready && !inSettings, allowInInput: true };
   useHotkey("ctrl+shift+arrowup", () => cycleSession(-1), options);
   useHotkey("ctrl+shift+arrowdown", () => cycleSession(1), options);
-  useHotkey("alt+1", () => openNumberedSession(0), options);
-  useHotkey("alt+2", () => openNumberedSession(1), options);
-  useHotkey("alt+3", () => openNumberedSession(2), options);
-  useHotkey("alt+4", () => openNumberedSession(3), options);
-  useHotkey("alt+5", () => openNumberedSession(4), options);
-  useHotkey("alt+6", () => openNumberedSession(5), options);
-  useHotkey("alt+7", () => openNumberedSession(6), options);
-  useHotkey("alt+8", () => openNumberedSession(7), options);
-  useHotkey("alt+9", () => openNumberedSession(8), options);
+  useHotkey("ctrl+1", () => openNumberedWorkspace(0), options);
+  useHotkey("ctrl+2", () => openNumberedWorkspace(1), options);
+  useHotkey("ctrl+3", () => openNumberedWorkspace(2), options);
+  useHotkey("ctrl+4", () => openNumberedWorkspace(3), options);
+  useHotkey("ctrl+5", () => openNumberedWorkspace(4), options);
+  useHotkey("ctrl+6", () => openNumberedWorkspace(5), options);
+  useHotkey("ctrl+7", () => openNumberedWorkspace(6), options);
+  useHotkey("ctrl+8", () => openNumberedWorkspace(7), options);
+  useHotkey("ctrl+9", () => openNumberedWorkspace(8), options);
   useHotkey("ctrl+shift+0", focusSessions, options);
   useHotkey("", () => openCreateForAgent("claude"), { enabled: ready, allowInInput: true, actionId: "new-claude-session" });
   useHotkey("", () => openCreateForAgent("codex"), { enabled: ready, allowInInput: true, actionId: "new-codex-session" });

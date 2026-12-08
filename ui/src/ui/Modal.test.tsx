@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { Menu } from "./Menu";
@@ -90,9 +90,9 @@ test("P7 overlay surfaces use the ordered z tokens and dialog geometry", () => {
   const layers = ["dialog", "popover", "menu", "tooltip", "toast"].map(name => Number(tokens.match(new RegExp(`--z-${name}:\\s*(\\d+)`))?.[1]));
   expect(layers).toEqual([50, 60, 70, 90, 100]);
   expect(modalCss).toContain("padding: var(--space-6)");
-  expect(modalCss).toContain("border-radius: 8px");
+  expect(modalCss).toContain("border-radius: var(--radius-lg)"); // M28-T02
   expect(modalCss).toContain("background: var(--overlay)");
-  expect(modalCss).toContain("box-shadow: var(--shadow-floating)");
+  expect(modalCss).toContain("box-shadow: var(--shadow-dialog)"); // M28-T02
 });
 
 test("P7 close uses the 24px ghost primitive and a 16px icon without a native tooltip", () => {
@@ -119,22 +119,4 @@ test("P7 returns focus to the opener even when a field takes autoFocus", () => {
   opener.remove();
 });
 
-test("P7 exit waits for the 140ms animation and ignores repeated close requests", async () => {
-  const close = vi.fn();
-  let finish!: () => void;
-  const finished = new Promise<void>(resolve => { finish = resolve; });
-  const cancel = vi.fn();
-  const animate = vi.fn<HTMLElement["animate"]>(() => ({ finished, cancel } as unknown as Animation));
-  const previous = HTMLElement.prototype.animate;
-  HTMLElement.prototype.animate = animate;
-  try {
-    render(<Modal title="T" onClose={close}><button>ok</button></Modal>);
-    await userEvent.keyboard("{Escape}{Escape}");
-    expect(close).not.toHaveBeenCalled();
-    expect(animate).toHaveBeenCalledTimes(1);
-    expect(animate.mock.calls[0]?.[1]).toMatchObject({ duration: 140 });
-    await act(async () => finish());
-    expect(close).toHaveBeenCalledOnce();
-    expect(cancel).toHaveBeenCalledOnce();
-  } finally { HTMLElement.prototype.animate = previous; }
-});
+// M28-T02: the exit animation moved to a closing copy that every way of closing gets (floating.test.tsx).

@@ -73,19 +73,19 @@ that mix needs-you and sleeping states.
 **Size:** M. **Files:** `ui/src/ui/{Menu,Modal,Tooltip}.tsx` and their CSS, the token CSS,
 `docs/design/DESIGN_SYSTEM.md`, the tests of those primitives, this plan, ROADMAP.
 
-- [ ] Floating surfaces get a see-through edge that stands out from their own background in dark: about 1.28:1 for
+- [x] Floating surfaces get a see-through edge that stands out from their own background in dark: about 1.28:1 for
   menus and 1.5:1 for dialogs. Each role gets its own shadow, plus a thin top highlight in dark. Corner radii: menu
   12, dialog 10, toast 10.
-- [ ] Menu:
+- [x] Menu:
   - a see-through highlight with no cyan ring;
   - full-width separators;
   - bold section labels;
   - shortcuts as plain text instead of boxed keys.
-- [ ] Dialog: a compact size for confirm and form dialogs: padding 20, title 15 px, description 13 px, footer buttons
+- [x] Dialog: a compact size for confirm and form dialogs: padding 20, title 15 px, description 13 px, footer buttons
   32 px.
-- [ ] Menus, popovers, dialogs and tooltips animate in and out with the existing duration and easing tokens. Each
+- [x] Menus, popovers, dialogs and tooltips animate in and out with the existing duration and easing tokens. Each
   closing state is kept until its animation ends. Reduced motion turns this off.
-- [ ] Input fields use the field border colour and no darker fill inside dialogs.
+- [x] Input fields use the field border colour and no darker fill inside dialogs.
 
 **Verify:** RED tests for the closing state and the tokens, the Vitest files of the primitives, typecheck, and
 screenshots of a menu, a dialog and a toast in dark and light.
@@ -203,14 +203,16 @@ S-DT-3, -7, -9, this plan, ROADMAP.
 **Depends:** T07. **Size:** S–M. **Files:** `ui/src/features/palette/**`, the shortcut tables,
 `ui/src/features/tabs/**` (look only), tests, SPEC S-PA-1, S-UX-7 and the shortcut list, this plan, ROADMAP.
 
-- [ ] The palette gets an "Tab đang mở" group across all workspaces, with a "đang mở" chip and the last-active age.
-- [ ] Keys:
+- [x] The palette gets an "Tab đang mở" group across all workspaces, with a "đang mở" chip and the last-active age.
+- [x] Keys:
   - Alt+1–9 picks tab n.
   - Ctrl+1–9 picks workspace n.
   - Ctrl+Tab shows a list overlay.
   - Ctrl+Shift+T reopens a closed tab.
-- [ ] Tab width follows the title (88–220 px), with 6 px gaps and no separator lines. An overflowing strip gets scroll
+- [x] Tab width follows the title (88–220 px), with 6 px gaps and no separator lines. An overflowing strip gets scroll
   buttons and a fade.
+- [x] (from T08) "Đóng các tab khác / bên phải / tất cả" cover file and diff tabs; the strip is named "Tab của không gian làm
+  việc". Ctrl+1–9 counts the sidebar's sessions (each once), so two sessions of one folder project lead to one workspace.
 
 ## Later (wave 2, not planned yet)
 

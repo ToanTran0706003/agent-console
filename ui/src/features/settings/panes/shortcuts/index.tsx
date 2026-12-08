@@ -103,7 +103,8 @@ export function ShortcutsSection({ visible }: SectionProps) {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [recording, setRecording] = useState<Recording | null>(null);
-  const [numberSlotsOpen, setNumberSlotsOpen] = useState(false);
+  // the numbered row (session-number, tab-number) whose nine slots are open
+  const [numberSlotsOpen, setNumberSlotsOpen] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string | DescribedError>>({});
   const [pending, setPending] = useState(false);
   const saving = useRef(false);
@@ -141,7 +142,7 @@ export function ShortcutsSection({ visible }: SectionProps) {
         event.stopImmediatePropagation();
         if (numberSlotsOpen) root.current?.querySelector<HTMLButtonElement>('.shortcuts-change[aria-expanded="true"]')?.focus();
         setRecording(null);
-        setNumberSlotsOpen(false);
+        setNumberSlotsOpen(null);
         if (recording) setErrors(current => ({ ...current, [recording.id]: "" }));
         return;
       }
@@ -190,8 +191,8 @@ export function ShortcutsSection({ visible }: SectionProps) {
     const slotBased = action.defaults.length > 1;
     const armed = recording?.id === action.id;
     const adding = armed && recording.index === combos.length;
-    const numbered = action.id === "session-number";
-    const compact = numbered && !modified && !numberSlotsOpen && !armed;
+    const numbered = action.defaults.length === 9;
+    const compact = numbered && !modified && numberSlotsOpen !== action.id && !armed;
     const label = t(action.labelKey);
     const begin = (index: number) => {
       setRecording({ id: action.id, index });
@@ -213,7 +214,7 @@ export function ShortcutsSection({ visible }: SectionProps) {
       {detail(action, conflicts)}
     </td><td><div className="shortcuts-row-actions">
       {!slotBased && <Tooltip content={t("settings.k.addBinding", { action: label })}><button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("settings.k.addBinding", { action: label })} aria-pressed={adding} data-settings-key-recorder={adding ? "armed" : undefined} disabled={pending} onClick={() => begin(combos.length)}><Icon name="plus" size={12} /></button></Tooltip>}
-      <Tooltip content={armed ? t("settings.k.recordingHelp") : t("settings.look16.edit")}><button type="button" className="btn btn-ghost btn-icon-xs shortcuts-change" aria-label={t("settings.k.changeFor", { action: label })} aria-expanded={numbered ? numberSlotsOpen : undefined} aria-pressed={armed} data-settings-key-recorder={armed ? "armed" : undefined} aria-describedby={armed || errors[action.id] ? `shortcut-detail-${action.id}` : undefined} aria-busy={pending && armed} disabled={pending} onClick={() => numbered ? setNumberSlotsOpen(true) : begin(0)}><svg className="i s12" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m16 3 5 5L8 21H3v-5Z" /><path d="m14 5 5 5" /></svg></button></Tooltip>
+      <Tooltip content={armed ? t("settings.k.recordingHelp") : t("settings.look16.edit")}><button type="button" className="btn btn-ghost btn-icon-xs shortcuts-change" aria-label={t("settings.k.changeFor", { action: label })} aria-expanded={numbered ? numberSlotsOpen === action.id : undefined} aria-pressed={armed} data-settings-key-recorder={armed ? "armed" : undefined} aria-describedby={armed || errors[action.id] ? `shortcut-detail-${action.id}` : undefined} aria-busy={pending && armed} disabled={pending} onClick={() => numbered ? setNumberSlotsOpen(action.id) : begin(0)}><svg className="i s12" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m16 3 5 5L8 21H3v-5Z" /><path d="m14 5 5 5" /></svg></button></Tooltip>
       <span className="shortcuts-reset-slot">{modified && <Tooltip content={t("settings.k.resetFor", { action: label })}><button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("settings.k.resetFor", { action: label })} disabled={pending} onClick={() => void commit(action.id, current => { const bindings = { ...current.bindings }; delete bindings[action.id]; return { ...current, bindings }; })}><Icon name="undo" size={12} /></button></Tooltip>}</span>
       {combos.length > 0 && <Tooltip content={t("settings.k.disable")}><button type="button" className="btn btn-ghost btn-icon-xs shortcuts-disable" aria-label={t("settings.k.disableFor", { action: label })} disabled={pending} onClick={() => void commit(action.id, current => ({ ...current, bindings: { ...current.bindings, [action.id]: [] } }))}><Icon name="ban" size={16} /></button></Tooltip>}
     </div></td></>;
@@ -258,10 +259,10 @@ export function ShortcutsSection({ visible }: SectionProps) {
       <thead><tr><th scope="col"><span className="section-label">{t("settings.look16.command")}</span></th><th scope="col"><span className="section-label">{t("settings.look16.key")}</span></th><th scope="col"><span className="section-label sr-only">{t("settings.look16.actions")}</span></th></tr></thead>
       {(["global", "chat", "panes", "agents"] as const).map(group => <tbody key={group} hidden={!rows.some(row => row.action.group === group && row.matches)}>
         <tr className="shortcuts-group"><th scope="rowgroup" colSpan={3}><h3 className="section-label">{t(`settings.k.group.${group}`)}</h3></th></tr>
-        {rows.filter(row => row.action.group === group).map(({ action, combos, modified, conflicts, matches }) => <tr key={action.id} hidden={!matches} data-row={action.rowId} data-settings-section={action.rowId} data-settings-search-title={t(action.labelKey)} data-local-escape={action.id === "session-number" && numberSlotsOpen ? true : undefined} onBlur={action.id === "session-number" ? event => {
+        {rows.filter(row => row.action.group === group).map(({ action, combos, modified, conflicts, matches }) => <tr key={action.id} hidden={!matches} data-row={action.rowId} data-settings-section={action.rowId} data-settings-search-title={t(action.labelKey)} data-local-escape={numberSlotsOpen === action.id ? true : undefined} onBlur={action.defaults.length === 9 ? event => {
           // Disabling a focused key can dispatch blur after the save promise settles.
           if (event.currentTarget.contains(event.relatedTarget) || !event.relatedTarget && event.target instanceof HTMLButtonElement && event.target.disabled) return;
-          setNumberSlotsOpen(false);
+          setNumberSlotsOpen(null);
           if (recording?.id === action.id) setRecording(null);
         } : undefined}><th scope="row"><span className="shortcuts-label">{t(action.labelKey)}</span></th>{controls(action, combos, modified, conflicts)}</tr>)}
       </tbody>)}

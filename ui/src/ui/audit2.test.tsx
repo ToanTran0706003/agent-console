@@ -15,7 +15,7 @@ test("a dialog opens with focus on its first control, not on the close button", 
 
 // S-VI-1: feedback uses a state mark, never a coloured toast surface.
 test("toast_has_no_coloured_fill", () => {
-  expect(flashCss).toMatch(/\.flash\s*\{[^}]*border:\s*1px solid var\(--border\);[^}]*border-radius:\s*8px;[^}]*background:\s*var\(--popover\);[^}]*box-shadow:\s*var\(--shadow-floating\)/);
+  expect(flashCss).toMatch(/\.flash\s*\{[^}]*border:\s*1px solid var\(--dialog-border\);[^}]*border-radius:\s*var\(--radius-lg\);[^}]*background:\s*var\(--popover\);[^}]*box-shadow:\s*var\(--shadow-toast\)/);
   for (const kind of ["success", "error", "warning"]) {
     const rules = [...flashCss.matchAll(new RegExp(`\\.flash-${kind}[^{}]*\\{([^}]+)\\}`, "g"))];
     expect(rules.length).toBeGreaterThan(0);
@@ -24,15 +24,15 @@ test("toast_has_no_coloured_fill", () => {
 });
 
 // S-VI-1: menus and dialogs share a neutral floating surface; focus never draws a selection chevron.
+// M28-T02: each role keeps the neutral --popover fill and has its own edge, radius and shadow (floating.test.tsx).
 test("floating_surfaces_and_menu_focus_are_neutral", () => {
   for (const [sheet, selector] of [[primitives, ".menu-surface"], [modalCss, ".modal"]]) {
     const rule = sheet!.split(`${selector} {`)[1]?.split("}")[0];
-    expect(rule).toMatch(/border:\s*1px solid var\(--border\)/);
-    expect(rule).toMatch(/border-radius:\s*8px/);
+    expect(rule).toMatch(/border:\s*1px solid var\(--(menu|dialog)-border\)/);
     expect(rule).toMatch(/background:\s*var\(--popover\)/);
-    expect(rule).toMatch(/box-shadow:\s*var\(--shadow-floating\)/);
+    expect(rule).toMatch(/box-shadow:\s*var\(--shadow-(menu|dialog)\)/);
   }
-  expect(menuCss).toMatch(/\.menu-item:hover, \.menu-item:focus-visible\s*\{[^}]*background:\s*var\(--hover-fill\)/);
+  expect(menuCss).toMatch(/\.menu-item:hover, \.menu-item:focus-visible\s*\{[^}]*background:\s*var\(--focus-fill-menu\)/);
   expect(menuCss).not.toMatch(/content:\s*["']›["']/);
 });
 

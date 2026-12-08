@@ -68,19 +68,19 @@ test("suppresses session shortcuts in Settings and while the palette is open", a
   expect(current()).toBe(ids[0]);
 });
 
-// S-GL-4
-test("opens the numbered distinct session using the top row and ignores Alt codes and missing slots", async () => {
+// S-GL-4 (M28-T09: Ctrl 1–9, the workspace of the n-th session; Alt 1–9 became the tabs')
+test("opens the numbered distinct session with Ctrl on the top row or the keypad and ignores missing slots", async () => {
   // eight distinct sessions, so that slot 9 stays a missing one
   const { ids, cards } = await ready(api => void api.sessions.splice(api.sessions.findIndex(s => s.id === "s-stalled"), 1));
   expect(cards.length).toBeGreaterThan(ids.length);
-  press({ key: "2", code: "Numpad2", altKey: true });
-  expect(current()).toBeNull();
-  press({ key: "2", code: "Digit2", altKey: true });
+  press({ key: "2", code: "Digit2", ctrlKey: true });
   expect(current()).toBe(ids[1]);
+  press({ key: "3", code: "Numpad3", ctrlKey: true });
+  expect(current()).toBe(ids[2]);
   act(() => useUi.setState({ currentSessionId: null }));
-  press({ key: "é", code: "Digit2", altKey: true });
+  press({ key: "é", code: "Digit2", ctrlKey: true });
   expect(current()).toBe(ids[1]);
-  press({ key: "9", code: "Digit9", altKey: true });
+  press({ key: "9", code: "Digit9", ctrlKey: true });
   expect(current()).toBe(ids[1]);
 });
 
@@ -92,7 +92,7 @@ test("keeps focus in the composer when opening a numbered session", async () => 
   composer.focus();
 
   const slot = ids.indexOf("s-wait") + 1;
-  press({ key: String(slot), code: `Digit${slot}`, altKey: true });
+  press({ key: String(slot), code: `Digit${slot}`, ctrlKey: true });
   expect(current()).toBe("s-wait");
   expect(screen.getByRole("textbox", { name: /nhắn/i })).toHaveFocus();
 });

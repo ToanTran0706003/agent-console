@@ -25,8 +25,10 @@ const macTokens: Record<string, [string, string]> = {
   "code-surface": ["#26272b", "#f5f5f7"], foreground: ["#dcdcdf", "#242427"],
   "card-foreground": ["#dcdcdf", "#242427"], "popover-foreground": ["#dcdcdf", "#242427"], "sidebar-foreground": ["#dcdcdf", "#242427"],
   "muted-foreground": ["#a1a3a9", "#55575e"], "meta-foreground": ["#a1a3ac", "#5f6168"],
-  border: ["#303236", "#e4e4e7"], "sidebar-border": ["#303236", "#e4e4e7"], "menu-border": ["#303236", "#e4e4e7"],
-  "dialog-border": ["#303236", "#e4e4e7"], "split-divider": ["#303236", "#e4e4e7"],
+  border: ["#303236", "#e4e4e7"], "sidebar-border": ["#303236", "#e4e4e7"],
+  // M28-T02: dark floating edges are see-through, so they stand out from their own surface (ui/floating.test.tsx)
+  "menu-border": ["rgb(255 255 255 / 0.08)", "#e4e4e7"], "dialog-border": ["rgb(255 255 255 / 0.13)", "#e4e4e7"],
+  "split-divider": ["#303236", "#e4e4e7"],
   "panel-line": ["#36383d", "#d6d6db"], input: ["#3d3f45", "#cfd0d6"],
   fill: ["#36383d", "#dcdce1"], secondary: ["#36383d", "#dcdce1"], muted: ["#36383d", "#dcdce1"], accent: ["#36383d", "#dcdce1"], "hover-fill": ["#36383d", "#dcdce1"],
   "sidebar-accent": ["rgb(255 255 255 / 0.06)", "rgb(0 0 0 / 0.05)"], field: ["#35373c", "#dcdce0"], "field-raised": ["#26272b", "#f4f4f6"],

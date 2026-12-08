@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObje
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { Tooltip } from "./Tooltip";
-import { isTopOverlay, useOverlayStore } from "./overlay";
+import { isTopOverlay, leaveClosingCopy, useOverlayStore } from "./overlay";
 import { composing } from "./hotkeys";
 import "./modal.css";
 
@@ -45,35 +45,24 @@ export function Modal(props: {
   const ownId = useId();
   const id = props.id ?? ownId;
   const palette = props.variant === "palette";
+  const backdrop = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
-  const onClose = useRef(props.onClose);
   const opener = useRef(document.activeElement as HTMLElement | null);
-  const exiting = useRef<Animation | null>(null);
+  // The exit animation is a closing copy (leaveClosingCopy), so every way of closing gets it and the owner is asked at once.
   function close(escape = false) {
-    if (props.closeDisabled || exiting.current) return;
-    if (escape && props.onDismiss) {
-      props.onDismiss();
-      return;
-    }
-    const el = dialog.current;
-    if (!el?.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      onClose.current();
-      return;
-    }
-    const style = getComputedStyle(el);
-    const animation = el.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.95)" }], {
-      duration: parseFloat(style.getPropertyValue("--dur-exit")) || 140,
-      easing: style.getPropertyValue("--ease-in").trim() || "ease-in",
-      fill: "forwards",
-    });
-    exiting.current = animation;
-    animation.finished.then(() => { animation.cancel(); exiting.current = null; onClose.current(); }, () => { exiting.current = null; });
+    if (props.closeDisabled) return;
+    if (escape && props.onDismiss) props.onDismiss();
+    else props.onClose();
   }
   const requestClose = useRef(close);
   useLayoutEffect(() => {
-    onClose.current = props.onClose;
     requestClose.current = close;
   });
+
+  useLayoutEffect(() => {
+    const el = backdrop.current;
+    return () => leaveClosingCopy(el);
+  }, []);
 
   useEffect(() => {
     useOverlayStore.getState().openOverlay(id);
@@ -86,7 +75,6 @@ export function Modal(props: {
     // keep focus a child already took (autoFocus); otherwise the first focusable past the X (its tooltip would open), or the dialog itself
     if (!el.contains(document.activeElement)) (focusableIn(el).find(e => !e.classList.contains("modal-x")) ?? el).focus();
     return () => {
-      exiting.current?.cancel();
       if (before?.isConnected) before.focus();
       else if (document.activeElement === document.body || el.contains(document.activeElement)) props.fallbackFocus?.current?.focus();
     };
@@ -129,12 +117,13 @@ export function Modal(props: {
 
   return createPortal(
     <div
+      ref={backdrop}
       className={palette ? "palette-backdrop" : "modal-backdrop"}
       onMouseDown={e => {
         if (e.target === e.currentTarget) requestClose.current();
       }}
     >
-      <div ref={dialog} className={palette ? "palette" : "modal"} role={role} aria-modal="true" aria-label={palette ? title : undefined} aria-labelledby={palette ? undefined : `${id}-title`} aria-describedby={description ? `${id}-description` : undefined} tabIndex={-1} style={palette ? undefined : { width }}>
+      <div ref={dialog} className={palette ? "palette" : props.size === "confirm" || props.size === "form" ? "modal modal-compact" : "modal"} role={role} aria-modal="true" aria-label={palette ? title : undefined} aria-labelledby={palette ? undefined : `${id}-title`} aria-describedby={description ? `${id}-description` : undefined} tabIndex={-1} style={palette ? undefined : { width }}>
         {palette ? children : <>{headerStart || closeLabel ? (
           <div className="modal-head">
             {headerStart}

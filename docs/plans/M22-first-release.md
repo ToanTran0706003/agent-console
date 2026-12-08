@@ -550,6 +550,35 @@ and the full UI suite.
 --check`, `cargo clippy -p ac-core --all-features --all-targets -- -D warnings`, typecheck, the touched Vitest file and
 the i18n tests.
 
+### Task M22-T01t (R): A dropped Core has closed its database
+
+**Depends:** none. **Size:** S.
+
+> NOTE: Windows CI failed twice on 08/12/2026 on code that did not touch Rust, each time in a different chat test
+> (`chat_runtime` subagent events, `chat_question` deadline), with "temp folder still in use" and the database file left
+> in the folder.
+
+**Files:** `crates/ac-core/src/lib.rs`, `crates/ac-core/src/sessions/runtime_chat/mod.rs`,
+`crates/ac-core/tests/chat_runtime.rs`, this plan and ROADMAP.
+
+- [x] Cause: chat runtime workers upgrade the runtime's weak self: the queue drain, the handle release and the context
+  request on the runtime's blocking pool, and the agents' output and exit callbacks on their reader threads. One that
+  runs as the Core drops holds the last reference, so the runtime's drop (its agents ended, up to `KILL_WAIT` each,
+  then the database closed) ran on that thread after `Core::drop` had returned: `rt.shutdown_background()` waits for
+  nothing.
+- [x] Fix: `Core::drop` first closes the agents' callbacks (`ChatRuntime::close_callbacks`: new output no longer reaches
+  the runtime; the callbacks already running get to end) and then shuts the runtime down waiting for its workers
+  (`shutdown_timeout` on a thread of its own, legal inside a `#[tokio::test]`), both capped at twice `KILL_WAIT`. The
+  runtime's last reference is then the Core's own. A caller that keeps a service past the Core is not waited for.
+- [x] Regression tests `core_drop_waits_for_a_chat_worker_that_holds_the_runtime` (a queue send held at its handoff)
+  and `core_drop_waits_for_an_agent_callback_that_holds_the_runtime` (an agent callback held in the event sink): the
+  Core drops meanwhile, and its data folder must be removable at once. Both failed with OS error 32 before the fix; the
+  second also fails with the worker join alone.
+
+**Verify:** the failing test before the fix, then `cargo test -p ac-core --all-features --test chat_runtime --test
+chat_question` several times, the whole `cargo test -p ac-core --all-features`, `cargo clippy --workspace --all-targets
+-- -D warnings`, `cargo fmt --all -- --check`.
+
 ### Task M22-T01g (D): Release text for the changes after the release commit
 
 **Depends:** T01c, T01d, T01e, T01f (merges last, before the new release sha). **Size:** S.

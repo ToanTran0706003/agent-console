@@ -528,6 +528,7 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 - [x] M22-T01q Sửa năm lỗi của thanh tiêu đề và thanh bên được phát hiện khi rà soát trước phát hành (U)
 - [x] M22-T01r Sửa tài liệu phát hành cho khớp với mã: nhánh được đổi tên sau tin nhắn đầu (khi bật Tự đổi tên nhánh), README không hứa công cụ cơ sở dữ liệu cho agent, danh sách plugin trong kiến trúc, ô đã làm của T01g và T01i, bỏ tên lane (D)
 - [x] M22-T01s Ảnh trong chat không bao giờ đọc đường dẫn mạng (`\\máy\thư mục`), trừ khi nằm trong thư mục phiên cũng là đường dẫn mạng (WSL); gợi ý công tắc Tin cậy thư mục làm việc nói rõ công tắc chưa được áp dụng và phiên Chat nạp cấu hình, hook, MCP của thư mục mà không hỏi (U)
+- [x] M22-T01t Đóng Core thì cơ sở dữ liệu đóng theo: Core chặn callback của agent và chờ (có giới hạn) các luồng phụ của chat (gửi hàng đợi, nhả handle, callback) xong việc trước khi buông runtime chat, nên thư mục dữ liệu của test không còn bị giữ — sửa lỗi CI chập chờn "temp folder still in use" (R)
 - [x] M22-T01g Nội dung phát hành cho các thay đổi sau commit phát hành: khung soạn, sửa máy từ xa, tải lại cửa sổ dựng lại cửa sổ, công tắc tự kết nối lại; giới hạn đã biết (Changes chỉ đọc, không dọn máy từ xa, Docker không tự nối lại) (D)
 - [ ] M22-T02 Build bộ cài từ commit phát hành, ghi tên, dung lượng, SHA-256, tên tệp exe
 - [ ] M22-T03 Kiểm bản build trên dữ liệu riêng (E2E, soak 3 phút, ảnh)
@@ -578,14 +579,14 @@ Duyệt 03/12/2026. Plan: `docs/plans/M27-sidebar-worktrees.md`. T00 chờ ngư�
 ### M28 — Giao diện ngang app tham chiếu, đợt 1
 Người dùng duyệt 08/12/2026. Plan: `docs/plans/M28-ui-parity.md`.
 - [x] M28-T01 Thẻ Xem song song cao bằng nhau (U)
-- [ ] M28-T02 Menu, hộp thoại, popover, toast và tooltip có viền, độ sâu và chuyển động (U)
+- [x] M28-T02 Menu, hộp thoại, popover, toast và tooltip có viền, độ sâu và chuyển động (U)
 - [x] M28-T03 Chat gọn: dòng công cụ mảnh và gói lượt đã xong (U)
 - [x] M28-T04 Nút worker thay dải thẻ nhóm (U)
 - [x] M28-T05 Menu model: model thật, mức suy luận, Fast và Ultracode (R+U)
 - [x] M28-T06 Không gian worktree và tab của nó trong core, migration 0029 (R)
 - [x] M28-T07 Thanh tab hiện không gian đang mở (U)
 - [x] M28-T08 File và diff mở thành tab của không gian (U)
-- [ ] M28-T09 Bảng lệnh, phím tắt và dáng thanh tab (U)
+- [x] M28-T09 Bảng lệnh, phím tắt và dáng thanh tab (U)
 
 ## Sau v1 (chưa lập plan)
 

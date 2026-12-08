@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon, type IconName } from "./Icon";
-import { isTopOverlay, useOverlayStore } from "./overlay";
+import { isTopOverlay, leaveClosingCopy, useOverlayStore } from "./overlay";
 import { composing } from "./hotkeys";
 import "./primitives.css";
 import "./menu.css";
@@ -93,6 +93,7 @@ export function Menu(props: {
         : props.point ?? { x: MARGIN, y: MARGIN };
       el.style.left = `${Math.max(MARGIN, Math.min(at.x, window.innerWidth - el.offsetWidth - MARGIN))}px`;
       el.style.top = `${Math.max(MARGIN, Math.min(at.y, window.innerHeight - el.offsetHeight - MARGIN))}px`;
+      el.dataset.side = anchored && above ? "top" : "bottom"; // the enter slide moves away from the anchor
     }
     position();
     window.addEventListener("resize", position);
@@ -105,6 +106,11 @@ export function Menu(props: {
       observer?.disconnect();
     };
   });
+
+  useLayoutEffect(() => {
+    const el = root.current;
+    return () => leaveClosingCopy(el);
+  }, []);
 
   useEffect(() => {
     useOverlayStore.getState().openOverlay(id);
@@ -218,7 +224,7 @@ export function Menu(props: {
             {radio ? <span className="ck">{item.checked ? <Icon name="check" size={15} strokeWidth={1.5} /> : null}</span> : null}
             {item.icon ? <Icon name={item.icon} size={15} strokeWidth={1.5} /> : null}
             <span className="menu-label">{asking ? item.confirmLabel : item.label}{item.description ? <small>{item.description}</small> : null}</span>
-            {item.kbd ? <kbd className="kbd" aria-hidden="true">{item.kbd}</kbd> : null}
+            {item.kbd ? <kbd className="menu-kbd" aria-hidden="true">{item.kbd}</kbd> : null}
           </button>
         );
       })}

@@ -41,6 +41,10 @@ type TabsData = {
   recent: string[];
   /** The core's copy has been read (or could not be). */
   loaded: boolean;
+  /** When each tab was last shown (ms), for the palette's ages (M28-T09): this run's opens, and each workspace's last visit for its active tab. */
+  seen: Record<string, number>;
+  /** The tabs closed in this run, with their workspace, the last one last (Ctrl Shift T, M28-T09). */
+  closed: { key: string; tab: TabRef }[];
 };
 
 type TabsStore = TabsData & {
@@ -68,12 +72,19 @@ type TabsStore = TabsData & {
   move(id: string, to: number): void;
   /** A session was deleted: its tabs go here at once (the core drops them with it), and nothing is selected for them. */
   remove(id: string): void;
+  /**
+   * Takes the open workspace's last closed tab off the closed list (with no workspace open, the last closed tab of all) and
+   * returns it for the caller to open; its session may be gone since. Opens nothing, wakes nothing.
+   */
+  reopen(): TabRef | null;
   reset(): void;
 };
 
 const initial = (): TabsData => ({
-  workspaces: [], current: null, opening: new Set(), strip: [], tabs: [], pinned: new Set(), recent: [], loaded: false,
+  workspaces: [], current: null, opening: new Set(), strip: [], tabs: [], pinned: new Set(), recent: [], loaded: false, seen: {}, closed: [],
 });
+/** ponytail: the closed list keeps this many; older ones fall off. */
+const CLOSED_KEPT = 50;
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((value, i) => value === b[i]);
 
@@ -114,6 +125,8 @@ const byId = (id: string) => (tab: TabRef) => tab.id === id || (tab.kind === "se
 
 /** A session's own tab in any workspace, for the closing flows (S-SH-7: a pinned tab is not closed). */
 export const sessionTab = (id: string): TabRef | undefined => find(useTabs.getState().workspaces, tab => sameTab(tab, identity(id)))?.tab;
+/** The workspace that holds a tab of the session, own or file or diff, if any. */
+export const workspaceOf = (id: string): Workspace | undefined => find(useTabs.getState().workspaces, tab => tab.session_id === id)?.workspace;
 /** A session's file or diff tab in any workspace. */
 export const itemTab = (id: string, item: TabItem): TabRef | undefined => find(useTabs.getState().workspaces, tab => sameTab(tab, identity(id, item)))?.tab;
 
@@ -204,8 +217,11 @@ export const useTabs = create<TabsStore>()((set, get) => ({
     return read.then(state => {
       set(s => {
         const read = replaced(s, state);
+        // each workspace's active tab was shown at its last visit
+        const seen = { ...s.seen };
+        for (const w of state.workspaces) if (w.active !== null && w.last_visit !== null && !(w.active in seen)) seen[w.active] = Date.parse(w.last_visit);
         // the workspace that was open, unless the user already opened a session in this run
-        return view({ ...s, ...read, current: read.current ?? (wanted === null ? state.current : null), loaded: true });
+        return view({ ...s, ...read, current: read.current ?? (wanted === null ? state.current : null), loaded: true, seen });
       });
       const open = state.workspaces.find(w => w.key === state.current);
       return open?.tabs.find(t => t.id === open.active) ?? open?.tabs[0] ?? null;
@@ -225,7 +241,7 @@ export const useTabs = create<TabsStore>()((set, get) => ({
       if (!found) return session ? { opening: new Set(s.opening).add(id) } : s;
       const { workspace, tab } = found;
       const opened = { ...workspace, active: tab.id, recent: [tab.id, ...workspace.recent.filter(other => other !== tab.id)] };
-      return view({ ...s, workspaces: s.workspaces.map(w => (w === workspace ? opened : w)), current: workspace.key });
+      return view({ ...s, workspaces: s.workspaces.map(w => (w === workspace ? opened : w)), current: workspace.key, seen: { ...s.seen, [tab.id]: Date.now() } });
     });
     send(async api => {
       try {
@@ -237,7 +253,7 @@ export const useTabs = create<TabsStore>()((set, get) => ({
           const known = s.workspaces.find(w => w.key === workspace.key);
           const change = opens || !known ? { active: tab.id, recent: [tab.id, ...(known?.recent ?? []).filter(other => other !== tab.id)] } : {};
           const next = { ...s, ...withTabs(s, workspace.key, workspace.tabs, change) };
-          return view({ ...next, current: opens ? workspace.key : next.current });
+          return view({ ...next, current: opens ? workspace.key : next.current, seen: opens ? { ...s.seen, [tab.id]: Date.now() } : s.seen });
         });
       } finally {
         if (session) {
@@ -259,7 +275,8 @@ export const useTabs = create<TabsStore>()((set, get) => ({
     const next = open?.active != null && gone.has(open.active) ? successor(open, gone) : undefined;
     const after = without(s, gone);
     if (next) after.workspaces = after.workspaces.map(w => (w.key === open!.key ? { ...w, active: next.id } : w));
-    set(view({ ...s, ...after }));
+    const closed = [...s.closed, ...s.workspaces.flatMap(w => w.tabs.filter(tab => gone.has(tab.id)).map(tab => ({ key: w.key, tab })))];
+    set(view({ ...s, ...after, closed: closed.slice(-CLOSED_KEPT) }));
     const back = (t: TabsData) => t.workspaces.some(w => w.tabs.some(tab => gone.has(tab.id)));
     send(async api => {
       await api.tabsClose([...gone]);
@@ -300,6 +317,13 @@ export const useTabs = create<TabsStore>()((set, get) => ({
     const gone = new Set(s.workspaces.flatMap(w => w.tabs).filter(tab => tab.session_id === id).map(tab => tab.id));
     return gone.size ? view({ ...s, ...without(s, gone) }) : s;
   }),
+  reopen: () => {
+    const { closed, current } = get();
+    const at = current === null ? closed.length - 1 : closed.map(entry => entry.key).lastIndexOf(current);
+    if (at < 0) return null;
+    set({ closed: closed.filter((_, i) => i !== at) });
+    return closed[at]!.tab;
+  },
   reset: () => {
     calls = Promise.resolve();
     wanted = null;
