@@ -59,11 +59,11 @@ layout, sizes, states and motion, and writes all of its own code.
 **Size:** S. **Files:** `ui/src/features/grid/{grid.css,GridPane.tsx,SplitView.tsx,*.test.ts*}`,
 `ui/src/spec.test.tsx`, `docs/product/SPEC.md` (S-SV-1), this plan, ROADMAP.
 
-- [ ] Every row is as tall as the tallest card in the whole grid, not in its own row (`grid-auto-rows: 1fr`). Card
+- [x] Every row is as tall as the tallest card in the whole grid, not in its own row (`grid-auto-rows: 1fr`). Card
   text is clamped, so the grid does not grow without limit.
-- [ ] The card header gives the title the free width; state and time take only what they need.
-- [ ] A pending permission shows its command full width with a `$` prefix, clamped at 2 lines.
-- [ ] S-SV-1 now says that rows are of equal height. The layout guard tests pin the new rule.
+- [x] The card header gives the title the free width; state and time take only what they need.
+- [x] A pending permission shows its command full width with a `$` prefix, clamped at 2 lines.
+- [x] S-SV-1 now says that rows are of equal height. The layout guard tests pin the new rule.
 
 **Verify:** RED layout tests first, then the grid and spec Vitest files, typecheck, and screenshots of six sessions
 that mix needs-you and sleeping states.

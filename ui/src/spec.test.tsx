@@ -59,30 +59,35 @@ describe("the stylesheets", () => {
     expect(css).toMatch(/\.app\s*\{[^}]*grid-template-rows:\s*var\(--titlebar-height\)\s+minmax\(0,\s*1fr\)\s+24px/);
   });
 
-  it("S-SV-1 packs panes into rows sized to their content", () => {
+  it("S-SV-1 makes every row as tall as the tallest pane of the whole grid", () => {
     const css = withoutComments(style("./features/grid/grid.css"));
-    expect(css).toMatch(/\.gridv\s*\{[^}]*grid-auto-rows:\s*min-content;/);
+    expect(css).toMatch(/\.gridv\s*\{[^}]*grid-auto-rows:\s*1fr;/);
+    expect(css).not.toMatch(/grid-auto-rows:\s*min-content/);
   });
 
-  it("S-SV-1 panes of a row share its height (reply boxes line up), with a stable status line and a compact minimum", () => {
+  it("S-SV-1 panes share one height (reply boxes line up across the grid), with a stable status line and a compact minimum", () => {
     const css = withoutComments(style("./features/grid/grid.css"));
     expect(css).not.toMatch(/\.gridv\s*\{[^}]*align-items:\s*start;/);
     expect(css).toMatch(/\.gp\s*\{[^}]*min-height:\s*88px;/);
     expect(css).toMatch(/\.gp-chip\s*\{[^}]*line-height:\s*16px;\s*white-space:\s*nowrap;/);
+    expect(css).toMatch(/\.gp-act\s*\{[^}]*margin-top:\s*auto;/);
   });
 
-  it("S-SV-1 the pane body grows with its text only up to the three-line clamp, and panes stretch to their row", () => {
+  it("S-SV-1 clamps every block of a pane, so the shared height stays small", () => {
     const css = withoutComments(style("./features/grid/grid.css"));
     expect(css).toMatch(/\.gp-text\s*\{[^}]*-webkit-line-clamp:\s*3;/);
+    expect(css).toMatch(/\.gp-err\s*\{[^}]*-webkit-line-clamp:\s*3;/);
+    expect(css).toMatch(/\.gp-cmd > span\s*\{[^}]*-webkit-line-clamp:\s*2;/);
+    expect(css).toMatch(/\.gp-terminal > div\s*\{[^}]*white-space:\s*pre;/);
     expect(css.match(/\.gp-need\s*\{([^}]*)\}/)?.[1]).not.toMatch(/flex:\s*1|max-height/);
-    expect(css).toMatch(/\.gp-act\s*\{[^}]*margin-top:\s*auto;/);
   });
 
   it("S-SV-3 clamp the preview at 3 lines, pair the title with metadata and put state on the next line", () => {
     const css = withoutComments(style("./features/grid/grid.css"));
     expect(css).toMatch(/\.gp-text\s*\{[^}]*-webkit-line-clamp:\s*3\b/);
     expect(css).toMatch(/\.gp-head\s*\{[^}]*display:\s*grid/);
-    expect(css).toMatch(/\.gp-head\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\)/);
+    // the title takes the free width of its line, the metadata only what it needs
+    expect(css).toMatch(/\.gp-head\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto;/);
     expect(css).toMatch(/\.gp-chip\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/);
   });
 
