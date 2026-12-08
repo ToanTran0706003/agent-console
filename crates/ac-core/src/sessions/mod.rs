@@ -2667,6 +2667,7 @@ mod shared_worktree_tests {
                     session_id: id.into(),
                     kind: TabKind::Session,
                     target: None,
+                    shell: None,
                 },
             )
             .unwrap()
