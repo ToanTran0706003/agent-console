@@ -43,14 +43,23 @@ function revealInSidebar(id: string): void {
   }));
 }
 
+/**
+ * S-SH-7 (M28-T09): close tabs of every kind: a session tab goes through the Sleep flow (and stays if its sleep fails), a file
+ * or diff tab just goes.
+ */
+function closeAll(tabs: TabRef[]): void {
+  const files = tabs.filter(tab => tab.kind !== "session").map(tab => tab.id);
+  const sessions = tabs.filter(tab => tab.kind === "session").map(tab => tab.session_id);
+  if (files.length) useUi.getState().closeFileTabs(files);
+  if (sessions.length) requestCloseTabs(sessions);
+}
+
 /** S-SH-7: actions on the tab, independent of the sidebar's session menu. A file or diff tab (M28-T08) has only its own. */
 export function TabMenu({ tab, anchor, onClose }: { tab: TabRef; anchor: HTMLButtonElement; onClose(): void }) {
   const t = useT();
   const id = tab.session_id;
   const session = useSessions(s => s.byId[id]);
   const strip = useTabs(s => s.strip);
-  const tabs = useTabs(s => s.tabs);
-  const pinned = useTabs(s => s.pinned);
   // requestCloseTabs waits for a bulk Sleep that is already running or asking
   const bulkBusy = useBulkSleep(s => s.busy || s.question !== null);
   const at = strip.findIndex(other => other.id === tab.id);
@@ -73,15 +82,15 @@ export function TabMenu({ tab, anchor, onClose }: { tab: TabRef; anchor: HTMLBut
     ];
     return <Menu label={t("tabs.menu", { title: path.slice(path.lastIndexOf("/") + 1) })} anchor={anchor} items={items} onClose={onClose} />;
   }
-  const index = tabs.indexOf(id);
-  const all = tabs.filter(other => !pinned.has(other));
-  const others = all.filter(other => other !== id);
-  const right = tabs.slice(index + 1).filter(other => !pinned.has(other));
+  // M28-T09: the bulk closes take the workspace's file and diff tabs too
+  const all = strip.filter(other => !other.pinned);
+  const others = all.filter(other => other.id !== tab.id);
+  const right = strip.slice(at + 1).filter(other => !other.pinned);
   const items: MenuItem[] = [
     { kind: "item", label: t("palette.closeTab"), icon: "x", disabled: isPinned, onSelect: () => requestCloseTab(id) },
-    { kind: "item", label: t("tabs.closeOthers"), disabled: bulkBusy || !others.length, onSelect: () => requestCloseTabs(others) },
-    { kind: "item", label: t("tabs.closeRight"), disabled: bulkBusy || !right.length, onSelect: () => requestCloseTabs(right) },
-    { kind: "item", label: t("tabs.closeAll"), disabled: bulkBusy || !all.length, onSelect: () => requestCloseTabs(all) },
+    { kind: "item", label: t("tabs.closeOthers"), disabled: bulkBusy || !others.length, onSelect: () => closeAll(others) },
+    { kind: "item", label: t("tabs.closeRight"), disabled: bulkBusy || !right.length, onSelect: () => closeAll(right) },
+    { kind: "item", label: t("tabs.closeAll"), disabled: bulkBusy || !all.length, onSelect: () => closeAll(all) },
     { kind: "sep" },
     ...arrange,
     { kind: "sep" },

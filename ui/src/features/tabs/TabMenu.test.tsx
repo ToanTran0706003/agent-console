@@ -115,6 +115,39 @@ test("close_others_asks_once_with_the_running_count", async () => {
   expect(tab("s-sleep")).toHaveAttribute("aria-selected", "true");
 });
 
+// S-SH-7 (M28-T09): close others, to the right and all cover the workspace's file and diff tabs too; a session tab sleeps its
+// session first, a file tab only goes
+test("bulk_closes_cover_file_and_diff_tabs", async () => {
+  const { api } = await setup();
+  await open("s-sleep", "s-a1", "s-exit");
+  const kinds = () => useTabs.getState().strip.map(tab => (tab.kind === "session" ? tab.session_id : tab.target));
+  await act(async () => {
+    useUi.getState().openViewer({ kind: "file", sessionId: "s-exit", path: "README.md" });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    useUi.getState().openViewer({ kind: "diff", sessionId: "s-a1", group: "changes", path: "src/app.ts" });
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(kinds()).toEqual(["s-sleep", "s-a1", "s-exit", "README.md", "changes:src/app.ts"]);
+  choose("s-exit", "Close tabs to the right");
+  await waitFor(() => expect(kinds()).toEqual(["s-sleep", "s-a1", "s-exit"]));
+  expect(sleeping(api)).toEqual([]);
+  await act(async () => {
+    useUi.getState().openViewer({ kind: "file", sessionId: "s-exit", path: "README.md" });
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  choose("s-sleep", "Close other tabs");
+  // s-a1 waits for input: its tab goes once it sleeps; s-exit has nothing to end
+  await waitFor(() => expect(kinds()).toEqual(["s-sleep"]));
+  expect(sleeping(api)).toEqual(["s-a1"]);
+  await act(async () => {
+    useUi.getState().openViewer({ kind: "file", sessionId: "s-sleep", path: "README.md" });
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  choose("s-sleep", "Close all tabs");
+  await waitFor(() => expect(kinds()).toEqual([]));
+  expect(sleeping(api)).toEqual(["s-a1"]);
+});
+
 // S-SH-7, S-TEAM-9
 test("a_lead_with_workers_asks_one_question_in_a_bulk_close", async () => {
   const { api } = await setup(new FakeApi(teamSeed()));

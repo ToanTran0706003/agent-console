@@ -119,7 +119,7 @@ describe("the window", () => {
     expect(bar.querySelector(".tb-command")).toBeNull();
     expect(within(bar).getByRole("button", { name: "Thêm lệnh và thao tác" })).toHaveAttribute("aria-haspopup", "menu");
     expect(bar.querySelector(".gsearch")).toBeNull();
-    expect(within(bar).getByRole("tablist", { name: "Phiên đang mở" })).toBeInTheDocument();
+    expect(within(bar).getByRole("tablist", { name: "Tab của không gian làm việc" })).toBeInTheDocument();
     const names = [...bar.querySelectorAll("button")].map(b => b.getAttribute("aria-label") ?? b.textContent);
     expect(names).toEqual(expect.arrayContaining(["Tab mới", "Thu nhỏ", "Phóng to", "Đóng"]));
     expect(names).not.toContain("VI");

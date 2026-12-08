@@ -16,6 +16,11 @@
 /* S-GL-9: on the selection tint (selected or hovered) the row's secondary text is --foreground; muted ink is 3.51:1 there in dark */
 .palette-row[aria-selected="true"] .palette-text small, .palette-row:hover .palette-text small { color: var(--foreground); }
 .palette-badge { flex: none; }
+/* M28-T09: an open tab's row ends with "đang mở" on the open workspace's tabs, the age of its last use, and the digit that picks it */
+.palette-chip { flex: none; }
+.palette-age { flex: none; font-size: 12px; line-height: 16px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.palette-row[aria-selected="true"] .palette-age, .palette-row:hover .palette-age { color: var(--foreground); }
+.palette-digit { flex: none; min-width: 18px; justify-content: center; }
 .palette-empty { padding: var(--space-6) var(--space-3); text-align: center; font-size: 13px; color: var(--muted-foreground); }
 .palette-footer { flex: none; padding: 0 var(--space-4); border-top: 1px solid var(--border); font-size: 11px; line-height: 16px; color: var(--muted-foreground); }
 .palette-file-limit { padding-top: var(--space-1); font-variant-numeric: tabular-nums; }

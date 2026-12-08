@@ -659,6 +659,21 @@ export const en = {
   // a file or diff tab of the strip, and its key (M28-T08)
   "tabs.file": "File {path}",
   "settings.shortcut.close-file-tab": "Close file or diff tab",
+  // the strip's name, its scroll buttons, the Ctrl Tab list, the tab keys, and the palette's open tabs (M28-T09)
+  "tabs.stripLabel": "Workspace tabs",
+  "tabs.scrollLeft": "Scroll tabs left",
+  "tabs.scrollRight": "Scroll tabs right",
+  "tabs.switcher": "Switch tab",
+  "settings.shortcut.tab-number": "Go to tab 1–9",
+  "settings.shortcut.reopen-tab": "Reopen closed tab",
+  "palette.openTabs": "Open tabs",
+  "palette.openTab": "Tab",
+  "palette.currentWorkspace": "current",
+  "palette.pick": "Pick",
+  "palette.age.now": "now",
+  "palette.age.minutes": "{n}m",
+  "palette.age.hours": "{n}h",
+  "palette.age.days": "{n}d",
   // the Details pane's Files tab and the file viewer (S-DT-4..8)
   "details.tab.files": "Files",
   "files.tree": "Session files",

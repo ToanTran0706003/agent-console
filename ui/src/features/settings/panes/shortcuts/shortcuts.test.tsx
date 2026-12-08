@@ -79,11 +79,11 @@ it.each(["en", "vi"] as const)("row_actions_on_hover_and_focus (%s)", async lang
   expect(clear).toHaveFocus();
 });
 
-// S-VI-12
+// S-VI-12 (M28-T09: Alt 1–9 is the tab row now; Ctrl 1–9 the workspace row, numbered the same way)
 it.each(["en", "vi"] as const)("alt_digits_are_one_row (%s)", async language => {
   setLanguage(language);
   const { container } = renderWithApi(<><style>{css}</style><SettingsPage initialSection="shortcuts" /></>);
-  const action = shortcutActions.find(action => action.id === "session-number")!;
+  const action = shortcutActions.find(action => action.id === "tab-number")!;
   fireEvent.click(await screen.findByRole("button", { name: t("settings.k.changeFor", { action: t(action.labelKey) }) }));
   const row = container.querySelector(`[data-row="${action.rowId}"]`)!;
   expect(row.tagName).toBe("TR");
@@ -92,16 +92,16 @@ it.each(["en", "vi"] as const)("alt_digits_are_one_row (%s)", async language => 
   for (let digit = 1; digit <= 9; digit++) {
     expect(within(row as HTMLElement).getByRole("button", { name: t("settings.k.editBinding", { action: t(action.labelKey), combo: `Alt+${digit}` }) })).toBeEnabled();
   }
-  if (language === "vi") expect(row).toHaveTextContent("Mở phiên thứ 1–9");
+  if (language === "vi") expect(row).toHaveTextContent("Chọn tab 1–9");
 });
 
 // S-VI-12
 it.each(["en", "vi"] as const)("alt_digits_compact_at_rest (%s)", async language => {
   setLanguage(language);
   const api = new FakeApi();
-  api.seed.settings.shortcuts.bindings["session-number"] = Array.from({ length: 9 }, (_, index) => `alt+${index + 1}`);
+  api.seed.settings.shortcuts.bindings["tab-number"] = Array.from({ length: 9 }, (_, index) => `alt+${index + 1}`);
   const { user, container } = renderWithApi(<SettingsPage initialSection="shortcuts" />, api);
-  const action = shortcutActions.find(action => action.id === "session-number")!;
+  const action = shortcutActions.find(action => action.id === "tab-number")!;
   const edit = await screen.findByRole("button", { name: t("settings.k.changeFor", { action: t(action.labelKey) }) });
   const row = container.querySelector(`[data-row="${action.rowId}"]`)!;
   const compact = () => {
@@ -138,7 +138,7 @@ it.each(["en", "vi"] as const)("alt_digit_slot_edits_alone (%s)", async language
   api.seed.settings.shortcuts.bindings.palette = ["Ctrl+Alt+K"];
   api.seed.settings.shortcuts.terminal_policy = "terminal_first";
   const { user, container } = renderWithApi(<SettingsPage initialSection="shortcuts" />, api);
-  const action = shortcutActions.find(action => action.id === "session-number")!;
+  const action = shortcutActions.find(action => action.id === "tab-number")!;
   const label = t(action.labelKey);
   await user.click(await screen.findByRole("button", { name: t("settings.k.changeFor", { action: label }) }));
   const row = container.querySelector(`[data-row="${action.rowId}"]`)!;
@@ -149,11 +149,11 @@ it.each(["en", "vi"] as const)("alt_digit_slot_edits_alone (%s)", async language
   fireEvent.keyDown(window, { key: "F5", ctrlKey: true, shiftKey: true });
   expect(await screen.findByRole("alert")).toHaveTextContent("slot save refused");
   expect(row).toBeInTheDocument();
-  expect(useSettings.getState().settings?.shortcuts.bindings["session-number"]).toBeUndefined();
+  expect(useSettings.getState().settings?.shortcuts.bindings["tab-number"]).toBeUndefined();
   expect(row.querySelectorAll(".shortcuts-combo-trigger")).toHaveLength(9);
   fireEvent.keyDown(window, { key: "F5", ctrlKey: true, shiftKey: true });
   const expected = action.defaults.map((combo, index) => index === 4 ? "Ctrl+Shift+F5" : combo);
-  await waitFor(() => expect(useSettings.getState().settings?.shortcuts).toEqual({ terminal_policy: "terminal_first", bindings: { palette: ["Ctrl+Alt+K"], "session-number": expected } }));
+  await waitFor(() => expect(useSettings.getState().settings?.shortcuts).toEqual({ terminal_policy: "terminal_first", bindings: { palette: ["Ctrl+Alt+K"], "tab-number": expected } }));
   await user.click(screen.getByRole("searchbox", { name: t("settings.k.find") }));
   expect(row.querySelectorAll(".shortcuts-combo-trigger")).toHaveLength(9);
   for (const combo of expected) expect(within(row as HTMLElement).getByRole("button", { name: t("settings.k.editBinding", { action: label, combo }) })).toBeEnabled();
@@ -169,7 +169,7 @@ it.each([
   setLanguage(language);
   const { user, container } = renderWithApi(<SettingsPage initialSection="shortcuts" />);
   act(() => useUi.setState({ view: "settings" }));
-  const action = shortcutActions.find(action => action.id === "session-number")!;
+  const action = shortcutActions.find(action => action.id === "tab-number")!;
   const edit = await screen.findByRole("button", { name: t("settings.k.changeFor", { action: t(action.labelKey) }) });
   await user.click(edit);
   const row = container.querySelector(`[data-row="${action.rowId}"]`)!;
@@ -197,7 +197,7 @@ it.each(["en", "vi"] as const)("filter_by_key (%s)", async language => {
   expect(container.querySelectorAll("tr[data-row]:not([hidden])")).toHaveLength(1);
   await user.clear(query);
   await user.type(query, "Alt+9");
-  const numbered = shortcutActions.find(action => action.id === "session-number")!;
+  const numbered = shortcutActions.find(action => action.id === "tab-number")!;
   expect(container.querySelector(`[data-row="${numbered.rowId}"]`)).toBeVisible();
   expect(container.querySelectorAll("tr[data-row]:not([hidden])")).toHaveLength(1);
 });
@@ -437,11 +437,12 @@ it("uses a recognisable 16px ban glyph for Disable and consistent Vietnamese del
 it("keeps every slot binding trigger in flow and positions only Remove controls absolutely", async () => {
   const { container } = renderWithApi(<><style>{css}</style><SettingsPage initialSection="shortcuts" /></>);
   await screen.findByText("Ctrl+K");
-  fireEvent.click(screen.getByRole("button", { name: "Change shortcut for Open session 1–9" }));
+  fireEvent.click(screen.getByRole("button", { name: "Change shortcut for Open workspace 1–9" }));
   const rules = [...container.querySelector("style")!.sheet!.cssRules] as CSSStyleRule[];
   const absoluteRules = rules.filter(rule => rule.style?.position === "absolute");
   expect(absoluteRules).not.toHaveLength(0);
-  for (const action of shortcutActions.filter(action => action.defaults.length > 1 && !action.fixed)) {
+  // one numbered row opens its nine slots at a time
+  for (const action of shortcutActions.filter(action => action.defaults.length > 1 && !action.fixed && action.id !== "tab-number")) {
     const row = container.querySelector(`[data-row="${action.rowId}"]`)!;
     const chips = row.querySelectorAll(".shortcuts-binding");
     expect(chips).toHaveLength(action.defaults.length);
@@ -575,18 +576,18 @@ it("a single-default action adds and executes an alternate binding, then removes
 it("counts filtered shortcuts politely and clears the query with an accessible tooltip", async () => {
   const { user, container } = renderWithApi(<><style>{css}</style><SettingsPage initialSection="shortcuts" /></>);
   const search = await screen.findByRole("searchbox", { name: "Find shortcuts" });
-  expect(screen.getByText("29/29")).toHaveAttribute("aria-live", "polite");
-  expect(getComputedStyle(screen.getByText("29/29")).fontVariantNumeric).toBe("tabular-nums");
+  expect(screen.getByText("31/31")).toHaveAttribute("aria-live", "polite");
+  expect(getComputedStyle(screen.getByText("31/31")).fontVariantNumeric).toBe("tabular-nums");
   expect(screen.queryByRole("button", { name: "Clear shortcut search" })).toBeNull();
   fireEvent.change(search, { target: { value: "palette" } });
-  expect(screen.getByText("1/29")).toBeVisible();
+  expect(screen.getByText("1/31")).toBeVisible();
   const clear = screen.getByRole("button", { name: "Clear shortcut search" });
   expect(clear).not.toHaveAttribute("title");
   act(() => clear.focus());
   expect(await screen.findByRole("tooltip")).toHaveTextContent("Clear shortcut search");
   await user.click(clear);
   expect(search).toHaveValue("");
-  expect(screen.getByText("29/29")).toBeVisible();
+  expect(screen.getByText("31/31")).toBeVisible();
   expect(container.querySelector("[title]")).toBeNull();
 });
 
@@ -806,7 +807,7 @@ it("modified/conflict filters reflect persisted bindings and all rows have bilin
   expect(screen.getByText("Create new session")).toBeInTheDocument();
   expect(screen.getByText("Toggle sidebar")).not.toBeVisible();
   const entries = settingsRegistry.panes.find(p => p.id === "shortcuts")!.entries;
-  expect(entries).toHaveLength(30); // M20-T28: all six unbound navigation rows; M28-T08: Ctrl W for file and diff tabs
+  expect(entries).toHaveLength(32); // M20-T28: all six unbound navigation rows; M28-T08: Ctrl W for file and diff tabs; M28-T09: Alt 1–9 and Ctrl Shift T
   expect(entries).toContainEqual(expect.objectContaining({ titleKey: "settings.shortcut.open-database" }));
   expect(entries.every(entry => (entry.keywords?.length ?? 0) >= 3)).toBe(true);
   const filters = screen.getByRole("radiogroup", { name: "Shortcut status filters" });
@@ -907,7 +908,7 @@ it("shows session controls, displays arrow glyphs, and records and resets unassi
   expect(await screen.findByText("Previous / next session")).toBeVisible();
   expect(screen.getByText("Ctrl+Shift+↑").closest("kbd")).toHaveClass("kbd");
   expect(screen.getByText("Ctrl+Shift+↓").closest("kbd")).toHaveClass("kbd");
-  expect(screen.getByText("Open session 1–9")).toBeVisible();
+  expect(screen.getByText("Open workspace 1–9")).toBeVisible();
   expect(screen.getByText("Focus the session list")).toBeVisible();
   expect(screen.getByText("Go to file")).toBeVisible();
   for (const name of ["New Claude session", "New Codex session"]) {
@@ -927,7 +928,7 @@ it("shows session controls, displays arrow glyphs, and records and resets unassi
   await user.click(screen.getByRole("button", { name: `Reset ${claude} to default` }));
   await waitFor(() => expect(within(screen.getByText(claude).closest("[data-row]") as HTMLElement).getByText("Unassigned")).toBeVisible());
   act(() => setLanguage("vi"));
-  for (const label of ["Phiên trước / phiên sau", "Mở phiên thứ 1–9", "Chuyển tới danh sách phiên", "Đi tới tệp", "Phiên Claude mới", "Phiên Codex mới"]) {
+  for (const label of ["Phiên trước / phiên sau", "Mở không gian làm việc 1–9", "Chuyển tới danh sách phiên", "Đi tới tệp", "Phiên Claude mới", "Phiên Codex mới"]) {
     expect(screen.getByText(label)).toBeVisible();
   }
 });
