@@ -1,49 +1,77 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
+import type { TabTarget } from "../bindings/TabTarget";
 import { FakeApi } from "../ipc/fake";
 import { useSessions } from "../state/sessions";
-import { flatten, useTabs } from "../state/tabs";
+import { useTabs } from "../state/tabs";
 import { useUi } from "../state/ui";
+import { shareWorkspace } from "../test/factories";
 import { renderWithApi } from "../test/render";
 import { useFlash } from "../ui/flash";
 import App from "./App";
 
-const tab = (session_id: string) => ({ session_id, pinned: false });
+const target = (session_id: string): TabTarget => ({ session_id, kind: "session", target: null });
+/** What the last run left: these session tabs, opened in this order (the last one is the open workspace's active tab). */
+async function lastRun(api: FakeApi, ids: string[]) {
+  for (const id of ids) await api.tabsOpen(target(id));
+}
+/** The strip as drawn: its tabs' sessions, and the selected one. */
+const strip = () => screen.queryAllByRole("tab").map(tab => tab.getAttribute("data-tab-session"));
+const selected = () => screen.queryAllByRole("tab").find(tab => tab.getAttribute("aria-selected") === "true")?.getAttribute("data-tab-session") ?? null;
+const card = (id: string) => document.querySelector<HTMLButtonElement>(`nav.sidebar button[data-session-id="${id}"]`);
+/** The calls that end or start a session's process. */
+const processCalls = (api: FakeApi) => api.calls.filter(call => /^session(Sleep|Wake|Restart)$/.test(call.name)).map(call => call.name);
 
-/** What the last run left: these session tabs, in order, and `focused` (or none) with the focus. */
-async function lastRun(api: FakeApi, ids: string[], focused: string | null) {
-  const tabs = new Map<string, string>();
-  for (const id of ids) tabs.set(id, (await api.tabsOpen({ session_id: id, kind: "session", target: null })).tabs.find(t => t.session_id === id)!.id);
-  await api.tabsActivate(focused === null ? null : tabs.get(focused)!);
+async function ready(api: FakeApi) {
+  renderWithApi(<App />, api);
+  await screen.findByRole("navigation");
+  await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
+  await waitFor(() => expect(useTabs.getState().loaded).toBe(true));
 }
 
-// S-SH-4: every launch brings the tabs back, in order, and opens the one that had the focus
-test("tabs_come_back_and_the_focused_one_opens", async () => {
+// S-SH-4 (M28-T07): start-up reopens the workspace that was open, at its active tab, shows only its tabs, and wakes nothing
+test("startup_reopens_the_open_workspace_and_wakes_nothing", async () => {
   const api = new FakeApi();
-  await lastRun(api, ["s-a1", "s-wait"], "s-wait");
-  renderWithApi(<App />, api);
-  await screen.findByRole("navigation");
-  await waitFor(() => expect(useUi.getState().currentSessionId).toBe("s-wait"));
-  expect(useTabs.getState().tabs).toEqual(["s-a1", "s-wait"]);
+  shareWorkspace(api, ["s-sleep", "s-exit"]);
+  await lastRun(api, ["s-run", "s-sleep", "s-exit", "s-sleep"]);
+  await ready(api);
+  await waitFor(() => expect(useUi.getState().currentSessionId).toBe("s-sleep"));
   expect(useUi.getState().view).toBe("chat");
+  await waitFor(() => expect(strip()).toEqual(["s-sleep", "s-exit"]));
+  expect(selected()).toBe("s-sleep");
+  expect(useSessions.getState().byId["s-sleep"]!.state).toBe("sleeping");
+  expect(processCalls(api)).toEqual([]);
+  // the other workspace is kept, to come back to
+  expect(useTabs.getState().workspaces.map(w => w.key)).toEqual(["wt:wt-s-run", "wt:wt-s-sleep"]);
 });
 
-// S-SH-4: no tab had the focus, so the home screen stays
-test("no_focused_tab_leaves_the_home_screen", async () => {
+// S-SH-4 (M28-T07): a workspace whose sessions are gone is not reopened: the home screen shows, and the others stay
+test("a_workspace_that_no_longer_exists_is_not_reopened", async () => {
   const api = new FakeApi();
-  await lastRun(api, ["s-a1"], null);
-  renderWithApi(<App />, api);
-  await screen.findByRole("navigation");
-  await waitFor(() => expect(useTabs.getState().loaded).toBe(true));
-  expect(useTabs.getState().tabs).toEqual(["s-a1"]);
+  await lastRun(api, ["s-a1", "s-run"]);
+  await api.sessionDelete("s-run", false);
+  await ready(api);
   expect(useUi.getState().currentSessionId).toBeNull();
+  expect(await screen.findByTestId("shell-empty")).toBeInTheDocument();
+  expect(strip()).toEqual([]);
+  expect(useTabs.getState().workspaces.map(w => w.key)).toEqual(["wt:wt-s-a1"]);
+});
+
+// S-SH-4: no workspace was open, so the home screen stays
+test("no_open_workspace_leaves_the_home_screen", async () => {
+  const api = new FakeApi();
+  await lastRun(api, ["s-a1"]);
+  await api.tabsActivate(null);
+  await ready(api);
+  expect(useUi.getState().currentSessionId).toBeNull();
+  expect(strip()).toEqual([]);
   expect(await screen.findByTestId("shell-empty")).toBeInTheDocument();
 });
 
-// S-SH-4: a session the user opened while the read was still pending keeps the focus, and the restored tabs come first
+// S-SH-4 (M28-T07): a session the user opened while the read was still pending wins, and what the last run left is kept
 test("a_session_opened_before_the_read_finishes_keeps_the_focus", async () => {
   const api = new FakeApi();
-  await lastRun(api, ["s-a1"], "s-a1");
+  await lastRun(api, ["s-a1"]);
   const read = api.tabsGet.bind(api);
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
@@ -54,20 +82,76 @@ test("a_session_opened_before_the_read_finishes_keeps_the_focus", async () => {
   act(() => useUi.getState().openSession("s-run"));
   release();
   await waitFor(() => expect(useTabs.getState().loaded).toBe(true));
+  await waitFor(() => expect(strip()).toEqual(["s-run"]));
   expect(useUi.getState().currentSessionId).toBe("s-run");
-  expect(useTabs.getState().tabs).toEqual(["s-a1", "s-run"]);
-  // and what the last run left is not overwritten by a list of one: the save of that first open waited for the read
-  await waitFor(async () => expect(flatten(await api.tabsGet())).toEqual({ tabs: [tab("s-a1"), tab("s-run")], focused: "s-run" }));
+  expect(useTabs.getState().workspaces.map(w => w.key)).toEqual(["wt:wt-s-a1", "wt:wt-s-run"]);
+  await waitFor(async () => expect((await read()).current).toBe("wt:wt-s-run"));
 });
 
 // S-SH-4: a failed read leaves the app usable with no tab, and says so
 test("a_failed_read_leaves_the_app_usable_and_says_so", async () => {
   const api = new FakeApi();
   api.failNext("tabsGet", "the saved tabs are unreadable");
-  renderWithApi(<App />, api);
-  await screen.findByRole("navigation");
-  await waitFor(() => expect(useTabs.getState().loaded).toBe(true));
-  expect(useTabs.getState().tabs).toEqual([]);
+  await ready(api);
+  expect(strip()).toEqual([]);
   expect(useUi.getState().currentSessionId).toBeNull();
   await waitFor(() => expect(useFlash.getState().messages.some(message => `${message.text} ${message.detail ?? ""}`.includes("unreadable"))).toBe(true));
+});
+
+// S-SH-4 (M28-T07): a card or a Split view pane opens its workspace: the strip swaps to that workspace's tabs, the card is
+// selected, nothing sleeps
+test("a_sidebar_pick_opens_its_workspace_and_sleeps_nothing", async () => {
+  const api = new FakeApi();
+  shareWorkspace(api, ["s-a1", "s-a2"]);
+  await ready(api);
+  act(() => useUi.getState().openSession("s-a2"));
+  await waitFor(() => expect(strip()).toEqual(["s-a2"]));
+  fireEvent.click(card("s-a1")!);
+  await waitFor(() => expect(strip()).toEqual(["s-a2", "s-a1"]));
+  fireEvent.click(card("s-run")!);
+  await waitFor(() => expect(strip()).toEqual(["s-run"]));
+  expect(card("s-run")).toHaveAttribute("aria-current", "true");
+  // Split view's "o" opens its selected pane's session (the first one) and so its workspace
+  act(() => useUi.getState().setView("grid"));
+  await screen.findAllByRole("group");
+  fireEvent.keyDown(window, { key: "o", code: "KeyO" });
+  await waitFor(() => expect(strip()).toEqual(["s-perm"]));
+  expect(useUi.getState()).toMatchObject({ view: "chat", currentSessionId: "s-perm" });
+  fireEvent.click(card("s-a2")!);
+  await waitFor(() => expect(strip()).toEqual(["s-a2", "s-a1"]));
+  expect(selected()).toBe("s-a2");
+  expect(card("s-a2")).toHaveAttribute("aria-current", "true");
+  expect(card("s-run")).not.toHaveAttribute("aria-current");
+  expect(processCalls(api)).toEqual([]);
+});
+
+// S-SH-4 (M28-T07): × on the active tab goes back to the tab used before it, not to its neighbour, and its card is the selected one
+test("closing_the_active_tab_opens_the_one_used_before_it", async () => {
+  const api = new FakeApi();
+  shareWorkspace(api, ["s-a1", "s-a2", "s-run"]);
+  await ready(api);
+  for (const id of ["s-a1", "s-a2", "s-run", "s-a1"]) {
+    act(() => useUi.getState().openSession(id));
+    await waitFor(() => expect(selected()).toBe(id));
+  }
+  const tab = screen.getAllByRole("tab").find(item => item.getAttribute("data-tab-session") === "s-a1")!;
+  fireEvent.click(tab.querySelector(".session-tab-close")!); // s-a1 waits for input: it sleeps without a question
+  await waitFor(() => expect(strip()).toEqual(["s-a2", "s-run"]));
+  expect(useUi.getState().currentSessionId).toBe("s-run");
+  expect(selected()).toBe("s-run");
+  expect(card("s-run")).toHaveAttribute("aria-current", "true");
+});
+
+// S-SH-4 (M28-T07): closing the workspace's last tab shows the home screen; the other workspaces stay
+test("closing_the_last_tab_shows_the_home_screen", async () => {
+  const api = new FakeApi();
+  await ready(api);
+  act(() => useUi.getState().openSession("s-run"));
+  act(() => useUi.getState().openSession("s-a1"));
+  await waitFor(() => expect(strip()).toEqual(["s-a1"]));
+  fireEvent.click(screen.getByRole("tab").querySelector(".session-tab-close")!);
+  expect(await screen.findByTestId("shell-empty")).toBeInTheDocument();
+  expect(strip()).toEqual([]);
+  expect(useUi.getState().currentSessionId).toBeNull();
+  expect(useTabs.getState().workspaces.map(w => w.key)).toEqual(["wt:wt-s-run"]);
 });

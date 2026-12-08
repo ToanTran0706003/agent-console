@@ -34,12 +34,14 @@ export const useNav = create<History & {
 
 function prune() {
   const { history, cursor } = useNav.getState();
-  const tabs = useTabs.getState().tabs;
+  // S-SH-5 (M28-T07): an entry is a session, and so its workspace; it stays while the session has a tab in any workspace
+  const { workspaces, opening } = useTabs.getState();
+  const open = new Set([...opening, ...workspaces.flatMap(w => w.tabs.filter(tab => tab.kind === "session").map(tab => tab.session_id))]);
   const sessions = useSessions.getState();
   const kept: string[] = [];
   let nextCursor = -1;
   history.forEach((id, index) => {
-    if (!tabs.includes(id) || (sessions.loaded && sessions.byId[id] === undefined)) return;
+    if (!open.has(id) || (sessions.loaded && sessions.byId[id] === undefined)) return;
     if (kept.at(-1) !== id) kept.push(id);
     if (index <= cursor) nextCursor = kept.length - 1;
   });

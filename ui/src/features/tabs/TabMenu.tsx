@@ -9,16 +9,13 @@ import { useBulkSleep } from "../sidebar/bulkSleep";
 import { requestCloseTab, requestCloseTabs } from "./closing";
 
 export function toggleTabPin(id: string): void {
-  const { tabs, pinned, pin, save } = useTabs.getState();
-  if (!tabs.includes(id)) return;
-  pin(id, !pinned.has(id));
-  save(useUi.getState().currentSessionId);
+  const { tabs, pinned, pin } = useTabs.getState();
+  if (tabs.includes(id)) pin(id, !pinned.has(id));
 }
 
 export function moveTabBy(id: string, direction: -1 | 1): void {
-  const { tabs, move, save } = useTabs.getState();
+  const { tabs, move } = useTabs.getState();
   move(id, tabs.indexOf(id) + direction);
-  if (useTabs.getState().tabs !== tabs) save(useUi.getState().currentSessionId);
 }
 
 function revealInSidebar(id: string): void {

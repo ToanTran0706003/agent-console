@@ -182,13 +182,13 @@ ROADMAP.
 **Depends:** T06. **Size:** M. **Files:** `ui/src/state/{tabs,ui}.ts`, `ui/src/features/tabs/**`,
 `ui/src/app/{App,TitleBar}.tsx`, the nav and wire helpers, tests, SPEC S-SH-4…7 and S-GL-4, this plan, ROADMAP.
 
-- [ ] The strip shows only the current workspace's tabs. Choosing a session in the sidebar, the palette or Split view
+- [x] The strip shows only the current workspace's tabs. Choosing a session in the sidebar, the palette or Split view
   opens its workspace.
-- [ ] Switching workspace puts nothing to sleep. Each workspace remembers its active tab, its recent order and its
+- [x] Switching workspace puts nothing to sleep. Each workspace remembers its active tab, its recent order and its
   scroll position.
-- [ ] At start-up, the app reopens the workspace that was open. It wakes nothing, and it drops workspaces that no
+- [x] At start-up, the app reopens the workspace that was open. It wakes nothing, and it drops workspaces that no
   longer exist.
-- [ ] Closing a session tab still puts that session to sleep (S-SH-5). Closing the last tab shows the home screen.
+- [x] Closing a session tab still puts that session to sleep (S-SH-5). Closing the last tab shows the home screen.
 
 ### Task M28-T08 (U): Files and diffs open as tabs of their workspace
 
