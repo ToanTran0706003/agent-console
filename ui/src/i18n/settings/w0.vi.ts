@@ -54,7 +54,7 @@ export default {
   "settings.shortcut.reply": "Nhập trả lời khi xem song song",
   "settings.shortcut.open": "Mở phiên khi xem song song",
   "settings.shortcut.session-cycle": "Phiên trước / phiên sau",
-  "settings.shortcut.session-number": "Mở phiên số 1–9",
+  "settings.shortcut.session-number": "Mở không gian làm việc 1–9",
   "settings.shortcut.focus-sessions": "Chuyển tới danh sách phiên",
   "settings.shortcut.go-to-file": "Đi tới tệp",
   "settings.shortcut.new-claude-session": "Phiên Claude mới",

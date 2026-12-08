@@ -3,6 +3,6 @@ export default {
   "tabs.new": "New session",
   "palette.closeTab": "Close tab",
   "settings.shortcut.tab-cycle": "Switch tab",
-  "settings.shortcut.tab-recent": "Previous recent tab",
+  "settings.shortcut.tab-recent": "Switch recent tabs",
   "settings.shortcut.close-tab": "Close tab",
 };

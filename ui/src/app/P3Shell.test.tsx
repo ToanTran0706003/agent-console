@@ -43,7 +43,7 @@ test("title_bar_has_no_brand_and_starts_after_the_sidebar", async () => {
 test("tabs_are_26px_pills_selected_is_raised", () => {
   expect(tabs).toMatch(/\.session-tab\s*\{[^}]*height:\s*26px/);
   expect(tabs).toMatch(/\.session-tab\s*\{[^}]*border-radius:\s*8px/);
-  expect(tabs).toMatch(/\.session-tabs > \.tooltip-trigger\s*\{[^}]*flex:\s*0 1 186px[^}]*min-width:\s*120px/);
+  expect(tabs).toMatch(/\.session-tabs > \.tooltip-trigger\s*\{[^}]*flex:\s*none[^}]*min-width:\s*88px[^}]*max-width:\s*220px/);
   expect(tabs).toMatch(/\.session-tab\.selected\s*\{[^}]*background:\s*var\(--tab-on\)[^}]*box-shadow:\s*var\(--tab-shadow\)/);
   expect(tabs).not.toContain("inset 0 -2px");
 });

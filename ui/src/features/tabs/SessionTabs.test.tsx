@@ -91,7 +91,7 @@ test("no_tab_is_selected_outside_chat_and_a_click_returns", async () => {
 test("strip_is_a_tablist_with_one_tab_stop_and_manual_activation", async () => {
   const { user } = await strip();
   await open("s-a1", "s-run", "s-perm");
-  const list = screen.getByRole("tablist", { name: "Phiên đang mở" });
+  const list = screen.getByRole("tablist", { name: "Tab của không gian làm việc" });
   expect(within(list).getAllByRole("tab")).toHaveLength(3);
   expect(tabs().filter(tab => tab.tabIndex === 0).map(tab => tab.getAttribute("data-tab-session"))).toEqual(["s-perm"]);
   tabs()[2]!.focus();
@@ -110,8 +110,8 @@ test("strip_is_a_tablist_with_one_tab_stop_and_manual_activation", async () => {
   expect(tabs()[0]).toHaveAttribute("tabindex", "0");
 });
 
-// S-SH-4: 120-186 px, then the strip scrolls; the selected tab stays in view
-test("many_tabs_shrink_then_scroll_and_keep_the_selected_one_in_view", async () => {
+// S-SH-4: the strip scrolls sideways (no wrapping, no scrollbar); the selected tab stays in view
+test("many_tabs_scroll_and_keep_the_selected_one_in_view", async () => {
   const scroll = vi.fn();
   Element.prototype.scrollIntoView = scroll;
   const api = new FakeApi();
@@ -125,54 +125,103 @@ test("many_tabs_shrink_then_scroll_and_keep_the_selected_one_in_view", async () 
   scroll.mockClear();
   await open(ids[2]!);
   expect(scroll).toHaveBeenCalledWith({ inline: "nearest", block: "nearest" });
-  // a tab is 186 px wide, shrinks to 120 px, and then the strip scrolls sideways (no wrapping, no scrollbar)
-  expect(tabsCss).toMatch(/\.session-tabs\s*>\s*\.tooltip-trigger\s*\{[^}]*flex:\s*0 1 186px[^}]*min-width:\s*120px[^}]*max-width:\s*186px/);
   expect(tabsCss).toMatch(/\.session-tabs\s*\{[^}]*overflow-x:\s*auto/);
   expect(tabsCss).toMatch(/\.session-tabs\s*\{[^}]*scrollbar-width:\s*none/);
 });
 
-// S-SH-4 (user 02/12): tabs share one width, and a line marks the edge between two neighbours
-test("tabs_share_one_width_and_a_line_separates_neighbours", async () => {
+// S-SH-4 (M28-T09): a tab is as wide as its title, 88 to 220 px, 6 px from the next, with no line between them;
+// 12 px text, 8 px at each side, a 26 px pill; the agent icon stays at every width
+test("tab_width_follows_the_title_between_88_and_220px", async () => {
   const { api } = await strip();
   await open(...api.sessions.slice(0, 3).map(session => session.id));
-  expect(tabs()).toHaveLength(3);
-  // every tab is the strip's flex item through the same wrapper, so one width rule sizes and shrinks them all alike
   for (const tab of tabs()) {
+    // every tab is the strip's flex item through its tooltip's wrapper, which takes the width of what it holds
     expect(tab.parentElement).toHaveClass("tooltip-trigger");
     expect(tab.parentElement?.parentElement).toHaveClass("session-tabs");
-  }
-  // a 1px line in the separator colour (--border is too faint on the bar) in the gap before every tab but the first;
-  // a border, so forced colours keep it
-  expect(tabsCss).toMatch(/\.session-tabs\s*>\s*\.tooltip-trigger\s*\{[^}]*position:\s*relative/);
-  expect(tabsCss).toMatch(/\.session-tabs\s*>\s*\.tooltip-trigger\s*\+\s*\.tooltip-trigger::before\s*\{[^}]*content:\s*""[^}]*border-left:\s*1px solid var\(--separator\)/);
-  // the selected and the hovered tab draw their own edges: the lines on both of their sides hide
-  const hidden = /([^{}]*)\{\s*visibility:\s*hidden;?\s*\}/.exec(tabsCss)?.[1]?.split(/,(?![^()]*\))/).map(s => s.replace(/\s+/g, " ").trim()) ?? [];
-  expect(hidden).toEqual([
-    ".session-tabs > .tooltip-trigger:has(> .session-tab:is(.selected, :hover))::before",
-    ".session-tabs > .tooltip-trigger:has(> .session-tab:is(.selected, :hover)) + .tooltip-trigger::before",
-  ]);
-});
-
-// S-SH-4 (CEO N5, M20-T20): below 140 px every tab drops its agent icon, so the selected title keeps room ("Phiên mới" is 56 px wide); the glyph stays
-test("session_tab_hides_the_agent_icon_below_140px", async () => {
-  const { api } = await strip();
-  await open(...api.sessions.slice(0, 3).map(session => session.id));
-  for (const tab of tabs()) {
-    // the one direct `.i` child of a tab is its agent icon: the state glyph is a `.state-glyph`, the x lives inside `.session-tab-close`
     const direct = [...tab.children].filter(child => child.classList.contains("i"));
     expect(direct).toHaveLength(1);
-    expect(direct[0]).toHaveAttribute("aria-hidden", "true");
     expect(tab.querySelector(":scope > .state-glyph")).not.toBeNull();
-    expect(tab.querySelector(":scope > .session-tab-close .i")).not.toBeNull();
   }
-  // the wrapper is the tab's size container, and it keeps the 186 px the strip gave a tab before (a container has no content width of its own)
-  expect(tabsCss).toMatch(/\.session-tabs\s*>\s*\.tooltip-trigger\s*\{[^}]*container:\s*session-tab\s*\/\s*inline-size[^}]*contain-intrinsic-inline-size:\s*186px/);
-  const narrow = /@container session-tab \(width < 140px\)\s*\{\s*([^{}]+)\{([^{}]*)\}\s*\}/.exec(tabsCss);
-  expect(narrow?.[1]?.trim()).toBe(".session-tab > .i");
-  expect(narrow?.[2]).toMatch(/display:\s*none/);
-  // the state glyph and the tab's minimum width stay as they were
-  expect(tabsCss).toMatch(/\.session-tabs\s*>\s*\.tooltip-trigger\s*\{[^}]*min-width:\s*120px/);
-  expect(narrow?.[0]).not.toMatch(/state-glyph/);
+  expect(tabsCss).toMatch(/\.session-tabs\s*\{[^}]*gap:\s*6px/);
+  expect(tabsCss).toMatch(/\.session-tabs > \.tooltip-trigger\s*\{[^}]*flex:\s*none[^}]*min-width:\s*88px[^}]*max-width:\s*220px/);
+  expect(tabsCss).toMatch(/\.session-tab\s*\{[^}]*height:\s*26px[^}]*padding:\s*0 8px[^}]*font-size:\s*12px/);
+  // no separator lines, no container that would fix every tab at one width, no rule that drops the agent icon
+  expect(tabsCss).not.toContain("--separator");
+  expect(tabsCss).not.toMatch(/container:|@container|contain-intrinsic/);
+});
+
+// S-SH-4 (M28-T09): the x has a 16 px slot of its own, kept while it is hidden, so a tab never changes width on hover
+test("the_close_x_keeps_a_16px_slot_while_hidden", async () => {
+  await strip();
+  await open("s-run", "s-a1");
+  for (const tab of tabs()) {
+    const close = tab.querySelector(":scope > .session-tab-close");
+    expect(close).not.toBeNull();
+    expect(close?.previousElementSibling).toHaveClass("session-tab-title");
+  }
+  const rule = /\.session-tab-close\s*\{([^}]*)\}/.exec(tabsCss)?.[1] ?? "";
+  expect(rule).toMatch(/flex:\s*none/);
+  expect(rule).toMatch(/width:\s*16px/);
+  expect(rule).toMatch(/height:\s*16px/);
+  expect(rule).toMatch(/visibility:\s*hidden/);
+  expect(rule).not.toMatch(/position:\s*absolute/);
+  expect(tabsCss).not.toMatch(/\.session-tab\.selected \.session-tab-title\s*\{[^}]*padding-right/);
+});
+
+// S-SH-4 (M28-T09): an overflowing strip gets scroll buttons at both ends, disabled at the end it has reached, and an 8 px fade on
+// each side that hides tabs; the wheel still scrolls; a strip that fits has neither
+test("an_overflowing_strip_gets_scroll_buttons_and_a_fade", async () => {
+  await strip();
+  await open("s-run", "s-a1", "s-a2", "s-a3");
+  const list = screen.getByRole("tablist");
+  const left = () => screen.queryByRole("button", { name: "Cuộn tab sang trái" });
+  const right = () => screen.queryByRole("button", { name: "Cuộn tab sang phải" });
+  expect(left()).toBeNull();
+  expect(right()).toBeNull();
+  const size = (scrollLeft: number, scrollWidth = 900) => {
+    Object.defineProperty(list, "clientWidth", { configurable: true, value: 400 });
+    Object.defineProperty(list, "scrollWidth", { configurable: true, value: scrollWidth });
+    Object.defineProperty(list, "scrollLeft", { configurable: true, writable: true, value: scrollLeft });
+    fireEvent.scroll(list);
+  };
+  size(0);
+  expect(left()).toBeDisabled();
+  expect(right()).toBeEnabled();
+  expect(list).toHaveAttribute("data-more-after");
+  expect(list).not.toHaveAttribute("data-more-before");
+  const scrollBy = vi.fn();
+  list.scrollBy = scrollBy;
+  fireEvent.click(right()!);
+  expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ left: 300 }));
+  size(250);
+  expect(left()).toBeEnabled();
+  expect(right()).toBeEnabled();
+  expect(list).toHaveAttribute("data-more-before");
+  expect(list).toHaveAttribute("data-more-after");
+  fireEvent.click(left()!);
+  expect(scrollBy).toHaveBeenLastCalledWith(expect.objectContaining({ left: -300 }));
+  size(500);
+  expect(right()).toBeDisabled();
+  expect(list).not.toHaveAttribute("data-more-after");
+  // the wheel still scrolls the strip
+  fireEvent.wheel(list, { deltaY: -40 });
+  expect(list.scrollLeft).toBe(460);
+  // it fits again: no buttons, no fade
+  size(0, 400);
+  expect(left()).toBeNull();
+  expect(list).not.toHaveAttribute("data-more-before");
+  expect(list).not.toHaveAttribute("data-more-after");
+  // the buttons are 20 x 26 px; the fade is 8 px
+  expect(tabsCss).toMatch(/\.tab-strip-scroll\s*\{[^}]*width:\s*20px[^}]*height:\s*26px/);
+  expect(tabsCss).toMatch(/\[data-more-before\][^{]*\{[^}]*mask-image:[^}]*8px/);
+  expect(tabsCss).toMatch(/\[data-more-after\][^{]*\{[^}]*mask-image:[^}]*8px/);
+});
+
+// S-SH-4 (M28-T09): the strip holds files and diffs too, so it is named for the workspace
+test("the_strip_is_named_for_the_workspace", async () => {
+  await strip();
+  await open("s-run");
+  expect(screen.getByRole("tablist", { name: "Tab của không gian làm việc" })).toBeInTheDocument();
 });
 
 // S-SH-4 (CEO N5, M20-T20): with the icon gone, the tab's tooltip and its accessible name still say which agent runs the session

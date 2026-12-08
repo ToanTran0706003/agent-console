@@ -1,14 +1,22 @@
 import type { Project } from "../../bindings/Project";
 import type { Session } from "../../bindings/Session";
 import { t as translate } from "../../i18n";
-import { useUi } from "../../state/ui";
+import type { Workspace } from "../../state/tabs";
+import { useUi, viewerOf } from "../../state/ui";
 import type { IconName } from "../../ui/Icon";
 import { stateKey, statusVisual, type StatusVisual } from "../sidebar/status";
 import { buildSettingsIndex, searchSettings, settingsIndexFor, settingsPanesFor } from "../settings/filter";
 import { settingsRegistry } from "../settings/registry";
 
 type TFn = typeof translate;
-export type PaletteItem = { id: string; title: string; sub?: string; badge: string; kbd?: string; icon?: IconName; status?: Session["state"]; run: () => void };
+export type PaletteItem = {
+  id: string; title: string; sub?: string; badge: string; kbd?: string; icon?: IconName; status?: Session["state"]; run: () => void;
+  /** The session whose state glyph the row shows, when `id` is not a session's (an open tab's row). */
+  sessionId?: string;
+  /** "đang mở" on the open workspace's tabs, and how long ago the tab was shown (M28-T09). */
+  chip?: string;
+  age?: string;
+};
 export type Group = { id: string; label: string; items: PaletteItem[] };
 export type PaletteSession = Pick<Session, "id" | "title" | "ticket" | "project_id" | "state" | "updated_at" | "mode"> & {
   branch: string | undefined;
@@ -70,6 +78,52 @@ export function buildTabResults(query: string, sessions: readonly SearchSession[
     { id: "open-tabs", label: t("tabs.label"), items: openItems },
     { id: "sessions", label: t("palette.sessions"), items: closedMatches.map(row) },
   ].filter(group => group.items.length > 0);
+}
+
+/** S-UX-7 (M28-T09): how long ago a tab was shown, short: now, minutes, hours up to two days, then days. */
+export function age(at: number, now: number, t: TFn): string {
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) return t("palette.age.now");
+  if (minutes < 60) return t("palette.age.minutes", { n: minutes });
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? t("palette.age.hours", { n: hours }) : t("palette.age.days", { n: Math.floor(hours / 24) });
+}
+
+/** The tabs of every workspace, and which workspace is open and when each tab was shown (`useTabs`). */
+export type OpenTabs = { workspaces: Workspace[]; current: string | null; seen: Record<string, number> };
+
+/**
+ * S-PA-1, S-UX-7 (M28-T09): "Tab đang mở", the tabs of every workspace: the open workspace first, then the others by their latest
+ * use; inside one, by use, then in strip order. Each row is the session's title or the file's name, "project · branch", the state or
+ * the file glyph, "đang mở" on the open workspace's rows, and an age. Six rows with no query (rows 1–9 of the palette take a digit),
+ * eight matches with one.
+ */
+export function buildOpenTabs(query: string, tabs: OpenTabs, sessions: ReadonlyMap<string, SearchSession>, projects: Project[], t: TFn, now: number): Group | null {
+  const q = fold(query.trim());
+  const latest = (w: Workspace) => Math.max(0, ...w.tabs.map(tab => tabs.seen[tab.id] ?? 0));
+  const order = [...tabs.workspaces].sort((a, b) => Number(b.key === tabs.current) - Number(a.key === tabs.current) || latest(b) - latest(a));
+  const items = order.flatMap(w => {
+    const used = w.recent.flatMap(id => w.tabs.filter(tab => tab.id === id));
+    return [...used, ...w.tabs.filter(tab => !used.includes(tab))].flatMap((tab): PaletteItem[] => {
+      const session = sessions.get(tab.session_id);
+      if (!session) return [];
+      const path = tab.kind === "session" ? "" : viewerOf(tab).path;
+      const title = tab.kind === "session" ? session.title : path.slice(path.lastIndexOf("/") + 1);
+      const sub = [projects.find(project => project.id === session.project_id)?.name, branch(session)].filter(Boolean).join(" · ");
+      if (q && ![title, sub, path].some(value => fold(value).includes(q))) return [];
+      const seen = tabs.seen[tab.id];
+      return [{
+        id: tab.id, title, sub, sessionId: session.id,
+        badge: tab.kind === "session" ? t(stateKey(session.state)) : "",
+        status: tab.kind === "session" ? session.state : undefined,
+        icon: tab.kind === "diff" ? "diff" : "file",
+        chip: w.key === tabs.current ? t("palette.currentWorkspace") : undefined,
+        age: seen === undefined ? undefined : age(seen, now, t),
+        run: () => useUi.getState().openTab(tab),
+      }];
+    });
+  });
+  return items.length ? { id: "open-tabs", label: t("palette.openTabs"), items: items.slice(0, q ? 8 : 6) } : null;
 }
 
 export function buildResults(query: string, data: PaletteData<SearchSession>, t: TFn): Group[] {

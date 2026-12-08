@@ -513,6 +513,12 @@ Overlay `--overlay` (black 55%). Content: `radius 10; border 1px solid var(--dia
 
 Segmented (dialog modes, Details tabs when 3 or fewer short labels): track `--muted`, padding 3, radius 10 (`rounded-lg`), h36 / sm h28; trigger radius 8, `px 8`, 14 (sm 12) 500, `--foreground` at 60% -> 100% on hover, active = `--background` + `--shadow-sm` (dark: `--input` 30% + border). Line variant (Details/Changes/Files): list transparent, gap 4, h28, active text `--foreground` + 2 px underline `--foreground` (underline sits on the pane's bottom border), count chip after the label. `role="tablist"`, arrow-key navigation (already present in `DetailsPane`).
 
+Title-bar tab strip (S-SH-4, M28-T09): pill h26, radius 8, `px 8`, 12/16 400, gap 6 inside and between tabs, no separator
+lines; a tab is as wide as its title, 88 to 220 (title cut beyond), and never shrinks: the strip scrolls; the × has a fixed 16
+slot after the title, hidden but kept. Pinned tab 40. On overflow only: ‹ › ghost buttons 20×26 (icon 14) at the strip's ends,
+disabled at the end reached, plus an 8 px `mask-image` fade on each side that hides tabs. Ctrl Tab list: the menu surface,
+width `min(360, 100vw - 48)`, `top 12vh`, rows h26 12/16 with the selection fill, no pointer events.
+
 ### 7.8 Tooltip
 
 `background: var(--foreground); color: var(--background); radius 8; padding 6px 12px; 12/16; z 90; max-width 260`; open after 500 ms of hover, instantly on keyboard focus-visible, close on `Esc`/blur/leave; 150 ms fade, 100 ms from the second tooltip within 1 s; arrow 10 px rotated square radius 2. Content = the accessible name plus the shortcut in a `.kbd` when one exists. Native `title=` is removed in the package that touches the file (70 sites).

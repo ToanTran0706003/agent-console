@@ -15,11 +15,11 @@ import { Icon } from "../../ui/Icon";
 import { StateGlyph } from "../../ui/StateGlyph";
 import { Modal } from "../../ui/Modal";
 import "../../ui/primitives.css";
-import { useHotkey } from "../../ui/hotkeys";
+import { composing, useHotkey } from "../../ui/hotkeys";
 import { useOverlayStore } from "../../ui/overlay";
 import { statusVisual } from "../sidebar/status";
 import { useSessionSearchSource } from "../usage/useSessionSearchSource";
-import { buildResults, buildTabResults, fold, type Group, type PaletteItem, type PaletteSession } from "./search";
+import { buildOpenTabs, buildResults, buildTabResults, fold, type Group, type PaletteItem, type PaletteSession } from "./search";
 import { appActions } from "./appActions";
 import "./palette.css";
 import { LostSessions } from "../hosts/LostSessions";
@@ -97,6 +97,11 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
   const selectedTab = useUi(s => s.view === "chat" ? s.currentSessionId : null);
   useTabs(s => selectedTab !== null && s.tabs.includes(selectedTab) && !s.pinned.has(selectedTab));
   const openTabs = useTabs(s => tabMode ? s.tabs : null);
+  // S-UX-7 (M28-T09): every workspace's tabs, for the "Tab đang mở" group; the ages count from the palette's opening
+  const workspaces = useTabs(s => s.workspaces);
+  const currentWorkspace = useTabs(s => s.current);
+  const seen = useTabs(s => s.seen);
+  const [now] = useState(Date.now);
   const session = (filesMode || tabMode) && currentSessionId ? byId.get(currentSessionId) : undefined;
   const [query, setQuery] = useState("");
   const sessionSearchError = useSessionSearchSource(filesMode || tabMode ? "" : query);
@@ -136,6 +141,11 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
     sessions, projects, actions,
     onCreate: name => useUi.getState().openCreate({ name, projectId: currentProject() }),
   }, t).filter(group => !contentsMode || group.id === "session-contents");
+  const allMode = paletteMode === "all";
+  const tabGroup = allMode ? buildOpenTabs(query, { workspaces, current: currentWorkspace, seen }, byId, projects, t, now) : null;
+  if (tabGroup) groups.unshift(tabGroup);
+  // with no query, a digit picks one of the first nine rows (M28-T09)
+  const digits = allMode && query === "";
   const paths = matches?.paths.slice(0, FILE_LIMIT) ?? [];
   let fileItems: PaletteItem[] = [];
   if (session && paths.length) {
@@ -170,7 +180,7 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
     ? !session ? t("palette.filesNoSession") : !query.trim() ? t("palette.filesHint") : matches ? t("palette.filesNone") : ""
     : contentsMode ? t(query.trim() ? "palette.contentsNone" : "palette.contentsHint") : t("palette.empty");
   const items = groups.flatMap(g => g.items);
-  const mixedKinds = !tabMode && query.trim() !== "" && new Set(groups.map(g => g.id === "recent" ? "sessions" : g.id === "create" ? "actions" : g.id)).size > 1;
+  const mixedKinds = !tabMode && query.trim() !== "" && new Set(groups.map(g => g.id === "recent" || g.id === "open-tabs" ? "sessions" : g.id === "create" ? "actions" : g.id)).size > 1;
   const index = Math.min(selected, Math.max(0, items.length - 1));
   const run = (item = items[index]) => {
     if (!item) return;
@@ -211,7 +221,13 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
           <Icon name="search" size={20} />
           <input ref={input} autoFocus role="combobox" aria-label={title} aria-autocomplete="list" aria-expanded="true"
             aria-controls={listId} aria-activedescendant={items[index] ? `${id}-option-${index}` : undefined}
-            placeholder={placeholder} value={query} onChange={e => { setQuery(e.target.value); setSelected(0); }} />
+            placeholder={placeholder} value={query} onChange={e => { setQuery(e.target.value); setSelected(0); }}
+            onKeyDown={e => {
+              const item = digits && /^[1-9]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey && !composing(e) ? items[Number(e.key) - 1] : undefined;
+              if (!item) return;
+              e.preventDefault();
+              run(item);
+            }} />
         </div>
         {searchError && <div role="alert" className="settings-error"><ErrorMessage error={searchError} /></div>}
         <div id={listId} role="listbox" aria-label={title} className="palette-list">
@@ -220,14 +236,17 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
               {!filesMode && <div className="palette-heading section-label" aria-hidden="true">{group.label}</div>}
               {group.items.map(item => {
                 const i = next++;
-                const session = byId.get(item.id);
+                const session = byId.get(item.sessionId ?? item.id);
                 return (
-                  <div key={item.id} id={`${id}-option-${i}`} role="option" aria-selected={i === index} aria-label={[item.title, item.sub, item.badge].filter(Boolean).join(" · ")} title={item.status ? item.badge : undefined}
+                  <div key={item.id} id={`${id}-option-${i}`} role="option" aria-selected={i === index} aria-label={[item.title, item.sub, item.chip, item.age, item.badge].filter(Boolean).join(" · ")} title={item.status ? item.badge : undefined}
                     className="palette-row" ref={i === index ? row : undefined}
                     onMouseEnter={() => setSelected(i)} onMouseMove={() => setSelected(i)} onMouseDown={e => e.preventDefault()} onClick={() => run(item)}>
                     {item.status ? <StateGlyph visual={session?.visual ?? "idle"} /> : <Icon name={item.icon ?? "search"} />}
                     <span className="palette-text"><b>{item.title}</b>{item.sub && <small>{item.sub}</small>}</span>
-                    {item.kbd && <kbd className="kbd">{item.kbd}</kbd>}{mixedKinds && <span className="palette-badge badge badge-secondary">{group.id === "sessions" || group.id === "recent" || group.id === "session-contents" ? t("palette.sessions") : group.id === "projects" ? t("palette.project") : group.id === "settings" ? t("sidebar.settings") : t("palette.action")}</span>}
+                    {item.chip && <span className="palette-chip badge badge-outline">{item.chip}</span>}
+                    {item.age && <span className="palette-age">{item.age}</span>}
+                    {item.kbd && <kbd className="kbd">{item.kbd}</kbd>}{mixedKinds && <span className="palette-badge badge badge-secondary">{group.id === "open-tabs" ? t("palette.openTab") : group.id === "sessions" || group.id === "recent" || group.id === "session-contents" ? t("palette.sessions") : group.id === "projects" ? t("palette.project") : group.id === "settings" ? t("sidebar.settings") : t("palette.action")}</span>}
+                    {digits && i < 9 && <kbd className="kbd palette-digit">{i + 1}</kbd>}
                   </div>
                 );
               })}
@@ -242,6 +261,7 @@ function OpenPalette({ onLost }: { onLost: () => void }) {
           <div className="palette-keys">
             <span><kbd className="kbd">↑</kbd> <kbd className="kbd">↓</kbd> {t("palette.move")}</span>
             <span><kbd className="kbd">Enter</kbd> {t("palette.open")}</span>
+            {digits && items.length > 0 && <span><kbd className="kbd">1–9</kbd> {t("palette.pick")}</span>}
             <span><kbd className="kbd">Esc</kbd> {t("palette.close")}</span>
           </div>
         </div>

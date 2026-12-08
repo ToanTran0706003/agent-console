@@ -1,18 +1,27 @@
-import { showSession } from "../../app/sessionKeys";
+import { showTab } from "../../app/sessionKeys";
 import { openNewTab } from "../../app/newSession";
+import type { TabRef } from "../../bindings/TabRef";
 import { useSessions } from "../../state/sessions";
 import { itemTab, useTabs } from "../../state/tabs";
-import { useUi, viewerItem } from "../../state/ui";
+import { shownTabKey, tabKey, useUi, viewerItem } from "../../state/ui";
 import { useHotkey } from "../../ui/hotkeys";
 import { requestCloseTab } from "./closing";
 import { moveTabBy, toggleTabPin } from "./TabMenu";
+import { stepSwitcher } from "./TabSwitcher";
 
-// S-GL-4, S-SH-4 (M20-T27): the keys of the session tabs. They read the stores when pressed, so they never draw anything.
+// S-GL-4, S-SH-4 (M20-T27, M28-T09): the keys of the open workspace's tabs, of every kind. They read the stores when pressed,
+// so they never draw anything.
 
 /** The tabs the strip draws: those whose session exists, in strip order. */
-function shown(): string[] {
+function shown(): TabRef[] {
   const { byId } = useSessions.getState();
-  return useTabs.getState().tabs.filter(id => Object.hasOwn(byId, id));
+  return useTabs.getState().strip.filter(tab => Object.hasOwn(byId, tab.session_id));
+}
+
+/** The index in `tabs` of the tab on screen; -1 off the chat or when it is not one of them. */
+function onScreenIn(tabs: TabRef[]): number {
+  const key = shownTabKey(useUi.getState());
+  return tabs.findIndex(tab => tabKey(tab) === key);
 }
 
 /** The selected tab: the open session, while the chat shows it. */
@@ -34,36 +43,60 @@ function closeFileTab() {
   if (view === "chat" && viewer && !itemTab(viewer.sessionId, viewerItem(viewer))?.pinned) useUi.getState().closeViewer();
 }
 
-/** Ctrl Shift ] and [: the next and the previous tab in strip order, wrapping. With no tab selected: the first, or the last. */
+/** Ctrl Shift ] and [: the next and the previous tab in strip order, wrapping. With no tab on screen: the first, or the last. */
 function cycle(direction: -1 | 1) {
-  const ids = shown();
-  if (!ids.length) return;
-  const index = ids.indexOf(selected() ?? "");
-  showSession(ids[index < 0 ? (direction === 1 ? 0 : ids.length - 1) : (index + direction + ids.length) % ids.length]!);
+  const tabs = shown();
+  if (!tabs.length) return;
+  const index = onScreenIn(tabs);
+  showTab(tabs[index < 0 ? (direction === 1 ? 0 : tabs.length - 1) : (index + direction + tabs.length) % tabs.length]!);
 }
 
-/** Ctrl Tab: the tab used before this one. Ctrl Shift Tab: the one used longest ago. */
-function recent(oldest: boolean) {
-  const known = new Set(shown());
-  const list = useTabs.getState().recent.filter(id => known.has(id));
-  const here = selected();
-  const target = oldest ? list.at(-1) : list[0] === here ? list[1] : list[0];
-  if (target !== undefined && target !== here) showSession(target);
+/** Alt 1–9 (M28-T09): tab n of the open workspace. */
+function pick(index: number) {
+  const tab = shown()[index];
+  if (tab) showTab(tab);
+}
+
+/** Ctrl Tab and Ctrl Shift Tab: the list of the workspace's tabs by recent use (the ones not used in this run follow in strip order). */
+function recent(direction: 1 | -1) {
+  const tabs = shown();
+  const open = useTabs.getState().workspaces.find(w => w.key === useTabs.getState().current);
+  const used = (open?.recent ?? []).flatMap(id => tabs.filter(tab => tab.id === id));
+  const list = [...used, ...tabs.filter(tab => !used.includes(tab))];
+  stepSwitcher(direction, list, onScreenIn(list));
+}
+
+/** Ctrl Shift T (M28-T09): the open workspace's last closed tab, skipping one whose session is gone. Nothing wakes. */
+function reopen() {
+  const { byId } = useSessions.getState();
+  for (let tab = useTabs.getState().reopen(); tab; tab = useTabs.getState().reopen()) {
+    if (Object.hasOwn(byId, tab.session_id)) return showTab(tab);
+  }
 }
 
 /**
- * The bracket chords switch tabs everywhere. Ctrl Tab and Ctrl Shift Tab go by use, outside a terminal only: inside one they
- * stay the way out of it (S-GL-6). "Đóng tab" has no default chord (Ctrl W is the shell's delete-word) and can be bound in
- * Settings. Ctrl W closes a file or diff tab outside a terminal, and only while one is on screen. All of them are rows of
- * Settings › Phím tắt.
+ * The bracket chords and Alt 1–9 switch tabs everywhere. Ctrl Tab and Ctrl Shift Tab open the list by use, outside a terminal
+ * only: inside one they stay the way out of it (S-GL-6). "Đóng tab" has no default chord (Ctrl W is the shell's delete-word) and
+ * can be bound in Settings. Ctrl W closes a file or diff tab outside a terminal, and only while one is on screen. Ctrl Shift T
+ * reopens a closed tab. All of them are rows of Settings › Phím tắt.
  */
 export function useTabKeys(ready: boolean, inSettings: boolean) {
   const options = { enabled: ready && !inSettings, allowInInput: true };
   const viewing = useUi(s => s.view === "chat" && s.viewer !== null);
   useHotkey("ctrl+shift+]", () => cycle(1), options);
   useHotkey("ctrl+shift+[", () => cycle(-1), options);
-  useHotkey("ctrl+tab", () => recent(false), { ...options, outsideTerminal: true });
-  useHotkey("ctrl+shift+tab", () => recent(true), { ...options, outsideTerminal: true });
+  useHotkey("ctrl+tab", () => recent(1), { ...options, outsideTerminal: true });
+  useHotkey("ctrl+shift+tab", () => recent(-1), { ...options, outsideTerminal: true });
+  useHotkey("alt+1", () => pick(0), options);
+  useHotkey("alt+2", () => pick(1), options);
+  useHotkey("alt+3", () => pick(2), options);
+  useHotkey("alt+4", () => pick(3), options);
+  useHotkey("alt+5", () => pick(4), options);
+  useHotkey("alt+6", () => pick(5), options);
+  useHotkey("alt+7", () => pick(6), options);
+  useHotkey("alt+8", () => pick(7), options);
+  useHotkey("alt+9", () => pick(8), options);
+  useHotkey("ctrl+shift+t", reopen, options);
   useHotkey("", () => {
     if (useUi.getState().viewer) closeFileTab();
     else {

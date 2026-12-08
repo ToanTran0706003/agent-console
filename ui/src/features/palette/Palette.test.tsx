@@ -158,12 +158,15 @@ test("empty_palette_and_backdrop_close", async () => {
 
 // S-PA-3: "footer shows the keys"
 test("the footer says which keys move, open and close", async () => {
-  await open();
+  const { user } = await open();
   const footer = document.querySelector(".palette-footer")!;
-  expect([...footer.querySelectorAll("kbd")].map(k => k.textContent)).toEqual(["↑", "↓", "Enter", "Esc"]);
+  // M28-T09: with no query, 1–9 pick a row
+  expect([...footer.querySelectorAll("kbd")].map(k => k.textContent)).toEqual(["↑", "↓", "Enter", "1–9", "Esc"]);
   expect(footer).toHaveTextContent(`${t("palette.move")}`);
   expect(footer).toHaveTextContent(`${t("palette.open")}`);
+  expect(footer).toHaveTextContent(`${t("palette.pick")}`);
   expect(footer).toHaveTextContent(`${t("palette.close")}`);
+  await user.type(screen.getByRole("combobox"), "x");
   expect(footer.querySelectorAll(".kbd")).toHaveLength(4);
 });
 

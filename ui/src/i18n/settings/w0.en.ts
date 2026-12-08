@@ -54,7 +54,7 @@ export default {
   "settings.shortcut.reply": "Focus reply in split view",
   "settings.shortcut.open": "Open the session in split view",
   "settings.shortcut.session-cycle": "Previous / next session",
-  "settings.shortcut.session-number": "Open session 1–9",
+  "settings.shortcut.session-number": "Open workspace 1–9",
   "settings.shortcut.focus-sessions": "Focus the session list",
   "settings.shortcut.go-to-file": "Go to file",
   "settings.shortcut.new-claude-session": "New Claude session",
