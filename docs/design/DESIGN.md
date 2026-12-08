@@ -7,7 +7,7 @@ history.
 
 ## The Mac look (S-VI-19, approved for now 02/12/2026)
 
-Demo 3 in [identity/mac/](identity/mac/demo-3.html) replaces the older identity images. Solid surfaces, Inter, a full-height sidebar and a main sheet with a 12px top-left corner; selected tabs are raised pills. Fields are filled, cards have 12px corners, the composer has a soft rounded frame and shadow, menu chips have an up/down chevron and Stop is round. Details uses a centred segmented control. Layout changes belong to T30–T32. User background images retain their existing transparency controls.
+Demo 3 in [identity/mac/](identity/mac/demo-3.html) replaces the older identity images. Solid surfaces, Inter, a full-height sidebar and a main sheet with a 12px top-left corner; selected tabs are raised pills (since M28-T11 the title-bar tabs are flat filled pills, as the reference app's). Fields are filled, cards have 12px corners, the composer has a soft rounded frame and shadow, menu chips have an up/down chevron and Stop is round. Details uses a centred segmented control. Layout changes belong to T30–T32. User background images retain their existing transparency controls.
 
 ## Colour has one job each (S-VI-1)
 

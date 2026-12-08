@@ -29,7 +29,7 @@ function StopLead({ id }: { id: string }) {
 const scrolls = new Map<string, number>();
 resetters.push(() => scrolls.clear());
 
-/** What the strip hides (M28-T09): whether it overflows, and whether tabs are out of view before and after it. */
+/** What the strip hides (M28-T09): whether it overflows, and whether tabs are out of view before and after it (the buttons' ends). */
 type Edges = { overflow: boolean; before: boolean; after: boolean };
 const FITS: Edges = { overflow: false, before: false, after: false };
 
@@ -73,7 +73,7 @@ export function SessionTabs() {
   useLayoutEffect(() => {
     if (strip.current) strip.current.scrollLeft = workspace === null ? 0 : scrolls.get(workspace) ?? 0;
   }, [workspace]);
-  // M28-T09: the scroll buttons and the fade follow what the strip hides: on a scroll, a resize of the strip or of a tab, a tab more or less
+  // M28-T09: the scroll buttons follow what the strip hides: on a scroll, a resize of the strip or of a tab, a tab more or less
   const measure = useCallback(() => {
     const element = strip.current;
     if (!element) return;
@@ -150,7 +150,6 @@ export function SessionTabs() {
     <div className="tab-strip">
       {edges.overflow && scrollButton(-1)}
       <div className="session-tabs" role="tablist" aria-label={t("tabs.stripLabel")} aria-orientation="horizontal" ref={strip}
-        data-more-before={edges.before ? "" : undefined} data-more-after={edges.after ? "" : undefined}
         onKeyDown={move} onWheel={wheel} onScroll={onScroll} {...drag}>
         {tabs.map(tab => tab.kind === "session"
           ? <SessionTab key={tab.id} id={tab.session_id} tabId={tab.id} selected={tab.id === selectedId} tabbable={tab.id === tabbable} onOpen={openTab} onClose={requestCloseTab} onMenu={openMenu} />

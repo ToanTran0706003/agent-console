@@ -32,7 +32,9 @@ const macTokens: Record<string, [string, string]> = {
   "panel-line": ["#36383d", "#d6d6db"], input: ["#3d3f45", "#cfd0d6"],
   fill: ["#36383d", "#dcdce1"], secondary: ["#36383d", "#dcdce1"], muted: ["#36383d", "#dcdce1"], accent: ["#36383d", "#dcdce1"], "hover-fill": ["#36383d", "#dcdce1"],
   "sidebar-accent": ["rgb(255 255 255 / 0.06)", "rgb(0 0 0 / 0.05)"], field: ["#35373c", "#dcdce0"], "field-raised": ["#26272b", "#f4f4f6"],
-  "selection-fill": ["#324e59", "#c9d7de"], "tab-on": ["#3a3c41", "#ffffff"],
+  "selection-fill": ["#324e59", "#c9d7de"], "tab-on": ["#4c4c50", "#cdcdd0"],
+  // M28-T11: the line between two unselected tabs of the title-bar strip
+  "tab-divider": ["rgb(255 255 255 / 0.16)", "rgb(0 0 0 / 0.1)"],
   "tab-shadow": ["0 1px 2px rgb(0 0 0 / 0.35)", "0 1px 2px rgb(0 0 0 / 0.1), 0 0 0 1px #d6d6db"],
   "segment-on": ["#4a4c52", "#ffffff"], "chat-user-bg": ["#2e3034", "#f0f0f2"], "composer-bg": ["#26272b", "#ffffff"],
   "composer-shadow": ["0 10px 28px rgb(0 0 0 / 0.35)", "0 8px 24px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.06)"],

@@ -1,48 +1,60 @@
 /* @scale-checked */
-/* S-SH-4 (M20-T27, M28-T09): the open workspace's tabs in the title bar. The strip scrolls sideways when the tabs do not fit; there is no
-   scrollbar: ‹ › buttons at its ends while it overflows, and an 8 px fade on each side that hides tabs. The wheel scrolls it too.
-   M28-T10: back and forward stand right before the strip with the same chevrons, so the strip keeps 12 px from them and its own
-   buttons are quieter: a muted 12 px chevron (theirs is 16 px in the text colour), the text colour and the fill only under the pointer. */
-.tab-strip { display: flex; flex: 0 1 auto; align-self: stretch; align-items: center; min-width: 0; margin-left: 12px; }
+/* S-SH-4 (M20-T27, M28-T09, M28-T11): the open workspace's tabs in the title bar, drawn as the reference app draws its strip
+   (docs/reviews/M28-T11-tab-strip.md). The strip scrolls sideways when the tabs do not fit; there is no scrollbar and no edge fade:
+   ‹ › buttons at its ends while it overflows, and the wheel. M28-T10: back and forward stand right before the strip with the same
+   chevrons, so the strip keeps 12 px from them (6 px margin + its 6 px inset) and its own buttons are quieter: a muted 12 px chevron,
+   the text colour and the fill only under the pointer. */
+.tab-strip { display: flex; flex: 0 1 auto; align-self: stretch; align-items: center; min-width: 0; margin-left: 6px; }
 .tab-strip > .tooltip-trigger { display: flex; flex: none; align-items: center; }
 .tab-strip .btn.tab-strip-scroll { width: 20px; height: 26px; margin: 0 2px; color: var(--muted-foreground); }
 .tab-strip .btn.tab-strip-scroll:hover { color: var(--foreground); }
 .tab-strip-scroll .i { width: 12px; height: 12px; }
-.session-tabs { display: flex; flex: 0 1 auto; align-self: stretch; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.session-tabs { display: flex; flex: 0 1 auto; align-self: stretch; align-items: center; gap: 6px; min-width: 0; padding: 0 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .session-tabs::-webkit-scrollbar { display: none; }
-.session-tabs[data-more-before] { mask-image: linear-gradient(to right, transparent, black 8px); }
-.session-tabs[data-more-after] { mask-image: linear-gradient(to left, transparent, black 8px); }
-.session-tabs[data-more-before][data-more-after] { mask-image: linear-gradient(to right, transparent, black 8px, black calc(100% - 8px), transparent); }
-/* Tooltip wraps each tab in a span: that span is the flex item. A tab is as wide as its title, 88 to 220 px (a longer title is cut). Tabs keep
-   their width and the strip scrolls, so no tab ever shrinks under its glyphs, and the gap shows where each one ends (no separator lines). */
-.session-tabs > .tooltip-trigger { display: flex; flex: none; min-width: 88px; max-width: 220px; }
-.session-tab { position: relative; display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; height: 26px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--muted-foreground); font: inherit; font-size: 12px; line-height: 16px; font-weight: 400; text-align: left; cursor: pointer; transition: color var(--dur-base) var(--ease-standard), background-color var(--dur-base) var(--ease-standard); }
+/* Tooltip wraps each tab in a span: that span is the flex item (the slot). A tab is as wide as its title, 88 to 220 px (a longer title is
+   cut); when they do not fit, tabs shrink evenly toward 88 px before the strip scrolls. */
+.session-tabs > .tooltip-trigger { position: relative; display: flex; flex: 0 1 auto; min-width: 88px; max-width: 220px; }
+/* A 1 px line, 6 px short of the pill's top and bottom, centred in the gap, stands between two tabs that are neither selected nor under
+   the pointer: the left slot's ::after, a border so forced colours keep it (S-GL-11). The pointer on either slot hides it through
+   --tab-line. None while a tab is dragged (the tabs slide then). */
+.session-tabs:not([data-reordering]) > .tooltip-trigger:has(> .session-tab:not(.selected)):has(+ .tooltip-trigger > .session-tab:not(.selected))::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  right: -3.5px;
+  width: 0;
+  border-left: 1px solid var(--tab-divider);
+  opacity: var(--tab-line, 1);
+  pointer-events: none;
+}
+.session-tabs > .tooltip-trigger:hover, .session-tabs > .tooltip-trigger:has(+ .tooltip-trigger:hover) { --tab-line: 0; }
+/* The pill: no pressed state and no colour transition, as the reference's; the selected one is a flat fill (--tab-on), no shadow. */
+.session-tab { position: relative; display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; height: 26px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted-foreground); font: inherit; font-size: 12px; line-height: 16px; font-weight: 400; text-align: left; cursor: pointer; touch-action: pan-y; }
 .session-tab:hover { background: var(--hover-fill); color: var(--foreground); }
-.session-tab:active { background: var(--active-fill); }
-.session-tab.selected { background: var(--tab-on); color: var(--foreground); box-shadow: var(--tab-shadow); }
+.session-tab.selected { background: var(--tab-on); color: var(--foreground); }
 .session-tab:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
-.session-tab.selected:focus-visible { box-shadow: inset 0 0 0 2px var(--ring), var(--tab-shadow); }
 .session-tab .state-glyph, .session-tab .i { flex: none; }
+/* One identity icon (the agent's, or the file's), 12 px: an agent's is dimmed on a tab that is not selected, a file's stays muted. */
+.session-tab:not(.selected) > .i { opacity: .7; }
+.file-tab:not(.selected) > .i { opacity: 1; color: var(--muted-foreground); }
 .session-tab-title { flex: 1; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
-.session-tab.unread .session-tab-title { color: var(--foreground); font-weight: 600; }
-/* The x has a 16 px slot of its own after the title, kept while it is hidden: showing it on hover never moves or widens anything. */
+/* An unseen finished turn: a filled bell before the agent icon and a faint wash over the pill (a working session's glyph wins). */
+.session-tab.unread::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: color-mix(in srgb, var(--agent-question) 10%, transparent); pointer-events: none; }
+.tab-bell { display: grid; flex: none; color: var(--agent-question-text); }
+.tab-bell .i { fill: currentColor; }
+/* A diff's status letter: 10 px semibold after the name, in a slot of its own so it never widens the tab when it comes (M28-T10). */
+.session-tab .tab-letter { width: 10px; font-size: 10px; line-height: 1; letter-spacing: .025em; }
+/* The x has a 16 px slot of its own after the title, kept while it is hidden: showing it on hover never moves or widens anything. A
+   pinned tab has none (S-SH-7). */
 .session-tab-close { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--radius-sm); color: var(--muted-foreground); visibility: hidden; }
 .session-tab.selected .session-tab-close, .session-tab:hover .session-tab-close, .session-tab:focus-visible .session-tab-close { visibility: visible; }
-.session-tab-close:hover { background: var(--border); color: var(--foreground); }
+.session-tab-close:hover { background: var(--muted); color: var(--foreground); }
 
-/* S-SH-7: pinned tabs keep the state and agent glyphs, 40 px wide. */
-.session-tabs > .tooltip-trigger:has(> .session-tab.pinned) {
-  flex: 0 0 40px;
-  min-width: 40px;
-  max-width: 40px;
-}
-.session-tab.pinned { justify-content: center; gap: 4px; padding: 0; }
-
-/* S-SH-7: the pointer moves the lifted tab directly; the other tabs slide out of its way. */
-.session-tab { touch-action: pan-y; }
+/* S-SH-7: the pointer moves the lifted tab directly, on the floating surface; the other tabs slide out of its way. */
 .session-tabs[data-reordering] > .tooltip-trigger { transition: transform var(--dur-base) var(--ease-standard); }
 .session-tabs[data-reordering] > [data-tab-dragged] { z-index: 1; transition: none; }
-.session-tabs[data-reordering] > [data-tab-dragged] > .session-tab { cursor: grabbing; background: var(--tab-on); box-shadow: var(--tab-shadow); }
+.session-tabs[data-reordering] > [data-tab-dragged] > .session-tab { cursor: grabbing; background: var(--popover); color: var(--foreground); border-color: var(--menu-border); box-shadow: var(--shadow-floating); }
 
 /* S-SH-4 (M28-T09): the Ctrl Tab list, on the menu surface, 360 px wide near the top of the window; the pointer goes through it. */
 .tab-switcher { position: fixed; top: 12vh; left: 50%; z-index: var(--z-menu); display: flex; flex-direction: column; width: min(360px, calc(100vw - 48px)); max-height: min(288px, 60vh); overflow-y: auto; translate: -50% 0; padding: var(--space-1); border: 1px solid var(--menu-border); border-radius: var(--radius-menu); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-menu); pointer-events: none; }
