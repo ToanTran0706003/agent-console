@@ -585,8 +585,8 @@ chat_question` several times, the whole `cargo test -p ac-core --all-features`, 
 **Size:** S.
 
 > NOTE: Release 0.3.0 waits for UI wave 1 (M28, user 08/12/2026). The release text predates it, so lines it made false
-> are rewritten, not contradicted. M28-T10 (strip scroll buttons, diff tab marks, rebindable tab keys) is still in
-> review and is not described.
+> are rewritten, not contradicted. M28-T10 (strip scroll buttons, diff tab marks, rebindable tab keys) merged later;
+> T01v checks the text against it.
 
 **Files:** `CHANGELOG.md`, `docs/RELEASE.md`, `README.md`, `docs/readme/README.vi.md`, this plan, `docs/plans/ROADMAP.md`.
 
@@ -615,6 +615,31 @@ chat_question` several times, the whole `cargo test -p ac-core --all-features`, 
 - [x] Light checks: `node scripts/check-version.mjs`, `node --test "scripts/*.test.mjs"`,
   `node scripts/traceability.mjs --check`, `npm --prefix ui test -- src/spec.test.tsx src/i18n`, and a grep of the diff
   for home paths, user names, e-mail addresses, private ids and the reference app's name.
+
+### Task M22-T01v (T+D): Measuring tools skip closing copies; release text for M28-T10
+
+**Depends:** M28-T02 (closing copies), M28-T10. **Size:** S.
+
+> NOTE: since M28-T02 a menu or dialog that closes leaves a visual copy (`data-closing`, `aria-hidden`, `inert`) for its
+> exit animation (`leaveClosingCopy`, `ui/src/ui/overlay.ts`). The copy keeps the original's `role="dialog"` and
+> `aria-selected`, so a measuring run that opens sessions back to back through the palette could pick the previous
+> palette's copy and fail with "palette target not ready". The app is unchanged.
+
+**Files:** `tools/e2e-soak.mjs`, `tools/e2e-profile.mjs`, `CHANGELOG.md`, `docs/RELEASE.md`, this plan,
+`docs/plans/ROADMAP.md`.
+
+- [x] Test first: `tools/` has no test runner for in-page code, so a throwaway check (a jsdom page with a closing copy
+  before the live palette, outside the repo) showed the old selectors pick the copy and the new ones pick the live
+  palette.
+- [x] In both tools, the palette's input (the wait and the typing) and its selected row are the first match that is not
+  inside a `[data-closing]` element (`el.closest('[data-closing]')`, not `:not([data-closing])` on the dialog, because the
+  copy's root can be a wrapper). Waits, timeouts and messages are unchanged. No other overlay selector exists in `tools/`
+  (`e2e-perf.mjs` only reads `[role=treeitem]`).
+- [x] M28-T10's three changes checked against the release text: nothing in it became false; CHANGELOG.md and
+  docs/RELEASE.md gain one sentence, that every tab key can be rebound in Settings › Shortcuts. The T01u note no longer
+  says M28-T10 is undescribed.
+- [x] Checks: `node --check` on both tools, `npm --prefix ui run typecheck`, `npm --prefix ui test`, and a grep of the
+  diff for home paths, user names, e-mail addresses, private ids and the reference app's name.
 
 ### Task M22-T01g (D): Release text for the changes after the release commit
 

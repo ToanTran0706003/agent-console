@@ -1041,9 +1041,9 @@ async function floor() {
   };
   const open = async title => {
     await key('k', '', 2);
-    await wait(() => !!document.querySelector('[role=dialog] input'), null, 'palette missing');
-    await cdp.evaluate(text => { const el = document.querySelector('[role=dialog] input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, text); el.dispatchEvent(new Event('input', { bubbles: true })); }, title);
-    await wait(text => document.querySelector('.palette-row[aria-selected=true] .palette-text b')?.textContent === text, title, 'palette target not ready');
+    await wait(() => !![...document.querySelectorAll('[role=dialog] input')].find(e => !e.closest('[data-closing]')), null, 'palette missing');
+    await cdp.evaluate(text => { const el = [...document.querySelectorAll('[role=dialog] input')].find(e => !e.closest('[data-closing]')); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, text); el.dispatchEvent(new Event('input', { bubbles: true })); }, title);
+    await wait(text => [...document.querySelectorAll('.palette-row[aria-selected=true] .palette-text b')].find(e => !e.closest('[data-closing]'))?.textContent === text, title, 'palette target not ready');
     await key('Enter', '\r');
     await wait(text => document.querySelector('section.chat')?.getAttribute('aria-label') === text, title, 'session did not open');
   };
