@@ -32,7 +32,7 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
   of the n-th session in the sidebar, at the tab you viewed there last; Ctrl+Shift+] and Ctrl+Shift+[ go to the next and the previous tab. Outside a
   terminal, hold Ctrl and press Tab to list the workspace's tabs by recent use; releasing Ctrl opens the chosen one.
   Ctrl+Shift+T reopens the last closed tab and wakes nothing. The palette (Ctrl+K) starts with **Open tabs**, the tabs
-  of every workspace.
+  of every workspace. Every tab key can be rebound in Settings › Shortcuts.
 - **Menus, dialogs, popovers, toasts and tooltips with clear edges and depth.** Menus, popovers, dialogs and tooltips
   open and close with motion. Confirm dialogs are compact. The highlighted menu row is filled instead of ringed.
 - **Split view cards of equal height,** so the reply boxes line up across the grid. A pending permission shows its

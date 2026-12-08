@@ -212,9 +212,9 @@ async function freeze() {
   };
   const open = async title => {
     await key('k', '', 2);
-    await wait(() => !!document.querySelector('[role=dialog] input'), null, 'palette missing');
-    await cdp.evaluate(title => { const el = document.querySelector('[role=dialog] input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, title); el.dispatchEvent(new Event('input', { bubbles: true })); }, title);
-    await wait(title => document.querySelector('.palette-row[aria-selected=true] .palette-text b')?.textContent === title, title, 'palette target not ready');
+    await wait(() => !![...document.querySelectorAll('[role=dialog] input')].find(e => !e.closest('[data-closing]')), null, 'palette missing');
+    await cdp.evaluate(title => { const el = [...document.querySelectorAll('[role=dialog] input')].find(e => !e.closest('[data-closing]')); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, title); el.dispatchEvent(new Event('input', { bubbles: true })); }, title);
+    await wait(title => [...document.querySelectorAll('.palette-row[aria-selected=true] .palette-text b')].find(e => !e.closest('[data-closing]'))?.textContent === title, title, 'palette target not ready');
     await cdp.evaluate(title => {
       const m = window.__freeze;
       if (!m) return;
