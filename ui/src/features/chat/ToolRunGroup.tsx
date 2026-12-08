@@ -4,17 +4,21 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { errorText } from "../../ipc/errorText";
 import { Icon, type IconName } from "../../ui/Icon";
-import { Tooltip } from "../../ui/Tooltip";
-import { COMMAND_TOOLS, EDIT_TOOLS, toolSummary, type ToolsBlock } from "./group";
+import { COMMAND_TOOLS, EDIT_TOOLS, TEAM_TOOL, type ToolsBlock } from "./group";
 import { ReadPicture } from "./images/ChatPictures";
 import { StateGlyph } from "../../ui/StateGlyph";
+import { teamCallText } from "../team/TeamEventRow";
+import { formatDuration } from "./TurnReceipt";
 
 /** A string value the core cut on its way here: where it sits in the input, the head that came, its full length. */
 type Capped = { path: string[]; head: string; n: number };
 
-type Row =
-  | { key: number; kind: "tool"; name: string; line: string; status: "running" | "ok" | "failed"; preview: string; read?: string; capped: Capped[] }
-  | { key: number; kind: "file"; path: string; change: string; diff: string | null };
+type FileRow = { key: number; kind: "file"; path: string; change: string; diff: string | null };
+type ToolRow = {
+  key: number; kind: "tool"; name: string; input: unknown; status: "running" | "ok" | "failed"; output: string;
+  startedAt: string | null; endedAt: string | null; read?: string; capped: Capped[]; files: FileRow[];
+};
+type Row = ToolRow | FileRow;
 
 const firstLine = (text: string) => text.split(/\r?\n/, 1)[0] ?? "";
 
@@ -62,30 +66,132 @@ function readPath(name: string, input: unknown): string | undefined {
   return typeof path === "string" && path !== "" ? path : undefined;
 }
 
-/** One row per tool (its start and end together) and per file change. */
+/** One row per tool call (its start, end and the files it changed together), and per file change no call reported. */
 function toolRows(block: ToolsBlock): Row[] {
   const rows: Row[] = [];
-  const byId = new Map<string, Extract<Row, { kind: "tool" }>>();
-  for (const { seq, event: e } of block.items) {
+  const byId = new Map<string, ToolRow>();
+  for (const { seq, at, event: e } of block.items) {
     if (e.type === "tool_started") {
-      const row: Extract<Row, { kind: "tool" }> = { key: seq, kind: "tool", name: e.name, line: inputLine(e.input), status: "running", preview: "", read: readPath(e.name, e.input), capped: cappedValues(e.input) };
+      const row: ToolRow = { key: seq, kind: "tool", name: e.name, input: e.input, status: "running", output: "", startedAt: at, endedAt: null,
+        read: readPath(e.name, e.input), capped: cappedValues(e.input), files: [] };
       byId.set(e.id, row);
       rows.push(row);
     } else if (e.type === "tool_finished") {
       let row = byId.get(e.id);
       if (!row) {
-        row = { key: seq, kind: "tool", name: e.id, line: "", status: "running", preview: "", capped: [] };
+        row = { key: seq, kind: "tool", name: e.id, input: null, status: "running", output: "", startedAt: null, endedAt: null, capped: [], files: [] };
         byId.set(e.id, row);
         rows.push(row);
       }
       row.status = e.ok ? "ok" : "failed";
-      row.preview = firstLine(e.output_preview);
+      row.output = e.output_preview;
+      row.endedAt = at;
     } else if (e.type === "file_changed") {
-      rows.push({ key: seq, kind: "file", path: e.path, change: e.kind, diff: e.diff });
+      // adapters name a change after its call: `<tool id>` or `<tool id>:<n>`
+      const file: FileRow = { key: seq, kind: "file", path: e.path, change: e.kind, diff: e.diff };
+      const owner = byId.get(e.id) ?? byId.get(e.id.replace(/:\d+$/, ""));
+      if (owner) owner.files.push(file);
+      else rows.push(file);
     }
   }
   return rows;
 }
+
+type Label = { icon: IconName; verb: string; target: string; code?: boolean };
+const field = (input: unknown, name: string) => {
+  const value = input !== null && typeof input === "object" ? (input as Record<string, unknown>)[name] : undefined;
+  return typeof value === "string" ? value : "";
+};
+
+/**
+ * What a tool call reads as, in words (M28-T03): a verb and its target, "Chạy npm test", "Đọc order_total.dart". A team call
+ * reads as its team line; another MCP tool as "server / tool"; any other tool by its name with what it was asked.
+ */
+export function callLabel(name: string, input: unknown, t: ReturnType<typeof useT>): Label {
+  if (name.startsWith(TEAM_TOOL)) return { icon: "users", verb: teamCallText(t, name, input), target: "" };
+  const target = inputLine(input);
+  if (COMMAND_TOOLS.has(name)) return { icon: "terminal", verb: t("tools.verb.run"), target, code: true };
+  if (name === "Read") return { icon: "file", verb: t("tools.verb.read"), target };
+  if (name === "Write") return { icon: "diff", verb: t("tools.verb.write"), target };
+  if (EDIT_TOOLS.has(name)) return { icon: "diff", verb: t("tools.verb.edit"), target: field(input, "notebook_path") || target };
+  if (name === "Grep" || name === "Glob" || name === "WebSearch") return { icon: "search", verb: t("tools.verb.search"), target };
+  if (name === "WebFetch") return { icon: "link", verb: t("tools.verb.fetch"), target };
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
+  return { icon: "zap", verb: mcp ? `${mcp[1]} / ${mcp[2]}` : name, target };
+}
+
+const changeWord = (change: string) =>
+  change === "add" || change === "create" ? "tools.change.add" : change === "delete" || change === "remove" ? "tools.change.delete" : "tools.change.modify";
+
+/** A file's name first, its folder after it in the meta colour. */
+function splitPath(path: string): [string, string] {
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return cut < 0 ? [path, ""] : [path.slice(cut + 1), path.slice(0, cut)];
+}
+
+const FILE_ICONS = new Set<IconName>(["file", "diff"]);
+
+/** A changed file's diff: its head and the whole of it on request when the core cut it. */
+function FileDiff({ file, sessionId }: { file: FileRow; sessionId?: string }) {
+  const left = file.diff === null ? null : cappedBy(file.diff);
+  return file.diff !== null && left !== null && sessionId
+    ? <CappedDiff sessionId={sessionId} seq={file.key} diff={file.diff} left={left} />
+    : file.diff ? <Diff text={file.diff} /> : null;
+}
+
+/**
+ * One call as one plain row (S-CH-2): its icon, verb, target, and how long it took once done. The row is a button that
+ * opens what the call did: the whole of a long command, the output the core keeps (its first 400 characters), the diff of each file it
+ * changed, and its duration. A failed call starts open on its error.
+ */
+function ToolLine({ row, sessionId, buttonRef }: { row: Row; sessionId?: string; buttonRef?: Ref<HTMLButtonElement> }) {
+  const t = useT();
+  const [open, setOpen] = useState<boolean | null>(null);
+  const tool = row.kind === "tool" ? row : null;
+  const isOpen = open ?? tool?.status === "failed";
+  const label: Label = tool ? callLabel(tool.name, tool.input, t) : { icon: "diff", verb: t(changeWord(row.kind === "file" ? row.change : "")), target: row.kind === "file" ? row.path : "" };
+  const [name, folder] = FILE_ICONS.has(label.icon) ? splitPath(label.target) : [label.target, ""];
+  const took = tool?.startedAt && tool.endedAt ? Date.parse(tool.endedAt) - Date.parse(tool.startedAt) : NaN;
+  const time = Number.isFinite(took) && took >= 0 ? took >= 1000 ? formatDuration(took, t) : t("tools.underSecond") : null;
+  // ponytail: the row shows a command's first line; the detail repeats it only when there is more to read (heuristic width)
+  const full = tool && label.code ? field(tool.input, "command") : "";
+  const command = full.includes("\n") || full.length > LONG_COMMAND ? full : "";
+  const files = tool ? tool.files : row.kind === "file" ? [row] : [];
+  return (
+    <li className={`tg-row${tool ? ` ${tool.status}` : ""}`}>
+      <button ref={buttonRef} type="button" className="tg-line" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
+        <Icon name={label.icon} size={14} />
+        <span className="tg-verb">{label.verb}</span>{" "}
+        {name ? <span className={`tg-target${label.code ? " tg-code" : ""}`} title={label.target}>{name}</span> : null}{" "}
+        {folder ? <span className="tg-dir">{folder}</span> : null}{" "}
+        <span className="tg-meta">
+          {tool?.status === "running" ? <StateGlyph visual="work" label={t("state.working")} />
+            : tool?.status === "failed" ? <StateGlyph visual="fail" label={t("state.error")} /> : null}{" "}
+          {time && took >= 1000 ? <span>{time}</span> : null}
+          <Icon name="chevr" size={12} />
+        </span>
+      </button>
+      {isOpen ? (
+        <div className="tg-detail">
+          {command ? <pre className="tg-cmd">{`$ ${command}`}</pre> : null}
+          {tool && sessionId ? tool.capped.map(value => <CappedInput key={value.path.join("\u0000")} sessionId={sessionId} seq={tool.key} value={value} />) : null}
+          {files.map(file => <div key={file.key} className="tg-file">
+            {files.length > 1 ? <span className="tg-note">{t(changeWord(file.change))} {file.path}</span> : null}
+            <FileDiff file={file} sessionId={sessionId} />
+          </div>)}
+          {tool?.output ? <pre className="tg-out">{tool.output}</pre> : null}
+          {tool && [...tool.output].length >= OUTPUT_KEPT ? <p className="tg-note">{t("tools.outputCut", { n: OUTPUT_KEPT })}</p> : null}
+          {time && tool?.status !== "running" ? <p className="tg-note">{t("tools.took", { time })}</p> : null}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/** The characters of a call's output the core keeps (agents/mod.rs `preview`). */
+const OUTPUT_KEPT = 400;
+/** About what one row shows of a command in mono at 1536 px; a longer one is repeated whole in the detail. */
+const LONG_COMMAND = 80;
 
 /** A unified diff with its added and removed lines coloured. */
 export function Diff(props: { text: string; preRef?: Ref<HTMLPreElement> }) {
@@ -172,74 +278,19 @@ function CappedDiff(props: { sessionId: string; seq: number; diff: string; left:
   );
 }
 
-const TOOL_ICON: Record<string, IconName> = { Bash: "terminal", PowerShell: "terminal", Write: "diff", Edit: "diff", MultiEdit: "diff", NotebookEdit: "diff" };
-
-/**
- * A run of tool calls as one line ("Ran 3 commands, edited 2 files") that opens to what each one did: the tool, what it
- * was asked, whether it worked, and the diff of every file it changed.
- */
+/** A run of tool calls: one quiet row per call, and the pictures the agent read under them. */
 export function ToolRunGroup(props: { block: ToolsBlock; expandRef?: Ref<HTMLButtonElement>; sessionId?: string }) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
   const rows = useMemo(() => toolRows(props.block), [props.block]);
   const pictures = props.sessionId ? rows.flatMap(row => row.kind === "tool" && row.status === "ok" && row.read ? [row.read] : []) : [];
-  const sessionId = props.sessionId;
-  const commands = rows.filter(row => row.kind === "tool" && COMMAND_TOOLS.has(row.name));
-  const files = [...new Set(rows.flatMap(row => row.kind === "file" ? [row.path] : row.kind === "tool" && EDIT_TOOLS.has(row.name) && row.line ? [row.line] : []))];
-  const command = commands[0];
-  const first = command?.kind === "tool" ? `$ ${command.line || command.name}` : files[0];
-  const rest = command ? commands.length - 1 : files.length - 1;
-  const failure = rows.find(row => row.kind === "tool" && row.status === "failed" && row.preview);
   return (
-    <div className={`tr-tools${props.block.failed ? " tg-failed" : ""}`}>
-      <button ref={props.expandRef} type="button" className="btn btn-ghost btn-xs tg-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {props.block.failed ? <StateGlyph visual="fail" /> : null}
-        {first ? <span className={`tg-command${command ? "" : " tg-path"}`} title={first}>{first}</span> : null}{" "}
-        {rest > 0 ? <span className="tg-rest">+{t(command ? "look07.commands" : "look07.files", { n: rest })}</span> : null}{" "}
-        <span className="tg-counts">{toolSummary(props.block, t)}<Icon name="chevr" size={12} /></span>
-      </button>
-      {!open && failure?.kind === "tool" ? <div className="tg-collapsed-error">{failure.preview}</div> : null}
+    <div className="tr-tools">
+      <ul className="tg-rows">
+        {rows.map((row, i) => <ToolLine key={row.key} row={row} sessionId={props.sessionId} buttonRef={i === 0 ? props.expandRef : undefined} />)}
+      </ul>
       {pictures.length > 0 && props.sessionId ? (
         <div className="tr-atts tg-pics">
           {[...new Set(pictures)].map(path => <ReadPicture key={path} sessionId={props.sessionId!} path={path} />)}
         </div>
-      ) : null}
-      {open ? (
-        <ul className="tg-rows">
-          {rows.map(row => {
-            if (row.kind === "file") {
-              const left = row.diff === null ? null : cappedBy(row.diff);
-              return (
-                <li key={row.key} className="tg-row">
-                  <Icon name="diff" size={14} />
-                  <b className="tg-name">{row.change}</b>
-                  <Tooltip content={row.path}><span className="tg-in tg-path">
-                    {row.path}
-                  </span></Tooltip>
-                  {row.diff !== null && left !== null && sessionId
-                    ? <CappedDiff sessionId={sessionId} seq={row.key} diff={row.diff} left={left} />
-                    : row.diff ? <Diff text={row.diff} /> : null}
-                </li>
-              );
-            }
-            return (
-              <li key={row.key} className="tg-row">
-                <Icon name={TOOL_ICON[row.name] ?? "zap"} size={14} />
-                <b className="tg-name">{row.name}</b>
-                <span className="tg-in">{row.line}</span>
-                <span className={`tg-st ${row.status}`}>
-                  {row.status === "ok" ? <Icon name="check" size={14} title={t("state.done")} /> : row.status === "failed" ? t("tools.failed", { n: 1 }) : t("state.working")}
-                </span>
-                {row.status === "failed" && row.preview !== "" ? (
-                  <Tooltip content={row.preview}><span className="tg-out">
-                    {row.preview}
-                  </span></Tooltip>
-                ) : null}
-                {sessionId ? row.capped.map(value => <CappedInput key={value.path.join("\u0000")} sessionId={sessionId} seq={row.key} value={value} />) : null}
-              </li>
-            );
-          })}
-        </ul>
       ) : null}
     </div>
   );

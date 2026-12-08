@@ -95,14 +95,14 @@ screenshots of a menu, a dialog and a toast in dark and light.
 **Size:** M–L. **Files:** the transcript components under `ui/src/features/chat/` (not the composer), their CSS and
 tests, `docs/product/SPEC.md` (S-CH-2 and any requirement whose wording changes), i18n, this plan, ROADMAP.
 
-- [ ] A tool call is one plain row with no box: icon, verb, target, and duration when done. It uses the sans text
+- [x] A tool call is one plain row with no box: icon, verb, target, and duration when done. It uses the sans text
   size of the transcript.
-- [ ] Clicking a row opens its output (what the core keeps) and its duration. A failed call stays open and shows its
+- [x] Clicking a row opens its output (what the core keeps) and its duration. A failed call stays open and shows its
   error.
-- [ ] A finished turn folds behind one line under the prompt, "Đã làm <thời gian> ›". It opens on click. The running
+- [x] A finished turn folds behind one line under the prompt, "Đã làm <thời gian> ›". It opens on click. The running
   turn shows every step live.
-- [ ] The live clock of a running step shows elapsed time correctly (a screenshot showed "Bash · 31172:09").
-- [ ] An empty "Đã suy nghĩ" line is not shown. Edit rows translate their change words through `t()`.
+- [x] The live clock of a running step shows elapsed time correctly (a screenshot showed "Bash · 31172:09").
+- [x] An empty "Đã suy nghĩ" line is not shown. Edit rows translate their change words through `t()`.
 
 **Verify:** RED tests for folding, the open row, the clock and the empty thinking line, then the chat Vitest files,
 typecheck, and screenshots of a long finished turn and a running one.
