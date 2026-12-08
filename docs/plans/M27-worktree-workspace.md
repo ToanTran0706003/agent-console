@@ -479,20 +479,20 @@ workspace's active tab, else its first tab, else the session's own tab. Later ta
 plan calls it `openWorkspaceOf(sessionId)`, and the merged name wins.
 
 **Part 1 (now).**
-- [ ] A card click opens its workspace at its last active tab instead of the session's own tab
+- [x] A card click opens its workspace at its last active tab instead of the session's own tab
   (`Sidebar.tsx:254-258`), as Ctrl+1–9 already does. A session without tabs opens its own tab.
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `card_click_opens_the_workspace_at_its_last_active_tab`: a file tab was active, so the file tab shows. RED: the
     session tab shows.
   - `card_click_on_a_session_without_tabs_opens_its_own_tab`
 
 **Part 2 (after T01 is on `main`).**
-- [ ] A card whose workspace has terminal tabs shows "· 1 terminal" / "· 2 terminals" (vi "· 2 terminal") after its
+- [x] A card whose workspace has terminal tabs shows "· 1 terminal" / "· 2 terminals" (vi "· 2 terminal") after its
   time. This is Termplex's own: the reference app shows no tab count. The count is a prop computed in `Sidebar.tsx`, so
   the card's memo (`SessionCard.tsx:211`) holds.
-- [ ] **Failing test:** `card_counts_the_terminal_tabs_of_its_workspace`.
+- [x] **Failing test:** `card_counts_the_terminal_tabs_of_its_workspace`.
 
-- [ ] **Verify:** the sidebar Vitest files including `Sidebar.perf.test.tsx`, typecheck, traceability; a screenshot of a
+- [x] **Verify:** the sidebar Vitest files including `Sidebar.perf.test.tsx`, typecheck, traceability; a screenshot of a
   card with two terminals.
 
 ### Task M27-T05 (R): Sessions share a worktree

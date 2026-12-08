@@ -1,11 +1,13 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
+import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { defaultSeed } from "../../ipc/seed";
 import { useHosts } from "../../state/hosts";
 import { useProjects } from "../../state/projects";
 import { needsYouCount, subscribeSessions, useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
+import { useTabs } from "../../state/tabs";
 import { useUi } from "../../state/ui";
 import { mkSession } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
@@ -117,6 +119,33 @@ test("clicking a card opens it", async () => {
   const card = document.querySelector<HTMLElement>("[data-session-id]")!;
   await user.click(card);
   expect(useUi.getState().currentSessionId).toBe(card.dataset.sessionId);
+});
+
+test("card_counts_the_terminal_tabs_of_its_workspace", async () => {
+  const api = new FakeApi();
+  const owner = api.sessions.find(s => s.id === "s-a1")!;
+  const peer = api.sessions.find(s => s.id === "s-a2")!;
+  peer.worktree = owner.worktree;
+  await api.tabsOpen({ session_id: owner.id, kind: "file", target: "README.md" });
+  await api.tabsOpen({ session_id: owner.id, kind: "terminal", target: null });
+  await api.tabsOpen({ session_id: owner.id, kind: "terminal", target: null });
+  await api.tabsOpen({ session_id: "s-run", kind: "terminal", target: null });
+  await renderSidebar(api);
+  await expandAll();
+  await act(async () => {
+    setLanguage("en");
+    await useTabs.getState().load(api);
+  });
+
+  const card = (id: string) => within(document.querySelector<HTMLElement>(`button[data-session-id="${id}"]`)!);
+  expect(card(owner.id).getByText("· 2 terminals")).toBeVisible();
+  expect(card(peer.id).getByText("· 2 terminals")).toBeVisible();
+  expect(card("s-run").getByText("· 1 terminal")).toBeVisible();
+  expect(card("s-perm").queryByText(/· \d+ terminals?/)).not.toBeInTheDocument();
+
+  act(() => setLanguage("vi"));
+  expect(card(peer.id).getByText("· 2 terminal")).toBeVisible();
+  expect(card("s-run").getByText("· 1 terminal")).toBeVisible();
 });
 
 // S-SB-5

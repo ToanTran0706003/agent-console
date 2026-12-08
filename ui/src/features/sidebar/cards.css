@@ -22,7 +22,7 @@
 .ns:hover { background: var(--sidebar-accent); }
 .ns:active { background: var(--active-fill); }
 .ns.on { background: var(--selection-fill); color: var(--foreground); font-weight: 400; }
-.session-time { flex: none; margin-left: auto; color: var(--muted-foreground); font-family: var(--font-data); font-size: 11px; line-height: 14px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.session-time { display: inline-flex; flex: none; gap: 4px; margin-left: auto; color: var(--muted-foreground); font-family: var(--font-data); font-size: 11px; line-height: 14px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ns[aria-pressed="true"] { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); }
 .ns[aria-pressed="true"]:active { background: var(--active-fill); }
 .session-selection-check { display: grid; place-items: center; flex: none; width: var(--space-3); }

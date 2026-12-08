@@ -583,7 +583,7 @@ Viết lại 08/12/2026 theo quyết định của người dùng (thay plan tha
 - [ ] M27-T01b Báo cho cửa sổ khi shell của tab terminal kết thúc (R)
 - [ ] M27-T02 Tab terminal trên thanh tab và vùng chính, Ctrl+T (U)
 - [ ] M27-T03 Nút "+" mở menu tab mới như app tham chiếu (U)
-- [ ] M27-T04 Bấm thẻ ở thanh bên mở không gian ở tab dùng lần cuối, thẻ đếm số terminal (U)
+- [x] M27-T04 Bấm thẻ ở thanh bên mở không gian ở tab dùng lần cuối, thẻ đếm số terminal (U)
 - [ ] M27-T05 Nhiều phiên dùng chung một worktree (R)
 - [ ] M27-T06 Claude và Codex chạy ngay trong worktree đang mở; các phiên của một worktree đứng cùng nhau ở thanh bên (U)
 - [ ] M27-T07 Thư mục chính của repo là một không gian, trong core (R)
