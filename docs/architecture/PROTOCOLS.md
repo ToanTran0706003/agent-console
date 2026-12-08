@@ -131,7 +131,8 @@ Only `task_started` lines with `task_type: "local_agent"` (a subagent) or `is_ba
 
 ## 2. Codex (chat mode)
 
-Codex collab and subagent tools require experimental features that the app leaves disabled.
+Codex CLI 0.171.0 supports an explicit request to start subagents with the app's existing
+`experimentalApi: false` handshake.
 
 ### Spawn
 
@@ -170,6 +171,26 @@ codex app-server
 | `mcpServer/*`, `hook/*`, `remoteControl/*`, `account/updated`, `thread/status/changed` | ignored |
 
 Startup usage: after `initialized`, call `account/rateLimits/read` once and map the result like `account/rateLimits/updated`.
+
+### Subagents (S-VI-15, Codex CLI 0.171.0)
+
+The two sanitized sessions in `codex-subagent.jsonl` record the default `gpt-6-luna` v2 protocol and the same
+model with a probe-only v1 catalog override. Each session starts two children. The first task uses the child
+thread ID. A later task on the same thread also includes the child turn ID.
+
+- **v2:** Completed `subAgentActivity` items with `kind: "started"` emit `TaskStarted`. Use the last
+  component of `agentPath` for the label and its full value for the first `TaskStep`, which also carries any
+  resolved `model`. An `interacted` item records another step for an active child.
+- **v1:** A completed `collabAgentToolCall` for `spawnAgent` supplies the assignment in `prompt` and each
+  child ID in `receiverThreadIds`. Record the assignment as the task description and first step.
+- Child messages, commands, and edits become task steps only: a child's edit emits no `FileChanged`, as with
+  Claude's subagents. Permission requests use the usual approval path. If the user gives a reason for
+  declining, steer the requesting child turn. Convert cumulative child `thread/tokenUsage/updated` totals into
+  per-task `TaskProgress`, whose text is the newest step of that child turn. Parent usage and turn state
+  follow the parent thread.
+- A child's `turn/completed` supplies its status and any duration. At parent turn completion, use any recorded
+  v2 completion or interruption activity or terminal v1 `agentsStates` entry to finish a child task that
+  still has no terminal turn frame. Emit one `TaskFinished` per started task with the known usage.
 
 ### Observed in the M4 spike (codex-cli 0.166.0, 2026-11-16)
 

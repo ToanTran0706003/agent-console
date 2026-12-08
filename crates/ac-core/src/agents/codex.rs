@@ -1,5 +1,5 @@
 use super::{
-    event::{AgentEvent, AskOption, AskQuestion, PermissionDecision},
+    event::{AgentEvent, AskOption, AskQuestion, PermissionDecision, TaskStatus, TaskUsage},
     preview,
     process::{LineProcess, ProcessKiller},
     ts_to_rfc3339, AgentHandle, Attachment, Inbound, InboundFn, ModeChange, SpawnOptions, UNSENT,
@@ -8,7 +8,7 @@ use crate::model::{AgentModel, PermissionMode};
 use crate::{CoreError, Result};
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{hash_map::Entry, HashMap},
     path::Path,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -24,6 +24,7 @@ pub struct CodexParseState {
     pub active_turn: Option<String>,
     pub pending_rate_read: Option<u64>,
     items: HashMap<String, Value>,
+    subagents: HashMap<String, CodexSubagent>,
     turn_in: u64,
     turn_out: u64,
     pub reject_now: Vec<String>,
@@ -35,6 +36,68 @@ pub struct CodexParseState {
     /// S-SW-11: the last snapshot that reached a limit (PROTOCOLS "Usage limits" X1): its `limitId` and the
     /// `LimitReached` that a turn the limit stops ends with.
     limit: Option<(Option<String>, AgentEvent)>,
+}
+
+struct CodexSubagent {
+    description: String,
+    /// The newest step of the current child turn: the progress line under the task title.
+    last_step: String,
+    task_id: Option<String>,
+    token_offset: u64,
+    total_tokens: Option<u64>,
+    pending_end: Option<SubagentEnd>,
+}
+
+impl CodexSubagent {
+    fn started(&self, id: &str) -> AgentEvent {
+        AgentEvent::TaskStarted {
+            id: id.into(),
+            description: self.description.clone(),
+            agent_type: Some("Codex".into()),
+            background: false,
+        }
+    }
+
+    fn usage(&self, duration_ms: Option<u64>) -> Option<TaskUsage> {
+        (self.total_tokens.is_some() || duration_ms.is_some()).then_some(TaskUsage {
+            total_tokens: self
+                .total_tokens
+                .map(|total| total.saturating_sub(self.token_offset)),
+            tool_uses: None,
+            duration_ms,
+        })
+    }
+
+    fn finish(&mut self, end: SubagentEnd, duration_ms: Option<u64>) -> Option<AgentEvent> {
+        let id = self.task_id.take()?;
+        self.pending_end = None;
+        Some(AgentEvent::TaskFinished {
+            id,
+            status: end.status,
+            summary: end.summary,
+            usage: self.usage(duration_ms),
+        })
+    }
+}
+
+struct SubagentEnd {
+    status: TaskStatus,
+    summary: Option<String>,
+}
+
+impl SubagentEnd {
+    fn from_wire(status: &Value, summary: &Value) -> Option<Self> {
+        let status = match status.as_str()? {
+            "completed" => TaskStatus::Completed,
+            "failed" | "errored" => TaskStatus::Failed,
+            "interrupted" | "shutdown" => TaskStatus::Stopped,
+            _ => return None,
+        };
+        Some(Self {
+            status,
+            summary: summary.as_str().map(str::to_owned),
+        })
+    }
 }
 
 pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
@@ -160,7 +223,18 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
     }
     let p = &v["params"];
     let item = &p["item"];
-    match method.unwrap_or("") {
+    let method = method.unwrap_or("");
+    if let Some(thread_id) = p["threadId"].as_str().filter(|thread_id| {
+        st.thread_id
+            .as_deref()
+            .is_some_and(|root| root != *thread_id)
+    }) {
+        return subagent_notification(st, thread_id, method, p)
+            .into_iter()
+            .map(Inbound::Event)
+            .collect();
+    }
+    match method {
         "turn/started" => {
             st.active_turn = p["turn"]["id"].as_str().map(str::to_owned);
             st.turn_in = 0;
@@ -207,22 +281,9 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
                         ok: item["exitCode"].as_i64() == Some(0),
                         output_preview: preview(&item["aggregatedOutput"]),
                     }),
-                    "fileChange" if item["status"] == "completed" => {
-                        if let Some(changes) = item["changes"].as_array() {
-                            for (i, change) in changes.iter().enumerate() {
-                                if let (Some(path), Some(kind)) =
-                                    (change["path"].as_str(), change["kind"]["type"].as_str())
-                                {
-                                    out.push(AgentEvent::FileChanged {
-                                        id: format!("{id}:{i}"),
-                                        path: path.into(),
-                                        kind: kind.into(),
-                                        diff: change["diff"].as_str().map(str::to_owned),
-                                    });
-                                }
-                            }
-                        }
-                    }
+                    "fileChange" => out.extend(file_changes(id, item)),
+                    "collabAgentToolCall" => collab_subagent(st, item, &mut out),
+                    "subAgentActivity" => subagent_activity(st, item, &mut out),
                     _ => {}
                 }
                 st.items.remove(id);
@@ -263,6 +324,13 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
         }
         "turn/completed" => {
             let turn = &p["turn"];
+            // A parent activity can arrive ahead of the child's own terminal frame. Prefer the latter for status
+            // and duration, then use any remaining collaboration status when the parent turn closes.
+            for child in st.subagents.values_mut() {
+                if let Some(end) = child.pending_end.take() {
+                    out.extend(child.finish(end, None));
+                }
+            }
             // S-SW-11 (X2): a turn the usage limit stopped ends as that limit, not as an error; without a kept
             // snapshot the limit has no window, reset or model.
             let limited = turn["status"] == "failed"
@@ -313,6 +381,218 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
         _ => {}
     }
     out.into_iter().map(Inbound::Event).collect()
+}
+
+fn file_changes<'a>(id: &'a str, item: &'a Value) -> impl Iterator<Item = AgentEvent> + 'a {
+    item["changes"]
+        .as_array()
+        .filter(|_| item["status"] == "completed")
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(move |(i, change)| {
+            Some(AgentEvent::FileChanged {
+                id: format!("{id}:{i}"),
+                path: change["path"].as_str()?.into(),
+                kind: change["kind"]["type"].as_str()?.into(),
+                diff: change["diff"].as_str().map(str::to_owned),
+            })
+        })
+}
+
+fn start_subagent(
+    st: &mut CodexParseState,
+    thread_id: &str,
+    item: &Value,
+    description: &str,
+    detail: &str,
+    out: &mut Vec<AgentEvent>,
+) {
+    let Entry::Vacant(slot) = st.subagents.entry(thread_id.into()) else {
+        return;
+    };
+    let child = slot.insert(CodexSubagent {
+        description: description.into(),
+        last_step: String::new(),
+        task_id: Some(thread_id.into()),
+        token_offset: 0,
+        total_tokens: None,
+        pending_end: None,
+    });
+    out.push(child.started(thread_id));
+    out.extend(subagent_step(thread_id, item, None, detail, None));
+}
+
+fn subagent_step(
+    task_id: &str,
+    item: &Value,
+    tool: Option<&str>,
+    text: &str,
+    ok: Option<bool>,
+) -> Option<AgentEvent> {
+    Some(AgentEvent::TaskStep {
+        task_id: task_id.into(),
+        id: item["id"].as_str()?.into(),
+        tool: tool.map(str::to_owned),
+        text: text.into(),
+        ok,
+        model: item["model"].as_str().map(str::to_owned),
+    })
+}
+
+fn remember_subagent_end(st: &mut CodexParseState, thread_id: &str, end: Option<SubagentEnd>) {
+    if let Some((child, end)) = st.subagents.get_mut(thread_id).zip(end) {
+        if child.task_id.is_some() {
+            child.pending_end = Some(end);
+        }
+    }
+}
+
+fn collab_subagent(st: &mut CodexParseState, item: &Value, out: &mut Vec<AgentEvent>) {
+    if item["tool"] == "spawnAgent" && item["status"] == "completed" {
+        if let Some(receivers) = item["receiverThreadIds"].as_array() {
+            let description = item["prompt"].as_str().unwrap_or_default();
+            for thread_id in receivers.iter().filter_map(Value::as_str) {
+                start_subagent(st, thread_id, item, description, description, out);
+            }
+        }
+    }
+    if let Some(states) = item["agentsStates"].as_object() {
+        for (thread_id, state) in states {
+            remember_subagent_end(
+                st,
+                thread_id,
+                SubagentEnd::from_wire(&state["status"], &state["message"]),
+            );
+        }
+    }
+}
+
+fn subagent_activity(st: &mut CodexParseState, item: &Value, out: &mut Vec<AgentEvent>) {
+    let Some(thread_id) = item["agentThreadId"].as_str() else {
+        return;
+    };
+    let path = item["agentPath"].as_str().unwrap_or_default();
+    match item["kind"].as_str() {
+        Some("started") => {
+            let description = path.rsplit('/').next().unwrap_or_default();
+            start_subagent(st, thread_id, item, description, path, out);
+        }
+        Some("interacted") => {
+            if let Some(task_id) = st
+                .subagents
+                .get(thread_id)
+                .and_then(|child| child.task_id.as_deref())
+            {
+                out.extend(subagent_step(task_id, item, None, path, None));
+            }
+        }
+        Some("completed" | "interrupted") => {
+            remember_subagent_end(
+                st,
+                thread_id,
+                SubagentEnd::from_wire(&item["kind"], &Value::Null),
+            );
+        }
+        _ => {}
+    }
+}
+
+fn subagent_notification(
+    st: &mut CodexParseState,
+    thread_id: &str,
+    method: &str,
+    params: &Value,
+) -> Vec<AgentEvent> {
+    let Some(child) = st.subagents.get_mut(thread_id) else {
+        return vec![];
+    };
+    if method == "turn/started" && child.task_id.is_none() {
+        let Some(turn_id) = params["turn"]["id"].as_str() else {
+            return vec![];
+        };
+        let task_id = format!("{thread_id}:{turn_id}");
+        let started = child.started(&task_id);
+        child.task_id = Some(task_id);
+        child.last_step.clear();
+        child.token_offset = child.total_tokens.take().unwrap_or(child.token_offset);
+        return vec![started];
+    }
+    let Some(task_id) = child.task_id.as_deref() else {
+        return vec![];
+    };
+    let item = &params["item"];
+    let mut out = Vec::new();
+    match method {
+        "thread/tokenUsage/updated" => {
+            if let Some(tokens) = params["tokenUsage"]["total"]["totalTokens"].as_u64() {
+                child.total_tokens = Some(tokens);
+                out.push(AgentEvent::TaskProgress {
+                    id: task_id.into(),
+                    description: child.last_step.clone(),
+                    usage: child.usage(None),
+                    last_tool: None,
+                });
+            }
+        }
+        "turn/completed" => {
+            let turn = &params["turn"];
+            if let Some(end) = SubagentEnd::from_wire(&turn["status"], &turn["error"]["message"]) {
+                out.extend(child.finish(end, turn["durationMs"].as_u64()));
+            }
+        }
+        "item/started" | "item/completed" => {
+            let Some(id) = item["id"].as_str() else {
+                return out;
+            };
+            let completed = method == "item/completed";
+            match item["type"].as_str() {
+                Some("agentMessage") if completed => {
+                    if let Some(text) = item["text"].as_str().filter(|text| !text.is_empty()) {
+                        child.last_step = text.into();
+                        out.extend(subagent_step(task_id, item, None, text, None));
+                    }
+                }
+                Some("commandExecution" | "fileChange") => {
+                    let (tool, text, ok) = if item["type"] == "commandExecution" {
+                        (
+                            "Bash",
+                            &item["command"],
+                            Some(item["exitCode"].as_i64() == Some(0)),
+                        )
+                    } else {
+                        (
+                            "Edit",
+                            &item["changes"][0]["path"],
+                            item["status"].as_str().map(|status| status == "completed"),
+                        )
+                    };
+                    let text = text.as_str().unwrap_or_default();
+                    child.last_step = text.into();
+                    out.extend(subagent_step(
+                        task_id,
+                        item,
+                        Some(tool),
+                        text,
+                        if completed { ok } else { None },
+                    ));
+                    // No FileChanged: the step names the file, and the parent's turn did not make this edit (like
+                    // Claude's sub-agents).
+                    if completed {
+                        st.items.remove(id);
+                    } else {
+                        // Approval requests still use the normal item lookup.
+                        st.items.insert(id.into(), item.clone());
+                    }
+                }
+                Some("collabAgentToolCall") if completed => collab_subagent(st, item, &mut out),
+                Some("subAgentActivity") if completed => subagent_activity(st, item, &mut out),
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    out
 }
 
 /// The questions of an `item/tool/requestUserInput` with their ids (the answers are keyed by id) (S-CH-11).
@@ -897,7 +1177,25 @@ impl AgentHandle for CodexHandle {
             reason: Some(reason),
         } = decision
         {
-            self.steer(&format!("Denied: {reason}"), &[])?;
+            let reason = format!("Denied: {reason}");
+            let root = self.state.lock().unwrap().thread_id.clone();
+            let child = params["threadId"]
+                .as_str()
+                .filter(|thread_id| Some(*thread_id) != root.as_deref());
+            if let Some(thread_id) = child {
+                if let Some(turn_id) = params["turnId"].as_str() {
+                    self.request_acked(
+                        "turn/steer",
+                        json!({
+                            "threadId": thread_id,
+                            "expectedTurnId": turn_id,
+                            "input": user_input(&reason, &[]),
+                        }),
+                    )?;
+                }
+            } else {
+                self.steer(&reason, &[])?;
+            }
         }
         Ok(())
     }
@@ -998,6 +1296,284 @@ mod tests {
             .iter()
             .flat_map(|line| parse_line(line, st))
             .collect()
+    }
+
+    const CODEX_SUBAGENT: &str = "codex-subagent.jsonl";
+
+    // S-VI-15
+    #[test]
+    fn codex_collab_call_starts_a_task() {
+        let events = replay(CODEX_SUBAGENT, &mut Default::default());
+        let legacy_starts: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event {
+                Inbound::Event(AgentEvent::TaskStarted {
+                    id,
+                    description,
+                    agent_type,
+                    background,
+                }) if id.starts_with("legacy-") => Some((
+                    id.as_str(),
+                    description.as_str(),
+                    agent_type.as_deref(),
+                    *background,
+                )),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            legacy_starts,
+            [
+                (
+                    "legacy-thread-2",
+                    "Name the first vowel using no tools.",
+                    Some("Codex"),
+                    false
+                ),
+                (
+                    "legacy-thread-3",
+                    "Answer 11 + 7 using no tools.",
+                    Some("Codex"),
+                    false
+                ),
+            ]
+        );
+    }
+
+    // S-VI-15
+    #[test]
+    fn codex_subagent_activity_maps_steps() {
+        let events = replay(CODEX_SUBAGENT, &mut Default::default());
+        assert!(events.contains(&Inbound::Event(AgentEvent::TaskStep {
+            task_id: "thread-2".into(),
+            id: "item-3".into(),
+            tool: None,
+            text: "/root/agent-1".into(),
+            ok: None,
+            model: Some("gpt-6-luna".into()),
+        })));
+        assert!(events.contains(&Inbound::Event(AgentEvent::TaskStep {
+            task_id: "thread-2".into(),
+            id: "item-4".into(),
+            tool: None,
+            text: "18".into(),
+            ok: None,
+            model: None,
+        })));
+        assert!(events.contains(&Inbound::Event(AgentEvent::TaskProgress {
+            id: "thread-2".into(),
+            description: "18".into(),
+            usage: Some(crate::agents::event::TaskUsage {
+                total_tokens: Some(29235),
+                tool_uses: None,
+                duration_ms: None,
+            }),
+            last_tool: None,
+        })));
+        let starts: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event {
+                Inbound::Event(AgentEvent::TaskStarted {
+                    id, description, ..
+                }) if id.starts_with("thread-") => Some((id.as_str(), description.as_str())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(starts, [("thread-2", "agent-1"), ("thread-3", "agent-2")]);
+        assert!(!events.iter().any(|event| matches!(
+            event,
+            Inbound::Event(AgentEvent::AssistantText { text, .. }) if text == "18" || text == "A"
+        )));
+    }
+
+    // S-VI-15
+    #[test]
+    fn codex_subagent_end_maps_status() {
+        use crate::agents::event::TaskStatus;
+
+        for (status, expected) in [
+            ("completed", TaskStatus::Completed),
+            ("failed", TaskStatus::Failed),
+            ("interrupted", TaskStatus::Stopped),
+        ] {
+            let mut st = CodexParseState::default();
+            let mut events = Vec::new();
+            let mut child_end = None;
+            for line in cli_to_host(CODEX_SUBAGENT) {
+                let mut frame: Value = serde_json::from_str(&line).unwrap();
+                let child = frame["params"]["threadId"] == "thread-2";
+                if child && frame["method"] == "turn/completed" {
+                    frame["params"]["turn"]["status"] = json!(status);
+                    child_end = Some(frame);
+                    continue;
+                }
+                events.extend(parse_line(&frame.to_string(), &mut st));
+                if child {
+                    assert_eq!(st.active_turn.as_deref(), Some("turn-1"));
+                }
+                let item = &frame["params"]["item"];
+                if frame["method"] == "item/completed"
+                    && item["kind"] == "completed"
+                    && item["agentThreadId"] == "thread-2"
+                {
+                    events.extend(parse_line(&child_end.take().unwrap().to_string(), &mut st));
+                }
+            }
+            let ends: Vec<_> = events
+                .iter()
+                .filter_map(|event| match event {
+                    Inbound::Event(AgentEvent::TaskFinished {
+                        id, status, usage, ..
+                    }) if id == "thread-2" => {
+                        Some((status.clone(), usage.as_ref().unwrap().duration_ms))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(ends, [(expected, Some(3187))]);
+            assert_eq!(
+                events
+                    .iter()
+                    .filter(|event| matches!(
+                        event,
+                        Inbound::Event(AgentEvent::TurnCompleted { .. })
+                    ))
+                    .count(),
+                2
+            );
+        }
+    }
+
+    // S-VI-15
+    #[test]
+    fn codex_subagent_followup_reports_second_child_turn() {
+        let mut st = CodexParseState::default();
+        for line in cli_to_host(CODEX_SUBAGENT) {
+            parse_line(&line, &mut st);
+            let frame: Value = serde_json::from_str(&line).unwrap();
+            if frame["method"] == "turn/completed" && frame["params"]["threadId"] == "thread-2" {
+                break;
+            }
+        }
+        let started = parse_line(
+            r#"{"method":"turn/started","params":{"threadId":"thread-2","turn":{"id":"followup"}}}"#,
+            &mut st,
+        );
+        assert!(matches!(
+            started.as_slice(),
+            [Inbound::Event(AgentEvent::TaskStarted { id, .. })] if id == "thread-2:followup"
+        ));
+        let progress = parse_line(
+            r#"{"method":"thread/tokenUsage/updated","params":{"threadId":"thread-2","turnId":"followup","tokenUsage":{"total":{"totalTokens":29245}}}}"#,
+            &mut st,
+        );
+        assert!(matches!(
+            progress.as_slice(),
+            [Inbound::Event(AgentEvent::TaskProgress { id, description, usage: Some(usage), .. })]
+                if id == "thread-2:followup" && description.is_empty() && usage.total_tokens == Some(10)
+        ));
+    }
+
+    // S-VI-15
+    #[test]
+    fn codex_child_file_change_is_only_a_task_step() {
+        let mut st = CodexParseState::default();
+        let mut events = Vec::new();
+        for line in cli_to_host(CODEX_SUBAGENT) {
+            events.extend(parse_line(&line, &mut st));
+            let frame: Value = serde_json::from_str(&line).unwrap();
+            if frame["method"] == "turn/started" && frame["params"]["threadId"] == "thread-2" {
+                for (method, status) in [
+                    ("item/started", "inProgress"),
+                    ("item/completed", "completed"),
+                ] {
+                    let child = json!({"method": method, "params": {"threadId": "thread-2", "turnId": "turn-2",
+                        "item": {"type": "fileChange", "id": "child-edit", "status": status,
+                            "changes": [{"path": "notes.txt", "kind": {"type": "add"}, "diff": "+18"}]}}});
+                    events.extend(parse_line(&child.to_string(), &mut st));
+                }
+            }
+        }
+        assert!(events.contains(&Inbound::Event(AgentEvent::TaskStep {
+            task_id: "thread-2".into(),
+            id: "child-edit".into(),
+            tool: Some("Edit".into()),
+            text: "notes.txt".into(),
+            ok: Some(true),
+            model: None,
+        })));
+        assert!(!events
+            .iter()
+            .any(|event| matches!(event, Inbound::Event(AgentEvent::FileChanged { .. }))));
+    }
+
+    // S-VI-15
+    #[test]
+    fn codex_parent_turn_end_finishes_pending_children() {
+        use crate::agents::event::TaskStatus;
+
+        let mut st = CodexParseState::default();
+        let mut finished = Vec::new();
+        for line in cli_to_host(CODEX_SUBAGENT) {
+            let mut frame: Value = serde_json::from_str(&line).unwrap();
+            let thread = frame["params"]["threadId"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            // The child's own end never arrives; its status comes from the parent's activity or wait states.
+            if frame["method"] == "turn/completed"
+                && ["thread-2", "legacy-thread-2"].contains(&thread.as_str())
+            {
+                continue;
+            }
+            let item = &mut frame["params"]["item"];
+            if item["agentThreadId"] == "thread-2" && item["kind"] == "completed" {
+                item["kind"] = json!("interrupted");
+            }
+            if item["tool"] == "wait" {
+                if let Some(state) = item["agentsStates"].get_mut("legacy-thread-2") {
+                    state["status"] = json!("failed");
+                }
+            }
+            for event in parse_line(&frame.to_string(), &mut st) {
+                if let Inbound::Event(AgentEvent::TaskFinished {
+                    id,
+                    status,
+                    summary,
+                    ..
+                }) = event
+                {
+                    finished.push((thread.clone(), id, status, summary));
+                }
+            }
+        }
+        let row = |thread: &str, id: &str, status, summary: Option<&str>| {
+            (
+                thread.to_owned(),
+                id.to_owned(),
+                status,
+                summary.map(str::to_owned),
+            )
+        };
+        assert_eq!(
+            finished,
+            [
+                row("thread-3", "thread-3", TaskStatus::Completed, None),
+                row("thread-1", "thread-2", TaskStatus::Stopped, None),
+                row(
+                    "legacy-thread-3",
+                    "legacy-thread-3",
+                    TaskStatus::Completed,
+                    None
+                ),
+                row(
+                    "legacy-thread-1",
+                    "legacy-thread-2",
+                    TaskStatus::Failed,
+                    Some("A")
+                ),
+            ]
+        );
     }
 
     // S-CX-2: an acknowledged RPC and a started item do not yet mean context was compacted.
