@@ -65,6 +65,8 @@ struct SessionEvents {
     /// S-RS-7: since when the agent of each stalled working chat has said nothing (RFC 3339). Memory only, like the
     /// frozen flag: the app's next start starts every agent again.
     stalled: Mutex<HashMap<String, String>>,
+    /// S-MD-1: Fast as each session's user last set it (`Session::fast`). Memory only.
+    fast: Mutex<HashMap<String, bool>>,
 }
 
 impl SessionEvents {
@@ -118,6 +120,10 @@ impl SessionEvents {
             .last
             .remove(id);
         self.watchdog_frozen.lock().unwrap().remove(id);
+        self.fast
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
         self.stalled
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -138,6 +144,13 @@ impl SessionEvents {
             stalled.remove(&session.id);
         }
         session.stalled_since = stalled.get(&session.id).cloned();
+        drop(stalled);
+        session.fast = self
+            .fast
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&session.id)
+            .copied();
     }
 }
 
@@ -389,6 +402,7 @@ impl SessionService {
                 team_signal: OnceLock::new(),
                 watchdog_frozen: Mutex::default(),
                 stalled: Mutex::default(),
+                fast: Mutex::default(),
                 activity: Mutex::new(ActivityEmissions {
                     clock: Arc::new(Instant::now),
                     last: HashMap::new(),
@@ -788,6 +802,7 @@ impl SessionService {
             reconnect: None,
             watchdog_frozen: None,
             stalled_since: None,
+            fast: None,
             switch: Default::default(),
             team,
             id: new_id(),
@@ -1479,6 +1494,36 @@ impl SessionService {
             session
         };
         self.sink.emit(CoreEvent::SessionChanged(session.clone()));
+        Ok(session)
+    }
+
+    /// S-MD-1: Fast as the user last set it for the session; `None` follows the CLI.
+    pub(crate) fn fast(&self, id: &str) -> Option<bool> {
+        self.sink
+            .fast
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .copied()
+    }
+
+    /// S-MD-1: Fast as the agent took it (`None`: follows the CLI again); the window hears of a change.
+    pub(crate) fn set_fast(&self, id: &str, fast: Option<bool>) -> Result<Session> {
+        let changed = {
+            let mut map = self
+                .sink
+                .fast
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            match fast {
+                Some(fast) => map.insert(id.to_owned(), fast) != Some(fast),
+                None => map.remove(id).is_some(),
+            }
+        };
+        let session = self.get(id)?;
+        if changed {
+            self.sink.emit(CoreEvent::SessionChanged(session.clone()));
+        }
         Ok(session)
     }
 

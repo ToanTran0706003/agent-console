@@ -485,6 +485,8 @@ export interface Api {
   /** S-SE-5: offline fallbacks plus models reported by this agent during this run. */
   agentModels(agent: AgentKind): Promise<AgentModel[]>;
   sessionSetModelSettings(id: string, model: string | null, effort: string | null): Promise<Session>;
+  /** S-MD-1: Fast on or off, where the session's model offers it. */
+  sessionSetFast(id: string, fast: boolean): Promise<Session>;
   /** S-CX-2: compact an idle running chat using its native protocol. */
   sessionCompact(id: string): Promise<void>;
 

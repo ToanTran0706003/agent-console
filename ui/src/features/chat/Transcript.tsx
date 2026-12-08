@@ -12,7 +12,7 @@ import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { Icon } from "../../ui/Icon";
 import { ErrorState } from "../../ui/ErrorState";
 import { Tooltip } from "../../ui/Tooltip";
-import { agentError, foldSubagentRuns, groupIncremental, noticeText, type Block, type GroupCache, type TaskBlock } from "./group";
+import { agentError, foldSubagentRuns, foldTurns, groupIncremental, noticeText, type Block, type GroupCache, type TaskBlock } from "./group";
 import { MessageBubble } from "./MessageBubble";
 import { PendingSend } from "./PendingSend";
 import { PermissionCard } from "./PermissionCard";
@@ -20,27 +20,23 @@ import { QuestionCard } from "./QuestionCard";
 import { TaskCard } from "./TaskCard";
 import { TaskGroup } from "./TaskGroup";
 import { Diff, ToolRunGroup } from "./ToolRunGroup";
-import { TurnReceipt } from "./TurnReceipt";
+import { TurnFold, TurnReceipt } from "./TurnReceipt";
 import { UnknownRow } from "./UnknownRow";
+import { TeamEventRow } from "../team/TeamEventRow";
 import "./chat.css";
 
 const NONE: TranscriptItem[] = [];
+const NO_TURNS: ReadonlySet<number> = new Set();
 /** How far from the bottom (px) the reader still counts as following the conversation. */
 const NEAR_BOTTOM = 40;
 /** How many blocks a transcript renders at first, and how many more each "Show earlier" adds (5k blocks took 0.85 s to open). */
 const PAGE = 200;
 
-/** "Thought": a line, or a button that opens the agent's summary of its reasoning when it gave one (usually it does not). */
+/** "Thought": a button that opens the agent's summary of its reasoning; with no summary (usually) there is nothing to show. */
 function Thinking(props: { summary: string | null }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  if (!props.summary) {
-    return (
-      <div className="tr-think">
-        <span>{t("thinking.label")}</span>
-      </div>
-    );
-  }
+  if (!props.summary) return null;
   return (
     <div className="tr-think">
       <button type="button" className="btn btn-ghost btn-xs think-head" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -63,7 +59,7 @@ function Line(props: { text: string; bad?: boolean; detail?: string | null }) {
 }
 
 // memo: a streamed token re-renders the transcript; an unchanged block must not parse its markdown again
-const BlockView = memo(function BlockView(props: { sessionId: string; block: Block; first: boolean; last: boolean; listRef: RefObject<HTMLDivElement | null> }) {
+const BlockView = memo(function BlockView(props: { sessionId: string; block: Block; first: boolean; last: boolean; listRef: RefObject<HTMLDivElement | null>; onToggleTurn: (seq: number) => void }) {
   const t = useT();
   const { sessionId, block, first, last, listRef } = props;
   const hadToolFocus = useRef(false);
@@ -105,8 +101,12 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
       return <TaskCard block={block} />;
     case "task-group":
       return <TaskGroup block={block} />;
+    case "team":
+      return <TeamEventRow sessionId={sessionId} block={block} />;
     case "receipt":
       return <TurnReceipt block={block} />;
+    case "fold":
+      return <TurnFold block={block} onToggle={props.onToggleTurn} />;
     case "turn-diff":
       return <section className="card-group turn-diff" aria-label={t("chat.turnChanges")}>
         <h3><Icon name="diff" size={14} />{t("chat.turnChanges")}</h3>
@@ -126,7 +126,7 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
   }
 });
 
-const keyOf = (b: Block): number => (b.kind === "task-group" ? keyOf(b.tasks[0]!) : b.kind === "tools" ? (b.items[0]?.seq ?? 0) : b.kind === "permission" || b.kind === "question" ? b.request.seq : b.item.seq);
+const keyOf = (b: Block): number => (b.kind === "task-group" ? keyOf(b.tasks[0]!) : b.kind === "tools" ? (b.items[0]?.seq ?? 0) : b.kind === "permission" || b.kind === "question" ? b.request.seq : b.kind === "fold" ? b.receipt.item.seq : b.item.seq);
 const tasksOf = (block: Block): TaskBlock[] => block.kind === "task-group" ? block.tasks : block.kind === "task" ? [block] : [];
 
 function scrollAnchor(list: HTMLElement) {
@@ -184,7 +184,10 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
   const cache = useRef<GroupCache | null>(null);
   const group = useMemo(() => groupIncremental(cache.current, items, chat.turn_diffs, boundary, lineage), [items, chat.turn_diffs, boundary, lineage]);
   useLayoutEffect(() => { cache.current = group; }, [group]);
-  const blocks = useMemo(() => foldSubagentRuns(group.blocks), [group.blocks]);
+  // the finished turns the reader opened, by their receipt's seq; not kept across sessions or restarts
+  const [opened, setOpened] = useState<{ sessionId: string; seqs: ReadonlySet<number> }>({ sessionId: props.sessionId, seqs: NO_TURNS });
+  const openTurns = opened.sessionId === props.sessionId ? opened.seqs : NO_TURNS;
+  const blocks = useMemo(() => foldTurns(foldSubagentRuns(group.blocks), openTurns), [group.blocks, openTurns]);
   const firstUnseen = useMemo(() => boundary !== null
     ? blocks.findIndex(block => (block.kind === "task-group" ? Math.max(...block.tasks.map(task => task.latestSeq)) : block.kind === "task" ? block.latestSeq : keyOf(block)) > boundary) : -1, [blocks, boundary]);
   const firstPending = useMemo(() => blocks.findIndex(block =>
@@ -200,6 +203,15 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
     if (active === list.ownerDocument.body || (active && list.contains(active))) button.focus({ preventScroll: true });
   }, [openFailed, props.sessionId]);
   const following = useRef(true);
+  const toggleTurn = useCallback((seq: number) => setOpened(previous => {
+    const seqs = new Set(previous.sessionId === props.sessionId ? previous.seqs : NO_TURNS);
+    // opening a turn leaves the end, so the work it shows does not push the line out of view
+    if (seqs.delete(seq) === false) {
+      seqs.add(seq);
+      following.current = false;
+    }
+    return { sessionId: props.sessionId, seqs };
+  }), [props.sessionId]);
   const askedEarlier = useRef(false);
   useLayoutEffect(() => { askedEarlier.current = false; }, [props.sessionId]);
   const [behind, setBehind] = useState<number | null>(null);
@@ -244,7 +256,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
     return mapped;
   }, [oldRows, blocks, prepended]);
   const rowKey = (block: Block) => taskKeys.get(keyOf(block)) ?? keyOf(block);
-  const anchorKey = (block: Block) => block.kind === "receipt" ? `${rowKey(block)}:receipt` : String(rowKey(block));
+  const anchorKey = (block: Block) => block.kind === "receipt" || block.kind === "fold" ? `${rowKey(block)}:${block.kind}` : String(rowKey(block));
   useLayoutEffect(() => { previousRows.current = { sessionId: props.sessionId, blocks, taskKeys }; }, [props.sessionId, blocks, taskKeys]);
   const anchorId = anchor.current?.applied ? anchor.current.row?.id : undefined;
   const anchorIndex = anchorId === undefined ? -1 : blocks.findIndex(block => anchorKey(block) === anchorId);
@@ -419,7 +431,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
               {i === firstUnseen ? <div className="tr-new" role="separator" aria-label={t("chat.new")}><span>{t("chat.new")}</span></div> : null}
               <div className="tr-anchor" data-transcript-row={anchorKey(block)} tabIndex={-1}>
                 <ErrorBoundary fallback="row">
-                  <BlockView sessionId={props.sessionId} block={block} listRef={listRef} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
+                  <BlockView sessionId={props.sessionId} block={block} listRef={listRef} onToggleTurn={toggleTurn} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
                 </ErrorBoundary>
               </div>
             </Fragment>

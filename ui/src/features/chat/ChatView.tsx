@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ErrorBoundary } from "../../app/ErrorBoundary";
 import type { PermissionDecision } from "../../bindings/PermissionDecision";
 import { useSessions } from "../../state/sessions";
@@ -27,9 +27,10 @@ const IDLE_MS = 1_500;
  * title bar's commands menu holds its actions. There are no tabs (user decision 17/11/2026). A viewer, one file's diff
  * or one file of the folder opened from the Details pane, takes the body over until its "← Back" is pressed. The split view (M7) passes `sessionId`;
  * otherwise it shows the open session. With none (or one that is gone) it shows the empty message. `composerLabel` names the
- * message box instead of the agent (the meeting view's worker: "Nhắn riêng cho Worker 2…").
+ * message box instead of the agent (the meeting view's worker: "Nhắn riêng cho Worker 2…"). `dock` floats at the end of the
+ * transcript, above the message box (the team's worker pill); a terminal session has it under its terminal.
  */
-export function ChatView(props: { sessionId?: string; composerLabel?: string }) {
+export function ChatView(props: { sessionId?: string; composerLabel?: string; dock?: ReactNode }) {
   const open = useUi(s => s.currentSessionId);
   const viewer = useUi(s => s.viewer);
   const id = props.sessionId ?? open;
@@ -114,11 +115,13 @@ export function ChatView(props: { sessionId?: string; composerLabel?: string }) 
         ) : session.mode === "chat" ? (
           <div className="chat-body" data-testid="chat-body">
             <Transcript key={`transcript-${session.id}`} sessionId={session.id} sendCount={sendCount} />
+            {props.dock}
             <StallNotice session={session} />
             {/* a blank session has no agent: there is nobody to message */}
             {session.agent !== "blank" ? <ErrorBoundary key={`composer-${session.id}`} fallback="inline"><Composer sessionId={session.id} label={props.composerLabel} onSend={() => setSendCount(n => n + 1)} /></ErrorBoundary> : null}
           </div>
         ) : null}
+        {session.mode !== "chat" && !shownViewer ? props.dock : null}
       </div>
       <ImageViewerDialog sessionId={session.id} />
     </section>

@@ -212,25 +212,7 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                 controls.push(Inbound::Commands(commands(list)));
             }
             if let Some(list) = response["models"].as_array() {
-                controls.push(Inbound::Models(
-                    list.iter()
-                        .filter_map(|m| {
-                            Some(AgentModel {
-                                value: m["value"].as_str()?.into(),
-                                display_name: m["displayName"].as_str()?.into(),
-                                supported_efforts: m["supportedEffortLevels"]
-                                    .as_array()
-                                    .map(|a| {
-                                        a.iter().filter_map(Value::as_str).map(Into::into).collect()
-                                    })
-                                    .unwrap_or_default(),
-                                default_effort: None,
-                                is_default: m["value"] == "default",
-                                resolved_model: m["resolvedModel"].as_str().map(Into::into),
-                            })
-                        })
-                        .collect(),
-                ));
+                controls.push(Inbound::Models(catalog(list)));
             }
             if !controls.is_empty() {
                 return controls;
@@ -499,6 +481,86 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
     inbound
 }
 
+/// S-MD-1: one row per model the CLI runs, keyed by its full id (`resolvedModel`) and named by its version. The aliases
+/// that run it (`opus`, `default`) fold into that row, and `default` marks it; `overflow` rows are the older ones.
+/// Recorded in `claude-model-controls.jsonl`.
+fn catalog(list: &[Value]) -> Vec<AgentModel> {
+    let mut rows: Vec<AgentModel> = Vec::new();
+    // `default` last: it marks the row its family's alias made instead of making a row of its own.
+    let (defaults, others): (Vec<&Value>, Vec<&Value>) =
+        list.iter().partition(|m| m["value"] == "default");
+    for m in others.into_iter().chain(defaults) {
+        let (Some(value), Some(display_name)) = (m["value"].as_str(), m["displayName"].as_str())
+        else {
+            continue;
+        };
+        if m["disabled"] == true {
+            continue;
+        }
+        let id = m["resolvedModel"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .unwrap_or(value);
+        if let Some(row) = rows.iter_mut().find(|row| row.value == id) {
+            if value != id {
+                row.aliases.push(value.into());
+            }
+            row.is_default |= value == "default";
+            continue;
+        }
+        let mut supported_efforts: Vec<String> = m["supportedEffortLevels"]
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).map(Into::into).collect())
+            .unwrap_or_default();
+        super::sort_efforts(&mut supported_efforts);
+        rows.push(AgentModel {
+            value: id.into(),
+            display_name: version_name(id).unwrap_or_else(|| display_name.into()),
+            supports_ultracode: supported_efforts.iter().any(|e| e == "xhigh"),
+            supported_efforts,
+            default_effort: None,
+            is_default: value == "default",
+            resolved_model: m["resolvedModel"].as_str().map(Into::into),
+            aliases: if value == id {
+                vec![]
+            } else {
+                vec![value.into()]
+            },
+            older: m["overflow"] == true,
+            supports_fast: m["supportsFastMode"] == true,
+        });
+    }
+    rows
+}
+
+/// `claude-opus-5-5` is "Opus 5.5", `claude-haiku-4-5-20251001` "Haiku 4.5"; `None` for an id of another shape.
+fn version_name(id: &str) -> Option<String> {
+    let mut parts = id.strip_prefix("claude-")?.split('-');
+    let family = parts
+        .next()
+        .filter(|f| !f.is_empty() && f.bytes().all(|b| b.is_ascii_lowercase()))?;
+    // the release date (8 digits) is not part of the version
+    let version: Vec<&str> = parts.filter(|part| part.len() != 8).collect();
+    if version.is_empty()
+        || !version
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    Some(format!(
+        "{}{} {}",
+        family[..1].to_uppercase(),
+        &family[1..],
+        version.join(".")
+    ))
+}
+
+/// S-MD-1: Fast while the chat runs.
+fn fast_request(fast: bool) -> Value {
+    json!({"subtype":"apply_flag_settings","settings":{"fastMode":fast}})
+}
+
 pub fn encode_initialize(request_id: &str) -> String {
     json!({"type":"control_request","request_id":request_id,"request":{"subtype":"initialize"}})
         .to_string()
@@ -661,9 +723,25 @@ pub struct ClaudeHandle {
     /// Set by the exit callback: a wait for `initialize` ends then (S-RS-6).
     exited: std::sync::Arc<std::sync::atomic::AtomicBool>,
     initial_effort: Option<String>,
+    /// Fast as the session started; applied with the effort after initialize (S-MD-1).
+    initial_fast: Option<bool>,
+    /// The last effort sent was Ultracode: the next one says `ultracode:false` (S-MD-1).
+    ultracode: bool,
 }
 
 impl ClaudeHandle {
+    /// S-MD-1: the flag settings of an effort. Ultracode is xhigh plus `ultracode`; only leaving it says
+    /// `ultracode:false`, so a CLI without the key never sees it otherwise.
+    fn effort_request(&mut self, effort: Option<&str>) -> Value {
+        let ultracode = effort == Some(super::ULTRACODE);
+        let mut settings = json!({"effortLevel": if ultracode { Some("xhigh") } else { effort }});
+        if ultracode || self.ultracode {
+            settings["ultracode"] = json!(ultracode);
+        }
+        self.ultracode = ultracode;
+        json!({"subtype":"apply_flag_settings","settings":settings})
+    }
+
     fn change(&mut self, kind: &str, request: Value, change: Inbound) -> Result<()> {
         let id = self.request_id(kind);
         self.changes.lock().unwrap().insert(id.clone(), change);
@@ -785,15 +863,16 @@ impl ClaudeHandle {
             initialized,
             exited,
             initial_effort: opts.effort,
+            initial_fast: opts.fast,
+            ultracode: false,
         })
     }
 }
 
 impl super::AgentHandle for ClaudeHandle {
     fn send(&mut self, text: &str, attachments: &[String]) -> Result<()> {
-        if let Some(effort) = self.initial_effort.clone() {
-            self.restore_effort(&effort)?;
-        }
+        let effort = self.initial_effort.clone();
+        self.restore_settings(effort.as_deref())?;
         let attachments = attachments
             .iter()
             .map(|p| Attachment::from_path(p))
@@ -867,16 +946,20 @@ impl super::AgentHandle for ClaudeHandle {
             json!({"subtype":"set_model","model":model}),
             Inbound::ModelChanged(model),
         )?;
-        self.change(
-            "effort",
-            json!({"subtype":"apply_flag_settings","settings":{"effortLevel":effort}}),
-            Inbound::EffortChanged(effort),
-        )?;
+        let request = self.effort_request(effort.as_deref());
+        self.change("effort", request, Inbound::EffortChanged(effort))?;
         Ok(ModeChange::Asked)
     }
 
-    fn restore_effort(&mut self, effort: &str) -> Result<()> {
-        if self.initial_effort.is_none() {
+    fn set_fast(&mut self, fast: bool) -> Result<ModeChange> {
+        // the user's choice replaces the one the process started with
+        self.initial_fast = None;
+        self.change("fast", fast_request(fast), Inbound::FastChanged(fast))?;
+        Ok(ModeChange::Asked)
+    }
+
+    fn restore_settings(&mut self, effort: Option<&str>) -> Result<()> {
+        if self.initial_effort.is_none() && self.initial_fast.is_none() {
             return Ok(());
         }
         let exited = &self.exited;
@@ -900,12 +983,21 @@ impl super::AgentHandle for ClaudeHandle {
             ));
         }
         drop(ready);
-        self.change(
-            "effort",
-            json!({"subtype":"apply_flag_settings","settings":{"effortLevel":effort}}),
-            Inbound::EffortChanged(Some(effort.into())),
-        )?;
-        self.initial_effort = None;
+        if self.initial_effort.is_some() {
+            if let Some(effort) = effort {
+                let request = self.effort_request(Some(effort));
+                self.change(
+                    "effort",
+                    request,
+                    Inbound::EffortChanged(Some(effort.into())),
+                )?;
+            }
+            self.initial_effort = None;
+        }
+        if let Some(fast) = self.initial_fast {
+            self.change("fast", fast_request(fast), Inbound::FastChanged(fast))?;
+            self.initial_fast = None;
+        }
         Ok(())
     }
 
@@ -2001,6 +2093,7 @@ mod tests {
             resume_ref: None,
             model: None,
             effort: None,
+            fast: None,
             program: None,
             extra_env: vec![],
             permission_mode: mode,

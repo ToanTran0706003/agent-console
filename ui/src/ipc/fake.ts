@@ -116,6 +116,11 @@ import { defaultProjectWorkflow, defaultSeed, fakeBigSource, noSwitch, statusKey
 const FAKE_CREATURES = ["nautilus", "seahorse", "starfish", "coral", "jellyfish", "octopus"];
 
 /** Mirror of `names::slugify`: Vietnamese letters to ASCII, anything else to `-`, at most 40 characters. */
+/** S-MD-1, as ChatRuntime: a saved model is a row by its full id or one of its aliases; null is the default row. */
+function offeredModel(models: AgentModel[], model: string | null): AgentModel | undefined {
+  return models.find(m => model === null ? m.is_default : m.value === model || !!m.aliases?.includes(model));
+}
+
 function slugify(text: string): string {
   return text
     .toLowerCase()
@@ -846,7 +851,9 @@ export class FakeApi implements Api {
       value, display_name, supported_efforts: [], default_effort: null, is_default: value === "default",
     }]));
     for (const [value, model] of [...reported].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) models.set(value, model);
-    return structuredClone([...models.values()]);
+    // An alias a reported row runs is that row (S-MD-1).
+    const covered = new Set([...models.values()].flatMap(m => m.aliases ?? []));
+    return structuredClone([...models.values()].filter(m => !covered.has(m.value)));
   }
   orcaImport: Omit<OrcaImportStatus, "accounts"> = { detected: false, claude: 0, codex: 0 };
 
@@ -871,11 +878,23 @@ export class FakeApi implements Api {
     const session = this.sessionById(id);
     if (session.mode !== "chat" || session.agent === "blank") throw new Error("[invalid] This session has no model controls");
     const models = this.seed.modelsBySession?.[id] ?? [];
-    const selected = models.find(m => model === null ? m.is_default : m.value === model);
+    const selected = offeredModel(models, model);
     if (model?.trim() === "" || effort?.trim() === "") throw new Error("[invalid] Model and effort must not be empty");
-    if (models.length && ((model !== null && !selected) || (effort !== null && !selected?.supported_efforts.includes(effort)))) throw new Error("[invalid] This model or effort was not offered by the agent");
+    const effortOffered = (m: AgentModel | undefined) => effort !== null && (m?.supported_efforts.includes(effort) || (effort === "ultracode" && !!m?.supports_ultracode));
+    if (models.length && ((model !== null && !selected) || (effort !== null && !effortOffered(selected)))) throw new Error("[invalid] This model or effort was not offered by the agent");
     session.model = model;
     session.effort = effort;
+    this.emit("session-changed", structuredClone(session));
+    return structuredClone(session);
+  }
+
+  async sessionSetFast(id: string, fast: boolean): Promise<Session> {
+    this.log("sessionSetFast", id, fast);
+    const session = this.sessionById(id);
+    if (session.mode !== "chat" || session.agent === "blank") throw new Error("[invalid] This session has no model controls");
+    const models = this.seed.modelsBySession?.[id] ?? [];
+    if (fast && models.length && !offeredModel(models, session.model)?.supports_fast) throw new Error("[invalid] This model has no Fast mode");
+    session.fast = fast;
     this.emit("session-changed", structuredClone(session));
     return structuredClone(session);
   }

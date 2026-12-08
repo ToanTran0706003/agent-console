@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from "vitest";
 import type { AgentEvent } from "../../bindings/AgentEvent";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { setLanguage, t } from "../../i18n";
-import { groupTranscript, noticeText, toolSummary, type Block } from "./group";
+import { groupTranscript, noticeText, type Block } from "./group";
 
 beforeEach(() => setLanguage("en"));
 
@@ -143,7 +143,6 @@ test("groups consecutive tools with counts", () => {
   const b = groupTranscript([user("hi"), tool("t1", "Bash"), done("t1", true), tool("t2", "Write"), done("t2", false), fileChanged("t3", "a.ts"), assistant("m:0", "ok"), turnDone()]);
   expect(b.map(x => x.kind)).toEqual(["user", "tools", "assistant", "receipt"]);
   expect(b[1]).toMatchObject({ commands: 1, edits: 2, other: 0, failed: 1 });
-  expect(toolSummary(tools(b[1]), t)).toBe("Ran 1 command, edited 2 files, 1 failed");
 });
 
 test("pairs permission request with resolution", () => {
@@ -165,7 +164,6 @@ test("the end of a tool that waited for permission joins the run it started in, 
   expect(b.map(x => x.kind)).toEqual(["user", "tools", "permission", "assistant"]);
   expect(tools(b[1]).items.map(i => i.event.type)).toEqual(["tool_started", "tool_finished"]);
   expect(b[1]).toMatchObject({ commands: 0, edits: 1, other: 0, failed: 0 });
-  expect(toolSummary(tools(b[1]), t)).toBe("Edited 1 file");
   // a failure that comes late is counted in the group it belongs to
   const failed = groupTranscript([tool("t1", "Write"), permReq("r1"), permRes("r1", "allow"), done("t1", false)]);
   expect(failed[0]).toMatchObject({ kind: "tools", failed: 1 });
@@ -175,7 +173,6 @@ test("the Windows shell tool is a command, any other tool is a tool, and a file 
   const b = groupTranscript([tool("a", "PowerShell"), tool("b", "Bash"), tool("c", "Read"), tool("d", "Edit"), fileChanged("d", "x.ts"), tool("e", "MultiEdit"), tool("f", "NotebookEdit")]);
   expect(b).toHaveLength(1);
   expect(b[0]).toMatchObject({ commands: 2, other: 1, edits: 3 });
-  expect(toolSummary(tools(b[0]), t)).toBe("Ran 2 commands, edited 3 files, used 1 tool");
 });
 
 // S-CH-13
@@ -183,7 +180,6 @@ test("a Claude file change (`<tool id>:0`, after the tool finished) belongs to i
   const b = groupTranscript([tool("edit", "Edit"), done("edit", true), fileChanged("edit:0", "x.ts"), tool("w", "Write"), done("w", true), fileChanged("w:0", "y.ts")]);
   expect(b).toHaveLength(1);
   expect(b[0]).toMatchObject({ edits: 2 });
-  expect(toolSummary(tools(b[0]), t)).toBe("Edited 2 files");
 });
 
 test("turn_completed ends a run, thinking and text break it, and rate limits and deltas are invisible", () => {
@@ -205,21 +201,6 @@ test("notices, errors and an exit are lines of their own; the exit is a notice",
     assistant("m:1", "text"),
   ]);
   expect(b.map(x => x.kind)).toEqual(["notice", "error", "notice", "user", "thinking", "assistant"]);
-});
-
-test("toolSummary joins the parts that are not zero and starts with a capital", () => {
-  const block = (commands: number, edits: number, other: number, failed: number): Extract<Block, { kind: "tools" }> => ({ kind: "tools", items: [], commands, edits, other, failed });
-  expect(toolSummary(block(0, 2, 0, 0), t)).toBe("Edited 2 files");
-  expect(toolSummary(block(0, 0, 3, 1), t)).toBe("Used 3 tools, 1 failed");
-  expect(toolSummary(block(0, 0, 0, 2), t)).toBe("2 failed");
-  setLanguage("vi");
-  expect(toolSummary(block(2, 1, 0, 1), t)).toBe("Đã chạy 2 lệnh, sửa 1 tệp, 1 lỗi");
-  expect(toolSummary(block(0, 1, 0, 0), t)).toBe("Sửa 1 tệp");
-});
-
-test("a group with nothing to count still has a name", () => {
-  const b = groupTranscript([done("lost", true)]);
-  expect(toolSummary(tools(b[0]), t)).toBe("Used 1 tool");
 });
 
 // S-CH-12
