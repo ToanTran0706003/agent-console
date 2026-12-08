@@ -144,8 +144,13 @@ export type TaskBlock = {
   steps: { id: string; tool: string | null; text: string; ok: boolean | null }[];
 };
 export type TaskGroupBlock = { kind: "task-group"; tasks: TaskBlock[] };
+/** A lead's call to its team (create, message, wait for, stop a worker): its start, and its end once it came (S-TEAM-3). */
+export type TeamBlock = { kind: "team"; item: TranscriptItem; end: TranscriptItem | null };
 /** What the transcript shows, in order: one block per bubble, line or card. */
-export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error" | "unknown"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock | TaskBlock | TaskGroupBlock | ReceiptBlock;
+export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error" | "unknown"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock | TaskBlock | TaskGroupBlock | ReceiptBlock | TeamBlock;
+
+/** How Claude names the tools of the app's team server (PROTOCOLS §7): `mcp__ac_team__team_wait`. Codex reports none of them. */
+export const TEAM_TOOL = "mcp__ac_team__";
 
 export function isBackgroundCommand(block: TaskBlock): boolean {
   const source = block.item.event;
@@ -224,6 +229,7 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
   const asked = new Map<string, PermissionBlock[]>();
   const questions = new Map<string, QuestionBlock[]>();
   const startedIn = new Map<string, ToolsBlock>();
+  const teamCalls = new Map<string, TeamBlock>();
   const pendingTools = new Set<string>();
   const tasks = new Map<string, TaskBlock>();
   const running = new Set<string>();
@@ -338,6 +344,13 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
           }
           break;
         }
+        if (e.name.startsWith(TEAM_TOOL)) {
+          const call: TeamBlock = { kind: "team", item, end: null };
+          teamCalls.set(e.id, call);
+          pendingTools.add(e.id);
+          push(call);
+          break;
+        }
         const block = current();
         block.items.push(item);
         if (COMMAND_TOOLS.has(e.name)) { block.commands++; commands++; }
@@ -358,6 +371,11 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
             running.delete(task.id);
             task.latestSeq = Math.max(task.latestSeq, item.seq);
           }
+          break;
+        }
+        const call = teamCalls.get(e.id);
+        if (call) {
+          call.end = item;
           break;
         }
         const block = startedIn.get(e.id) ?? current();

@@ -3,9 +3,9 @@
 .team-stage { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .team-stage > .chat { flex: 1; min-height: 0; }
 .team-stage-back { flex: none; padding: 4px 12px; border-bottom: 1px solid var(--border); }
-.team-task { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
-.team-header { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
-.team-header-content { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* The team's numbers, budget, limits and stop-all: the footer of the worker list. */
+.team-header { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; padding: 8px; border-top: 1px solid var(--border); font-size: 13px; line-height: 20px; }
+.team-header-content { flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .team-limit { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow-x: clip; text-overflow: ellipsis; font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
 .team-budget-editor { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .team-budget-manual { display: flex; flex: 1 1 14ch; flex-direction: column; gap: 2px; min-width: 0; }
@@ -19,59 +19,57 @@
 .team-decision-stage { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--muted); }
 .team-decision-text { flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 20px; }
 .team-decision-stage[data-kind="failed"] .team-decision-text { color: var(--destructive-text); }
-.subnote { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; padding: 12px; border-top: 1px solid var(--border); background: var(--muted); color: var(--muted-foreground); font-size: 12.5px; line-height: 20px; }
-.team-strip { flex: none; display: flex; gap: 8px; height: 164px; min-height: 164px; padding: 12px; overflow-x: auto; border-top: 1px solid var(--border); background: var(--sidebar); align-items: center; }
-.team-strip-empty { margin: auto; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
-.team-tile { flex: none; display: flex; flex-direction: column; width: 236px; height: 140px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); color: var(--card-foreground); text-align: left; transition: background-color 150ms, border-color 150ms, opacity 150ms; }
-.team-tile:not([data-status="queued"]):hover { background: var(--hover-fill); }
-.team-tile-select { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border: 0; border-radius: inherit; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.team-tile-select:not([aria-disabled="true"]):active { background: var(--active-fill); }
-.team-tile-select:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; box-shadow: 0 0 0 3px var(--ring-halo); }
-.team-tile-select[aria-disabled="true"] { cursor: default; }
-.team-tile.needs-you { border-color: var(--agent-question); }
-.team-tile[data-status="failed"] { border-color: var(--destructive); }
-.team-tile[data-status="queued"] { border-style: dashed; }
-.team-tile[data-status="done"], .team-tile[data-status="stopped"] { opacity: .55; }
-.team-tile[data-status="done"]:hover, .team-tile[data-status="stopped"]:hover { opacity: .9; }
-.team-tile.has-actions { opacity: 1; }
-.team-tile-actions { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 0 8px 8px; min-width: 0; }
-.team-tile-actions .btn { flex: none; white-space: nowrap; }
-/* A terminal worker's tile has no buttons: this line says the big tile answers it. It wraps (never cut), like the buttons' row. */
-.team-tile-ask { margin: 0; min-width: 0; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--agent-question-text); overflow-wrap: anywhere; }
-.team-tile-head { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; }
-.team-avatar { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-md); background: var(--muted); }
-.team-tile-name { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.team-tile-name strong { font-size: 13px; line-height: 20px; font-weight: 600; white-space: nowrap; overflow-x: clip; min-width: 0; text-overflow: ellipsis; }
-.team-tile-name > span { font-size: 12px; line-height: 18px; color: var(--muted-foreground); white-space: nowrap; overflow-x: clip; min-width: 0; text-overflow: ellipsis; }
-.team-status { flex: none; max-width: 50%; }
-.team-status > span { white-space: nowrap; overflow-x: clip; min-width: 0; text-overflow: ellipsis; }
-.team-tile[data-status="running"] .team-status { color: var(--agent-working); }
-.team-tile.needs-you .team-status { color: var(--agent-question-text); }
-.team-tile[data-status="failed"] .team-status { color: var(--destructive-text); }
-.team-tile[data-status="done"] .team-status { color: var(--status-success); }
-.team-tile-feed { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 4px; border-radius: var(--radius-sm); background: var(--muted); font-size: 12px; line-height: 18px; }
-.team-tile-feed > span { flex: none; white-space: nowrap; overflow-x: clip; min-width: 0; text-overflow: ellipsis; }
-.team-tile[data-status="queued"] .team-tile-feed { justify-content: flex-start; }
-.team-tile-feed > .team-queue-position { font-weight: 600; }
-.team-tile-feed > .team-queue-reason { white-space: normal; overflow-wrap: anywhere; color: var(--muted-foreground); }
-.team-tile-foot { flex: none; display: flex; justify-content: flex-end; min-height: 16px; font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
-/* The tile keeps its height; the buttons wrap to a second line instead of losing their label, and the time line and all but the first line of the feed give way for it. */
-.team-tile.has-actions .team-tile-foot { display: none; }
-.team-tile.has-actions .team-tile-feed { justify-content: flex-start; }
-.team-chip-number { display: none; font-variant-numeric: tabular-nums; }
-.team-strip-chips { height: 56px; min-height: 56px; }
-.team-strip-chips .team-tile { flex-direction: row; align-items: center; width: 236px; height: 32px; }
-.team-strip-chips .team-tile-select { flex-direction: row; align-items: center; height: 100%; padding: 0 8px; gap: 8px; }
-.team-strip-chips .team-chip-number { display: inline; font-size: 12px; }
-.team-strip-chips .team-tile-head { flex: 1; }
-.team-strip-chips .team-tile-name > span, .team-strip-chips .team-avatar, .team-strip-chips .team-tile-feed, .team-strip-chips .team-tile-foot, .team-strip-chips .team-status > span, .team-strip-chips .team-tile-actions { display: none; }
-.team-strip-chips .team-status { order: -1; align-self: auto; padding: 0; border: 0; background: transparent; }
-@media (max-height: 799px) {
-  .team-strip { height: 56px; min-height: 56px; }
-  .team-tile { flex-direction: row; align-items: center; height: 32px; }
-  .team-tile-select { flex-direction: row; align-items: center; height: 100%; padding: 0 8px; gap: 8px; }
-  .team-chip-number { display: inline; font-size: 12px; }
-  .team-tile-head { flex: 1; }
-  .team-tile-name > span, .team-avatar, .team-tile-feed, .team-tile-foot, .team-status > span, .team-tile-actions { display: none; }
-  .team-status { order: -1; align-self: auto; padding: 0; border: 0; background: transparent; }
+
+/* The worker pill (S-TEAM-3): a zero-height row at the transcript's end; the pill floats over the transcript, which keeps room
+   for it, and the list opens above it. A terminal session has the row under its terminal instead. */
+.worker-dock { position: relative; flex: none; width: calc(100% - 48px); max-width: var(--chat-width, var(--chat-max)); height: 0; margin: 0 auto; z-index: calc(var(--z-sticky) + 1); }
+.chat-body:has(> .worker-dock) .tr-list { padding-bottom: 48px; }
+.chat-panel > .worker-dock { width: auto; max-width: none; height: 36px; margin: 0; border-top: 1px solid var(--border); }
+.chat-panel > .worker-dock > .worker-dock-pill { left: 12px; bottom: 5px; }
+.chat-panel > .worker-dock > .worker-dock-panel { left: 12px; }
+.worker-dock-pill { position: absolute; left: 0; bottom: 8px; display: inline-flex; align-items: center; gap: 8px; height: 24px; max-width: 100%; padding: 0 10px 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-floating); font: 500 12px/16px var(--font-sans); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-fast); }
+.worker-dock-pill:hover, .worker-dock-pill[aria-expanded="true"] { background: var(--hover-fill); }
+.worker-dock-pill:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.worker-dock-pill-text { min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
+.worker-dock-pill > .i { flex: none; color: var(--muted-foreground); transition: transform var(--dur-base); }
+.worker-dock-pill[aria-expanded="true"] > .i { transform: rotate(180deg); }
+.worker-dock-panel { position: absolute; left: 0; bottom: 40px; display: flex; flex-direction: column; width: min(560px, 100%); padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-floating); animation: worker-dock-in var(--dur-enter) var(--ease-out); }
+@keyframes worker-dock-in { from { opacity: 0; transform: translateY(4px); } }
+/* The reference app's list: at most six rows of 52 px, then it scrolls (less on a short window). */
+.worker-dock-list { max-height: min(312px, 45vh); overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.worker-dock-empty { margin: 0; padding: 12px 8px; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
+.worker-row { display: flex; flex-direction: column; min-height: 52px; border-radius: 8px; transition: opacity var(--dur-base); }
+.worker-row-open { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto; grid-template-rows: 18px 18px; align-items: center; column-gap: 8px; width: 100%; min-height: 52px; padding: 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.worker-row-open:not([aria-disabled="true"]):hover { background: var(--hover-fill); }
+.worker-row-open:not([aria-disabled="true"]):active { background: var(--active-fill); }
+.worker-row-open:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.worker-row-open[aria-disabled="true"] { cursor: default; }
+.worker-row-open[aria-current="true"] { background: var(--active-fill); }
+.worker-row-name { display: flex; gap: 6px; min-width: 0; font-size: 13px; line-height: 18px; }
+.worker-row-name > strong { flex: none; font-weight: 600; }
+.worker-row-name > span, .worker-row-line { min-width: 0; white-space: nowrap; overflow-x: clip; text-overflow: ellipsis; color: var(--muted-foreground); }
+.worker-row-status { font-size: 12px; line-height: 18px; white-space: nowrap; }
+.worker-row > .worker-row-open > time { font-size: 11px; line-height: 18px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.worker-row-line { grid-column: 2 / -1; grid-row: 2; font-size: 12px; line-height: 18px; }
+.worker-row[data-status="running"] .worker-row-status { color: var(--agent-working); }
+.worker-row[data-needs] .worker-row-status { color: var(--agent-question-text); }
+.worker-row[data-status="failed"] .worker-row-status { color: var(--destructive-text); }
+.worker-row[data-status="done"] .worker-row-status { color: var(--status-success); }
+/* S-TEAM-9: a finished or stopped worker's row dims, unless it still offers a button. */
+.worker-row[data-status="done"], .worker-row[data-status="stopped"] { opacity: .55; }
+.worker-row[data-status="done"]:hover, .worker-row[data-status="stopped"]:hover, .worker-row:has(.worker-actions) { opacity: .9; }
+/* What a worker needs from you, under its name; the buttons wrap instead of losing their label. */
+.worker-actions { flex: none; display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; padding: 0 8px 8px 28px; }
+.worker-actions .btn { flex: none; white-space: nowrap; }
+/* A terminal worker has no buttons: this line says to open it. It wraps (never cut), like the buttons. */
+.worker-ask { margin: 0; min-width: 0; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--agent-question-text); overflow-wrap: anywhere; }
+
+/* A lead's call to its team in its transcript: one quiet line with Mở. */
+.team-call { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 28px; margin: 2px 0; color: var(--muted-foreground); font: 400 13px/20px var(--chat-font, var(--font-sans)); }
+.team-call > .i, .team-call > .state-glyph { flex: none; }
+.team-call-text { min-width: 0; white-space: nowrap; overflow-x: clip; text-overflow: ellipsis; color: var(--foreground); }
+.team-call-meta { flex: none; font-size: 12px; }
+.team-call > .btn { flex: none; }
+@media (prefers-reduced-motion: reduce) {
+  .worker-dock-panel { animation: none; }
 }

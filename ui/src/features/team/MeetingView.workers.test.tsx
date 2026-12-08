@@ -65,61 +65,61 @@ async function teamApp({ workers = [{ state: "working" }, { state: "needs_permis
   return { ...rendered, lead, readView, setView };
 }
 
-const strip = () => document.querySelector<HTMLElement>(".team-strip")!;
+const pill = () => document.querySelector<HTMLButtonElement>(".worker-dock-pill")!;
+/** The worker list, opened if it is closed. */
+const list = () => {
+  if (pill().getAttribute("aria-expanded") !== "true") fireEvent.click(pill());
+  return document.querySelector<HTMLElement>(".worker-dock-panel")!;
+};
 const stage = () => document.querySelector<HTMLElement>(".team-stage")!;
-const tiles = () => [...strip().querySelectorAll<HTMLElement>("[data-member-key]")];
+const rows = () => [...list().querySelectorAll<HTMLElement>("[data-member-key]")];
 const select = (key: string) => {
-  const button = tiles().find(el => el.dataset.memberKey === key);
-  expect(button, `member select button ${key}`).toBeDefined();
+  const button = rows().find(el => el.dataset.memberKey === key);
+  expect(button, `member open button ${key}`).toBeDefined();
   return button!;
 };
-const tile = (key: string) => {
-  const group = select(key).closest<HTMLElement>('div[role="group"]');
-  expect(group, `member group ${key}`).not.toBeNull();
-  return group!;
+const row = (key: string) => {
+  const li = select(key).closest<HTMLElement>("li");
+  expect(li, `member row ${key}`).not.toBeNull();
+  return li!;
 };
-const action = (key: string, name: RegExp) => within(tile(key)).getByRole("button", { name });
-const stop = () => within(stage()).getByRole("button", { name: "Dừng cả nhóm" });
-const armed = () => within(stage()).getByRole("button", { name: "Bấm lần nữa để dừng" });
+const action = (key: string, name: RegExp) => within(row(key)).getByRole("button", { name });
+const stop = () => within(list()).getByRole("button", { name: "Dừng cả nhóm" });
+const armed = () => within(list()).getByRole("button", { name: "Bấm lần nữa để dừng" });
 const calls = (api: FakeApi, name: string) => api.calls.filter(c => c.name === name);
 const failedWorkers = (): Worker[] => [{ state: "error", transcript: [error()] }, { state: "working" }]; // fresh per test: FakeApi appends to the transcript it is given
-function shortWindow() {
-  const original = window.matchMedia;
-  vi.spyOn(window, "matchMedia").mockImplementation(query => query === "(max-height: 799px)"
-    ? { ...original(query), matches: true } : original(query));
-}
-const rule = (sheet: string, selector: string) => [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+const rule = (sheet: string, selector: string) => [...sheet.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
   .filter(match => match[1]!.split(",").some(s => s.trim() === selector)).map(match => match[2]).join("\n");
 
 // T17-01
 // S-TEAM-9
 test("limit_line_and_stop_all_two_step", async () => {
   const { api, setView } = await teamApp({ view: mkView({ tokens_used: 400, token_budget: 1000 }) });
-  expect(within(stage()).getByText("2/4 worker")).toBeInTheDocument();
-  expect(within(stage()).getByText("Ngân sách: 400 / 1.000 token (40 %)")).toBeInTheDocument();
+  expect(within(list()).getByText("2/4 worker")).toBeInTheDocument();
+  expect(within(list()).getByText("Ngân sách: 400 / 1.000 token (40 %)")).toBeInTheDocument();
   const button = stop();
   fireEvent.click(button);
   expect(calls(api, "teamStopAll")).toHaveLength(0);
   expect(armed()).toBe(button);
   expect(button).toHaveClass("team-stop-armed");
-  const live = stage().querySelector('[aria-live="polite"].sr-only');
+  const live = list().querySelector('[aria-live="polite"].sr-only');
   expect(live).toHaveTextContent("Bấm lần nữa để dừng");
   fireEvent.click(button);
   await waitFor(() => expect(calls(api, "teamStopAll").map(c => c.args)).toEqual([["s-wait"]]));
   setView(mkView({ running: 0, tokens_used: 400, token_budget: 1000 }));
-  expect(within(stage()).getByText("0/4 worker")).toBeInTheDocument();
-  expect(within(stage()).getByText("Ngân sách: 400 / 1.000 token (40 %)")).toBeInTheDocument();
+  expect(within(list()).getByText("0/4 worker")).toBeInTheDocument();
+  expect(within(list()).getByText("Ngân sách: 400 / 1.000 token (40 %)")).toBeInTheDocument();
 });
 
 // T17-02
 // S-TEAM-11
 test.each(["retry", "switch", "skip"])("failed_worker_card_retry_switch_skip: %s", async path => {
   const { api, user, unmount } = await teamApp({ workers: failedWorkers() });
-  expect(within(tile("worker0")).getByText("Lỗi")).toBeInTheDocument();
-  expect(await within(tile("worker0")).findByText("API Error: quota exceeded")).toBeInTheDocument();
+  expect(within(row("worker0")).getByText("Lỗi")).toBeInTheDocument();
+  expect(await within(row("worker0")).findByText("API Error: quota exceeded")).toBeInTheDocument();
   for (const name of [/^Chạy lại:/, /^Đổi sang Codex:/, /^Bỏ qua:/]) {
     expect(action("worker0", name)).toBeInTheDocument();
-    expect(within(tile("worker1")).queryByRole("button", { name })).toBeNull();
+    expect(within(row("worker1")).queryByRole("button", { name })).toBeNull();
   }
   await user.click(action("worker0", path === "retry" ? /^Chạy lại:/ : path === "switch" ? /^Đổi sang Codex:/ : /^Bỏ qua:/));
   if (path === "skip") {
@@ -130,7 +130,7 @@ test.each(["retry", "switch", "skip"])("failed_worker_card_retry_switch_skip: %s
     expect(calls(api, "teamWorkerRetry").map(c => c.args)).toEqual([["worker0", path === "retry" ? null : "codex"]]);
     await waitFor(() => expect(useSessions.getState().byId.worker0?.state).not.toBe("error"));
   }
-  expect(strip().querySelector(".team-decision")).toBeNull();
+  expect(list().querySelector(".team-decision")).toBeNull();
   if (path === "switch") {
     unmount();
     const other = await teamApp({ workers: [{ state: "error", agent: "codex", transcript: [error()] }] });
@@ -145,11 +145,11 @@ test("seeded_failed_worker_card_is_translated", async () => {
   await screen.findByRole("navigation");
   await act(async () => useUi.getState().openSession("team-lead"));
 
-  const failed = within(tile("team-w3"));
-  const row = await failed.findByText(/Worker could not start|Không khởi chạy được w3/);
-  expect.soft(row).toHaveTextContent("Không khởi chạy được w3");
+  const failed = within(row("team-w3"));
+  const line = await failed.findByText(/Worker could not start|Không khởi chạy được w3/);
+  expect.soft(line).toHaveTextContent("Không khởi chạy được w3");
   act(() => setLanguage("en"));
-  expect(tile("team-w3")).toHaveTextContent("Could not start w3");
+  expect(row("team-w3")).toHaveTextContent("Could not start w3");
 });
 
 // T17-03
@@ -159,41 +159,36 @@ test("stopped_by_app_close_tile_offers_resume", async () => {
     { id: "worker2", state: "sleeping", transcript: [notice("notice.team_app_closed")] },
     { id: "worker3", state: "sleeping", transcript: [notice("notice.stopped")] },
   ] });
-  expect(await within(tile("worker2")).findByText("Đã dừng vì ứng dụng tắt")).toBeInTheDocument();
+  expect(await within(row("worker2")).findByText("Đã dừng vì ứng dụng tắt")).toBeInTheDocument();
   expect(select("worker3")).toHaveAccessibleName(/Đã dừng/);
-  expect(within(tile("worker3")).queryByRole("button", { name: /^Chạy tiếp:/ })).toBeNull();
+  expect(within(row("worker3")).queryByRole("button", { name: /^Chạy tiếp:/ })).toBeNull();
   await user.click(action("worker2", /^Chạy tiếp:/));
   expect(calls(api, "teamWorkerRetry").map(c => c.args)).toEqual([["worker2", null]]);
   expect(calls(api, "sessionWake")).toHaveLength(0);
-  await waitFor(() => expect(within(tile("worker2")).queryByRole("button", { name: /^Chạy tiếp:/ })).toBeNull());
+  await waitFor(() => expect(within(row("worker2")).queryByRole("button", { name: /^Chạy tiếp:/ })).toBeNull());
   expect(select("worker2")).toHaveFocus();
 });
 
 // T17-04
 // S-TEAM-8
-test("queued_tile_shows_position", async () => {
+test("queued_row_shows_position", async () => {
   const view = mkView({ queued: [mkQueued({ queue_id: "q1", handle: "w3", title: "Viết tài liệu", position: 2, reason: "session_limit" })] });
-  const first = await teamApp({ view });
+  await teamApp({ view });
   const queued = select("queued:q1");
   expect(queued).toHaveAccessibleName(/Viết tài liệu/);
   expect(queued).toHaveAccessibleName(/Đang xếp hàng \(thứ 2\)/);
   expect(queued.closest("[data-status]")).toHaveAttribute("data-status", "queued");
   expect(queued).not.toHaveAttribute("data-session-id");
-  expect(within(tile("queued:q1")).getByText("Nhóm đã đủ số worker chạy cùng lúc")).toBeInTheDocument();
-  expect(tiles().map(el => el.dataset.memberKey)).toEqual(["worker1", "worker0", "queued:q1"]);
-  first.unmount();
-  shortWindow();
-  await teamApp({ view });
-  expect(strip()).toHaveClass("team-strip-chips");
-  expect(select("queued:q1").querySelector(".team-chip-number")).toHaveTextContent("3");
+  expect(within(row("queued:q1")).getByText("Nhóm đã đủ số worker chạy cùng lúc")).toBeInTheDocument();
+  expect(rows().map(el => el.dataset.memberKey)).toEqual(["worker1", "worker0", "queued:q1"]);
 });
 
 // T17-05
 // S-TEAM-4
-test("risky_tile_has_no_allow", async () => {
+test("risky_row_has_no_allow", async () => {
   const { api, user } = await teamApp({ workers: [{ state: "working" }, { state: "needs_permission", transcript: [permission("git push origin team/w1")] }] });
-  await within(tile("worker1")).findByText(/git push/);
-  expect(within(strip()).queryByRole("button", { name: /^Cho phép/ })).toBeNull();
+  await within(row("worker1")).findByText(/git push/);
+  expect(within(list()).queryByRole("button", { name: /^Cho phép/ })).toBeNull();
   expect(action("worker1", /^Từ chối:/)).toBeInTheDocument();
   await user.click(action("worker1", /^Mở để xác nhận:/));
   expect(useUi.getState().currentSessionId).toBe("worker1");
@@ -204,11 +199,11 @@ test("risky_tile_has_no_allow", async () => {
 // S-TEAM-9
 test("limit_line_without_budget_has_no_pct", async () => {
   await teamApp({ view: mkView({ running: 3, per_session_limit: 4, token_budget: 0, tokens_used: 5000 }) });
-  expect(within(stage()).getByText("3/4 worker", { exact: true })).toBeInTheDocument();
-  expect(within(stage()).queryByText(/token/i)).toBeNull();
+  expect(within(list()).getByText("3/4 worker", { exact: true })).toBeInTheDocument();
+  expect(within(list()).queryByText(/token/i)).toBeNull();
   act(() => setLanguage("en"));
-  expect(within(stage()).getByText("3/4 workers", { exact: true })).toBeInTheDocument();
-  expect(within(stage()).queryByText(/token/i)).toBeNull();
+  expect(within(list()).getByText("3/4 workers", { exact: true })).toBeInTheDocument();
+  expect(within(list()).queryByText(/token/i)).toBeNull();
 });
 
 // T17-07
@@ -216,17 +211,17 @@ test("limit_line_without_budget_has_no_pct", async () => {
 test("limit_pct_floors_and_follows_team_changed", async () => {
   const { setView } = await teamApp({ view: mkView({ token_budget: 1000 }) });
   setView(mkView({ token_budget: 1000, tokens_used: 999 }));
-  expect(within(stage()).getByText("2/4 worker")).toBeInTheDocument();
-  expect(within(stage()).getByText("Ngân sách: 999 / 1.000 token (99 %)")).toBeInTheDocument();
+  expect(within(list()).getByText("2/4 worker")).toBeInTheDocument();
+  expect(within(list()).getByText("Ngân sách: 999 / 1.000 token (99 %)")).toBeInTheDocument();
   setView(mkView({ token_budget: 1000, tokens_used: 1000, paused: true }));
-  expect(within(stage()).getByText("2/4 worker")).toBeInTheDocument();
-  expect(within(stage()).getByText("Ngân sách: 1.000 / 1.000 token (100 %)")).toBeInTheDocument();
-  const paused = within(stage()).getByText("Nhóm tạm dừng: hết ngân sách token");
-  const candidates = [paused, ...stage().querySelectorAll<HTMLElement>("*")].filter(el => el.contains(paused));
+  expect(within(list()).getByText("2/4 worker")).toBeInTheDocument();
+  expect(within(list()).getByText("Ngân sách: 1.000 / 1.000 token (100 %)")).toBeInTheDocument();
+  const paused = within(list()).getByText("Nhóm tạm dừng: hết ngân sách token");
+  const candidates = [paused, ...list().querySelectorAll<HTMLElement>("*")].filter(el => el.contains(paused));
   expect(candidates.some(el => [...el.classList].some(c => /color:\s*var\(--destructive-text\)/.test(rule(css, `.${c}`))))).toBe(true);
   setView(mkView({ token_budget: 1000, tokens_used: 0 }));
-  expect(within(stage()).getByText("2/4 worker")).toBeInTheDocument();
-  expect(within(stage()).getByText("Ngân sách: 0 / 1.000 token (0 %)")).toBeInTheDocument();
+  expect(within(list()).getByText("2/4 worker")).toBeInTheDocument();
+  expect(within(list()).getByText("Ngân sách: 0 / 1.000 token (0 %)")).toBeInTheDocument();
 });
 
 // S-TEAM-15
@@ -236,6 +231,7 @@ test("team_changed_keeps_the_draft_and_enter_then_click_saves_once", async () =>
   let finish!: (view: TeamView) => void;
   const pending = new Promise<TeamView>(resolve => { finish = resolve; });
   const setBudget = vi.spyOn(api, "teamBudgetSet").mockReturnValue(pending);
+  list();
   await user.click(await screen.findByRole("button", { name: "Sửa" }));
   const field = screen.getByLabelText("Ngân sách token");
   const save = screen.getByRole("button", { name: "Lưu" });
@@ -260,6 +256,7 @@ test.each(["sidebar", "details"] as const)("budget_escape_takes_priority_over_%s
   }
   const { lead, user } = await teamApp({ view: mkView({ budget_custom: true }) });
   const edit = () => screen.queryByRole("button", { name: "Sửa" });
+  list();
   await user.click(await screen.findByRole("button", { name: "Sửa" }));
   act(() => {
     const ui = useUi.getState();
@@ -370,18 +367,18 @@ test("stop_all_needs_something_to_stop", async () => {
 
 // T17-13
 // S-TEAM-3
-test("header_only_on_the_lead_tile_and_worker_composer_is_private", async () => {
+test("no_band_above_the_chat_and_the_worker_composer_is_private", async () => {
   const { api, user, lead } = await teamApp();
-  expect(stage().querySelector(".team-header")).not.toBeNull();
+  expect(stage().querySelector(":scope > .team-header")).toBeNull();
+  expect(list().querySelector(".team-header")).not.toBeNull();
   expect(screen.getByRole("textbox", { name: "Nhắn cho Claude Code…" })).toBeInTheDocument();
   await user.click(select("worker0"));
-  expect(stage().querySelector(".team-header")).toBeNull();
+  expect(stage().querySelector(":scope > .team-header")).toBeNull();
   const box = screen.getByRole("textbox", { name: "Nhắn riêng cho Worker 1…" });
   await user.type(box, "hello{Enter}");
   expect(calls(api, "sessionSend").map(c => c.args)).toContainEqual(["worker0", "hello", [], false, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)]);
   await user.click(screen.getByRole("button", { name: "Về phiên chính" }));
   expect(useUi.getState().currentSessionId).toBe(lead.id);
-  expect(stage().querySelector(".team-header")).not.toBeNull();
   expect(screen.getByRole("textbox", { name: "Nhắn cho Claude Code…" })).toBeInTheDocument();
   api.sessions.find(s => s.id === "worker0")!.team = { role: "worker", lead_id: "missing" }; // sessionOpen emits the fake's own copy
   act(() => {
@@ -399,35 +396,30 @@ const reasons: Record<QueueReason, string> = {
 };
 // T17-14: Record exhaustiveness makes a new Rust QueueReason a typecheck failure.
 // S-TEAM-8; S-OPS-10 (high_cpu)
-test.each(Object.entries(reasons) as [QueueReason, string][])("queued_tile_reason_line_for_every_reason: %s", async (reason, text) => {
+test.each(Object.entries(reasons) as [QueueReason, string][])("queued_row_reason_line_for_every_reason: %s", async (reason, text) => {
   await teamApp({ view: mkView({ queued: [mkQueued({ queue_id: `q-${reason}`, reason })] }) });
-  const group = tile(`queued:q-${reason}`);
-  expect(within(group).getByText(text)).toHaveClass("team-queue-reason");
+  const group = row(`queued:q-${reason}`);
+  expect(within(group).getByText(text)).toHaveClass("worker-row-line");
   expect(select(`queued:q-${reason}`)).toHaveAccessibleDescription(text);
   expect(Object.keys(viLocale).filter(key => key.startsWith("team.queue.")).sort()).toEqual(Object.keys(reasons).map(key => `team.queue.${key}`).sort());
 });
 
 // T17-15
 // S-TEAM-3
-test("queued_tile_cannot_be_picked", async () => {
+test("queued_row_cannot_be_opened", async () => {
   const { user, lead } = await teamApp({ workers: [{ state: "working" }], view: mkView({ queued: [mkQueued({ queue_id: "q1" })] }) });
   const queued = select("queued:q1");
   expect(queued).toHaveAttribute("aria-disabled", "true");
   expect(queued).not.toBeDisabled();
-  expect(queued.querySelector(".team-chip-number")).toHaveTextContent("2");
   const unchanged = () => {
     expect(useUi.getState().currentSessionId).toBe(lead.id);
-    expect(stage().querySelector(".team-header")).not.toBeNull();
     expect(screen.getByRole("textbox", { name: "Nhắn cho Claude Code…" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Về phiên chính" })).toBeNull();
   };
   await user.click(queued);
   unchanged();
-  act(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-  fireEvent.keyDown(document.body, { key: "2" });
-  unchanged();
   act(() => select("worker0").focus());
-  await user.tab();
+  await user.keyboard("{ArrowDown}");
   expect(queued).toHaveFocus();
   await user.keyboard("{Enter}");
   unchanged();
@@ -435,12 +427,12 @@ test("queued_tile_cannot_be_picked", async () => {
   unchanged();
 });
 
-describe("worker tile permission risk", () => {
+describe("worker row permission risk", () => {
   // T17-18
   // S-TEAM-4
-  test("tile_allow_deny_inline_when_not_risky", async () => {
+  test("row_allow_deny_inline_when_not_risky", async () => {
     const first = await teamApp({ workers: [{ state: "working" }, { state: "needs_permission", transcript: [permission("npm test")] }] });
-    const allow = await within(tile("worker1")).findByRole("button", { name: /^Cho phép:/ });
+    const allow = await within(row("worker1")).findByRole("button", { name: /^Cho phép:/ });
     let finish!: () => void;
     const answer = vi.spyOn(first.api, "sessionPermission").mockImplementationOnce(() => new Promise<void>(done => { finish = done; }));
     fireEvent.click(allow);
@@ -450,14 +442,14 @@ describe("worker tile permission risk", () => {
     await act(async () => finish());
     first.unmount();
     const second = await teamApp({ workers: [{ state: "working" }, { state: "needs_permission", transcript: [permission("npm test")] }] });
-    await second.user.click(await within(tile("worker1")).findByRole("button", { name: /^Từ chối:/ }));
+    await second.user.click(await within(row("worker1")).findByRole("button", { name: /^Từ chối:/ }));
     expect(calls(second.api, "sessionPermission").map(c => c.args)).toEqual([["worker1", "wreq-1", { type: "deny", reason: null }]]);
     expect(useUi.getState().currentSessionId).toBe(second.lead.id);
   });
 
   // T17-19: positive delayed peek control paired with unknown/rejected peek guards.
   // S-TEAM-4
-  test.each(["pending", "reject"])("tile_without_peek_offers_no_allow: %s", async path => {
+  test.each(["pending", "reject"])("row_without_peek_offers_no_allow: %s", async path => {
     let resolve!: (peek: SessionPeek) => void;
     let peek!: SessionPeek;
     const workers: Worker[] = [{ state: "working" }, { state: "needs_permission", transcript: [permission("npm test")] }];
@@ -470,16 +462,16 @@ describe("worker tile permission risk", () => {
       });
     } });
     await waitFor(() => expect(resolve).toBeTypeOf("function"));
-    expect(within(tile("worker1")).queryByRole("button", { name: /^Cho phép:/ })).toBeNull();
+    expect(within(row("worker1")).queryByRole("button", { name: /^Cho phép:/ })).toBeNull();
     await act(async () => resolve(peek));
-    expect(await within(tile("worker1")).findByRole("button", { name: /^Cho phép:/ })).toBeInTheDocument();
+    expect(await within(row("worker1")).findByRole("button", { name: /^Cho phép:/ })).toBeInTheDocument();
     control.unmount();
     const unknown = await teamApp({ workers, peeks: api => {
       const read = api.sessionPeek.bind(api);
       vi.spyOn(api, "sessionPeek").mockImplementation(id => id !== "worker1" ? read(id)
         : path === "pending" ? new Promise(() => {}) : Promise.reject(new Error("peek unavailable")));
     } });
-    expect(within(tile("worker1")).queryByRole("button", { name: /^Cho phép:/ })).toBeNull();
+    expect(within(row("worker1")).queryByRole("button", { name: /^Cho phép:/ })).toBeNull();
     expect(action("worker1", /^Mở để xác nhận:/)).toBeInTheDocument();
     await unknown.user.click(select("worker1"));
     expect(useUi.getState().currentSessionId).toBe("worker1");
@@ -500,7 +492,7 @@ test("failed_card_actions_survive_double_click_and_errors", async () => {
   api.failNext("teamWorkerRetry", "retry failed");
   await user.click(action("worker0", /^Đổi sang Codex:/));
   await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Đã xảy ra lỗi", detail: "retry failed" }));
-  expect(tile("worker0").querySelector(".team-decision")).not.toBeNull();
+  expect(row("worker0").querySelector(".team-decision")).not.toBeNull();
   for (const name of [/^Chạy lại:/, /^Đổi sang Codex:/, /^Bỏ qua:/]) {
     expect(action("worker0", name)).not.toHaveAttribute("aria-disabled", "true");
     expect(action("worker0", name)).not.toBeDisabled();
@@ -514,7 +506,6 @@ test("failed_controls_stay_when_the_worker_is_selected", async () => {
   await user.click(select("worker0"));
   for (const name of [/^Chạy lại/, /^Đổi sang Codex/, /^Bỏ qua/]) {
     expect(within(stage()).getAllByRole("button", { name })).toHaveLength(1);
-    expect(within(strip()).queryByRole("button", { name })).toBeNull();
   }
   const decision = stage().querySelector(".team-decision")!;
   expect(decision.compareDocumentPosition(stage().querySelector(".chat")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -523,31 +514,31 @@ test("failed_controls_stay_when_the_worker_is_selected", async () => {
 });
 
 // T17-22
-test("tiles_have_no_nested_controls_and_every_action_is_named", async () => {
+test("rows_have_no_nested_controls_and_every_action_is_named", async () => {
   await teamApp({ workers: [
     { state: "error", transcript: [error()] }, { state: "needs_permission", transcript: [permission("git push origin team/w1")] },
     { state: "needs_permission", transcript: [permission("npm test")] },
     { state: "sleeping", transcript: [notice("notice.team_app_closed")] },
   ], view: mkView({ queued: [mkQueued()] }) });
-  await within(tile("worker2")).findByRole("button", { name: /^Cho phép:/ });
-  expect(strip().querySelectorAll("button button, [role=button] button, a button")).toHaveLength(0);
-  expect(tiles()).toHaveLength(5);
-  for (const button of within(strip()).getAllByRole("button")) expect(button).toHaveAccessibleName();
-  const actions = [...strip().querySelectorAll<HTMLButtonElement>(".team-tile-actions button")];
+  await within(row("worker2")).findByRole("button", { name: /^Cho phép:/ });
+  expect(list().querySelectorAll("button button, [role=button] button, a button")).toHaveLength(0);
+  expect(rows()).toHaveLength(5);
+  for (const button of within(list()).getAllByRole("button")) expect(button).toHaveAccessibleName();
+  const actions = [...list().querySelectorAll<HTMLButtonElement>(".worker-actions button")];
   expect(actions.length).toBeGreaterThan(0);
   const names = actions.map(button => button.getAttribute("aria-label") ?? button.textContent);
   expect(new Set(names).size).toBe(names.length);
   expect(action("worker0", /^Chạy lại:/)).toHaveAccessibleName("Chạy lại: Worker 1");
-  const ids = [...strip().querySelectorAll("[id]")].map(el => el.id);
+  const ids = [...list().querySelectorAll("[id]")].map(el => el.id);
   expect(new Set(ids).size).toBe(ids.length);
-  for (const el of strip().querySelectorAll("[aria-describedby]")) {
+  for (const el of list().querySelectorAll("[aria-describedby]")) {
     for (const id of el.getAttribute("aria-describedby")!.split(/\s+/)) expect(document.getElementById(id)).not.toBeNull();
   }
-  for (const button of tiles()) {
-    const group = button.closest('div[role="group"]')!;
+  for (const button of rows()) {
+    const group = button.closest("li")!;
     expect(group).not.toBeNull();
     expect(group.querySelectorAll("button[data-member-key]")).toHaveLength(1);
-    const actions = group.querySelector(".team-tile-actions");
+    const actions = group.querySelector(".worker-actions");
     if (actions) expect(actions.parentElement).toBe(button.parentElement);
   }
 });
@@ -559,7 +550,7 @@ test("no_team_traffic_without_a_team", async () => {
   expect(calls(plain.api, "teamView")).toHaveLength(0);
   expect(calls(plain.api, "teamRequests")).toHaveLength(0);
   expect(document.querySelector(".team-header")).toBeNull();
-  expect(strip()).toBeNull();
+  expect(document.querySelector(".worker-dock-pill")).toBeNull();
   plain.unmount();
   const lead = await teamApp({ workers: [], view: null });
   await waitFor(() => expect(lead.readView).toHaveBeenCalledExactlyOnceWith(lead.lead.id));
@@ -568,16 +559,16 @@ test("no_team_traffic_without_a_team", async () => {
 
 // T17-24: existing T07 visual guard, deliberately green before T17.
 // S-TEAM-9
-test("done_worker_tile_is_dimmed", async () => {
+test("done_worker_row_is_dimmed", async () => {
   await teamApp({ workers: [{ state: "done" }] });
   const button = select("worker0");
   expect(button.closest("[data-status]")).toHaveAttribute("data-status", "done");
-  expect(button.closest(".team-tile")!.querySelectorAll(".team-tile-actions button")).toHaveLength(0);
-  expect(within(strip()).queryByRole("button", { name: /^Chạy tiếp:/ })).toBeNull();
-  const opacity = Number(rule(css, '.team-tile[data-status="done"]').match(/opacity:\s*([.\d]+)/)?.[1]);
+  expect(button.closest("li")!.querySelectorAll(".worker-actions button")).toHaveLength(0);
+  expect(within(list()).queryByRole("button", { name: /^Chạy tiếp:/ })).toBeNull();
+  const opacity = Number(rule(css, '.worker-row[data-status="done"]').match(/opacity:\s*([.\d]+)/)?.[1]);
   expect(opacity).toBeGreaterThanOrEqual(0.4);
   expect(opacity).toBeLessThanOrEqual(0.7);
-  expect(Number(rule(css, '.team-tile[data-status="done"]:hover').match(/opacity:\s*([.\d]+)/)?.[1])).toBeGreaterThan(opacity);
+  expect(Number(rule(css, '.worker-row[data-status="done"]:hover').match(/opacity:\s*([.\d]+)/)?.[1])).toBeGreaterThan(opacity);
 });
 
 // T17-25: glob defers the absent T17 store so every test can still be collected on main.
@@ -590,9 +581,9 @@ test("team_view_is_read_on_open_and_follows_events", async () => {
   expect(readView).toHaveBeenCalledTimes(1);
   expect(calls(api, "teamRequests")).toHaveLength(1);
   setView(mkView({ running: 3 }));
-  expect(within(stage()).getByText("3/4 worker")).toBeInTheDocument();
+  expect(within(list()).getByText("3/4 worker")).toBeInTheDocument();
   act(() => api.emit("team-changed", mkView({ lead_id: "other-lead", running: 9 })));
-  expect(within(stage()).getByText("3/4 worker")).toBeInTheDocument();
+  expect(within(list()).getByText("3/4 worker")).toBeInTheDocument();
   vi.useRealTimers();
   await user.click(select("worker0"));
   expect(readView).toHaveBeenCalledTimes(1);
@@ -614,16 +605,8 @@ test("team_view_is_read_on_open_and_follows_events", async () => {
   expect(useTeam.getState().byLead).toEqual({});
 });
 
-// T17-26: CSS-only layout evidence; screenshots are owned by the lead (no browser in this job).
-// S-TEAM-3
-test("compact_window_hides_tile_actions_and_header_wraps", async () => {
-  shortWindow();
-  await teamApp({ workers: failedWorkers() });
-  expect(strip()).toHaveClass("team-strip-chips");
-  expect(tile("worker0").querySelector(".team-tile-actions")).not.toBeNull();
-  expect(rule(css, ".team-strip-chips .team-tile-actions")).toMatch(/display:\s*none/);
-  const media = css.slice(css.indexOf("@media (max-height: 799px)"));
-  expect(rule(media, ".team-tile-actions")).toMatch(/display:\s*none/);
+// T17-26: CSS-only layout evidence for the list's footer (the team's numbers, budget, limits and stop-all).
+test("list_footer_wraps_and_its_limit_line_ellipsizes", () => {
   expect(rule(css, ".team-header-content")).toMatch(/flex-wrap:\s*wrap/);
   expect(rule(css, ".team-paused")).toMatch(/flex:\s*none/);
   expect(rule(css, ".team-stop")).toMatch(/margin-inline-start:\s*auto/);
@@ -645,15 +628,15 @@ test.each(["skip", "resume", "retry", "deny", "stop"])("focus_returns_after_acti
     await user.click(target);
   } else {
     const name = path === "skip" ? /^Bỏ qua:/ : path === "resume" ? /^Chạy tiếp:/ : path === "deny" ? /^Từ chối:/ : /^Chạy lại:/;
-    await user.click(await within(tile("worker0")).findByRole("button", { name }));
+    await user.click(await within(row("worker0")).findByRole("button", { name }));
     target = select("worker0");
   }
   await waitFor(() => expect(target).toHaveFocus());
   expect(document.activeElement).not.toBe(document.body);
 });
 
-// T17-29: the focus goes back to the tile only when it is still where the press left it; it is never taken from the composer.
-test("focus_is_not_stolen_from_the_composer_when_a_tile_action_finishes", async () => {
+// T17-29: the focus goes back to the row only when it is still where the press left it; it is never taken from the composer.
+test("focus_is_not_stolen_from_the_composer_when_a_row_action_finishes", async () => {
   const { api, user } = await teamApp({ workers: failedWorkers() });
   let finish!: (session: Session) => void;
   vi.spyOn(api, "teamWorkerRetry").mockImplementationOnce(() => new Promise(done => { finish = done; }));
@@ -678,13 +661,13 @@ test.each(["stays", "moved"])("stage_card_refocuses_only_while_the_focus_is_on_t
   else expect(screen.getByRole("textbox", { name: "Nhắn riêng cho Worker 1…" })).toHaveFocus();
 });
 
-// T17-31: CSS-only evidence; a decision button never loses its label (it took "Chạy …", "Bỏ q…" in a 220 px tile).
-test("tile_action_row_wraps_and_its_buttons_never_shrink_or_ellipsize", () => {
-  expect(rule(css, ".team-tile-actions")).toMatch(/flex-wrap:\s*wrap/);
-  const button = rule(css, ".team-tile-actions .btn");
+// T17-31: CSS-only evidence; a decision button never loses its label (it took "Chạy …", "Bỏ q…" in a 220 px tile once).
+test("row_actions_wrap_and_their_buttons_never_shrink_or_ellipsize", () => {
+  expect(rule(css, ".worker-actions")).toMatch(/flex-wrap:\s*wrap/);
+  const button = rule(css, ".worker-actions .btn");
   expect(button).toMatch(/flex:\s*none/);
   expect(button).toMatch(/white-space:\s*nowrap/);
-  expect(css.split("\n").filter(line => line.includes(".team-tile-actions") && /text-overflow|overflow-x:\s*clip/.test(line))).toEqual([]);
+  expect(css.split("\n").filter(line => line.includes(".worker-actions") && /text-overflow|overflow-x:\s*clip/.test(line))).toEqual([]);
 });
 
 // T17-28, G31: English queued position copy uses the binding ruling.
@@ -694,23 +677,24 @@ test("english_labels", async () => {
     { state: "needs_permission", transcript: [permission("git push origin team/w1")] },
   ], view: mkView({ tokens_used: 400, token_budget: 1000, queued: [mkQueued({ queue_id: "q1", position: 2, reason: "session_limit" })] }) });
   act(() => setLanguage("en"));
-  expect(within(stage()).getByText("2/4 workers")).toBeInTheDocument();
-  expect(within(stage()).getByText("Budget: 400 / 1,000 tokens (40%)")).toBeInTheDocument();
+  expect(within(list()).getByText("2/4 workers")).toBeInTheDocument();
+  expect(within(list()).getByText("Budget: 400 / 1,000 tokens (40%)")).toBeInTheDocument();
   const button = screen.getByRole("button", { name: "Stop the whole team" });
   await user.click(button);
   expect(button).toHaveAccessibleName("Press again to stop");
   fireEvent(window, new Event("blur"));
   for (const name of [/^Retry:/, /^Switch to Codex:/, /^Skip:/]) expect(action("worker0", name)).toBeInTheDocument();
-  expect(await within(tile("worker1")).findByText("Stopped because the app closed")).toBeInTheDocument();
+  expect(await within(row("worker1")).findByText("Stopped because the app closed")).toBeInTheDocument();
   expect(action("worker1", /^Resume:/)).toBeInTheDocument();
   expect(action("worker2", /^Open to confirm:/)).toBeInTheDocument();
   expect(select("queued:q1")).toHaveAccessibleName(/Queued \(position 2\)/);
-  expect(within(tile("queued:q1")).getByText("This team is at its worker limit")).toBeInTheDocument();
+  expect(within(row("queued:q1")).getByText("This team is at its worker limit")).toBeInTheDocument();
   await user.click(select("worker0"));
   expect(screen.getByRole("textbox", { name: "Message Worker 1 directly…" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Back to main session" }));
   vi.spyOn(api, "teamStopAll").mockResolvedValue(1);
   setView(mkView({ running: 1 }));
+  list();
   await user.click(screen.getByRole("button", { name: "Stop the whole team" }));
   await user.click(screen.getByRole("button", { name: "Press again to stop" }));
   expect(useFlash.getState().text).toBe("Stopped 1 worker");
