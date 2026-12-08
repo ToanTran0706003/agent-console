@@ -62,7 +62,7 @@ Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 | M26 | **Lệnh chạy nền trong chat** (người dùng chốt 03/12/2026: làm đầu tiên sau 0.3.0): lệnh shell agent chạy nền hiện thành thẻ "đang chạy" phía trên ô soạn tin, nút "N lệnh nền", Dừng từng lệnh | M22 | – | [M26-background-commands.md](M26-background-commands.md) |
 | M27 | **Thanh bên theo worktree**: mỗi worktree một thẻ (thẻ nhà cho bản checkout chính), nhóm "N agent" trong thẻ, ẩn worktree tự tìm thấy; giai đoạn B ("Agent mới ở đây") chờ người dùng duyệt bản mẫu | M22, M26 | – | [M27-sidebar-worktrees.md](M27-sidebar-worktrees.md) |
 | M28 | **Giao diện ngang app tham chiếu, đợt 1** (người dùng 08/12/2026: "về giao diện, đang làm rất tệ"): thẻ Xem song song cao bằng nhau, menu và hộp thoại có viền, độ sâu và chuyển động, chat gọn (dòng công cụ mảnh, gói lượt đã xong), nút worker thay dải thẻ nhóm, menu model thật (phiên bản, mức suy luận, Fast, Ultracode), tab theo không gian worktree (có file và diff) | M22 | – | [M28-ui-parity.md](M28-ui-parity.md) |
-| M29 | **Giao diện ngang app tham chiếu, đợt 2** (người dùng 08/12/2026: "về giao diện, đang làm rất tệ"): lỗi trong chat trông như lỗi, toast nằm trên thanh trạng thái, Cài đặt một lối ra, tin nhắn có sao chép và giờ, màn hình chính hiện phiên cần bạn, ô soạn tin bình tĩnh (Dừng, chế độ có tên), khối mã và trang diff gọn, thao tác cả nhóm ở Thay đổi, tìm và menu chuột phải trong terminal, thẻ Xem song song, một ô chọn chung thay danh sách của Windows, thanh bên và thanh tiêu đề, mức xám và các thành phần nhỏ; 5 task chờ người dùng trả lời; chờ người dùng duyệt plan | M28; thanh bên (T15) sau các task thẻ worktree của M27 | – | [M29-ui-parity-wave2.md](M29-ui-parity-wave2.md) |
+| M29 | **Giao diện ngang app tham chiếu, đợt 2** (người dùng 08/12/2026: "về giao diện, đang làm rất tệ"): lỗi trong chat trông như lỗi, toast nằm trên thanh trạng thái, Cài đặt một lối ra, tin nhắn có sao chép và giờ, màn hình chính hiện phiên cần bạn, ô soạn tin bình tĩnh (Dừng, chế độ có tên), khối mã và trang diff gọn, thao tác cả nhóm ở Thay đổi, tìm và menu chuột phải trong terminal, thẻ Xem song song, một ô chọn chung thay danh sách của Windows, thanh bên và thanh tiêu đề, mức xám và các thành phần nhỏ, tô màu mã; CEO duyệt 08/12/2026, người dùng trả lời các câu hỏi cùng tối; phát hành sau 0.3.0 (chỉ gộp vào main sau khi ghi lại commit gắn thẻ 0.3.0) | M28, bản 0.3.0; thanh bên (T15) sau các task thẻ worktree của M27 | – | [M29-ui-parity-wave2.md](M29-ui-parity-wave2.md) |
 
 ## Thứ tự hiện tại (08/12/2026)
 
@@ -71,7 +71,7 @@ Thứ tự này thắng quy tắc "milestone thấp nhất còn mở" của AGEN
 0. **M28 đợt 1 trước bản 0.3.0** (người dùng chốt 08/12/2026: chờ đợt 1 rồi mới phát hành). M22-T03 chạy lại trên bản build cuối sau M28.
 1. **Bản 0.3.0 — tạm dừng từ 06/12/2026** (bạn chốt: chưa phát hành khi phiên Terminal chưa chạy được trên máy ảo): M22-T03 xong, rồi M22-T03b (phiên Terminal Claude, Codex, Blank trên WSL, SSH và Docker thật, trong distro thử riêng của nhóm, chạy trên máy Windows thứ hai có WSL), các bản sửa mà T03b tìm ra, T01 → T03 chạy lại nếu code đổi, rồi T04 → T05.
 2. **Ngay sau 0.3.0 (0.4.0):** M26 (việc đầu tiên, người dùng chốt 03/12/2026) → M27 (M27-T00 chờ người dùng duyệt bản mẫu) → M25. M23 (gồm M20-T24) chạy khi người dùng cho phép WSL. M24-T10 và T11 để đợt chống đơ sau (người dùng chốt 02/12/2026).
-   - **M29** (giao diện đợt 2, lập 08/12/2026, chờ người dùng duyệt plan): sau M28 và M27; các task không chung tệp với M27 chạy song song với M27, M29-T15 (thanh bên) chờ các task thẻ worktree của M27. Người dùng chốt đợt 2 có chặn bản 0.3.0 hay không (đề xuất: không, vào 0.4.0).
+   - **M29** (giao diện đợt 2, CEO duyệt 08/12/2026): sau M28 và M27; phát hành sau 0.3.0 (người dùng chốt 08/12/2026): chỉ gộp vào main sau khi ghi lại commit gắn thẻ 0.3.0. Các task không chung tệp với M27 chạy song song với M27, M29-T15 (thanh bên) chờ các task thẻ worktree của M27.
 3. **Về sau:** M18, M12. Phần chạy thật của M11-T24 làm trong M22-T03b; M11-T23, M13-T01, M13-T26, M14-T01, M14-T09 và M14-T19 vẫn chờ (máy dùng một lần, nhóm agent trên máy từ xa).
 4. **M15 đã bỏ (26/11/2026):** các ô còn lại của M15 không làm.
 
@@ -595,7 +595,7 @@ Người dùng duyệt 08/12/2026. Plan: `docs/plans/M28-ui-parity.md`.
 - [x] M28-T11 Thanh tab trông như app tham chiếu (U)
 
 ### M29 — Giao diện ngang app tham chiếu, đợt 2
-Lập 08/12/2026, chờ người dùng duyệt. Plan: `docs/plans/M29-ui-parity-wave2.md`. T25 và T35–T38 chờ người dùng trả lời câu hỏi trong plan; T15 chờ các task thẻ worktree của M27.
+CEO duyệt 08/12/2026; người dùng trả lời các câu hỏi cùng tối. Plan: `docs/plans/M29-ui-parity-wave2.md`. Phát hành sau 0.3.0: chỉ gộp vào main sau khi ghi lại commit gắn thẻ 0.3.0. T15 chờ các task thẻ worktree của M27.
 - [ ] M29-T01 Lỗi trong chat trông như lỗi: dòng lỗi có biểu tượng, chi tiết gập lại, thông báo trên ô soạn tin có tông (U)
 - [ ] M29-T02 Toast nằm trên thanh trạng thái, có nút đóng, dừng giờ khi trỏ chuột; thanh trạng thái bỏ ô viền, có menu chuột phải (U)
 - [ ] M29-T03 Cài đặt: một lối ra, hàng vừa nội dung, tiêu đề nhóm 15/21 (U)
@@ -620,8 +620,8 @@ Lập 08/12/2026, chờ người dùng duyệt. Plan: `docs/plans/M29-ui-parity-
 - [ ] M29-T22 Dán và thả tệp có phản hồi (U)
 - [ ] M29-T23 Cài đặt dùng ô chọn chung (U)
 - [ ] M29-T24 Cơ sở dữ liệu dùng ô chọn chung (U)
-- [ ] M29-T25 Mức xám và độ tương phản chữ, chờ người dùng (U)
-- [ ] M29-T26 Thành phần nhỏ: nút thanh công cụ, huy hiệu, phím, công tắc, thanh cuộn, thẻ, hàng menu (U)
+- [ ] M29-T25 Mức xám và độ tương phản chữ (U)
+- [ ] M29-T26 Thành phần nhỏ: chữ nhãn 500, nút thanh công cụ, huy hiệu, phím, công tắc, thanh cuộn, thẻ, hàng menu (U)
 - [ ] M29-T27 Một thanh trượt chung (U)
 - [ ] M29-T28 Một mặt popover và một vòng quay chờ chung (U)
 - [ ] M29-T29 Biểu tượng theo loại tệp và quy tắc cỡ biểu tượng (U)
@@ -630,10 +630,11 @@ Lập 08/12/2026, chờ người dùng duyệt. Plan: `docs/plans/M29-ui-parity-
 - [ ] M29-T32 Chip model đọc đúng điều CLI đang chạy (R+U)
 - [ ] M29-T33 Hàng Thay đổi có số dòng +/− và menu (R+U)
 - [ ] M29-T34 Xem song song: tin cuối của bạn, ô lọc, thứ tự đứng yên (R+U)
-- [ ] M29-T35 Cài đặt nằm trong khung app, chờ người dùng (U)
-- [ ] M29-T36 Thẻ yêu cầu nằm ở chỗ ô soạn tin, chờ người dùng (U)
-- [ ] M29-T37 Liên kết trong chat mở trình duyệt, chờ người dùng (U)
-- [ ] M29-T38 Cửa sổ nhỏ hơn, thanh bên mở tới 720 px, chờ người dùng (U)
+- [ ] M29-T35 Cài đặt nằm trong khung app (U)
+- [ ] M29-T36 Thẻ yêu cầu nằm ở chỗ ô soạn tin (U)
+- [ ] M29-T37 Liên kết trong chat và trong trình đọc Tệp mở trình duyệt (U)
+- [ ] M29-T38 Cửa sổ nhỏ hơn, thanh bên mở tới 720 px (U)
+- [ ] M29-T39 Tô màu mã: khối mã, diff và xem tệp (U)
 
 ## Sau v1 (chưa lập plan)
 

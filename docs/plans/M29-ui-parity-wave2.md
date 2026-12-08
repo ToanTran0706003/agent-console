@@ -1,9 +1,9 @@
 # M29 — The UI on par with the reference app, wave 2
 
-> **Status:** proposed on 08/12/2026, waiting for the owner's review. The owner said the UI "is very bad" next to the
-> reference app. Wave 1 (`M28-ui-parity.md`, T01–T11) is merged. This plan covers what is left: the M28 "Later" list and
-> every gap of the five code comparisons that wave 1 did not close. Tasks marked **owner** wait for the owner's answer
-> (section "Owner questions").
+> **Status:** Approved by the CEO on 08/12/2026; the owner answered the owner questions the same evening. Ships after
+> 0.3.0: tasks merge into main only after the 0.3.0 tag commit is written down. The owner said the UI "is very bad" next
+> to the reference app. Wave 1 (`M28-ui-parity.md`, T01–T11) is merged. This plan covers what is left: the M28 "Later"
+> list and every gap of the five code comparisons that wave 1 did not close.
 
 **Source:** the five code comparisons of 08/12/2026 (composer; shell, tabs and sidebar; transcript and team; split view,
 terminal and other screens; visual system), each gap checked again on `main` 1ff6542d, on our side and in the reference
@@ -59,8 +59,8 @@ with M27's tab work. Sidebar polish that keeps today's card structure is here (M
   `@tauri-apps/api` outside `ui/src/ipc/tauri.ts`; every new command has a FakeApi.
 - **RED tests** fail before the code exists, for the reason the step states. **Kept green** tests guard behaviour that
   works today; they pass before and after, and are written first all the same.
-- **No new dependency.** Code colouring (code blocks, diffs, the file view) needs one; it is an owner question, and no task
-  here adds a highlighter.
+- **No new dependency**, except in M29-T39 (code colouring, owner-approved 08/12/2026): only T39 adds dependencies, exactly
+  the packages it lists, with their rows in ARCHITECTURE §1.
 - When a task changes a SPEC requirement, the new wording lands in the same commit, `TRACEABILITY.md` lists the new tests,
   and `node scripts/traceability.mjs --check` passes.
 - **Shared files:** `docs/product/SPEC.md`, `docs/product/TRACEABILITY.md`, `docs/plans/ROADMAP.md`, this plan,
@@ -76,7 +76,6 @@ with M27's tab work. Sidebar polish that keeps today's card structure is here (M
   light and dark, plus 960×816 when it changes layout. Before and after screenshots go in the PR.
 - A task does not restyle a shared primitive from a feature stylesheet. When it needs a new look of a primitive, it adds a
   named variant to the primitive, and only if the primitive's file is in its list.
-- Tasks marked **owner** start only after the owner's answer is written under "Owner questions" in this plan.
 
 ## Review focus
 
@@ -185,8 +184,8 @@ content, the row wraps), `settings/section-layout/SettingsGroup.tsx:103-105`. Th
 
 **Interfaces:** No new export. `SettingsPage({ initialSection, registry })` keeps its props and loses the header's close button; only `.settings-label`, `.settings-control` and the group heading change in `settings.css`.
 
-- [ ] The header ✕ goes; "Quay lại ứng dụng" and Esc stay. (M29-T35, if the owner says yes, puts Settings inside the
-  shell, where the window buttons sit in the title bar again.)
+- [ ] The header ✕ goes; "Quay lại ứng dụng" and Esc stay. (M29-T35 then puts Settings inside the shell, where the
+  window buttons sit in the title bar again.)
 - [ ] `.settings-label { flex: 1 1 8rem }`; `.settings-control { flex: 0 0 auto; width: auto; max-width: 320px }`;
   selects and text fields `min-width: 240px`; the row wraps under a 560 px container.
 - [ ] Group headings are 15/21.
@@ -727,7 +726,7 @@ filled 28 px field with no icon (`AgentControls.tsx:71-75`). Reference:
   word that matches nothing shows "Không có lệnh khớp". Claude's built-in commands read in the UI language.
 - [ ] The queue is one bordered block joined to the top of the composer with divider rows. Header "Đang chờ · 3" and "Xoá
   tất cả". Each row's tools (Lái ngay, Sửa, Xoá) are icon buttons with tooltips, shown on hover and focus-within. What Edit
-  and Steer do is unchanged. ("Gửi tất cả" is an owner question.)
+  and Steer do is unchanged. ("Gửi tất cả" is not planned.)
 - [ ] The model search is a full-width strip: a 14 px search icon, 13 px text, a bottom border.
 
 **RED tests:** `slash_rows_have_two_lines`, `slash_list_says_when_nothing_matches`, `claude_builtin_commands_read_in_vietnamese`,
@@ -834,9 +833,9 @@ dark.
 **RED tests:** `no_native_select_anywhere` (the guard without exceptions).
 **Verify:** the db Vitest files, typecheck, screenshots of the connection and export dialogs, light and dark.
 
-### Task M29-T25 (U, owner): Grey levels and text contrast
+### Task M29-T25 (U): Grey levels and text contrast
 
-**Size:** M. **Depends:** the owner's answer to question 2.
+**Size:** M. **Depends:** none (the owner chose option (a), question 2).
 **Files:** `ui/src/styles/{tokens.css, tokens.test.ts}`, `ui/src/a11y.test.tsx`, DESIGN_SYSTEM §2.2 and §3, DESIGN.md (one
 line), this plan, ROADMAP.
 
@@ -848,26 +847,29 @@ reference's 17.4:1; `--meta-foreground` equals `--muted-foreground` (1.00:1), so
 
 **Interfaces:** Tokens only, in `tokens.css`: new values for `--foreground`, `--meta-foreground`, `--hover-fill` and `--active-fill`, and five named surface tokens `--surface-canvas`, `--surface-sheet`, `--surface-raised`, `--surface-overlay`, `--surface-field` (aliases of today's values, so no feature file changes).
 
-- [ ] With option (a) (recommended): dark `--foreground` about `#e6e6e9` (13.4:1; 2.02:1 against muted, the reference's
-  1.99:1); `--meta-foreground` is the muted level by definition; with option (b), a third level below 4.5:1 for decorative
-  text only, named and listed in DESIGN_SYSTEM.
+- [ ] Option (a), the owner's choice: dark `--foreground` about `#e6e6e9` (13.4:1; 2.02:1 against muted, the reference's
+  1.99:1); `--meta-foreground` is the muted level by definition, so there are two text levels, both at 4.5:1 or more.
 - [ ] `--hover-fill` and `--active-fill` become translucent (dark white 6 % and 10 %, light black 5 % and 8 %), so a hover
   reads the same on the sheet, a card, a popover and the sidebar. The five dark surface levels are named in DESIGN_SYSTEM
   (canvas, sheet, raised, overlay, field). Unused tokens are removed or given a use.
 - [ ] Every pair in `a11y.test.tsx` passes, selected and hovered rows included.
 
 **RED tests:** `dark_foreground_reaches_13_to_1_on_the_sheet`, `hover_fill_is_translucent_in_both_themes`,
-`meta_and_muted_are_one_level` (option a), the updated contrast pairs.
+`meta_and_muted_are_one_level`, the updated contrast pairs.
 **Verify:** typecheck, the whole Vitest suite, screenshots of the home screen, a chat, Settings and Split view, light and
 dark.
 
-### Task M29-T26 (U): Small primitives: toolbar button, badge, key cap, switch, scrollbar, card, menu row
+### Task M29-T26 (U): Small primitives: label weight, toolbar button, badge, key cap, switch, scrollbar, card, menu row
 
 **Size:** M. **Depends:** T16 (`titlebar.css`).
 **Files:** `ui/src/ui/{primitives.css, menu.css, modal.css, Switch.tsx, Switch.test.tsx, primitives.test.tsx}`,
-`ui/src/styles/base.css`, `ui/src/app/titlebar.css`, DESIGN_SYSTEM §7.1–7.6 and §8, this plan, ROADMAP.
+`ui/src/styles/base.css`, `ui/src/app/titlebar.css`, `ui/src/features/tabs/tabs.css` (the tab label weight only; M27 also
+edits this file: merge `main` first), DESIGN_SYSTEM §7.1–7.6 and §8, DESIGN.md (the interface-text weight rule), this
+plan, ROADMAP.
 
-Today: there is no 28 px toolbar size, and `titlebar.css:3,21` redefines `--h-sm`; xs buttons have radius 6; the badge is 600
+Today: ghost and secondary buttons, unselected segmented buttons and the tab strip's labels are 400
+(`primitives.css:55,204`, `features/tabs/tabs.css:33`) and badges 600; DESIGN.md sets 400 for interface text. There is no
+28 px toolbar size, and `titlebar.css:3,21` redefines `--h-sm`; xs buttons have radius 6; the badge is 600
 10/14 (`primitives.css:175-186`); the key cap is 18 px, 400, sans (`:198`); the switch is 32×18 with a solid off track as
 loud as on (`:153-173`); the scrollbar thumb is 4 px with no minimum or active state (`base.css:68-83`); a card group has
 radius 8 (DESIGN.md says 12); a menu row has radius 6 (§7.5 says 8) and a danger row no red focus fill; the dialog ✕ keeps
@@ -875,18 +877,21 @@ a grey disc (§7.6 says none); tooltips have no 4 px slide (§8). Reference: `ui
 `ui/badge.tsx:8,21-30`, `ui/ShortcutKeyCombo.tsx:15,68`, `ui/switch.tsx:7-12`, `src/shared/styles/scrollbar-sleek.css:3-52`,
 `ui/card.tsx:7,12`, `ui/menu-item.ts:21-47`, `ui/tooltip.tsx:54-58`.
 
-**Interfaces:** CSS only, plus `Switch` (props unchanged): a new `.btn-toolbar` class; the badge, key cap, switch, scrollbar, card group, menu row, dialog close and tooltip rules change in place.
+**Interfaces:** CSS only, plus `Switch` (props unchanged): a new `.btn-toolbar` class; the button, segmented, tab, badge, key cap, switch, scrollbar, card group, menu row, dialog close and tooltip rules change in place.
 
+- [ ] Label weight 500 (owner answer 3) for every button, segmented control and toggle, the tab strip's tabs and badges;
+  a selected tab or segment keeps 500 and stands out by its fill. DESIGN.md's interface-text rule says so in the same
+  commit.
 - [ ] `.btn-toolbar` (28 px, 12/16, x-padding 10, icon 14) replaces the local `--h-sm` override; `btn-xs` radius 8.
-- [ ] Badge 11/16, height 18, x-padding 6, radius 4 (its weight follows the owner's answer to question 3; 600 until then);
-  key cap 20 px, min-width 20, 11/16 500.
+- [ ] Badge 11/16 500, height 18, x-padding 6, radius 4; key cap 20 px, min-width 20, 11/16 500.
 - [ ] Switch 36×20; off = `--fill` track with a 1 px `--control-border` outline and a `--control-border` thumb (3:1 kept);
   on stays `--primary`; the thumb has `--shadow-xs`.
 - [ ] Scrollbar: a 10 px lane with a 2 px clear border (6 px thumb), radius 3, min-height 28, 28 % / 48 % and 36 % active.
 - [ ] Card group radius 12; menu row radius 8; danger rows get a red 10 % (light) / 20 % (dark) focus fill; the dialog ✕
   has no disc; tooltips slide 4 px on enter.
 
-**RED tests:** `toolbar_button_is_28px_and_no_local_height_override`, `badge_and_key_cap_sizes`, `switch_off_track_is_quiet`,
+**RED tests:** `button_tab_toggle_and_badge_labels_are_500`, `toolbar_button_is_28px_and_no_local_height_override`,
+`badge_and_key_cap_sizes`, `switch_off_track_is_quiet`,
 `scrollbar_thumb_is_6px_with_a_minimum`, `card_group_radius_is_12`, `menu_row_radius_and_danger_focus_fill`,
 `dialog_close_has_no_disc`, `tooltip_slides_in`.
 **Verify:** the ui Vitest files and `a11y.test.tsx`, typecheck, screenshots of Settings (switches), a menu, a dialog and the
@@ -951,7 +956,7 @@ text, markdown, image, terminal script, database, config), the generic file othe
 - [ ] File tabs and tree rows show the file-type icon, 12 px, muted unless selected.
 - [ ] DESIGN_SYSTEM §9 gets the size rule (12–13 px text → 14 px icon; 14 px text → 16; menus 15 at stroke 1.5) and one
   name per meaning; `Icon.test.tsx` checks that every name has a path and a size from the scale.
-- [ ] The agent marks stay until the owner answers question 8.
+- [ ] The agent marks stay our own glyphs (owner answer 8).
 
 **RED tests:** `file_icon_maps_extensions`, `file_tab_and_tree_row_show_the_file_type_icon`. **Kept green:**
 `every_icon_name_has_a_path`.
@@ -995,7 +1000,7 @@ Copy path and Open in editor (`FilesView.tsx:93-105`). Reference: `editor/monaco
 - [ ] Ctrl+F (the bound key) in the file view opens `FindBar`; matches are marked in the text, with the count and next and
   previous. The bar's actions: a wrap toggle and Copy path.
 - [ ] The tree menu adds "Sao chép đường dẫn tương đối" and "Hiện trong Explorer" (`revealFile`). Editing files stays out
-  (owner question 9).
+  (not planned, owner answer 9).
 
 **RED tests:** `file_view_find_marks_matches_and_counts`, `file_view_wraps_on_toggle`, `tree_menu_copies_the_relative_path`,
 `tree_menu_reveals_in_explorer`.
@@ -1076,9 +1081,9 @@ Today: a pane shows only the agent's last text (`grid/GridPane.tsx:106-107`); th
 `filter_matches_title_project_and_branch`, `order_holds_while_the_pointer_is_over_the_grid`.
 **Verify:** the core peek tests, `export_bindings`, the grid Vitest files, typecheck, screenshots (`?scenario=many`).
 
-### Task M29-T35 (U, owner): Settings inside the shell
+### Task M29-T35 (U): Settings inside the shell
 
-**Size:** M. **Depends:** the owner's answer to question 4; T03, T05, T16 (`App.tsx`, `layout.css`), T23 (`settings.css`).
+**Size:** M. **Depends:** T03, T05, T16 (`App.tsx`, `layout.css`), T23 (`settings.css`).
 **Files:** `ui/src/app/{App.tsx, layout.css, Shell.test.tsx}`, `ui/src/features/settings/{SettingsPage.tsx, settings.css,
 SettingsPage.test.tsx}`, SPEC S-SE-2, S-SH-2, TRACEABILITY, this plan, ROADMAP.
 
@@ -1094,9 +1099,9 @@ state glyph disappear (`app/App.tsx:201-204,214,217`). Reference: `src/renderer/
 **RED tests:** `settings_keeps_the_title_bar_and_status_bar`, `needs_you_count_stays_visible_in_settings`.
 **Verify:** the app and settings Vitest files, typecheck, screenshots, light and dark, and 960×816.
 
-### Task M29-T36 (U, owner): Request cards wait in the composer's place
+### Task M29-T36 (U): Request cards wait in the composer's place
 
-**Size:** M. **Depends:** the owner's answer to question 5; T19, T22, T28 (`composer.css`).
+**Size:** M. **Depends:** T19, T22, T28 (`composer.css`).
 **Files:** `ui/src/features/chat/{ChatView.tsx, Transcript.tsx, PermissionCard.tsx, QuestionCard.tsx, HintLine.tsx,
 composer.css, ChatView.dock.test.tsx (new)}`, SPEC S-CH-7, S-CH-8, S-CH-11, TRACEABILITY, this plan, ROADMAP.
 
@@ -1114,26 +1119,28 @@ Today: the open permission or question card is drawn inside the transcript and c
 `risky_command_is_still_never_allowed_by_one_key`.
 **Verify:** the chat Vitest files, typecheck, screenshots of "Đẩy nhánh lên remote", light and dark.
 
-### Task M29-T37 (U, owner): Links in replies open in the browser
+### Task M29-T37 (U): Links in replies and in the Files reader open in the browser
 
-**Size:** S. **Depends:** the owner's answer to question 6; T07 (`MessageBubble.tsx`), T31 (the file view, if the answer
-covers it).
-**Files:** `ui/src/features/chat/{MessageBubble.tsx, MessageBubble.links.test.tsx (new)}`, SPEC S-CH-2 and S-DT-7 (as
-answered), TRACEABILITY, this plan, ROADMAP.
+**Size:** S. **Depends:** T07 (`MessageBubble.tsx`), T31 (the file view).
+**Files:** `ui/src/features/chat/{MessageBubble.tsx, MessageBubble.links.test.tsx (new)}`,
+`ui/src/features/files/FilePage.links.test.tsx (new)`, SPEC S-CH-2 and S-DT-7, TRACEABILITY, this plan, ROADMAP.
 
-Today: a click on a link copies its address (`MessageBubble.tsx:55-74`); `api.openUrl` exists and accepts http and https only.
+Today: a click on a link copies its address (`MessageBubble.tsx:55-74`); the Files reader renders Markdown with the same
+`components` (`files/FilePage.tsx:15,151`), so it copies too. `api.openUrl` exists and accepts http and https only.
 Reference: `native-chat/markdown/NativeChatMarkdown.tsx:241-270`, `native-chat/links/actions/use-native-chat-file-link-click.ts:25-90`.
 
 **Interfaces:** No new export: the `a` renderer in `MessageBubble.tsx` calls `api.openUrl(href)` for http and https.
 
-- [ ] A click on an http(s) link calls `api.openUrl`; the tooltip says where it goes; any other scheme still copies.
+- [ ] A click on an http(s) link, in a reply or in a Markdown file in the Files reader, calls `api.openUrl` (owner answer
+  6); the tooltip says where it goes; any other scheme still copies.
 
-**RED tests:** `http_link_opens_in_the_browser`. **Kept green:** `other_links_still_copy`.
-**Verify:** the chat Vitest files, typecheck.
+**RED tests:** `http_link_opens_in_the_browser`, `files_reader_link_opens_in_the_browser`. **Kept green:**
+`other_links_still_copy`.
+**Verify:** the chat and files Vitest files, typecheck.
 
-### Task M29-T38 (U+config, owner): A smaller window, and the open sidebar down to 720 px
+### Task M29-T38 (U+config): A smaller window, and the open sidebar down to 720 px
 
-**Size:** S–M. **Depends:** the owner's answer to question 7; T35 (`App.tsx`), T15 (`sidebar.css`).
+**Size:** S–M. **Depends:** T35 (`App.tsx`), T15 (`sidebar.css`).
 **Files:** `src-tauri/tauri.conf.json` (`minWidth`, `minHeight`), `ui/src/app/{App.tsx, P3Shell.test.tsx,
 windowSize.test.ts (new)}`, `ui/src/features/sidebar/sidebar.css`, SPEC S-SH-2, DESIGN.md (the smallest case),
 TRACEABILITY, this plan, ROADMAP.
@@ -1145,35 +1152,106 @@ Today: the window cannot be narrower than 960×600 (`src-tauri/tauri.conf.json:2
 
 **Interfaces:** No new export: the `matchMedia("(max-width: 999px)")` in `App.tsx` becomes `719px`; `tauri.conf.json` gets the new `minWidth` and `minHeight`.
 
-- [ ] Minimum 720×480 (or the owner's size); the open sidebar stays down to 720 px and becomes the rail only below that
+- [ ] Minimum 720×480 (owner answer 7); the open sidebar stays down to 720 px and becomes the rail only below that
   (Ctrl+B still pins it open, as today). The sidebar's rows stay readable at its smallest width.
 
 **RED tests:** `sidebar_stays_open_at_800px`, `sidebar_becomes_the_rail_below_720px`, `window_minimum_is_720_by_480` (reads
 `tauri.conf.json`).
 **Verify:** the app Vitest files, typecheck, screenshots at 768×816 and 960×816.
 
+### Task M29-T39 (U): Code colouring
+
+**Size:** M–L. **Depends:** T07 (code blocks), T08 (the diff page), T31 (the file view); also T17 (`ToolRunGroup.tsx`,
+`TurnDiff.tsx`), T25 (`tokens.css`) and T37 (`MessageBubble.tsx`), which edit the same files first.
+**Files:** `ui/package.json`, `ui/package-lock.json`, `docs/architecture/ARCHITECTURE.md` §1,
+`ui/src/ui/highlight/{languages.ts (new), highlight.ts (new), Highlighted.tsx (new), highlight.css (new),
+highlight.test.ts (new), Highlighted.test.tsx (new)}`, `ui/src/styles/{tokens.css, tokens.test.ts}` (the `--syntax-*`
+tokens), `ui/src/features/chat/{MessageBubble.tsx (CodeBlock), ToolRunGroup.tsx (the diff part), TurnDiff.tsx}`,
+`ui/src/features/changes/DiffView.tsx`, `ui/src/features/files/FilePage.tsx` (CodeView), DESIGN_SYSTEM (syntax colours),
+SPEC S-CH-2, S-CG-2, S-DT-7, TRACEABILITY, this plan, ROADMAP.
+
+Today: code blocks, diffs and files are monochrome (`MessageBubble.tsx:24-49`, `changes/DiffView.tsx:9-25`,
+`files/FilePage.tsx:31-42`); ARCHITECTURE §1 allows CodeMirror 6 only for the SQL editor, as a lazy chunk. Reference:
+`native-chat/markdown/code/NativeChatHighlightedCode.tsx:1-30`. The owner approved a dependency on 08/12/2026 (question 1).
+
+**Interfaces:**
+```ts
+// ui/src/ui/highlight/languages.ts: one dynamic import() per language, no static import of a language pack
+export type LanguageId = "javascript" | "typescript" | "jsx" | "tsx" | "rust" | "python" | "json" | "markdown" | "css"
+  | "html" | "yaml" | "sql" | "shell" | "powershell" | "toml" | "diff";
+export function languageOf(nameOrPath: string): LanguageId | null; // fence names ("ts", "rs", "sh", "ps1"…) and extensions
+export function loadLanguage(id: LanguageId): Promise<Parser>;     // Parser from @lezer/common
+// ui/src/ui/highlight/highlight.ts
+export const HIGHLIGHT_MAX_CHARS = 100_000;
+export const HIGHLIGHT_MAX_LINES = 2_000;
+export type Span = { from: number; to: number; className: string }; // className: "tok-keyword", "tok-string", …
+export async function highlight(code: string, language: LanguageId | null): Promise<Span[] | null>; // null: stay plain
+// ui/src/ui/highlight/Highlighted.tsx: plain text first, coloured spans once the language has loaded
+export function Highlighted(props: { code: string; language: string | null }): JSX.Element;
+```
+
+- [ ] Add, with exact pinned versions that match the `@codemirror/language` the app ships: `@codemirror/lang-javascript`,
+  `lang-rust`, `lang-python`, `lang-json`, `lang-markdown`, `lang-css`, `lang-html`, `lang-yaml`,
+  `@codemirror/legacy-modes` (shell, PowerShell, TOML, diff through `StreamLanguage`) and `@lezer/highlight`. SQL reuses
+  the `lang-sql` already shipped. ARCHITECTURE §1 gets their row: "Code colouring (chat code blocks, diffs, file view;
+  one lazy chunk per language) — owner-approved 08/12/2026". Nothing is fetched from the network.
+- [ ] `highlight` parses with the language's Lezer parser and colours with `highlightTree` and a `tagHighlighter` that
+  maps tags to `tok-*` classes. An unknown language, or code over 100 000 characters or 2 000 lines, stays plain.
+- [ ] `Highlighted` shows the plain text at once and swaps in the spans when they are ready, with the same font and line
+  height (no layout shift). While a reply streams, its open code block stays plain and is coloured when the block ends.
+- [ ] Chat code blocks, the diff page, the chat's edit and turn diffs and the file view use it. Diff lines are coloured line
+  by line with the file's language, over the add and delete fills; wrap, find marks (M29-T31) and line numbers keep
+  working.
+- [ ] `--syntax-keyword`, `--syntax-string`, `--syntax-number`, `--syntax-comment`, `--syntax-function`, `--syntax-type`
+  and `--syntax-property` in `tokens.css` for light and dark; `highlight.css` maps the `tok-*` classes to them. Each
+  reaches 4.5:1 on `--code-surface`, `--background` and the diff fills. DESIGN_SYSTEM lists them as the one place where
+  colour does not mean state.
+
+**RED tests:** `rust_block_is_coloured`, `unknown_language_stays_plain`, `code_over_the_size_cap_stays_plain`,
+`every_syntax_colour_reaches_4_5_to_1_in_light_and_dark`, `languages_load_as_lazy_chunks_only`,
+`diff_lines_keep_their_fill_and_gain_colours`. **Kept green:** `file_view_find_marks_survive_colouring`.
+**Verify:** the ui, chat, changes and files Vitest files, typecheck, `traceability --check`, screenshots of "Tối ưu truy
+vấn" (SQL), "UAT-95" (a Dart block stays plain), the diff page of `orders.sql` and a Rust file in the file view, light and
+dark.
+
 ## Owner questions
+
+Answered by the owner on 08/12/2026 (evening).
 
 1. **Code colouring.** Colour in code blocks, diffs and the file view needs a new dependency (CodeMirror language packs or
    a highlighter); ARCHITECTURE §1 lists none. Approve one, or keep monochrome?
+   **Answer:** yes, add a dependency. The CEO chose the CodeMirror 6 family the app already ships for the SQL editor (MIT,
+   same maintainers): the `@codemirror/lang-*` packs for the languages agents print most (JavaScript and TypeScript, Rust,
+   Python, JSON, Markdown, CSS, HTML, YAML), shell, PowerShell, TOML and diff through `@codemirror/legacy-modes`, and
+   `@lezer/highlight` for static colouring of chat code blocks. Exact pinned versions, every language a lazy chunk, no
+   network, colours from the theme tokens. Task: M29-T39.
 2. **Grey levels and text contrast (M29-T25).** (a) keep 4.5:1 for all text, raise the main text to about `#e6e6e9` and
    keep two text levels (recommended); or (b) allow a fainter third level below 4.5:1 for decorative text, as the
    reference app does.
+   **Answer:** (a): 4.5:1 for all text, main text about `#e6e6e9`, two text levels.
 3. **Label weight.** DESIGN.md sets 400 for interface text. The reference app sets every button, tab, toggle and badge
    label at 500. Move those labels to 500?
+   **Answer:** yes: button, tab, toggle and badge labels at 500. M29-T26 does it and changes DESIGN.md.
 4. **Settings inside the shell (M29-T35):** the title bar and the status bar (with "n cần bạn") stay while Settings is
    open. Yes or no?
+   **Answer:** yes; the title bar and the status bar stay.
 5. **Request cards in the composer's place (M29-T36)** instead of inside the transcript. Yes or no?
+   **Answer:** yes.
 6. **Links in replies (M29-T37)** open in the default browser (http and https only) instead of copying. And in the Files
    reader too?
+   **Answer:** they open in the default browser, http and https only, in replies and in the Files reader.
 7. **Window size (M29-T38):** minimum 720×480 (or 600×400 like the reference app), with the open sidebar kept down to
    720 px?
+   **Answer:** minimum 720×480; the open sidebar is kept down to 720 px.
 8. **Agent marks:** replace the home-made Claude and Codex glyphs with the vendors' monochrome marks (their usage rules
    need checking)?
+   **Answer:** keep our own glyphs for now (the vendors' usage rules are not checked).
 9. **Not planned unless asked:** the full output and exit code of a command (core storage), "quick look" from Split view
    (Space), split terminals inside a session, Push from Changes, a rich editor with pills, dictation, "Send all" in the
    queue, editing files from the tree, Reply / Fork / Rewind per message, a per-category context breakdown.
+   **Answer:** they stay not planned.
 10. **When:** does wave 2 wait before 0.3.0, or ship after it (recommended: after, in 0.4.0, beside M27)?
+    **Answer:** after 0.3.0.
 
 ## Left to other plans
 
@@ -1194,22 +1272,23 @@ Today: the window cannot be narrower than 960×600 (`src-tauri/tauri.conf.json:2
 |---|---|
 | Sidebar polish | M29-T15 |
 | The status bar | M29-T02 |
-| Settings inside the shell | M29-T35 (owner), with M29-T03 first |
+| Settings inside the shell | M29-T35, with M29-T03 first |
 | Toasts above the status bar | M29-T02 |
 | Diff page navigation | M29-T08 |
 | Changes panel group actions | M29-T09 |
 | Terminal find and right-click menu | M29-T10 |
 | One custom Select | M29-T13, T23, T24 |
-| Grey levels and text contrast | M29-T25 (owner) |
+| Grey levels and text contrast | M29-T25 |
 | Icons | M29-T29 |
-| Code colouring | owner question 1; no task |
+| Code colouring | M29-T39 |
 
 ## Gap list
 
 Checked on `main` 1ff6542d. Our paths start at `ui/src/` unless they start with `crates/`, `src-tauri/` or `docs/`.
 Reference paths (tag v1.4.295) start at `src/renderer/src/components/` unless they start with `src/`. Status: **open**,
 **closed** (by the M28 task named), **partial** (what is left goes to the task named), **M27**, **M18** (planned there),
-**owner** (a question above), **same** (at parity or decided), **later** (see "Left to other plans").
+**not planned** (the owner's answer to question 9), **same** (at parity or decided), **later** (see "Left to other
+plans"). "q1"…"q10" name the owner's answers in "Owner questions".
 
 ### Composer
 
@@ -1232,15 +1311,15 @@ Reference paths (tag v1.4.295) start at `src/renderer/src/components/` unless th
 | CM15 | Send / Stop: double-click guard, focus, neutral Stop, stopping state | open | features/chat/Composer.tsx:133,297-302; composer.css:67-73 | native-chat/composer/controls/NativeChatComposerActions.tsx:125-136,186-207 | T06 |
 | CM16 | Send tooltip names the steer key | open | features/chat/Composer.tsx:298,306 | native-chat/composer/controls/NativeChatComposerActions.tsx:137-166 | T06 |
 | CM17 | Notices above the box keep their tone | open | features/chat/HintLine.tsx:27-33,44-48 | native-chat/composer/controls/NativeChatComposerNotices.tsx:22-30,94-157 | T01 |
-| CM18 | Queue as one block, tools on hover | open ("Send all": owner) | features/chat/QueueCards.tsx:48-75 | native-chat/queue/NativeChatQueueHeader.tsx:42-124 | T20 |
+| CM18 | Queue as one block, tools on hover | open ("Send all": not planned) | features/chat/QueueCards.tsx:48-75 | native-chat/queue/NativeChatQueueHeader.tsx:42-124 | T20 |
 | CM19 | Slash list: two lines, no-match row, translated | open | features/chat/SlashMenu.tsx:53-61; Composer.tsx:110-114 | native-chat/composer/pickers/NativeChatAutocompleteMenus.tsx:157-212 | T20 |
 | CM20 | `@` file mention | same | features/chat/Composer.tsx:119-126,199-204 | native-chat/composer/pickers/NativeChatPickerParts.tsx:151 | – |
 | CM21 | Paste tile; drop overlay | open | features/chat/Composer.tsx:139-159; ipc/tauri.ts:873-878 | native-chat/attachments/intake/NativeChatPaneFileDropSurface.tsx:180-205 | T22 |
 | CM22 | Context ring opens on click | open (categories: later) | features/chat/AgentControls.tsx:267-292 | native-chat/usage/NativeChatContextUsageRing.tsx:133-225 | T21 |
 | CM23 | Quiet focus; placeholder teaches `@` and `/` | open | features/chat/composer.css:12-42; i18n/vi.ts:339 | native-chat/composer/editor/NativeChatComposerField.tsx:265-276,337-349 | T06 |
 | CM24 | ↑ recalls sent prompts | M18 (M18-T02) | features/chat/Composer.tsx:161-173,189-221 | native-chat/composer/editor/use-native-chat-composer-keydown.ts:137-144,236-252 | – |
-| CM25 | Rich editor with pills | owner (q9) | features/chat/Composer.tsx:258-289 | native-chat/composer/editor/NativeChatPromptEditor.tsx | – |
-| CM26 | Dictation | owner (q9) | – | native-chat/composer/controls/NativeChatDictationButton.tsx:6-69 | – |
+| CM25 | Rich editor with pills | not planned (q9) | features/chat/Composer.tsx:258-289 | native-chat/composer/editor/NativeChatPromptEditor.tsx | – |
+| CM26 | Dictation | not planned (q9) | – | native-chat/composer/controls/NativeChatDictationButton.tsx:6-69 | – |
 | CM27 | Location line quieter; branch copies | open | ui/PromptLine.tsx:27-35; ui/PromptLine.css:2-13 | native-chat/composer/controls/NativeChatComposerWorkspace.tsx:23,85-137 | T06 |
 | CM28 | Clock h:mm:ss | closed M28-T03 | features/chat/HintLine.tsx:83-88 | src/shared/native-chat/transcript/turns/native-chat-duration.ts:2-14 | – |
 | CM29 | Settings' offline model list is unversioned | open | crates/ac-core/src/sessions/runtime_chat/mod.rs:376-399 | src/main/claude/structured/launch/claude-structured-model-catalog.ts:77-114 | T32 |
@@ -1261,9 +1340,9 @@ Reference paths (tag v1.4.295) start at `src/renderer/src/components/` unless th
 | SH10 | Reopen a closed tab | closed M28-T09 | features/tabs/tabKeys.ts:69-75 | src/shared/keybindings/definitions-core-2.ts:170-175 | – |
 | SH11 | Alt+1–9, Ctrl+1–9, Ctrl+W | closed M28-T09 | features/tabs/tabKeys.ts:86-107 | src/shared/keybindings/definitions-core-2.ts:140-145,238-250 | – |
 | SH12 | "+" creates in this worktree | M27 | app/TitleBar.tsx:33-35 | tab-bar/strip/tab-bar-surface.tsx:219-241 | – |
-| SH13 | Minimum window 960×600 | owner (q7) | src-tauri/tauri.conf.json:20-21 | src/main/window/main-window/main-window-visual-lifecycle.ts:99-100 | T38 |
-| SH14 | Rail below 1000 px | owner (q7) | app/App.tsx:89-95; state/ui.ts:403-404 | src/renderer/src/store/slices/ui/ui-slice-hydration-sanitizers.ts:29,97 | T38 |
-| SH15 | Settings inside the shell | owner (q4) | app/App.tsx:201-204,214,217 | src/renderer/src/assets/main.css:1834-1858 | T35 |
+| SH13 | Minimum window 960×600 | open (q7: 720×480) | src-tauri/tauri.conf.json:20-21 | src/main/window/main-window/main-window-visual-lifecycle.ts:99-100 | T38 |
+| SH14 | Rail below 1000 px | open (q7: rail below 720 px) | app/App.tsx:89-95; state/ui.ts:403-404 | src/renderer/src/store/slices/ui/ui-slice-hydration-sanitizers.ts:29,97 | T38 |
+| SH15 | Settings inside the shell | open (q4: yes) | app/App.tsx:201-204,214,217 | src/renderer/src/assets/main.css:1834-1858 | T35 |
 | SH16 | Home screen: what waits, key list | open | app/App.tsx:268-292 | onboarding/landing/Landing.tsx:235-285 | T05 |
 | SH17 | Title bar: strip on the pane surface, history over the sidebar | open | app/TitleBar.tsx:27-44; titlebar.css:2-12 | src/renderer/src/app-shell/chrome/TitlebarLeftControls.tsx:218-250 | T16 |
 | SH18 | Selected card follows the active tab | partial (folder-workspace mark: M27) | features/sidebar/SessionCard.tsx:97,106 | src/renderer/src/assets/main.css:2889-2914 | – |
@@ -1279,7 +1358,7 @@ Reference paths (tag v1.4.295) start at `src/renderer/src/components/` unless th
 | SH28 | Palette rows: age, "đang mở" | partial M28-T09 | features/palette/search.ts:124-125,147-154 | worktree-jump/rows/worktree-jump-palette-worktree-row.tsx:88-140 | T30 |
 | SH29 | Palette "Tab đang mở" | closed M28-T09 | features/palette/search.ts:104-131 | worktree-jump/worktree-jump-palette-model.ts:120-125 | – |
 | SH30 | History keys; (workspace, tab) entries | partial (keys: T30; entries: M27) | features/settings/shortcuts.ts:33-34; state/nav.ts:22-28 | src/shared/keybindings/definitions-core-2.ts:52-67 | T30 |
-| SH31 | Split panes inside a workspace | owner (q9) / later | features/grid/SplitView.tsx | tab-group/drag/tab-drop-zone.ts:18-83 | – |
+| SH31 | Split panes inside a workspace | not planned (q9) | features/grid/SplitView.tsx | tab-group/drag/tab-drop-zone.ts:18-83 | – |
 
 ### Transcript and team
 
@@ -1295,20 +1374,20 @@ Reference paths (tag v1.4.295) start at `src/renderer/src/components/` unless th
 | TR8 | Message times | open | features/chat/MessageBubble.tsx:89-120 | native-chat/messages/rows/NativeChatMessageTimestamp.tsx:24-68 | T04 |
 | TR9 | User bubble look; long prompts fold | open | features/chat/chat.css:140-148 | native-chat/messages/rows/NativeChatUserMessageFold.tsx:13-114 | T04 |
 | TR10 | Headings rank; quiet link underline | open | features/chat/chat.css:207-212,225-229 | native-chat/markdown/native-chat-markdown.css:14-38 | T07 |
-| TR11 | Links open | owner (q6) | features/chat/MessageBubble.tsx:55-74 | native-chat/markdown/NativeChatMarkdown.tsx:241-270 | T37 |
+| TR11 | Links open | open (q6: browser, replies and Files reader) | features/chat/MessageBubble.tsx:55-74 | native-chat/markdown/NativeChatMarkdown.tsx:241-270 | T37 |
 | TR12 | Code block: wrap, icon copy | open | features/chat/MessageBubble.tsx:24-49 | native-chat/markdown/code/NativeChatCodeBlock.tsx:52-170 | T07 |
-| TR13 | Syntax colours | owner (q1) | features/chat/ToolRunGroup.tsx:196-212 | native-chat/markdown/code/NativeChatHighlightedCode.tsx:1-30 | – |
+| TR13 | Syntax colours | open (q1: yes) | features/chat/ToolRunGroup.tsx:196-212 | native-chat/markdown/code/NativeChatHighlightedCode.tsx:1-30 | T39 |
 | TR14 | Streaming fade | open | features/chat/MessageBubble.tsx:92-102 | native-chat/markdown/native-chat-markdown.css:81-102 | T07 |
 | TR15 | Tool run as a ghost row | closed M28-T03 | features/chat/ToolRunGroup.tsx:281-297 | native-chat/tools/runs/NativeChatToolRun.tsx:170-219 | – |
 | TR16 | Run sentence ("Read 3 files") | same (the owner chose one row per call, M28) | features/chat/ToolRunGroup.tsx:106-121 | native-chat/tools/runs/native-chat-tool-run-label.ts:18-64 | – |
 | TR17 | Each call opens on its own | closed M28-T03 | features/chat/ToolRunGroup.tsx:142-189 | native-chat/tools/lines/NativeChatToolLine.tsx:36-183 | – |
-| TR18 | Command output | partial M28-T03 (full output: owner q9) | features/chat/ToolRunGroup.tsx:182-192 | native-chat/tools/lines/NativeChatToolOutput.tsx:78-110 | – |
-| TR19 | Exit code | owner (q9) | bindings/AgentEvent.ts:13 | native-chat/tools/lines/NativeChatToolAnnotations.tsx:31-56 | – |
+| TR18 | Command output | partial M28-T03 (full output: not planned, q9) | features/chat/ToolRunGroup.tsx:182-192 | native-chat/tools/lines/NativeChatToolOutput.tsx:78-110 | – |
+| TR19 | Exit code | not planned (q9) | bindings/AgentEvent.ts:13 | native-chat/tools/lines/NativeChatToolAnnotations.tsx:31-56 | – |
 | TR20 | Edit rows: counts, line numbers, copy | partial M28-T03 | features/chat/ToolRunGroup.tsx:123-124,178-181,196-212 | native-chat/tools/diffs/NativeChatDiffCard.tsx:31-130 | T17 |
 | TR21 | Turn changes closed by default | open | features/chat/Transcript.tsx:110-121 | native-chat/tools/diffs/NativeChatTurnDiffRollup.tsx:45-151 | T17 |
 | TR22 | Thinking body | partial M28-T03 | features/chat/Transcript.tsx:35-49 | native-chat/messages/reasoning/NativeChatReasoningRow.tsx:54-90 | T18 |
 | TR23 | Error row | open | features/chat/Transcript.tsx:51-59,91-95 | native-chat/messages/notices/NativeChatNoticeRow.tsx:286-330 | T01 |
-| TR24 | Request card in the composer's place | owner (q5) | features/chat/Transcript.tsx:122-125 | native-chat/NativeChatStructuredSession.tsx:330-362 | T36 |
+| TR24 | Request card in the composer's place | open (q5: yes) | features/chat/Transcript.tsx:122-125 | native-chat/NativeChatStructuredSession.tsx:330-362 | T36 |
 | TR25 | Question card keys | open | features/chat/QuestionCard.tsx:100-159 | native-chat/prompts/use-native-chat-question-keys.ts:6-90 | T19 |
 | TR26 | Sub-agents as quiet rows | open | features/chat/TaskCard.tsx:25-86; TaskGroup.tsx:43 | native-chat/subagents/NativeChatSubagentRun.tsx:61-177 | T18 |
 | TR27 | Sub-agent sheet | same (the disclosure holds every step) | features/chat/TaskGroup.tsx:28-37 | native-chat/subagents/NativeChatSubagentSheet.tsx:10-120 | – |
@@ -1332,7 +1411,7 @@ Reference paths (tag v1.4.295) start at `src/renderer/src/components/` unless th
 | SC6 | Needs-you edge | open | features/grid/grid.css:89-104 | dashboard/board/AgentKanbanCard.tsx:228-233 | T11 |
 | SC7 | Pane hover | open | features/grid/grid.css:89-104 | dashboard/board/AgentKanbanCard.tsx:229-232 | T11 |
 | SC8 | Your last message on the pane | open | features/grid/GridPane.tsx:106-107 | dashboard/board/AgentCardLastMessages.tsx:22-48 | T34 |
-| SC9 | Quick look | owner (q9) | features/grid/SplitView.tsx:207 | dashboard/terminal-preview/AgentTerminalDialog.tsx:142-160 | – |
+| SC9 | Quick look | not planned (q9) | features/grid/SplitView.tsx:207 | dashboard/terminal-preview/AgentTerminalDialog.tsx:142-160 | – |
 | SC10 | Reply field with `›` | open | features/grid/GridPane.tsx:149-158 | dashboard/board/AgentKanbanCard.tsx:235-270 | T11 |
 | SC11 | Grid width and padding | open | features/grid/grid.css:71-81 | dashboard/board/AgentKanbanBoard.tsx:268-270 | T11 |
 | SC12 | Space under the grid | closed M28-T01 | features/grid/grid.css:71-78 | dashboard/board/AgentKanbanBoard.tsx:84-91 | – |
@@ -1344,11 +1423,11 @@ Reference paths (tag v1.4.295) start at `src/renderer/src/components/` unless th
 | SC18 | Terminal right-click menu | open | features/terminal/TerminalView.tsx:603-617 | terminal-pane/context-menu/TerminalContextMenu.tsx:224-391 | T10 |
 | SC19 | Exit card | open | features/terminal/TerminalView.tsx:887-901 | terminal-pane/process-exit/TerminalProcessExitOverlay.tsx:34-57 | T10 |
 | SC20 | Even inner margin | open | features/terminal/terminal.css:19-26 | terminal-pane/appearance/terminal-appearance.ts:198-199 | T10 |
-| SC21 | Split terminals in a session | owner (q9) | features/terminal/TerminalStack.tsx:11-76 | tab-group/TabGroupSplitNodeTree.tsx:73-110 | – |
+| SC21 | Split terminals in a session | not planned (q9) | features/terminal/TerminalStack.tsx:11-76 | tab-group/TabGroupSplitNodeTree.tsx:73-110 | – |
 | SC22 | Settings ✕ beside the window ✕ | open | features/settings/SettingsPage.tsx:169-171 | settings/navigation/SettingsSidebar.tsx:240-252 | T03 |
 | SC23 | Settings rows sized to content | open | features/settings/settings.css:54,56 | settings/form-controls/SettingsFormControls.tsx:48-73 | T03 |
 | SC24 | Settings group heading 15/21 | open | features/settings/settings.css:49 | settings/section-layout/SettingsGroup.tsx:103-105 | T03 |
-| SC25 | Settings keeps the status bar | owner (q4) | app/App.tsx:204,217 | src/renderer/src/app-shell/AppWorkspaceShell.tsx:146 | T35 |
+| SC25 | Settings keeps the status bar | open (q4: yes) | app/App.tsx:204,217 | src/renderer/src/app-shell/AppWorkspaceShell.tsx:146 | T35 |
 | SC26 | Create dialog height and label rows | partial M28-T02 | features/create/create.css:6; ui/modal.css:17 | new-workspace/composer/NewWorkspaceComposerModal.tsx:95 | T12 |
 | SC27 | Create progress | M18 (M18-T07) | features/create/CreateWorktreeDialog.tsx:314-381 | worktree-creation/WorktreeSetupSteps.tsx:13-112 | – |
 | SC28 | Create footer: reason, spinner, create more | open | features/create/CreateWorktreeDialog.tsx:422-439 | new-workspace/composer/NewWorkspaceComposerFooter.tsx:38-93 | T12 |
@@ -1356,13 +1435,13 @@ Reference paths (tag v1.4.295) start at `src/renderer/src/components/` unless th
 | SC30 | First message in the dialog | M18 (M18-T09, T10) | features/create/CreateWorktreeDialog.tsx:453-808 | new-workspace/composer/NewWorkspaceComposerModal.tsx:144 | – |
 | SC31 | Changes group actions and collapse | open | features/changes/FileList.tsx:66-73 | right-sidebar/source-control/listing/section-header.tsx:33-78 | T09 |
 | SC32 | Changes row counts and menu | open | features/changes/FileList.tsx:82-140 | right-sidebar/source-control/listing/uncommitted-entry-row.tsx:101-272 | T33 |
-| SC33 | Commit box grows; key shown | open (Push: owner q9) | features/changes/CommitBox.tsx:72-81 | right-sidebar/source-control/commit/commit-message-rows.ts:3-5 | T09 |
+| SC33 | Commit box grows; key shown | open (Push: not planned, q9) | features/changes/CommitBox.tsx:72-81 | right-sidebar/source-control/commit/commit-message-rows.ts:3-5 | T09 |
 | SC34 | Raw git headers in diffs | open | features/changes/diff.ts:12-17,36-39 | editor/diff/monaco-view/DiffViewer.tsx | T08 |
 | SC35 | Diff page: next, previous, Stage | open | features/changes/DiffPage.tsx:57-75 | editor/panel/header/EditorPanelHeader.tsx:263-297 | T08 |
-| SC36 | Syntax colour in diffs and files | owner (q1) | features/changes/DiffView.tsx:9-25; features/files/FilePage.tsx:31-42 | src/renderer/src/components/editor/monaco (package: monaco-editor) | – |
+| SC36 | Syntax colour in diffs and files | open (q1: yes) | features/changes/DiffView.tsx:9-25; features/files/FilePage.tsx:31-42 | src/renderer/src/components/editor/monaco (package: monaco-editor) | T39 |
 | SC37 | All changes on one page | M18 (M18-T22) | features/changes/DiffPage.tsx:23-76 | editor/combined-diff/CombinedDiffViewer.tsx | – |
 | SC38 | File view: find, wrap | open | features/files/FilePage.tsx:31-42,166-178 | editor/monaco/file-editor-word-wrap-options.ts | T31 |
-| SC39 | Tree menu: relative path, reveal | open (edits: owner q9) | features/files/FilesView.tsx:93-105 | right-sidebar/file-explorer/panel/file-explorer-row-context-menu.tsx:157-271 | T31 |
+| SC39 | Tree menu: relative path, reveal | open (edits: not planned, q9) | features/files/FilesView.tsx:93-105 | right-sidebar/file-explorer/panel/file-explorer-row-context-menu.tsx:157-271 | T31 |
 | SC40 | Home screen | open | app/App.tsx:267-293 | onboarding/landing/Landing.tsx:238-290 | T05 |
 | SC41 | Onboarding badge and first focus | open | features/accounts/accounts.css:63; features/onboarding/OnboardingDialog.tsx:159-170 | onboarding/NotificationStep.tsx:159 | T05 |
 | SC42 | Toasts above the status bar | open | ui/flash.css:2 | ui/sonner.tsx:49-53,100-103 | T02 |
@@ -1378,14 +1457,14 @@ Reference paths (tag v1.4.295) start at `src/renderer/src/components/` unless th
 | VS4 | Dialog edge, shadow, compact size | closed M28-T02 (✕ disc: T26) | ui/modal.css:19-54 | ui/dialog.tsx:58-63,196-199 | T26 |
 | VS5 | Toast: lifted surface, exit, padding | partial M28-T02 | ui/flash.css:3,11 | src/renderer/src/assets/main.css:790-804 | T02 |
 | VS6 | Tooltip slide | partial M28-T02 | ui/primitives.css:316-326 | ui/tooltip.tsx:54-58 | T26 |
-| VS7 | Toolbar button size; xs radius | open (weight: owner q3) | ui/primitives.css:55,64,72; app/titlebar.css:3,21 | ui/button.tsx:21,128,147,162 | T26 |
+| VS7 | Toolbar button size; xs radius | open (q3: labels 500) | ui/primitives.css:55,64,72; app/titlebar.css:3,21 | ui/button.tsx:21,128,147,162 | T26 |
 | VS8 | Field edges | closed M28-T02 | ui/primitives.css:102,111 | ui/input.tsx:35,88 | – |
 | VS9 | One Select | open | ui/primitives.css:118-135; 34 native lists in 20 files | ui/select.tsx:60-61,93,134 | T13, T23, T24 |
 | VS10 | Radio primitive | open | features/create/create.css:29; features/hosts/RebootDialog.tsx:209,211 | ui/radio-group.tsx:26,69-70 | T13 |
 | VS11 | Switch size and quiet off track | open | ui/primitives.css:153-173 | ui/switch.tsx:7-12 | T26 |
 | VS12 | One slider | open | features/settings/panes/terminal/terminal-settings.css:9 and three more | ui/slider.tsx:35-47 | T27 |
-| VS13 | Tab and segmented label weight | owner (q3) | ui/primitives.css:203-215 | ui/tabs.tsx:34-37,71-77 | – |
-| VS14 | Badge size | open (weight: owner q3) | ui/primitives.css:175-186 | ui/badge.tsx:8,21-30 | T26 |
+| VS13 | Tab and segmented label weight | open (q3: 500) | ui/primitives.css:203-215; features/tabs/tabs.css:33 | ui/tabs.tsx:34-37,71-77 | T26 |
+| VS14 | Badge size | open (q3: 500) | ui/primitives.css:175-186 | ui/badge.tsx:8,21-30 | T26 |
 | VS15 | Key cap | partial M28-T02 | ui/primitives.css:198 | ui/ShortcutKeyCombo.tsx:15,68 | T26 |
 | VS16 | Scrollbar thumb | open | styles/base.css:68-83 | src/shared/styles/scrollbar-sleek.css:3-52 | T26 |
 | VS17 | One spinner | open | features/accounts/accounts.css:8-9 and four more | ui/LoadingSpinner.tsx:12-29 | T28 |
@@ -1394,9 +1473,9 @@ Reference paths (tag v1.4.295) start at `src/renderer/src/components/` unless th
 | VS20 | Translucent edges in dark | closed M28-T02 | styles/tokens.css:163-164 | src/renderer/src/assets/main.css:552-554 | – |
 | VS21 | One shadow per role | closed M28-T02 | styles/tokens.css:159-162 | ui/dialog.tsx:196 | – |
 | VS22 | Surface ladder; translucent hover | open | styles/tokens.css:108-194 | src/renderer/src/assets/main.css:524-561 | T25 |
-| VS23 | Text contrast; meta equals muted | owner (q2) | styles/tokens.css:109,124,168 | src/renderer/src/assets/main.css:526,560 | T25 |
+| VS23 | Text contrast; meta equals muted | open (q2: option a) | styles/tokens.css:109,124,168 | src/renderer/src/assets/main.css:526,560 | T25 |
 | VS24 | Type and weight tokens | later (no visible change) | styles/scale.test.ts:9,70 | src/renderer/src/assets/main.css:47-58 | – |
 | VS25 | Unused tokens | partial M28-T02 | styles/tokens.css | – | T25 |
 | VS26 | Feature CSS restyling primitives (65 rules) | later (rule in Global constraints) | features/sidebar/sidebar.css:140 and others | ui/button.tsx:21-167 | – |
 | VS27 | File-type icons; size rule | open | ui/Icon.tsx:3-72,76 | tab-bar/strip/TabLeadingIcon.tsx:39-58,125-131 | T29 |
-| VS28 | Agent marks | owner (q8) | ui/Icon.tsx:14-15 | agent/icons/AgentIcon.tsx:34-39 | – |
+| VS28 | Agent marks | same (q8: keep our glyphs for now) | ui/Icon.tsx:14-15 | agent/icons/AgentIcon.tsx:34-39 | – |
