@@ -8,6 +8,7 @@ import { useSettings } from "../../state/settings";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useTranscript } from "../../state/transcript";
 import { agentError } from "./group";
+import { callLabel } from "./ToolRunGroup";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { StateGlyph } from "../../ui/StateGlyph";
@@ -79,7 +80,16 @@ export function LiveActivity({ sessionId }: { sessionId: string }) {
     ? <ToolClock key={`${sessionId}:${tool.seq}`} item={tool} /> : t("state.working")}</span>;
 }
 
+/** Elapsed seconds as m:ss, or h:mm:ss from an hour (a step of three weeks read "31172:09"). */
+export function clockText(seconds: number): string {
+  const s = String(seconds % 60).padStart(2, "0");
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60 ? `${minutes}:${s}` : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}:${s}`;
+}
+
+/** The running step in words ("Chạy npm test", "Chờ worker bất kỳ"), never a raw `mcp__…` name, and its clock. */
 function ToolClock({ item }: { item: TranscriptItem }) {
+  const t = useT();
   const [now, setNow] = useState(() => Date.now());
   const mountedAt = useRef(now);
   useEffect(() => {
@@ -88,6 +98,7 @@ function ToolClock({ item }: { item: TranscriptItem }) {
   }, []);
   const start = Date.parse(item.at);
   const seconds = Math.max(0, Math.floor((now - (Number.isFinite(start) ? start : mountedAt.current)) / 1000));
-  const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-  return <>{item.event.type === "tool_started" ? item.event.name : ""} · <span className="prompt-elapsed">{clock}</span></>;
+  const label = item.event.type === "tool_started" ? callLabel(item.event.name, item.event.input, t) : null;
+  const name = label ? [label.verb, label.target].filter(Boolean).join(" ") : "";
+  return <><span className="prompt-step" title={name}>{name}</span> · <span className="prompt-elapsed">{clockText(seconds)}</span></>;
 }

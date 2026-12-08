@@ -23,6 +23,22 @@ function workerOf(byId: Record<string, Session>, leadId: string, handle: string)
     ?? workers.sort((a, b) => a.created_at.localeCompare(b.created_at))[Number(n) - 1];
 }
 
+/** The words of one team call ("Chờ Worker 1"), for its line here and for the running-step line (M28-T03). */
+export function teamCallText(t: ReturnType<typeof useT>, toolName: string, input: unknown, output = ""): string {
+  const fields = input !== null && typeof input === "object" ? input as Record<string, unknown> : {};
+  const tool = toolName.slice(TEAM_TOOL.length);
+  const handle = text(fields.worker) || (/"worker"\s*:\s*"(w\d+)"/.exec(output)?.[1] ?? "");
+  const n = HANDLE.exec(handle)?.[1];
+  const name = n ? t("team.worker", { n: Number(n) }) : "";
+  const title = text(fields.title);
+  return tool === "team_create_worker" ? name ? t("team.call.create", { worker: name, title }) : t("team.call.createNew", { title })
+    : tool === "team_send" ? t("team.call.send", { worker: name || handle, text: firstLine(text(fields.text)) })
+    : tool === "team_wait" ? name ? t("team.call.wait", { worker: name }) : t("team.call.waitAny")
+    : tool === "team_status" ? t("team.call.status")
+    : tool === "team_stop" ? t("team.call.stop", { worker: name || handle })
+    : tool;
+}
+
 /**
  * One call of a lead to its team, as one line instead of its JSON (S-TEAM-3): "Tạo Worker 2: <title>", "Nhắn Worker 1: <first
  * line>", "Chờ Worker 1", "Dừng Worker 3", with **Mở** to open the worker it names. A call still running shows the working
@@ -39,13 +55,7 @@ export function TeamEventRow({ sessionId, block }: { sessionId: string; block: T
   const worker = useSessions(s => workerOf(s.byId, sessionId, handle));
   const n = HANDLE.exec(handle)?.[1];
   const name = n ? t("team.worker", { n: Number(n) }) : "";
-  const title = text(input.title);
-  const line = tool === "team_create_worker" ? name ? t("team.call.create", { worker: name, title }) : t("team.call.createNew", { title })
-    : tool === "team_send" ? t("team.call.send", { worker: name || handle, text: firstLine(text(input.text)) })
-    : tool === "team_wait" ? name ? t("team.call.wait", { worker: name }) : t("team.call.waitAny")
-    : tool === "team_status" ? t("team.call.status")
-    : tool === "team_stop" ? t("team.call.stop", { worker: name || handle })
-    : tool;
+  const line = teamCallText(t, start?.name ?? "", input, end?.output_preview);
   const agent = text(input.agent);
   const meta = tool === "team_create_worker" && (agent === "claude" || agent === "codex")
     ? `${t(`agent.${agent}`)} · ${t(input.edit === true ? "team.call.edit" : "team.call.readOnly")}` : null;

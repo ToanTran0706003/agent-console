@@ -288,62 +288,111 @@
   font-style: italic;
 }
 .tr-tools, .tr-think {
-  margin-top: 12px;
+  margin-top: 8px;
   max-width: 100%;
   color: var(--muted-foreground);
-  --chat-activity-size: calc(var(--chat-size, 14px) - 2px);
-  font-size: var(--chat-activity-size, 12px);
-  line-height: calc(var(--chat-activity-size, 12px) + 4px);
+  font-size: var(--chat-size, 14px);
+  line-height: calc(var(--chat-size, 14px) + 8px);
 }
-.tg-head, .think-head {
+.think-head {
   justify-content: flex-start;
   max-width: 100%;
   height: 28px;
   font-family: var(--chat-font, var(--font-sans));
-  font-size: var(--chat-activity-size, 12px);
+  font-size: var(--chat-size, 14px);
 }
-.tg-head > span {
+.think-head > .i, .tg-meta > .i, .turn-fold-toggle > .i {
+  flex: none;
+  transition: transform var(--dur-base) var(--ease-standard);
+}
+.think-head[aria-expanded="true"] > .i, .tg-line[aria-expanded="true"] .tg-meta > .i, .turn-fold-toggle[aria-expanded="true"] > .i {
+  transform: rotate(90deg);
+}
+/* M28-T03: a tool call is one plain row with no box, a 28 px ghost row in the transcript's own type (DESIGN_SYSTEM §7.11) */
+.tg-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tg-row { min-width: 0; }
+.tg-line, .turn-fold-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.tg-line { width: 100%; cursor: pointer; }
+.tg-line:hover, button.turn-fold-toggle:hover { background: var(--hover-fill); color: var(--foreground); }
+.tg-line:focus-visible, .turn-fold-toggle:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.tg-line > .i, .tg-verb { flex: none; }
+.tg-target, .tg-dir {
   min-width: 0;
   overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tg-head > .i, .think-head > .i {
-  transition: transform var(--dur-base) var(--ease-standard);
+.tg-target { color: var(--foreground); }
+.tg-target.tg-code { font: 400 var(--chat-code-size, 12px)/calc(var(--chat-code-size, 12px) + 6px) var(--font-mono); }
+.tg-dir { flex: 0 1000 auto; color: var(--meta-foreground); font-size: 12px; }
+.tg-meta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--meta-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
-.tg-head[aria-expanded="true"] > .i, .think-head[aria-expanded="true"] > .i {
-  transform: rotate(90deg);
+.tg-row.failed .tg-line > .i, .tg-row.failed .tg-meta > .state-glyph { color: var(--destructive-text); }
+.tg-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 0 8px 26px;
 }
-.tr-tools:not(.task-card) {
-  overflow: hidden;
+.tg-cmd, .tg-out {
+  max-height: 256px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
   border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--card);
-}
-.tr-tools .tg-head {
-  width: 100%;
-  max-width: 100%;
-  height: 32px;
-  padding: 0 12px;
-  border: 0;
-  font: 400 12px/16px var(--font-mono);
-}
-.tg-head .tg-command { flex: 0 1 auto; color: var(--foreground); text-align: start; }
-.tg-head .tg-counts { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; color: var(--meta-foreground); }
-.tg-head .tg-rest { flex: none; margin-right: 8px; color: var(--meta-foreground); }
-.tg-head .tg-counts, .tg-head .tg-rest, .tg-path { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
-.tg-counts > .i { flex: none; transition: transform var(--dur-base) var(--ease-standard); }
-.tg-head[aria-expanded="true"] .tg-counts > .i { transform: rotate(90deg); }
-.tg-head > .i, .tg-head > .state-glyph { flex: none; }
-.tr-tools.tg-failed { border-left: 2px solid var(--destructive); }
-.tg-collapsed-error {
-  margin: 0 12px 12px;
-  padding: 4px 14px;
-  color: var(--muted-foreground);
-  background: var(--card);
-  font: 400 12px/20px var(--font-mono);
+  border-radius: 8px;
+  background: var(--code-surface);
+  color: var(--foreground);
+  font: 400 var(--chat-code-size, 12px)/calc(var(--chat-code-size, 12px) + 6px) var(--font-mono);
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.tg-row.failed .tg-out, .tg-diff .del { color: var(--destructive-text); }
+.tg-diff .add { color: var(--status-success); }
+.tg-note { margin: 0; color: var(--meta-foreground); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.tg-file { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+/* a finished turn's line under its prompt: "Đã làm 1 phút 3 giây ›", then the receipt's facts */
+.turn-fold {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 4px;
+  margin-top: 8px;
+  color: var(--muted-foreground);
+  font-size: var(--chat-size, 14px);
+  line-height: calc(var(--chat-size, 14px) + 8px);
+  font-variant-numeric: tabular-nums;
+}
+button.turn-fold-toggle { cursor: pointer; }
+.turn-fold-facts { color: var(--meta-foreground); font: 400 12px/20px var(--font-data); }
 .turn-receipt {
   display: flex;
   align-items: baseline;
@@ -355,85 +404,14 @@
   overflow-wrap: anywhere;
 }
 .turn-receipt > .state-glyph { flex: none; }
-.tr-think > span {
-  display: flex;
-  align-items: center;
-  height: 28px;
-  padding: 0 8px;
-}
-.tr-think p, .tg-rows {
+.tr-think p {
   margin: 4px 0 0;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--muted);
-  font: 400 var(--chat-code-size, 12px)/calc(var(--chat-code-size, 12px) + 6px) var(--font-mono);
+  font: 400 var(--chat-code-size, 12px)/calc(var(--chat-code-size, 12px) + 6px) var(--chat-font, var(--font-sans));
   white-space: pre-wrap;
-}
-.tr-think p { font-family: var(--chat-font, var(--font-sans)); }
-.tg-rows {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  list-style: none;
-}
-.tr-tools .tg-rows { margin: 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: var(--code-surface); }
-.tg-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  padding: 6px 0;
-  color: var(--foreground);
-}
-.tg-row + .tg-row {
-  border-top: 1px solid var(--border);
-}
-.tg-row > .i {
-  flex: none;
-  color: var(--muted-foreground);
-}
-.tg-name {
-  font-weight: 600;
-}
-.tg-in {
-  display: block;
-  flex: 1;
-  min-width: 0;
-  overflow-x: clip;
-  color: var(--muted-foreground);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tg-row > .tooltip-trigger {
-  flex: 1;
-  min-width: 0;
-}
-.tg-row > .tooltip-trigger:has(.tg-out) {
-  flex-basis: 100%;
-}
-.tg-st {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  color: var(--muted-foreground);
-}
-.tg-st.ok, .tg-diff .add {
-  color: var(--status-success);
-}
-.tg-st.failed, .tg-out, .tg-diff .del {
-  color: var(--destructive-text);
-}
-.tg-out {
-  display: -webkit-box;
-  flex-basis: 100%;
-  /* room above the first line for a capital's two marks (Ẫ, Ỗ): the clamp has to clip, the box grows up instead (UI_AUDIT_4) */
-  margin-top: -3px;
-  padding-top: 3px;
-  overflow: hidden;
-  white-space: pre-wrap;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 .tg-diff {
   flex-basis: 100%;
@@ -523,6 +501,9 @@
   .task-group-head:focus-visible, .task-group-row:focus-visible { outline-color: Highlight; }
 }
 .task-card {
+  --chat-activity-size: calc(var(--chat-size, 14px) - 2px);
+  font-size: var(--chat-activity-size, 12px);
+  line-height: calc(var(--chat-activity-size, 12px) + 4px);
   flex: none;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
