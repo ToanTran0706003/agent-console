@@ -64,7 +64,7 @@ test("selected_row_is_a_fill_without_a_mark", () => {
 test("status_bar_uses_the_data_font_and_a_needs_pill", () => {
   expect(statusbar).toMatch(/\.statusbar\s*\{[^}]*grid-column:\s*2\s*\/\s*-1/);
   expect(statusbar).toMatch(/\.statusbar\s*\{[^}]*font:\s*400 11px\/16px var\(--font-data\)/);
-  expect(statusbar).toMatch(/\.statusbar\s*\{[^}]*padding-left:\s*16px/);
+  expect(statusbar).toMatch(/\.statusbar\s*\{[^}]*padding-inline:\s*14px\s*;/);
   expect(needs).toMatch(/\.needs-trigger\s*\{[^}]*height:\s*20px/);
   expect(needs).toMatch(/\.needs-trigger\s*\{[^}]*border-radius:\s*10px/);
   expect(needs).toMatch(/\.needs-trigger\s*\{[^}]*background:\s*var\(--need-fill\)/);

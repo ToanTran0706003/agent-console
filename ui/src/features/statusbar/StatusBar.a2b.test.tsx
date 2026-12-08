@@ -5,11 +5,11 @@ import { StatusBar } from "./StatusBar";
 import css from "./statusbar.css?raw";
 import baseCss from "../../styles/base.css?raw";
 
-// S-ST-1, S-SH-2, S-VI-6 — the separator stays inside the 24px border-box footer.
-test("status bar includes its separator in 24px and root document cannot scroll", () => {
+// S-ST-1, S-SH-2, S-VI-6 — the footer stays 24px tall with no top separator.
+test("status bar is 24px without a top separator and root document cannot scroll", () => {
   const bar = css.match(/\.statusbar\s*\{([^}]+)\}/)?.[1] ?? "";
   expect(bar).toMatch(/height:\s*24px/);
-  expect(bar).toMatch(/border-top:\s*1px solid var\(--border\)/);
+  expect(bar).not.toMatch(/\bborder(?:-top)?\s*:/);
   expect(baseCss).toMatch(/\*::after\s*\{[^}]*box-sizing:\s*border-box/s);
   expect(baseCss).toMatch(/html,\s*body\s*\{[^}]*overflow:\s*hidden/s);
   expect(css.match(/@keyframes usage-enter[^]*$/)?.[0]).not.toContain("translateY");
