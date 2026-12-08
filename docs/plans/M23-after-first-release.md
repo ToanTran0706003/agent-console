@@ -14,6 +14,40 @@
 
 ---
 
+### Task M23-T00 (U): Polish from the 0.3.0 release-candidate review
+
+> NOTE: Owner review of the 0.3.0 release candidate, 07/12/2026; found by the CEO's review.
+
+**Files:**
+- Add command: `ui/src/features/settings/panes/quick-commands/{CommandForm.tsx,QuickCommands.test.tsx}`
+  and `ui/src/features/bar/CommandsMenu.test.tsx`.
+- Effort: `ui/src/features/chat/{toolbar.css,AgentControls.test.tsx}`.
+- Compact: `ui/src/features/bar/{sessionActions.tsx,CommandsMenu.test.tsx}`,
+  `ui/src/i18n/{vi.ts,en.ts}`, and `docs/product/{SPEC.md,TRACEABILITY.md}`.
+- Sidebar: `ui/src/features/sidebar/{SessionCard.tsx,SessionCard.test.tsx,cards.css}`.
+- Docs: `docs/design/DESIGN_SYSTEM.md`, `docs/plans/M22-first-release.md`, this plan and ROADMAP.
+
+**Interfaces:** The title-bar commands menu and Settings share `CommandForm` (M22-T01m).
+The commands menu uses `useSessionActions` (M22-T01n) and the existing `Api.sessionCompact` (S-CX-2).
+
+- [x] Test and defer each required-field message in the Add form until blur or a save attempt in both entry points.
+- [x] Test and reserve a stable label width beside the effort track as its value changes.
+- [x] Test and add Nén ngữ cảnh / Compact context to the session actions for idle running Claude and Codex chats.
+  Use the existing compact API and update S-CX-2 and its traceability.
+- [x] Test the selected Project A › Báo cáo doanh thu row. Keep the title on its own line and show the branch
+  underneath it when selected.
+- [x] Document the 36 px title-bar variable and remove lane and worker tags from the M22 task headings.
+
+**Verify:** The four affected Vitest files, UI typecheck, traceability, and before/after fake-data screenshots
+at 1536×816 CSS px with DPR 1.25. Check both themes and the narrow layout at 960×816.
+
+**Review round 1:** Keep the effort label's ellipsis horizontal. Verify the effort track width and the selected
+sidebar title and branch in Edge with the fake data and screenshots. Vitest's jsdom does not lay out the flex rows.
+Verify Codex Compact with a refused stdin write and a replay of `codex-compact.jsonl`. Check that the error reaches the
+commands menu and that the successful transcript notice translates in both languages.
+
+---
+
 ### Task M23-T01 (R+U): Codex subagents in the same group
 
 **Files:**

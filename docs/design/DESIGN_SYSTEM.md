@@ -523,13 +523,13 @@ Width `min(26rem, 100vw - 2rem)`, radius 10, `background: var(--popover)`, 1 px 
 
 ### 7.10 Sidebar and title bar (shell)
 
-Title bar 42 px (spec), `background: var(--sidebar)`, bottom border `--sidebar-border`; left: logo 20 px + name 13/600; centre: search trigger `max-width 480`, h28, radius 8, `--muted` bg, 12/16 muted text, kbd chip inside; right: theme icon-sm, window buttons 46 x 42 (close hover `#e81123` is the one allowed raw colour, Windows convention). Sidebar 272 px (rail 60), `--sidebar` bg, right border `--sidebar-border`, padding 8, row gap 2.
+Title bar height uses `--titlebar-height` (36 px), `background: var(--sidebar)`, bottom border `--sidebar-border`; left: logo 20 px + name 13/600; centre: search trigger `max-width 480`, h28, radius 8, `--muted` bg, 12/16 muted text, kbd chip inside; right: theme icon-sm, window buttons 46 px wide and the height of the bar (close hover `#e81123` is the one allowed raw colour, Windows convention). Sidebar 272 px (rail 60), `--sidebar` bg, right border `--sidebar-border`, padding 8, row gap 2.
 
 | Row | Height | Content | States |
 |---|---|---|---|
 | Navigation (Split view) | 32 | icon 16, label 13/500, count chip right | hover `--sidebar-accent`, selected fill + leading bar + 600 |
 | Project | 32 | 20 px neutral tile (`--secondary`, first letter 11/600, radius 6; **no brand colours**), name 13/500, session count 11 muted, chevron; `+` and `...` icon-xs shown on hover, focus-within and when selected | same as above |
-| Session | 44 (28 when no meta) | status dot 8, title 13/500 truncate, meta line 11/14 muted (branch slug only when different from the title or on hover/selected), pinned/unread icons 12 | same as above |
+| Session | 44 (28 when no meta) | status dot 8, title 13/500 truncate, meta line 11/14 muted, pinned/unread icons 12. A branch slug that repeats the title goes on the selected card's meta line. On an unselected card, hover shows it in the tooltip and on the meta line if the card already has one. | same as above |
 | Section label | 24 | 12/16 500 muted, no uppercase | |
 | Host section | collapses to a chip in the Workspaces header when one host is enabled | | |
 | Footer | 2 x 32: Settings, Collapse | | |
@@ -583,7 +583,7 @@ One set: Lucide, 24 x 24 viewBox, stroke icons, `currentColor`, `fill:none`, `st
 
 ## 10. Layout and responsive
 
-Frozen by spec `S-SH-2` (`spec.test.tsx:52-57`): sidebar 272 px, rail 60 px, details 340 px, title bar 42 px, status bar 24 px. Additions that do not change those numbers:
+Frozen by spec `S-SH-2`: sidebar 272 px, rail 60 px, details 340 px, title bar `--titlebar-height` (36 px), status bar 24 px. Additions that do not change those numbers:
 
 | Rule | Value |
 |---|---|

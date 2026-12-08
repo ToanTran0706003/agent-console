@@ -39,11 +39,6 @@
 .wbr.redundant { display: none; }
 .ns:is(:hover, :focus-visible, .on) .wbr.redundant { display: inline; }
 .ns.branch-only .w2 { display: none; }
-.ns.branch-only:is(:hover, :focus-visible, .on) .w2 { display: flex; }
-/* Revealing redundant metadata never changes the row's box. */
-.ns.branch-only:is(:hover, :focus-visible, .on) .wtx { flex-direction: row; align-items: center; gap: 4px; }
-.ns.branch-only:is(:hover, :focus-visible, .on) .w1 { flex: 1; }
-.ns.branch-only .w2 { flex: 1; }
 .wmeta { min-width: 0; overflow-x: clip; font-family: var(--font-data); font-variant-numeric: tabular-nums; text-overflow: ellipsis; }
 .wpj { flex: 1; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
 /* a lead's "n worker · m cần bạn": the branch beside it gives way first (it has flex: 1 from a zero basis), then this ellipsizes */

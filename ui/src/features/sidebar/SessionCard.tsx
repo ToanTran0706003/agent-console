@@ -102,8 +102,8 @@ function SessionCardImpl(props: {
   const redundant = slug !== "" && slug === titleSlug;
   const counts = teamLine(t, { n: props.teamWorkers ?? 0, m: props.teamWaiting ?? 0 });
   const otherMeta = Boolean(hostLabel || dev || project || s.ticket || s.note || childCount || counts || badge?.logged || badge?.not_logged || badge?.tried);
-  const hasMeta = layout === "detailed" && (otherMeta || (branch !== "" && !redundant));
-  const classes = ["ns", "wc", layout, hasMeta ? "has-meta" : "", redundant && !otherMeta ? "branch-only" : "", s.unread ? "unread" : "", child ? "child" : "", open ? "on" : ""].filter(Boolean).join(" ");
+  const hasMeta = layout === "detailed" && (otherMeta || (branch !== "" && (!redundant || open)));
+  const classes = ["ns", "wc", layout, hasMeta ? "has-meta" : "", redundant && !hasMeta ? "branch-only" : "", s.unread ? "unread" : "", child ? "child" : "", open ? "on" : ""].filter(Boolean).join(" ");
   const label = `${s.unread ? `${t("sidebar.unread")} ` : ""}${s.title} · ${t(stateKey(s.state))}${s.permission_mode === "bypass" ? ` · ${t("mode.bypass.badgeTitle")}` : ""}${devText ? ` · ${devText}` : ""}${counts ? ` · ${counts}` : ""}${hostLabel ? ` · ${hostLabel}` : ""}${s.watchdog_frozen ? ` · ${t("ub23.frozen")}` : ""}${limits.map(k => ` · ${t(`ub23.over.${k}`)}`).join("")}`;
 
   // Mouse only, inside the card's button: the keyboard opens it from Details (S-OPS-11), the card stays one control.
