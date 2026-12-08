@@ -23,6 +23,10 @@
 - **Nhẹ hơn khi nhiều agent chạy cùng lúc:** năm thay đổi giảm việc cửa sổ phải làm khi nhiều agent chạy cùng lúc. Theo phép đo riêng với agent giả lập trên một máy, độ trễ p95 của chữ agent giảm từ khoảng 62 ms xuống khoảng 28 ms.
 - **Bản beta có, bản này bỏ.** Bản này bỏ nút **Nén ngay** trong menu Ngữ cảnh và đồng hồ đếm thời gian chờ trên hàng tên phiên cũ. Trong chat Claude, bạn vẫn có thể gửi `/compact`. Codex tự nén khi gần chạm giới hạn.
 
+### Thử nghiệm
+
+- Phiên Terminal trên máy từ xa (WSL, SSH và Docker container) là tính năng thử nghiệm trong 0.3.0: đã qua test tự động nhưng chưa được chạy trên máy thật. Gặp lỗi, hãy báo trong mục Issues của repo.
+
 ### Giới hạn đã biết
 
 - Bộ cài chưa ký số. Windows SmartScreen có thể cảnh báo trước lần chạy đầu.
