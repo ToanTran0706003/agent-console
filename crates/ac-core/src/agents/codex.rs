@@ -36,6 +36,9 @@ pub struct CodexParseState {
     /// S-SW-11: the last snapshot that reached a limit (PROTOCOLS "Usage limits" X1): its `limitId` and the
     /// `LimitReached` that a turn the limit stops ends with.
     limit: Option<(Option<String>, AgentEvent)>,
+    /// S-MD-1: the id of each model's Fast service tier (`priority`), and the model the CLI runs by default.
+    fast_tiers: HashMap<String, String>,
+    default_model: Option<String>,
 }
 
 struct CodexSubagent {
@@ -176,28 +179,41 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
             .as_array()
             .filter(|list| list.iter().all(|m| m["model"].is_string()))
         {
-            return vec![Inbound::Models(
-                list.iter()
-                    .filter_map(|m| {
-                        Some(AgentModel {
-                            value: m["model"].as_str()?.into(),
-                            display_name: m["displayName"].as_str()?.into(),
-                            supported_efforts: m["supportedReasoningEfforts"]
-                                .as_array()
-                                .map(|a| {
-                                    a.iter()
-                                        .filter_map(|e| e["reasoningEffort"].as_str())
-                                        .map(Into::into)
-                                        .collect()
-                                })
-                                .unwrap_or_default(),
-                            default_effort: m["defaultReasoningEffort"].as_str().map(Into::into),
-                            is_default: m["isDefault"].as_bool().unwrap_or(false),
-                            resolved_model: None,
+            let mut models: Vec<AgentModel> = list
+                .iter()
+                .filter_map(|m| {
+                    let value: String = m["model"].as_str()?.into();
+                    let mut supported_efforts: Vec<String> = m["supportedReasoningEfforts"]
+                        .as_array()
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|e| e["reasoningEffort"].as_str())
+                                .map(Into::into)
+                                .collect()
                         })
+                        .unwrap_or_default();
+                    super::sort_efforts(&mut supported_efforts);
+                    let fast_tier = fast_tier(m);
+                    let is_default = m["isDefault"].as_bool().unwrap_or(false);
+                    if let Some(tier) = &fast_tier {
+                        st.fast_tiers.insert(value.clone(), tier.clone());
+                    }
+                    if is_default {
+                        st.default_model = Some(value.clone());
+                    }
+                    Some(AgentModel {
+                        display_name: m["displayName"].as_str()?.into(),
+                        supported_efforts,
+                        default_effort: m["defaultReasoningEffort"].as_str().map(Into::into),
+                        is_default,
+                        supports_fast: fast_tier.is_some(),
+                        value,
+                        ..Default::default()
                     })
-                    .collect(),
-            )];
+                })
+                .collect();
+            mark_older(&mut models);
+            return vec![Inbound::Models(models)];
         }
         if let Some(message) = v["error"]["message"].as_str() {
             out.push(AgentEvent::Error {
@@ -709,6 +725,53 @@ pub fn window_name(mins: u64) -> String {
     }
 }
 
+/// S-MD-1: the model's Fast service tier: the one named Fast (`priority` in `codex-model-list.jsonl`), or the bare
+/// `fast` of older catalogs.
+fn fast_tier(model: &Value) -> Option<String> {
+    let named = model["serviceTiers"].as_array().and_then(|tiers| {
+        tiers.iter().find_map(|tier| {
+            let fast = |key: &str| {
+                tier[key]
+                    .as_str()
+                    .is_some_and(|v| v.eq_ignore_ascii_case("fast"))
+            };
+            (fast("name") || fast("id")).then(|| tier["id"].as_str().map(str::to_owned))?
+        })
+    });
+    named.or_else(|| {
+        model["additionalSpeedTiers"]
+            .as_array()?
+            .iter()
+            .any(|tier| tier == "fast")
+            .then(|| "fast".to_owned())
+    })
+}
+
+/// S-MD-1: `gpt-6.1-sol` beside `gpt-6.2-sol` is an older model: its family (`gpt-…-sol`) lists a newer version. The
+/// default is never older.
+fn mark_older(models: &mut [AgentModel]) {
+    fn version(id: &str) -> Option<(String, Vec<u32>)> {
+        let mut parts = id.splitn(3, '-');
+        let prefix = parts.next()?;
+        let version = parts
+            .next()?
+            .split('.')
+            .map(|n| n.parse().ok())
+            .collect::<Option<Vec<u32>>>()?;
+        Some((format!("{prefix}-{}", parts.next().unwrap_or("")), version))
+    }
+    let versions: Vec<_> = models.iter().map(|m| version(&m.value)).collect();
+    for (model, own) in models.iter_mut().zip(&versions) {
+        model.older = !model.is_default
+            && own.as_ref().is_some_and(|(family, own)| {
+                versions
+                    .iter()
+                    .flatten()
+                    .any(|(other, newer)| other == family && newer > own)
+            });
+    }
+}
+
 pub fn encode_request(id: u64, method: &str, params: Value) -> String {
     json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}).to_string()
 }
@@ -866,6 +929,8 @@ pub struct CodexHandle {
     next_id: AtomicU64,
     model: Option<String>,
     effort: Option<String>,
+    /// S-MD-1: the Fast tier on each new turn when on, the standard one when off, none while `None`.
+    fast: Option<bool>,
     /// What each new turn is started with (S-PM-1).
     mode: PermissionMode,
     /// Set by the exit callback: a wait for the thread ends then (S-RS-6).
@@ -881,6 +946,7 @@ impl CodexHandle {
             next_id: AtomicU64::new(1),
             model: None,
             effort: None,
+            fast: None,
             mode: PermissionMode::Ask,
             exited: Arc::new(AtomicBool::new(false)),
         }
@@ -1013,6 +1079,7 @@ impl CodexHandle {
             next_id: AtomicU64::new(1),
             model: opts.model,
             effort: opts.effort,
+            fast: opts.fast,
             mode: opts.permission_mode,
             exited,
         };
@@ -1106,6 +1173,21 @@ impl CodexHandle {
             // Null clears a sticky override and follows the CLI's default on the next turn.
             params["model"] = json!(self.model);
             params["effort"] = json!(self.effort);
+            // A tier stays in force for later turns, so off is said too ("default" is the standard speed).
+            let tier = match self.fast {
+                Some(true) => {
+                    let st = self.state.lock().unwrap();
+                    self.model
+                        .as_ref()
+                        .or(st.default_model.as_ref())
+                        .and_then(|model| st.fast_tiers.get(model).cloned())
+                }
+                Some(false) => Some("default".into()),
+                None => None,
+            };
+            if let Some(tier) = tier {
+                params["serviceTier"] = json!(tier);
+            }
             if let Value::Object(policy) = turn_policy(self.mode) {
                 params
                     .as_object_mut()
@@ -1224,6 +1306,11 @@ impl AgentHandle for CodexHandle {
     ) -> Result<ModeChange> {
         self.model = model;
         self.effort = effort;
+        Ok(ModeChange::Applied)
+    }
+
+    fn set_fast(&mut self, fast: bool) -> Result<ModeChange> {
+        self.fast = Some(fast);
         Ok(ModeChange::Applied)
     }
 

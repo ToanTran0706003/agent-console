@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AgentModel } from "../../bindings/AgentModel";
 import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
@@ -11,21 +11,29 @@ import { composing } from "../../ui/hotkeys";
 import { Menu } from "../../ui/Menu";
 import { Tooltip } from "../../ui/Tooltip";
 import { fold } from "../palette/search";
-import { formatTokens, modelShortName } from "./TaskGroup";
+import { formatTokens } from "./TaskGroup";
 
-type ModelRow = { value: string | null; name: string; resolvedName?: string; checked: boolean };
+const ULTRACODE = "ultracode";
 
 function modelName(value: string) {
   return value.replace(/\s*\(recommended\)/gi, "").trim();
 }
 
-function ModelPicker({ rows, efforts, effort, nameEffort, onModel, onEffort }: {
-  rows: ModelRow[];
-  efforts: string[];
-  effort: string | null;
-  nameEffort: (value: string) => string;
-  onModel: (value: string | null) => void;
-  onEffort: (value: string | null) => void;
+/** S-MD-1, as the core: a saved model is a row by its full id or one of its aliases; null is the default row. */
+function offered(models: AgentModel[], model: string | null) {
+  return models.find(m => model === null ? m.is_default : m.value === model || !!m.aliases?.includes(model));
+}
+
+type Entry = { kind: "model"; model: AgentModel } | { kind: "more"; count: number };
+
+function ModelPicker({ models, selected, status, older, onOlder, onModel, effortRow }: {
+  models: AgentModel[];
+  selected: AgentModel | undefined;
+  status: string | null;
+  older: boolean;
+  onOlder: () => void;
+  onModel: (model: AgentModel) => void;
+  effortRow: ReactNode;
 }) {
   const t = useT();
   const id = useId();
@@ -33,10 +41,21 @@ function ModelPicker({ rows, efforts, effort, nameEffort, onModel, onEffort }: {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const search = fold(query.trim());
-  const choices = rows.filter(row => fold(row.name).includes(search) || fold(row.resolvedName ?? "").includes(search));
-  const index = Math.min(activeIndex ?? Math.max(0, choices.findIndex(row => row.checked)), choices.length - 1);
-  const active = choices[index];
+  const matches = (m: AgentModel) => [m.display_name, m.value, ...(m.aliases ?? [])].some(text => fold(text).includes(search));
+  // Searching reaches the older models without unfolding them.
+  const folded = search ? [] : models.filter(m => m.older);
+  const entries: Entry[] = search
+    ? models.filter(matches).map(model => ({ kind: "model", model }))
+    : [
+        ...models.filter(m => !m.older).map(model => ({ kind: "model" as const, model })),
+        ...(folded.length ? [{ kind: "more" as const, count: folded.length }] : []),
+        ...(older ? folded.map(model => ({ kind: "model" as const, model })) : []),
+      ];
+  const checkedAt = entries.findIndex(e => e.kind === "model" && e.model === selected);
+  const index = Math.min(activeIndex ?? Math.max(0, checkedAt), entries.length - 1);
+  const active = entries[index];
   const activeId = active ? `${id}-${index}` : undefined;
+  const choose = (entry: Entry) => entry.kind === "more" ? onOlder() : onModel(entry.model);
 
   useLayoutEffect(() => {
     const box = list.current;
@@ -46,7 +65,7 @@ function ModelPicker({ rows, efforts, effort, nameEffort, onModel, onEffort }: {
     const option = row.getBoundingClientRect();
     if (option.bottom > bounds.bottom) box.scrollTop += option.bottom - bounds.bottom;
     else if (option.top < bounds.top) box.scrollTop += option.top - bounds.top;
-  }, [activeId, active?.value]);
+  }, [activeId]);
 
   return <>
     <input
@@ -58,77 +77,124 @@ function ModelPicker({ rows, efforts, effort, nameEffort, onModel, onEffort }: {
         if (composing(event)) return;
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
-          if (choices.length) setActiveIndex((index + (event.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length);
+          if (entries.length) setActiveIndex((index + (event.key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length);
         } else if (event.key === "Enter") {
           event.preventDefault();
-          if (active) onModel(active.value);
+          if (active) choose(active);
         }
       }}
     />
     <div ref={list} id={id} role="listbox" tabIndex={-1} aria-label={t("controls.model")} className="composer-model-list">
-      {choices.map((row, at) => (
+      {entries.map((entry, at) => entry.kind === "more" ? (
         <button
-          type="button" key={row.value ?? ""} id={`${id}-${at}`} role="option" tabIndex={-1}
-          aria-selected={row.checked} aria-label={row.resolvedName ? `${row.name} · ${row.resolvedName}` : undefined}
-          data-active={at === index} className="menu-item composer-model-option"
-          onMouseDown={event => event.preventDefault()} onClick={() => onModel(row.value)}
+          type="button" key=":more" id={`${id}-${at}`} role="option" tabIndex={-1} aria-selected={false}
+          data-active={at === index} data-open={older} className="menu-item composer-model-option composer-model-more"
+          onMouseDown={event => event.preventDefault()} onClick={() => { setActiveIndex(at); onOlder(); }}
         >
-          <span className="menu-label">{row.name}{row.resolvedName ? <span className="composer-model-resolved"> · {row.resolvedName}</span> : null}</span>
-          <span className="ck">{row.checked ? <Icon name="check" size={15} /> : null}</span>
+          <span className="menu-label">{t("composer.settings.moreModels", { count: entry.count })}</span>
+          <Icon name="chevd" size={12} />
+        </button>
+      ) : (
+        <button
+          type="button" key={entry.model.value} id={`${id}-${at}`} role="option" tabIndex={-1}
+          aria-selected={entry.model === selected} data-active={at === index} className="menu-item composer-model-option"
+          onMouseDown={event => event.preventDefault()} onClick={() => { setActiveIndex(at); onModel(entry.model); }}
+        >
+          <span className="menu-label">
+            {modelName(entry.model.display_name)}
+            {entry.model.is_default ? <> <span className="composer-model-tag">{t("composer.settings.defaultTag")}</span></> : null}
+          </span>
+          <span className="ck">{entry.model === selected ? <Icon name="check" size={15} /> : null}</span>
         </button>
       ))}
     </div>
-    {!choices.length ? <div role="status" className="composer-model-empty">{t("composer.settings.noModel")}</div> : null}
-    {efforts.length ? <EffortSlider {...{ efforts, effort, nameEffort, onEffort }} /> : null}
+    {status ?? (!entries.length && models.length) ? (
+      <div role="status" className="composer-model-empty">{status ?? t("composer.settings.noModel")}</div>
+    ) : null}
+    {effortRow}
   </>;
 }
 
-function EffortSlider({ efforts, effort, nameEffort, onEffort }: {
+/** S-MD-1: label first in a column as wide as its longest label, the model's own stops, then Fast and Ultracode. */
+function EffortRow({ efforts, effort, nameEffort, onEffort, fast, onFast, ultracode, onUltracode }: {
   efforts: string[];
   effort: string | null;
   nameEffort: (value: string) => string;
-  onEffort: (value: string | null) => void;
+  onEffort: (value: string) => void;
+  fast: boolean | null;
+  onFast: () => void;
+  ultracode: boolean | null;
+  onUltracode: () => void;
 }) {
   const t = useT();
-  const stops = [null, ...efforts];
-  const index = Math.max(0, stops.indexOf(effort));
-  const label = index === 0 ? t("controls.effortDefault") : nameEffort(efforts[index - 1]!);
+  // Ultracode runs xhigh: the thumb sits there, dimmed.
+  const index = efforts.indexOf(ultracode ? "xhigh" : effort ?? "");
+  const unset = index < 0;
+  const label = ultracode ? t("composer.settings.ultracode") : unset ? t("composer.settings.defaultModel") : nameEffort(efforts[index]!);
+  const labels = [...efforts.map(nameEffort), ...(unset ? [label] : []), ...(ultracode !== null ? [t("composer.settings.ultracode")] : [])];
   function select(at: number) {
-    if (at >= 0 && at < stops.length && at !== index) onEffort(stops[at] ?? null);
+    const next = Math.min(efforts.length - 1, Math.max(0, at));
+    if (next !== index || ultracode) onEffort(efforts[next]!);
   }
   return (
     <div className="composer-effort">
-      <div className="composer-effort-slider">
+      <span className="composer-effort-label">
+        {labels.map(text => <span key={text} aria-hidden="true">{text}</span>)}
+        <span data-current="">{label}</span>
+      </span>
+      <div className={`composer-effort-slider${ultracode ? " composer-effort-dimmed" : ""}`}>
         <div className="composer-effort-dots" aria-hidden="true">
-          {stops.map(stop => <span key={stop ?? ""} />)}
+          {efforts.map(stop => <span key={stop} />)}
         </div>
         <input
-          type="range" min={0} max={stops.length - 1} step={1} value={index}
+          type="range" min={0} max={efforts.length - 1} step={1} value={Math.max(0, index)}
+          data-unset={unset ? "true" : undefined}
           aria-label={t("controls.effort")} aria-valuetext={label}
           onChange={event => select(event.currentTarget.valueAsNumber)}
+          // a click on the stop a hidden thumb rests on changes nothing, so it picks that stop here
+          onPointerUp={event => { if (unset) select(event.currentTarget.valueAsNumber); }}
           onKeyDown={event => {
             if (composing(event)) return;
             const { key } = event;
-            const next = key === "ArrowLeft" ? index - 1 : key === "ArrowRight" ? index + 1
-              : key === "Home" ? 0 : key === "End" ? stops.length - 1 : null;
+            const next = key === "ArrowLeft" || key === "ArrowDown" || key === "PageDown" ? index - 1
+              : key === "ArrowRight" || key === "ArrowUp" || key === "PageUp" ? (unset ? 0 : index + 1)
+              : key === "Home" ? 0 : key === "End" ? efforts.length - 1 : null;
             if (next === null) return;
             event.preventDefault();
             select(next);
           }}
         />
       </div>
-      <span className="composer-effort-value">{label}</span>
+      {fast !== null ? (
+        <Tooltip content={t("composer.settings.fastHint")}>
+          <button type="button" className="btn btn-outline btn-xs composer-effort-toggle" aria-pressed={fast} onClick={onFast}>
+            <Icon name="zap" size={12} />{t("composer.settings.fast")}
+          </button>
+        </Tooltip>
+      ) : null}
+      {ultracode !== null ? (
+        <Tooltip content={t("composer.settings.ultracodeHint")}>
+          <button type="button" className="btn btn-outline btn-xs composer-effort-toggle" aria-pressed={ultracode} onClick={onUltracode}>
+            {t("composer.settings.ultracode")}
+          </button>
+        </Tooltip>
+      ) : null}
     </div>
   );
 }
 
-/** S-MD-1: live catalogs, with saved values visible while a process is stopped or starting. */
+const LIVE_STATES: Session["state"][] = ["starting", "working", "needs_permission", "waiting_input"];
+
+/** S-MD-1: the agent's own models, effort, Fast and Ultracode; saved values show while a process is stopped or starting. */
 export function ModelChips({ session }: { session: Session }) {
   const api = useApi();
   const t = useT();
   const [catalog, setCatalog] = useState<{ id: string; models: AgentModel[] }>({ id: session.id, models: [] });
   const [open, setOpen] = useState(false);
+  const [older, setOlder] = useState<boolean | null>(null);
   const anchor = useRef<HTMLButtonElement>(null);
+  // The effort Ultracode replaced, so turning it off brings it back.
+  const beforeUltracode = useRef<string | null>(null);
   useEffect(() => {
     let active = true;
     let reported = false;
@@ -141,59 +207,59 @@ export function ModelChips({ session }: { session: Session }) {
     return () => { active = false; off(); };
   }, [api, session.id]);
   const models = catalog.id === session.id ? catalog.models : [];
-  const catalogDefault = models.find(m => m.is_default);
-  const selected = session.model === null ? catalogDefault : models.find(m => m.value === session.model);
-  const defaultSelected = session.model === null || (catalogDefault !== undefined && selected === catalogDefault)
-    || (session.agent === "claude" && session.model === "default" && !selected);
+  const selected = offered(models, session.model);
   const save = (model: string | null, effort: string | null) => void api.sessionSetModelSettings(session.id, model, effort).catch(e => flash(describeError(e)));
   const effortName = (value: string) => {
     switch (value) {
-      case "none": case "minimal": case "low": case "medium": case "high": case "xhigh": case "max":
+      case "none": case "minimal": case "low": case "medium": case "high": case "xhigh": case "max": case "ultra":
         return t(`p4.effort.${value}`);
       default: return value;
     }
   };
-  // Claude's default is an alias. Codex marks its concrete default model in the catalog.
-  const twin = catalogDefault?.resolved_model
-    ? models.find(m => m !== catalogDefault && m.resolved_model === catalogDefault.resolved_model)
-    : undefined;
-  const resolvedName = twin ? modelName(twin.display_name)
-    : catalogDefault?.value === "default" ? (catalogDefault.resolved_model ? modelShortName(catalogDefault.resolved_model) : undefined)
-    : catalogDefault ? modelName(catalogDefault.display_name) : undefined;
-  const modelValue = defaultSelected ? resolvedName ?? t("controls.modelDefault") : modelName(selected?.display_name ?? session.model ?? "");
+  const ultracode = session.effort === ULTRACODE;
+  const efforts = selected?.supported_efforts ?? [];
   const effort = session.effort ?? selected?.default_effort ?? null;
-  const effortValue = effort === null ? t("controls.effortDefault") : effortName(effort);
-  const hasEffort = !selected || selected.supported_efforts.length > 0;
-  const summary = hasEffort ? t("composer.settings.summary", { model: modelValue, effort: effortValue }) : `${t("controls.model")}: ${modelValue}`;
-  const rows: ModelRow[] = [
-    { value: null, name: t("composer.settings.defaultModel"), resolvedName, checked: defaultSelected },
-    ...models.filter(m => m !== catalogDefault).map(m => ({ value: m.value, name: modelName(m.display_name), checked: m === selected })),
-  ];
-  if (session.model !== null && !defaultSelected && !selected) {
-    rows.push({ value: session.model, name: modelValue, checked: true });
+  const effortValue = !selected || efforts.length ? (ultracode ? t("composer.settings.ultracode") : effort && effortName(effort)) : null;
+  const fast = session.fast === true && (!selected || !!selected.supports_fast);
+  const modelValue = selected ? modelName(selected.display_name)
+    : session.model !== null ? modelName(session.model) : t("controls.modelDefault");
+  const summary = (effortValue ? t("composer.settings.summary", { model: modelValue, effort: effortValue }) : `${t("controls.model")}: ${modelValue}`)
+    + (fast ? `; ${t("composer.settings.fast")}` : "");
+  const status = models.length ? null
+    : t(LIVE_STATES.includes(session.state) ? "composer.settings.loading" : "composer.settings.asleep");
+  function pickModel(model: AgentModel) {
+    if (model === selected) return;
+    const kept = session.effort !== null && (model.supported_efforts.includes(session.effort) || (ultracode && !!model.supports_ultracode));
+    save(model.value, kept ? session.effort : null);
   }
-  function pickModel(value: string | null) {
-    const offered = models.find(model => model.value === value);
-    if (value !== session.model || value === null) {
-      const preserved = session.effort !== null && offered?.supported_efforts.includes(session.effort) ? session.effort : null;
-      save(value, preserved);
+  function toggleUltracode() {
+    if (!ultracode) {
+      beforeUltracode.current = session.effort;
+      save(session.model, ULTRACODE);
+      return;
     }
-    setOpen(false);
-    anchor.current?.focus({ preventScroll: true });
+    const back = beforeUltracode.current;
+    save(session.model, back !== null && efforts.includes(back) ? back : "xhigh");
   }
+  const toggleFast = () => void api.sessionSetFast(session.id, !fast).catch(e => flash(describeError(e)));
   return <>
     <Tooltip content={summary}>
       <button ref={anchor} type="button" className="btn btn-ghost btn-xs cchip cchip-model" aria-label={summary}
         aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(o => !o)}>
         <span className="cchip-model-name">{modelValue}</span>
-        {hasEffort ? <span className="cchip-effort-value">{effortValue}</span> : null}
+        {effortValue ? <span className="cchip-effort-value">{` · ${effortValue}`}</span> : null}
+        {fast ? <span className="cchip-effort-value">{` · ${t("composer.settings.fast")}`}</span> : null}
         <Icon name="chevd" size={12} />
       </button>
     </Tooltip>
     {open ? <Menu role="dialog" className="composer-model-menu" anchor={anchor.current ?? undefined} placement="above" align="end"
       label={t("composer.settings.label")} onClose={() => setOpen(false)} items={[{ kind: "custom", node:
-        <ModelPicker rows={rows} efforts={selected?.supported_efforts ?? []} effort={session.effort}
-          nameEffort={effortName} onModel={pickModel} onEffort={value => save(session.model, value)} />,
+        <ModelPicker models={models} selected={selected} status={status} onModel={pickModel}
+          older={older ?? !!selected?.older} onOlder={() => setOlder(!(older ?? !!selected?.older))}
+          effortRow={efforts.length ? <EffortRow efforts={efforts} effort={effort} nameEffort={effortName}
+            onEffort={value => save(session.model, value)}
+            fast={selected?.supports_fast ? fast : null} onFast={toggleFast}
+            ultracode={selected?.supports_ultracode ? ultracode : null} onUltracode={toggleUltracode} /> : null} />,
       }]} /> : null}
   </>;
 }

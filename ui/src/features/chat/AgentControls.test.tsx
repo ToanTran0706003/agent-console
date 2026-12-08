@@ -4,7 +4,9 @@ import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { useSessions } from "../../state/sessions";
 import { wireStores } from "../../state/wire";
+import type { Session } from "../../bindings/Session";
 import { renderWithApi } from "../../test/render";
+import { RECORDED_CLAUDE_MODELS, RECORDED_CODEX_MODELS } from "../../ipc/recordedModels";
 import { ComposerToolbar } from "./ComposerToolbar";
 import { PermissionCard } from "./PermissionCard";
 import toolbarCss from "./toolbar.css?raw";
@@ -77,138 +79,6 @@ test("the existing permission card offers always allow only when supplied", asyn
 });
 
 // S-MD-1
-test("the catalog limits efforts and changing model clears an unsupported effort", async () => {
-  setLanguage("en");
-  const api = new FakeApi();
-  api.seed.modelsBySession = { "s-wait": [
-    { value: "fast", display_name: "Fast", supported_efforts: ["low", "medium"], default_effort: "low", is_default: true },
-    { value: "deep", display_name: "Deep", supported_efforts: ["high"], default_effort: "high", is_default: false },
-  ] };
-  Object.assign(api.sessions.find(s => s.id === "s-wait")!, { model: "fast", effort: "medium" });
-  const { user } = renderWithApi(<Controls />, api);
-  off = wireStores(api);
-  await act(() => useSessions.getState().load(api));
-  await screen.findByRole("button", { name: "Model: Fast; reasoning: Medium" });
-  await user.click(screen.getByRole("button", { name: "Model: Fast; reasoning: Medium" }));
-  expect(screen.getByRole("slider", { name: "Effort" })).toHaveAttribute("max", "2");
-  await user.click(screen.getByRole("option", { name: "Deep" }));
-  expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", "deep", null]);
-  await screen.findByRole("button", { name: "Model: Deep; reasoning: High" });
-  await user.click(screen.getByRole("button", { name: "Model: Deep; reasoning: High" }));
-  const slider = screen.getByRole("slider", { name: "Effort" });
-  expect(slider).toHaveAttribute("max", "1");
-  expect(slider).toHaveValue("0");
-  expect(slider).toHaveAttribute("aria-valuetext", "Default effort");
-  await user.tab();
-  expect(slider).toHaveFocus();
-  await user.keyboard("{ArrowRight}");
-  expect(slider).toHaveValue("1");
-  expect(slider).toHaveAttribute("aria-valuetext", "High");
-  expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", "deep", "high"]);
-  await user.keyboard("{ArrowLeft}");
-  expect(slider).toHaveAttribute("aria-valuetext", "Default effort");
-  expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", "deep", null]);
-});
-
-// S-MD-1: keyboard users can distinguish the two reset actions and their effects.
-test.each([
-  ["vi", "Mặc định", "Mức suy luận", "Suy luận mặc định"],
-  ["en", "Default", "Effort", "Default effort"],
-] as const)("default actions have distinct names and saves in %s", async (language, modelDefault, effortLabel, effortDefault) => {
-  setLanguage(language);
-  const api = new FakeApi();
-  Object.assign(api.sessions.find(s => s.id === "s-wait")!, { model: "fast", effort: "medium" });
-  api.seed.modelsBySession = { "s-wait": [
-    { value: "fast", display_name: "Fast", supported_efforts: ["low", "medium"], default_effort: "low", is_default: false },
-    { value: "deep", display_name: "Deep", supported_efforts: ["high"], default_effort: "high", is_default: true },
-  ] };
-  const { user } = renderWithApi(<Controls />, api);
-  off = wireStores(api);
-  await act(() => useSessions.getState().load(api));
-  await user.click(await screen.findByRole("button", { name: /^Model: Fast;/ }));
-  const options = within(screen.getByRole("listbox"));
-  expect(options.getAllByRole("option").map(row => row.textContent)).toEqual([`${modelDefault} · Deep`, "Fast"]);
-  expect(options.getByRole("option", { name: "Fast" })).toHaveAttribute("aria-selected", "true");
-  const slider = screen.getByRole("slider", { name: effortLabel });
-  await user.tab();
-  expect(slider).toHaveFocus();
-  await user.keyboard("{Home}");
-  expect(slider).toHaveAttribute("aria-valuetext", effortDefault);
-  expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", "fast", null]);
-  await user.click(options.getByRole("option", { name: `${modelDefault} · Deep` }));
-  expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", null, null]);
-  const trigger = await screen.findByRole("button", { name: /^Model: Deep;/ });
-  await user.click(trigger);
-  expect(screen.getByRole("option", { name: `${modelDefault} · Deep` })).toHaveAttribute("aria-selected", "true");
-});
-
-// S-MD-1: an unset model/effort shows what the CLI will actually use, never two chips reading "Default"
-test("default model and effort chips name the resolved values", async () => {
-  setLanguage("vi");
-  const api = new FakeApi();
-  Object.assign(api.sessions.find(s => s.id === "s-wait")!, { model: null, effort: null });
-  const { user } = renderWithApi(<Controls />, api);
-  await act(() => useSessions.getState().load(api));
-  // Before the agent reports, both saved defaults remain accessible.
-  await screen.findByRole("button", { name: "Model: Model mặc định; suy luận: Suy luận mặc định" });
-  // Claude: the "default" alias resolves to a listed model; effort has no reported default
-  await act(async () => api.emit("models-changed", { session_id: "s-wait", models: [
-    { value: "default", display_name: "Default (recommended)", supported_efforts: ["low", "medium"], default_effort: null, is_default: true, resolved_model: "claude-opus-5-5" },
-    { value: "opus", display_name: "Opus 5.5", supported_efforts: ["low", "medium"], default_effort: null, is_default: false, resolved_model: "claude-opus-5-5" },
-  ] }));
-  const trigger = await screen.findByRole("button", { name: "Model: Opus 5.5; suy luận: Suy luận mặc định" });
-  await user.click(trigger);
-  expect(screen.getAllByRole("option").map(row => row.textContent)).toEqual(["Mặc định · Opus 5.5", "Opus 5.5"]);
-  expect(screen.getByRole("option", { name: "Mặc định · Opus 5.5" })).toHaveAttribute("aria-selected", "true");
-  expect(screen.getByRole("option", { name: "Opus 5.5" })).toHaveAttribute("aria-selected", "false");
-  act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-wait"]!, model: "default" }));
-  expect(trigger).toHaveTextContent("Opus 5.5");
-  expect(screen.getByRole("option", { name: "Mặc định · Opus 5.5" })).toHaveAttribute("aria-selected", "true");
-  act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-wait"]!, model: null }));
-  await user.keyboard("{Escape}");
-  // Codex: the default model is itself listed and carries its default effort
-  await act(async () => api.emit("models-changed", { session_id: "s-wait", models: [
-    { value: "small", display_name: "Small", supported_efforts: ["low", "medium"], default_effort: "medium", is_default: true },
-  ] }));
-  await screen.findByRole("button", { name: "Model: Small; suy luận: Trung bình" });
-});
-
-// S-MD-1
-test("model search folds accents, moves through matches, and returns focus on Enter or Escape", async () => {
-  setLanguage("en");
-  const api = new FakeApi();
-  api.seed.modelsBySession = { "s-wait": [
-    { value: "a", display_name: "Sơn A", supported_efforts: ["low"], default_effort: null, is_default: false },
-    { value: "b", display_name: "Són B", supported_efforts: ["low"], default_effort: null, is_default: false },
-    { value: "c", display_name: "Opus", supported_efforts: ["low"], default_effort: null, is_default: true },
-  ] };
-  const { user } = renderWithApi(<Controls />, api);
-  off = wireStores(api);
-  await act(() => useSessions.getState().load(api));
-  const trigger = await screen.findByRole("button", { name: /^Model: Opus;/ });
-  await user.click(trigger);
-  const search = screen.getByRole("combobox", { name: "Search models" });
-  expect(search).toHaveFocus();
-  await user.keyboard("sON");
-  expect(screen.getAllByRole("option").map(row => row.textContent)).toEqual(["Sơn A", "Són B"]);
-  await user.keyboard("{ArrowDown}");
-  expect(search).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: "Són B" }).id);
-  await user.keyboard("{ArrowUp}");
-  expect(search).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: "Sơn A" }).id);
-  await user.keyboard("{ArrowDown}{Enter}");
-  expect(api.calls.filter(c => c.name === "sessionSetModelSettings").at(-1)?.args).toEqual(["s-wait", "b", null]);
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(trigger).toHaveFocus();
-  await user.click(trigger);
-  await user.keyboard("zzz");
-  expect(screen.getByRole("status")).toHaveTextContent("No matching model");
-  expect(screen.queryAllByRole("option")).toHaveLength(0);
-  await user.keyboard("{Enter}{Escape}");
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(trigger).toHaveFocus();
-});
-
-// S-MD-1
 test("model list scrolls after eight rows, independently of the search and slider", async () => {
   const api = new FakeApi();
   api.seed.modelsBySession = { "s-wait": Array.from({ length: 12 }, (_, i) => ({
@@ -216,7 +86,7 @@ test("model list scrolls after eight rows, independently of the search and slide
   })) };
   const { user } = renderWithApi(<Controls />, api);
   await act(() => useSessions.getState().load(api));
-  await user.click(await screen.findByRole("button", { name: /^Model: Model 0;/ }));
+  await user.click(await screen.findByRole("button", { name: /^Model: Model 0/ }));
   const list = screen.getByRole("listbox");
   expect(within(list).getAllByRole("option")).toHaveLength(12);
   expect(list).not.toContainElement(screen.getByRole("combobox"));
@@ -307,4 +177,206 @@ test("only model settings show a disclosure chevron", async () => {
   expect(container.querySelector(".cchip-mode")?.querySelectorAll("svg")).toHaveLength(1);
   expect(container.querySelector(".cchip-model svg:last-child")).toHaveAttribute("width", "12");
   expect(toolbarCss).not.toMatch(/overflow-x:\s*auto/);
+});
+
+const sets = (api: FakeApi, name: string) => api.calls.filter(c => c.name === name).map(c => c.args);
+
+async function openMenu(api: FakeApi, setup?: (session: Session) => void, models = RECORDED_CLAUDE_MODELS) {
+  api.seed.modelsBySession = { "s-wait": structuredClone(models) };
+  if (setup) setup(api.sessions.find(s => s.id === "s-wait")!);
+  const view = renderWithApi(<Controls />, api);
+  off = wireStores(api);
+  await act(() => useSessions.getState().load(api));
+  const trigger = await screen.findByRole("button", { name: /^Model: / });
+  await view.user.click(trigger);
+  return { ...view, trigger };
+}
+
+// S-MD-1: one row per model, named by version and keyed by the full id; the default carries a tag, with no row of
+// its own; older versions fold under "Thêm model (N)" and search reaches them.
+test("recorded Claude rows are versions, the default is a tag and older ones fold", async () => {
+  setLanguage("vi");
+  const api = new FakeApi();
+  const { user } = await openMenu(api, s => Object.assign(s, { model: null, effort: null }));
+  const options = () => screen.getAllByRole("option").map(row => row.textContent);
+  expect(options()).toEqual(["Opus 5.5 mặc định", "Fable 5.2", "Sonnet 5.5", "Haiku 5.5", "Thêm model (9)"]);
+  expect(screen.getByRole("option", { name: "Opus 5.5 mặc định" })).toHaveAttribute("aria-selected", "true");
+  await user.click(screen.getByRole("option", { name: "Thêm model (9)" }));
+  expect(options()).toContain("Opus 4.6");
+  expect(options().indexOf("Fable 5.1")).toBeGreaterThan(options().indexOf("Thêm model (9)"));
+  await user.click(screen.getByRole("option", { name: "Thêm model (9)" }));
+  expect(options()).not.toContain("Opus 4.6");
+  await user.keyboard("4.6");
+  expect(options()).toEqual(["Opus 4.6", "Sonnet 4.6"]);
+  await user.click(screen.getByRole("option", { name: "Opus 4.6" }));
+  expect(sets(api, "sessionSetModelSettings").at(-1)).toEqual(["s-wait", "claude-opus-4-6", null]);
+  // The menu stays open after a pick, so the effort can be set next.
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(await screen.findByRole("option", { name: "Opus 4.6" })).toHaveAttribute("aria-selected", "true");
+});
+
+// S-MD-1: a model saved by its alias (before rows were keyed by full id) is the row that alias runs.
+test("a saved alias checks its versioned row and names the chip by version", async () => {
+  setLanguage("en");
+  const api = new FakeApi();
+  const { trigger } = await openMenu(api, s => Object.assign(s, { model: "opus", effort: "high" }));
+  expect(trigger).toHaveTextContent("Opus 5.5 · High");
+  expect(trigger).toHaveAccessibleName("Model: Opus 5.5; reasoning: High");
+  expect(screen.getByRole("option", { name: "Opus 5.5 default" })).toHaveAttribute("aria-selected", "true");
+});
+
+// S-MD-1: the chip says what runs; an unknown effort is left out rather than called "default".
+test("the chip leaves out an unknown effort and shows Codex's default effort", async () => {
+  setLanguage("vi");
+  const api = new FakeApi();
+  api.seed.modelsBySession = { "s-wait": structuredClone(RECORDED_CLAUDE_MODELS) };
+  Object.assign(api.sessions.find(s => s.id === "s-wait")!, { model: null, effort: null });
+  const { container } = renderWithApi(<Controls />, api);
+  off = wireStores(api);
+  await act(() => useSessions.getState().load(api));
+  const trigger = await screen.findByRole("button", { name: "Model: Opus 5.5" });
+  expect(trigger).toHaveTextContent(/^Opus 5\.5$/);
+  expect(container.querySelector(".cchip-effort-value")).toBeNull();
+  act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-wait"]!, effort: "high" }));
+  expect(trigger).toHaveTextContent("Opus 5.5 · Cao");
+  act(() => useSessions.getState().upsert({ ...useSessions.getState().byId["s-wait"]!, agent: "codex", effort: null }));
+  await act(async () => api.emit("models-changed", { session_id: "s-wait", models: RECORDED_CODEX_MODELS }));
+  expect(await screen.findByRole("button", { name: "Model: GPT-6.2-Sol; suy luận: Thấp" })).toBeInTheDocument();
+});
+
+// S-MD-1: the effort row: the label first, in a column as wide as its longest label; stops are the model's own levels.
+test("the effort row puts its label first and stops only at the model's levels", async () => {
+  setLanguage("vi");
+  const api = new FakeApi();
+  const { user, container } = await openMenu(api, s => Object.assign(s, { model: "claude-opus-4-6", effort: "high" }));
+  const row = container.ownerDocument.querySelector(".composer-effort")!;
+  const label = row.querySelector(".composer-effort-label")!;
+  expect(row.firstElementChild).toBe(label);
+  expect(label.querySelector("[data-current]")).toHaveTextContent("Cao");
+  // The column is sized by every label it can show, so the track never moves.
+  expect([...label.querySelectorAll("[aria-hidden='true']")].map(e => e.textContent)).toEqual(["Thấp", "Trung bình", "Cao", "Tối đa"]);
+  expect(toolbarCss).toMatch(/\.composer-effort-label > \*\s*\{[^}]*grid-area:\s*1 \/ 1/s);
+  const slider = screen.getByRole("slider", { name: "Mức suy luận" });
+  expect(slider).toHaveAttribute("max", "3");
+  expect(slider).toHaveValue("2");
+  await user.tab();
+  expect(slider).toHaveFocus();
+  await user.keyboard("{ArrowRight}");
+  expect(sets(api, "sessionSetModelSettings").at(-1)).toEqual(["s-wait", "claude-opus-4-6", "max"]);
+  // Opus 4.6 has neither Fast nor Ultracode.
+  expect(screen.queryByRole("button", { name: "Nhanh" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Ultracode" })).toBeNull();
+});
+
+// S-MD-1: an unknown effort has no thumb until a stop is picked; it is not a stop of its own.
+test("an unset effort shows no thumb and the first key picks a real level", async () => {
+  setLanguage("en");
+  const api = new FakeApi();
+  const { user } = await openMenu(api, s => Object.assign(s, { model: null, effort: null }));
+  const slider = screen.getByRole("slider", { name: "Effort" });
+  expect(slider).toHaveAttribute("max", "4");
+  expect(slider).toHaveAttribute("data-unset", "true");
+  expect(slider).toHaveAttribute("aria-valuetext", "Default");
+  await user.tab();
+  await user.keyboard("{ArrowRight}");
+  expect(sets(api, "sessionSetModelSettings").at(-1)).toEqual(["s-wait", null, "low"]);
+});
+
+// S-MD-1: Fast where the model offers it; the chip says so.
+test("Fast is a toggle where the model offers it and the chip shows it", async () => {
+  setLanguage("vi");
+  const api = new FakeApi();
+  const { user, trigger } = await openMenu(api, s => Object.assign(s, { model: "claude-opus-5-5", effort: "high" }));
+  const fast = screen.getByRole("button", { name: "Nhanh" });
+  expect(fast).toHaveAttribute("aria-pressed", "false");
+  await user.click(fast);
+  expect(sets(api, "sessionSetFast").at(-1)).toEqual(["s-wait", true]);
+  expect(await screen.findByRole("button", { name: "Nhanh" })).toHaveAttribute("aria-pressed", "true");
+  expect(trigger).toHaveTextContent("Opus 5.5 · Cao · Nhanh");
+  expect(trigger).toHaveAccessibleName("Model: Opus 5.5; suy luận: Cao; Nhanh");
+  await user.click(screen.getByRole("option", { name: "Sonnet 5.5" }));
+  expect(await screen.findByRole("option", { name: "Sonnet 5.5" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByRole("button", { name: "Nhanh" })).toBeNull();
+  expect(trigger).not.toHaveTextContent("Nhanh");
+});
+
+// S-MD-1: Ultracode where the model offers xhigh; off brings back the effort chosen before it.
+test("Ultracode is effort xhigh plus ultracode and turning it off restores the last effort", async () => {
+  setLanguage("en");
+  const api = new FakeApi();
+  const { user, trigger } = await openMenu(api, s => Object.assign(s, { model: "claude-opus-5-5", effort: "medium" }));
+  const ultracode = screen.getByRole("button", { name: "Ultracode" });
+  expect(ultracode).toHaveAttribute("aria-pressed", "false");
+  await user.click(ultracode);
+  expect(sets(api, "sessionSetModelSettings").at(-1)).toEqual(["s-wait", "claude-opus-5-5", "ultracode"]);
+  expect(await screen.findByRole("button", { name: "Ultracode" })).toHaveAttribute("aria-pressed", "true");
+  expect(trigger).toHaveTextContent("Opus 5.5 · Ultracode");
+  const slider = screen.getByRole("slider", { name: "Effort" });
+  expect(slider.closest(".composer-effort-slider")).toHaveClass("composer-effort-dimmed");
+  expect(slider).toHaveValue("3");
+  await user.click(screen.getByRole("button", { name: "Ultracode" }));
+  expect(sets(api, "sessionSetModelSettings").at(-1)).toEqual(["s-wait", "claude-opus-5-5", "medium"]);
+  expect(await screen.findByRole("button", { name: "Ultracode" })).toHaveAttribute("aria-pressed", "false");
+});
+
+// S-MD-1: Codex has the same menu; its Fast is the speed tier; it has no Ultracode.
+test("Codex uses the same menu with its speed tier as Fast", async () => {
+  setLanguage("vi");
+  const api = new FakeApi();
+  const { user } = await openMenu(api, s => Object.assign(s, { agent: "codex", model: null, effort: null }), RECORDED_CODEX_MODELS);
+  expect(screen.getAllByRole("option").map(row => row.textContent))
+    .toEqual(["GPT-6.2-Sol mặc định", "GPT-6.2-Astra", "GPT-6.1 Terra", "GPT-6-Luna", "Thêm model (4)"]);
+  expect(screen.getByRole("slider", { name: "Mức suy luận" })).toHaveAttribute("aria-valuetext", "Thấp");
+  expect(screen.queryByRole("button", { name: "Ultracode" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Nhanh" }));
+  expect(sets(api, "sessionSetFast").at(-1)).toEqual(["s-wait", true]);
+});
+
+// S-MD-1: while the agent has not listed its models yet, the menu says it is loading them.
+test("the menu says the models are loading until the catalog arrives", async () => {
+  setLanguage("vi");
+  const api = new FakeApi();
+  Object.assign(api.sessions.find(s => s.id === "s-wait")!, { model: null, effort: null, state: "starting" });
+  const { user } = renderWithApi(<Controls />, api);
+  off = wireStores(api);
+  await act(() => useSessions.getState().load(api));
+  await user.click(await screen.findByRole("button", { name: "Model: Model mặc định" }));
+  expect(screen.getByRole("status")).toHaveTextContent("Đang tải model…");
+  await act(async () => api.emit("models-changed", { session_id: "s-wait", models: RECORDED_CLAUDE_MODELS }));
+  expect(screen.queryByText("Đang tải model…")).toBeNull();
+  expect(screen.getByRole("option", { name: "Opus 5.5 mặc định" })).toBeInTheDocument();
+});
+
+// S-MD-1
+test("model search folds accents, moves through matches, keeps the menu open on Enter, and Escape returns focus", async () => {
+  setLanguage("en");
+  const api = new FakeApi();
+  api.seed.modelsBySession = { "s-wait": [
+    { value: "a", display_name: "Sơn A", supported_efforts: ["low"], default_effort: null, is_default: false },
+    { value: "b", display_name: "Són B", supported_efforts: ["low"], default_effort: null, is_default: false },
+    { value: "c", display_name: "Opus", supported_efforts: ["low"], default_effort: null, is_default: true },
+  ] };
+  const { user } = renderWithApi(<Controls />, api);
+  off = wireStores(api);
+  await act(() => useSessions.getState().load(api));
+  const trigger = await screen.findByRole("button", { name: /^Model: Opus/ });
+  await user.click(trigger);
+  const search = screen.getByRole("combobox", { name: "Search models" });
+  expect(search).toHaveFocus();
+  await user.keyboard("sON");
+  expect(screen.getAllByRole("option").map(row => row.textContent)).toEqual(["Sơn A", "Són B"]);
+  await user.keyboard("{ArrowDown}");
+  expect(search).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: "Són B" }).id);
+  await user.keyboard("{ArrowUp}");
+  expect(search).toHaveAttribute("aria-activedescendant", screen.getByRole("option", { name: "Sơn A" }).id);
+  await user.keyboard("{ArrowDown}{Enter}");
+  expect(sets(api, "sessionSetModelSettings").at(-1)).toEqual(["s-wait", "b", null]);
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(search).toHaveFocus();
+  await user.keyboard("zzz");
+  expect(screen.getByRole("status")).toHaveTextContent("No matching model");
+  expect(screen.queryAllByRole("option")).toHaveLength(0);
+  await user.keyboard("{Enter}{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(trigger).toHaveFocus();
 });
