@@ -658,11 +658,14 @@ export const en = {
   "details.tab.changes": "Changes",
   // a file or diff tab of the strip, and its key (M28-T08)
   "tabs.file": "File {path}",
+  // what kind of tab a file or diff tab is, in its tooltip and its palette row (M28-T10)
+  "tabs.kind.file": "File",
+  "tabs.kind.diff": "Changes",
   "settings.shortcut.close-file-tab": "Close file or diff tab",
   // the strip's name, its scroll buttons, the Ctrl Tab list, the tab keys, and the palette's open tabs (M28-T09)
   "tabs.stripLabel": "Workspace tabs",
-  "tabs.scrollLeft": "Scroll tabs left",
-  "tabs.scrollRight": "Scroll tabs right",
+  "tabs.scrollLeft": "Scroll the tab strip left",
+  "tabs.scrollRight": "Scroll the tab strip right",
   "tabs.switcher": "Switch tab",
   "settings.shortcut.tab-number": "Go to tab 1–9",
   "settings.shortcut.reopen-tab": "Reopen closed tab",

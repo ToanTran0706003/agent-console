@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Profiler } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { useSessions } from "../../state/sessions";
 import { useTabs } from "../../state/tabs";
@@ -174,8 +175,8 @@ test("an_overflowing_strip_gets_scroll_buttons_and_a_fade", async () => {
   await strip();
   await open("s-run", "s-a1", "s-a2", "s-a3");
   const list = screen.getByRole("tablist");
-  const left = () => screen.queryByRole("button", { name: "Cuộn tab sang trái" });
-  const right = () => screen.queryByRole("button", { name: "Cuộn tab sang phải" });
+  const left = () => screen.queryByRole("button", { name: "Cuộn dải tab sang trái" });
+  const right = () => screen.queryByRole("button", { name: "Cuộn dải tab sang phải" });
   expect(left()).toBeNull();
   expect(right()).toBeNull();
   const size = (scrollLeft: number, scrollWidth = 900) => {
@@ -215,6 +216,83 @@ test("an_overflowing_strip_gets_scroll_buttons_and_a_fade", async () => {
   expect(tabsCss).toMatch(/\.tab-strip-scroll\s*\{[^}]*width:\s*20px[^}]*height:\s*26px/);
   expect(tabsCss).toMatch(/\[data-more-before\][^{]*\{[^}]*mask-image:[^}]*8px/);
   expect(tabsCss).toMatch(/\[data-more-after\][^{]*\{[^}]*mask-image:[^}]*8px/);
+});
+
+// S-SH-4 (M28-T10): the strip's scroll buttons never pass for back and forward, which stand right before the strip: names of their
+// own, a gap of 10 px or more after the history pair, and a muted 12 px chevron that takes the text colour only under the pointer
+test("the_scroll_buttons_stand_apart_from_back_and_forward", async () => {
+  await strip();
+  await open("s-run", "s-a1", "s-a2", "s-a3");
+  const list = screen.getByRole("tablist");
+  Object.defineProperty(list, "clientWidth", { configurable: true, value: 400 });
+  Object.defineProperty(list, "scrollWidth", { configurable: true, value: 900 });
+  fireEvent.scroll(list);
+  for (const name of ["Cuộn dải tab sang trái", "Cuộn dải tab sang phải"]) {
+    const button = screen.getByRole("button", { name });
+    expect(button).toHaveClass("tab-strip-scroll");
+    expect(button.querySelector(".i")).toHaveAttribute("width", "12");
+  }
+  act(() => setLanguage("en"));
+  expect(screen.getByRole("button", { name: "Scroll the tab strip left" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Scroll the tab strip right" })).toBeInTheDocument();
+  act(() => setLanguage("vi"));
+  const gap = /\.tab-strip\s*\{[^}]*margin-left:\s*(\d+)px/.exec(tabsCss)?.[1];
+  expect(Number(gap)).toBeGreaterThanOrEqual(10);
+  expect(tabsCss).toMatch(/\.tab-strip-scroll\s*\{[^}]*color:\s*var\(--muted-foreground\)/);
+  expect(tabsCss).toMatch(/\.tab-strip-scroll:hover\s*\{[^}]*color:\s*var\(--foreground\)/);
+  expect(tabsCss).toMatch(/\.tab-strip-scroll \.i\s*\{[^}]*width:\s*12px[^}]*height:\s*12px/);
+});
+
+// S-SH-4 (M28-T10): the scroll buttons come in when the strip starts to overflow and take 48 px from it, so the selected tab, put in
+// view a moment before, is put in view again
+test("the_selected_tab_stays_in_view_when_the_scroll_buttons_come_in", async () => {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  await strip();
+  await open("s-run", "s-a1", "s-a2", "s-a3");
+  const list = screen.getByRole("tablist");
+  scroll.mockClear();
+  Object.defineProperty(list, "clientWidth", { configurable: true, value: 400 });
+  Object.defineProperty(list, "scrollWidth", { configurable: true, value: 900 });
+  fireEvent.scroll(list);
+  expect(screen.getByRole("button", { name: "Cuộn dải tab sang trái" })).toBeInTheDocument();
+  expect(scroll).toHaveBeenCalledWith({ inline: "nearest", block: "nearest" });
+  expect(scroll.mock.contexts.at(-1)).toHaveAttribute("data-tab-session", "s-a3");
+});
+
+// S-SH-4 (M28-T10): a diff tab reads as one at a glance beside the file's own tab: its file's status letter in its status colour after
+// the name (the letter of the Changes list, kept fresh, in a slot of its own), and "Thay đổi · <path>" against "Tệp · <path>" in the
+// tooltip
+test("a_diff_tab_shows_its_status_letter_and_says_changes", async () => {
+  await strip();
+  await open("s-run");
+  for (const viewer of [
+    { kind: "file", sessionId: "s-run", path: "src/queries/orders.sql" },
+    { kind: "diff", sessionId: "s-run", group: "staged", path: "src/queries/orders.sql" },
+    { kind: "diff", sessionId: "s-run", group: "untracked", path: "docs/ghi chú truy vấn.md" },
+    { kind: "diff", sessionId: "s-run", group: "changes", path: "src/committed.ts" },
+  ] as const) await act(async () => { useUi.getState().openViewer(viewer); await new Promise(resolve => setTimeout(resolve, 0)); });
+  const file = screen.getByRole("tab", { name: "Tệp src/queries/orders.sql" });
+  const diff = screen.getByRole("tab", { name: "Diff của src/queries/orders.sql" });
+  const added = screen.getByRole("tab", { name: "Diff của docs/ghi chú truy vấn.md" });
+  await waitFor(() => expect(diff.querySelector(".tab-letter")).toHaveTextContent("M"));
+  expect(diff.querySelector(".tab-letter")).toHaveClass("chg-st", "mod");
+  expect(added.querySelector(".tab-letter")).toHaveTextContent("?");
+  expect(added.querySelector(".tab-letter")).toHaveClass("add");
+  expect(file.querySelector(".tab-letter")).toBeNull();
+  // a file no longer changed (or a status not known yet) keeps the letter's slot, empty, so the letter never widens the tab later
+  const unchanged = screen.getByRole("tab", { name: "Diff của src/committed.ts" }).querySelector(".tab-letter");
+  expect(unchanged).not.toBeNull();
+  expect(unchanged).toBeEmptyDOMElement();
+  expect(unchanged).toHaveAttribute("aria-hidden", "true");
+  // after the name, before the x's slot
+  expect(diff.querySelector(".tab-letter")?.previousElementSibling).toHaveClass("session-tab-title");
+  expect(diff.querySelector(".tab-letter")?.nextElementSibling).toHaveClass("session-tab-close");
+  fireEvent.pointerEnter(diff.parentElement!, { pointerType: "mouse" });
+  expect(await screen.findByRole("tooltip", {}, { timeout: 5000 })).toHaveTextContent("Thay đổi · src/queries/orders.sql");
+  fireEvent.pointerLeave(diff.parentElement!, { pointerType: "mouse" });
+  fireEvent.pointerEnter(file.parentElement!, { pointerType: "mouse" });
+  await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("Tệp · src/queries/orders.sql"), { timeout: 5000 });
 });
 
 // S-SH-4 (M28-T09): the strip holds files and diffs too, so it is named for the workspace

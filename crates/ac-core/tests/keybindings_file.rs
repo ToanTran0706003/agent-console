@@ -90,6 +90,49 @@ fn keybindings_reload_applies_valid_entries_in_one_settings_write() {
     );
 }
 
+// S-SE-6, S-SH-4 (M28-T10): the tab rows of Settings › Shortcuts can be rebound, from the file and from the pane
+#[test]
+fn keybindings_reload_accepts_the_tab_actions() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
+    let bindings = json!({
+        "tab-cycle": ["Ctrl+Alt+]", "Ctrl+Alt+["],
+        "tab-recent": ["Alt+Tab", "Alt+Shift+Tab"],
+        "tab-number": ["Ctrl+Alt+1", "Ctrl+Alt+2", "Ctrl+Alt+3", "Ctrl+Alt+4", "Ctrl+Alt+5", "Ctrl+Alt+6", "Ctrl+Alt+7", "Ctrl+Alt+8", "Ctrl+Alt+9"],
+        "close-tab": ["Ctrl+Alt+W"],
+        "close-file-tab": ["Ctrl+Shift+W"],
+        "reopen-tab": ["Ctrl+Alt+T"],
+        "nav-back": ["Alt+ArrowLeft"],
+        "nav-forward": ["Alt+ArrowRight"],
+        "pin-tab": ["Ctrl+Alt+P"],
+        "move-tab-left": ["Ctrl+Alt+ArrowLeft"],
+        "move-tab-right": ["Ctrl+Alt+ArrowRight"],
+        "new-tab": ["Ctrl+T"]
+    });
+    std::fs::write(
+        core.keybindings_path(),
+        serde_json::to_vec(&json!({ "bindings": bindings })).unwrap(),
+    )
+    .unwrap();
+    let result = core.keybindings_reload().unwrap();
+    assert!(result.invalid.is_empty(), "{:?}", result.invalid);
+    assert_eq!(result.applied, 12);
+    assert_eq!(
+        serde_json::to_value(core.settings.get().unwrap().shortcuts.bindings).unwrap(),
+        bindings
+    );
+    // the pane saves through the settings block, with the same check
+    let patch: SettingsPatch = serde_json::from_value(json!({
+        "shortcuts":{"bindings":{"reopen-tab":["Ctrl+Shift+Y"]},"terminal_policy":"app_first"}
+    }))
+    .unwrap();
+    core.settings.set(patch).unwrap();
+    assert_eq!(
+        core.settings.get().unwrap().shortcuts.bindings["reopen-tab"],
+        vec!["Ctrl+Shift+Y"]
+    );
+}
+
 // S-SE-6
 #[test]
 fn keybindings_reload_broken_json_preserves_block_and_file() {

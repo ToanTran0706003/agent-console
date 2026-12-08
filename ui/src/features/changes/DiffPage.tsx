@@ -8,7 +8,7 @@ import { ViewerBar } from "../../ui/ViewerBar";
 import { Tooltip } from "../../ui/Tooltip";
 import { DiffView } from "./DiffView";
 import { LETTERS } from "./FileList";
-import { reconcile } from "./diff";
+import { reconcile, statusLetter } from "./diff";
 import { useSessionChanges } from "./useSessionChanges";
 import "./changes.css";
 
@@ -49,8 +49,7 @@ export function DiffPage(props: { session: Session; viewer: Extract<Viewer, { ki
     };
   }, [api, session.id, group, path, status, attempt]);
 
-  const file = status?.files.find(f => f.path === path);
-  const letter = file ? (group === "staged" ? file.index : file.worktree) : null;
+  const letter = statusLetter(open, status);
   const look = letter ? (LETTERS[letter] ?? LETTERS.M!) : null;
   const slash = path.lastIndexOf("/") + 1;
   const current = shown !== null && shown.key === `${group}:${path}` ? shown : null;

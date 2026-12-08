@@ -214,6 +214,30 @@ S-DT-3, -7, -9, this plan, ROADMAP.
 - [x] (from T08) "Đóng các tab khác / bên phải / tất cả" cover file and diff tabs; the strip is named "Tab của không gian làm
   việc". Ctrl+1–9 counts the sidebar's sessions (each once), so two sessions of one folder project lead to one workspace.
 
+### Task M28-T10 (R+U): Strip polish and rebindable tab keys
+
+**Depends:** T09. **Size:** S. **Files:** `ui/src/features/tabs/**`, the palette's open-tab rows, the diff page's status
+letter, `crates/ac-core/src/settings_blocks/shortcuts.rs`, the keybindings test, tests, the i18n files, SPEC S-SH-4 and
+S-UX-7, DESIGN_SYSTEM (the strip), this plan, ROADMAP.
+
+Found in T09's screenshots:
+
+- [x] The strip's scroll buttons no longer pass for back and forward. The strip starts 12 px after the history pair; its
+  ‹ › are a muted 12 px chevron that takes the text colour and a fill only under the pointer; they are named "Cuộn dải tab
+  sang trái / phải". The T09 look stays: 20×26, only on overflow, disabled at the ends, 8 px fade. The buttons coming in no
+  longer hide the end of the selected tab: it is put in view again.
+- [x] A diff tab reads as a diff beside the same file's own tab: its file's status letter from the Changes list (M, A, D,
+  ?…) in its status colour after the name, in the strip, the Ctrl+Tab list and the palette's "Tab đang mở" rows. The
+  tooltip says "Thay đổi · <path>" or "Tệp · <path>", and a palette row tells a screen reader which kind it is.
+- [x] Every row of Settings › Phím tắt can be rebound. The core's shortcut allowlist gains the tab actions (tab-cycle,
+  tab-recent, tab-number, close-tab, close-file-tab, reopen-tab, nav-back, nav-forward, pin-tab, move-tab-left,
+  move-tab-right, new-tab), and a core test keeps it equal to the UI's shortcut table.
+
+**Verify:** RED jsdom tests for the scroll buttons' names and look, and for the diff letter in the strip, the Ctrl+Tab list
+and the palette; RED core tests for a keybindings file that binds the tab actions and for the allowlist matching the UI's
+table. Then typecheck, the whole Vitest suite, `cargo test -p ac-core --all-features`, clippy, fmt, `traceability --check`,
+and screenshots at 1536×816.
+
 ## Later (wave 2, not planned yet)
 
 - Sidebar polish.

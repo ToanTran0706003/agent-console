@@ -1,10 +1,13 @@
 /* @scale-checked */
 /* S-SH-4 (M20-T27, M28-T09): the open workspace's tabs in the title bar. The strip scrolls sideways when the tabs do not fit; there is no
-   scrollbar: ‹ › buttons at its ends while it overflows, and an 8 px fade on each side that hides tabs. The wheel scrolls it too. */
-.tab-strip { display: flex; flex: 0 1 auto; align-self: stretch; align-items: center; min-width: 0; }
+   scrollbar: ‹ › buttons at its ends while it overflows, and an 8 px fade on each side that hides tabs. The wheel scrolls it too.
+   M28-T10: back and forward stand right before the strip with the same chevrons, so the strip keeps 12 px from them and its own
+   buttons are quieter: a muted 12 px chevron (theirs is 16 px in the text colour), the text colour and the fill only under the pointer. */
+.tab-strip { display: flex; flex: 0 1 auto; align-self: stretch; align-items: center; min-width: 0; margin-left: 12px; }
 .tab-strip > .tooltip-trigger { display: flex; flex: none; align-items: center; }
-.tab-strip .btn.tab-strip-scroll { width: 20px; height: 26px; margin: 0 2px; }
-.tab-strip-scroll .i { width: 14px; height: 14px; }
+.tab-strip .btn.tab-strip-scroll { width: 20px; height: 26px; margin: 0 2px; color: var(--muted-foreground); }
+.tab-strip .btn.tab-strip-scroll:hover { color: var(--foreground); }
+.tab-strip-scroll .i { width: 12px; height: 12px; }
 .session-tabs { display: flex; flex: 0 1 auto; align-self: stretch; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .session-tabs::-webkit-scrollbar { display: none; }
 .session-tabs[data-more-before] { mask-image: linear-gradient(to right, transparent, black 8px); }
@@ -48,4 +51,5 @@
 .tab-switcher-row[aria-selected="true"] { background: var(--selection-fill); }
 .tab-switcher-row > svg { flex: none; }
 .tab-switcher-row > .i { color: var(--muted-foreground); }
-.tab-switcher-title { flex: 1; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+/* M28-T10: a diff's status letter follows the title (.chg-st, from the Changes list, never shrinks) */
+.tab-switcher-title { flex: 0 1 auto; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }

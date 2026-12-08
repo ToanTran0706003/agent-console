@@ -11,6 +11,7 @@ import { composing } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
 import { StateGlyph } from "../../ui/StateGlyph";
 import { statusVisual } from "../sidebar/status";
+import { DiffLetter } from "./FileTab";
 
 /** The open list: the workspace's tabs by recent use, as they were when it opened, and the chosen one. */
 const useSwitcher = create<{ open: { tabs: TabRef[]; index: number } | null }>()(() => ({ open: null }));
@@ -29,7 +30,7 @@ export function stepSwitcher(direction: 1 | -1, tabs: TabRef[], at: number): voi
   useSwitcher.setState({ open: { tabs: list, index } });
 }
 
-/** One row: the tab's glyph (a session's state, else the file or diff glyph) and its title. */
+/** One row: the tab's glyph (a session's state, else the file or diff glyph), its title, and a diff's status letter (M28-T10). */
 function Row({ tab, selected }: { tab: TabRef; selected: boolean }) {
   const session = useSessions(s => s.byId[tab.session_id]);
   const path = tab.kind === "session" ? "" : viewerOf(tab).path;
@@ -39,6 +40,7 @@ function Row({ tab, selected }: { tab: TabRef; selected: boolean }) {
   return <div ref={row} role="option" aria-selected={selected} className="tab-switcher-row">
     {tab.kind !== "session" ? <Icon name={tab.kind === "diff" ? "diff" : "file"} size={14} /> : session ? <StateGlyph visual={statusVisual(session)} /> : null}
     <span className="tab-switcher-title">{tab.kind === "session" ? session?.title : path.slice(path.lastIndexOf("/") + 1)}</span>
+    {tab.kind === "diff" && <DiffLetter tab={tab} />}
   </div>;
 }
 

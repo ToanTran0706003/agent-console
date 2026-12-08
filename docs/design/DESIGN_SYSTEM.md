@@ -530,9 +530,12 @@ Segmented (dialog modes, Details tabs when 3 or fewer short labels): track `--mu
 
 Title-bar tab strip (S-SH-4, M28-T09): pill h26, radius 8, `px 8`, 12/16 400, gap 6 inside and between tabs, no separator
 lines; a tab is as wide as its title, 88 to 220 (title cut beyond), and never shrinks: the strip scrolls; the × has a fixed 16
-slot after the title, hidden but kept. Pinned tab 40. On overflow only: ‹ › ghost buttons 20×26 (icon 14) at the strip's ends,
-disabled at the end reached, plus an 8 px `mask-image` fade on each side that hides tabs. Ctrl Tab list: the menu surface,
-width `min(360, 100vw - 48)`, `top 12vh`, rows h26 12/16 with the selection fill, no pointer events.
+slot after the title, hidden but kept. Pinned tab 40. On overflow only: ‹ › ghost buttons 20×26 at the strip's ends,
+disabled at the end reached, plus an 8 px `mask-image` fade on each side that hides tabs. M28-T10: the strip starts 12 after
+back / forward, and its ‹ › are quieter than theirs: icon 12 in `--muted-foreground`, `--foreground` and the hover fill only on
+hover. A diff tab shows its file's status letter (the Changes list's `.chg-st`, 12/16 600 in its status colour) after the name,
+in the strip, the Ctrl Tab list and the palette. Ctrl Tab list: the menu surface, width `min(360, 100vw - 48)`, `top 12vh`, rows
+h26 12/16 with the selection fill, no pointer events.
 
 ### 7.8 Tooltip
 

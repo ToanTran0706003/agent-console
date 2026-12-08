@@ -1,5 +1,6 @@
 import type { Project } from "../../bindings/Project";
 import type { Session } from "../../bindings/Session";
+import type { TabRef } from "../../bindings/TabRef";
 import { t as translate } from "../../i18n";
 import type { Workspace } from "../../state/tabs";
 import { useUi, viewerOf } from "../../state/ui";
@@ -16,6 +17,8 @@ export type PaletteItem = {
   /** "đang mở" on the open workspace's tabs, and how long ago the tab was shown (M28-T09). */
   chip?: string;
   age?: string;
+  /** A diff tab, whose status letter the row shows after its title (M28-T10). */
+  diff?: TabRef;
 };
 export type Group = { id: string; label: string; items: PaletteItem[] };
 export type PaletteSession = Pick<Session, "id" | "title" | "ticket" | "project_id" | "state" | "updated_at" | "mode"> & {
@@ -94,9 +97,9 @@ export type OpenTabs = { workspaces: Workspace[]; current: string | null; seen: 
 
 /**
  * S-PA-1, S-UX-7 (M28-T09): "Tab đang mở", the tabs of every workspace: the open workspace first, then the others by their latest
- * use; inside one, by use, then in strip order. Each row is the session's title or the file's name, "project · branch", the state or
- * the file glyph, "đang mở" on the open workspace's rows, and an age. Six rows with no query (rows 1–9 of the palette take a digit),
- * eight matches with one.
+ * use; inside one, by use, then in strip order. Each row is the session's title or the file's name (a diff's with its status letter,
+ * M28-T10), "project · branch", the state or the file glyph, "đang mở" on the open workspace's rows, and an age. Six rows with no
+ * query (rows 1–9 of the palette take a digit), eight matches with one.
  */
 export function buildOpenTabs(query: string, tabs: OpenTabs, sessions: ReadonlyMap<string, SearchSession>, projects: Project[], t: TFn, now: number): Group | null {
   const q = fold(query.trim());
@@ -114,9 +117,10 @@ export function buildOpenTabs(query: string, tabs: OpenTabs, sessions: ReadonlyM
       const seen = tabs.seen[tab.id];
       return [{
         id: tab.id, title, sub, sessionId: session.id,
-        badge: tab.kind === "session" ? t(stateKey(session.state)) : "",
+        badge: t(tab.kind === "session" ? stateKey(session.state) : tab.kind === "diff" ? "tabs.kind.diff" : "tabs.kind.file"),
         status: tab.kind === "session" ? session.state : undefined,
         icon: tab.kind === "diff" ? "diff" : "file",
+        diff: tab.kind === "diff" ? tab : undefined,
         chip: w.key === tabs.current ? t("palette.currentWorkspace") : undefined,
         age: seen === undefined ? undefined : age(seen, now, t),
         run: () => useUi.getState().openTab(tab),
