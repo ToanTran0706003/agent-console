@@ -395,8 +395,11 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `session_open` | `id` | `Vec<TranscriptItem>` (marks seen, focuses) | M2 |
 | `session_mark_read` / `session_mark_unread` | `id` | `()` | M2 |
 | `session_focus` | `id: Option<String>` | `()` (the session on screen; events for it stay read) | M2 |
-| `tabs_get` | – | `TabsState` (the open tabs in order, and the focused one; only sessions that exist) | M20-T27 |
-| `tabs_set` | `tabs: TabsState` | `TabsState` (what was stored: no duplicates, no unknown session, a focus that is a tab, at most 200 tabs) | M20-T27 |
+| `tabs_get` | – | `TabsState` (every workspace that has tabs, its tabs in order, its active tab and last visit; the open workspace) | M28-T06 |
+| `tabs_open` | `target: TabTarget` | `WorkspaceTabs` (the tab is added at the end of its session's workspace once, made active, and that workspace opened; at most 500 tabs) | M28-T06 |
+| `tabs_activate` | `id: Option<String>` | `Option<WorkspaceTabs>` (the tab's workspace, now open with that tab active; `None`: no workspace is open) | M28-T06 |
+| `tabs_close` | `ids: Vec<String>` | `()` (unknown ids skipped; a workspace left with no tab is no longer open) | M28-T06 |
+| `tabs_pin` / `tabs_move` | `id, pinned: bool` / `id, to: usize` | `WorkspaceTabs` (pinned tabs first; a move stays inside its group and its workspace) | M28-T06 |
 | `session_send` | `id, text, attachments: Vec<String>, steer: bool` | `SendOutcome` (`Sent` \| `Queued { queued: QueuedMessage }`) | M4 |
 | `session_queue_list` / `session_queue_remove` / `session_queue_send_now` / `session_queue_clear` | `id`, `queued_id` | `Vec<QueuedMessage>` | M4 |
 | `session_stop` | `id` | `()` | M4 |
@@ -1346,22 +1349,38 @@ files are the Inter and JetBrains Mono woff2 subsets and their OFL licences. Int
 
 ## 23. Session tabs in the title bar (S-SH-4, decided 2026-12-01)
 
-Plan: `docs/plans/M20-new-look.md`, task M20-T27 (phase 1 of the tab model: one tab per session). No new dependency, plugin or capability.
+Plan: `docs/plans/M20-new-look.md`, task M20-T27 (phase 1 of the tab model: one tab per session), then
+`docs/plans/M28-ui-parity.md`, task M28-T06 (tabs per workspace, in the core). No new dependency, plugin or capability.
 
-- **Data.** Migration `0027_open_tabs.sql`: `open_tabs(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
-  position INTEGER NOT NULL, focused INTEGER NOT NULL DEFAULT 0 CHECK (focused IN (0, 1)))` and a unique partial index on
-  `focused = 1`, so at most one row has the focus. Deleting a session deletes its tab. Migration
-  `0028_open_tabs_pinned.sql` adds `pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1))`.
-- **Types.** `TabRef { session_id, pinned: bool }` (the flag defaults to false when omitted) and
-  `TabsState { tabs: Vec<TabRef>, focused: Option<String> }`, in `model.rs`.
-- **Core.** `Core::tabs_get()` reads the rows in `position` order joined to the sessions that exist; `Core::tabs_set(state)`
-  replaces them in one transaction after dropping duplicates and unknown sessions, keeping a focus only when it is a tab,
-  and capping the list at 200. It stores pinned tabs first and preserves the order within each group. It returns what it
-  stored. There is no event: the UI is the one writer.
-- **IPC.** `tabs_get` and `tabs_set` run through `blocking`, like `session_focus`. `Api.tabsGet()` / `tabsSet(state)` have
-  a `FakeApi` with the same cleaning rules.
+- **Data.** Migration `0027_open_tabs.sql` made `open_tabs(session_id, position, focused)` and `0028_open_tabs_pinned.sql`
+  added `pinned`. Migration `0029_workspace_tabs.sql` (M28-T06) replaces it with tabs per **workspace**:
+  - `workspace_tabs(id TEXT PRIMARY KEY, session_id REFERENCES sessions ON DELETE CASCADE, kind IN ('session','file','diff'),
+    target, position, pinned)`. `target` is the file's path or the diff's target, as the UI writes it, and is NULL exactly
+    for a session tab. One row per session, kind and target. Every tab goes with its session.
+  - `open_workspaces(workspace_key TEXT PRIMARY KEY, active_tab REFERENCES workspace_tabs ON DELETE SET NULL, last_visit,
+    is_current)`, with a unique partial index on `is_current = 1`: at most one workspace is open.
+  - A tab's workspace is **not stored**: it follows from its session (`tabs.rs`, `KEYS`): `wt:<worktree id>` when the
+    session's worktree row exists, else `dir:<project id>@<host id>` for a folder project (its sessions share it), else
+    `s:<session id>`. A tab can never sit in the wrong workspace, and when a worktree row goes its session's tabs follow
+    the session to `s:<id>`.
+  - The upgrade turns each `open_tabs` row whose session exists into a session tab with the same position and pin, gives each
+    key one `open_workspaces` row, makes the old focused tab's workspace the open one with that tab active, and drops
+    `open_tabs` (an older build refuses a newer database before it reads any table, so keeping it would not help a
+    downgrade). The S-HD-1 copy made before 0029 runs is the way back.
+- **Types.** `TabKind { Session, File, Diff }`, `TabRef { id, kind, session_id, target, pinned }`,
+  `TabTarget { session_id, kind, target }`, `WorkspaceTabs { key, tabs, active, last_visit }` and
+  `TabsState { workspaces, current }`, in `model.rs`.
+- **Core.** `Core::tabs_get()` lists the workspaces in the order of their first tab, each with its tabs by `position`
+  (pinned first). `tabs_open`, `tabs_activate`, `tabs_close`, `tabs_pin` and `tabs_move` each change one workspace in one
+  transaction; there is no whole-state write. A new tab takes the place after the last one; a pin or a move reorders a
+  workspace's tabs within the places they already hold. There is no event: the UI is the one writer.
+- **IPC.** The six commands run through `blocking`, like `session_focus`. `Api.tabsGet()`, `tabsOpen`, `tabsActivate`,
+  `tabsClose`, `tabsPin` and `tabsMove` have a `FakeApi` that computes the same keys from its seed.
 - **UI.** `ui/src/state/tabs.ts` (`useTabs`: `tabs`, `pinned`, `recent`, `loaded`; `load` reads before anything is drawn from it and
   merges the tabs opened meanwhile; `save` is fire-and-forget, one write after the other, and waits for a read in flight).
+  Until M28-T07 the strip still shows the session tabs of every workspace (`flatten`), and `save` sends the core only what
+  changed since its last answer: closed tabs, new ones, pins, the order inside each workspace, then the focus. Order across
+  workspaces is not kept across launches in that interim.
   `useUi.openSession` opens or selects the tab and saves the focus; `useUi.closeTab` picks the neighbour.
   `ui/src/features/tabs/` holds the strip (`SessionTabs`, `SessionTab`), the tab menu (`TabMenu`), pointer reordering
   (`reorder.ts`), the close entry points (`closing.ts`) and the tab keys (`tabKeys.ts`). Bulk close uses the same Sleep flow

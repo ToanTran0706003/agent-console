@@ -163,16 +163,16 @@ UI tests for the rows, chip and toggles, regenerated bindings, typecheck, and sc
 `ui/src/ipc/{api,fake,tauri}.ts`, `src-tauri` commands, `docs/architecture/ARCHITECTURE.md` (tabs), this plan,
 ROADMAP.
 
-- [ ] Each session has a **workspace key**, computed by the core:
+- [x] Each session has a **workspace key**, computed by the core:
   - `wt:<worktree>` for a session in a worktree;
   - `dir:<project>@<host>` for sessions of a folder project, which share one workspace;
   - `s:<session>` when the worktree row is gone.
-- [ ] Migration 0029 adds two tables:
+- [x] Migration 0029 adds two tables:
   - `workspace_tabs`: kind session, file or diff; position; pinned. A row is deleted with its session.
   - `open_workspaces`: the active tab, the last visit, and which workspace is current.
-- [ ] The upgrade moves today's `open_tabs` rows into their workspaces in their order, keeping pinned and focused.
+- [x] The upgrade moves today's `open_tabs` rows into their workspaces in their order, keeping pinned and focused.
   Upgrade tests cover data from 0027 and 0028.
-- [ ] The commands read and write one workspace at a time, with no whole-table rewrite. FakeApi mirrors them.
+- [x] The commands read and write one workspace at a time, with no whole-table rewrite. FakeApi mirrors them.
 
 **Verify:** RED core tests for the key, the migration and upgrade, and the commands. Then
 `cargo test -p ac-core --all-features`, clippy and fmt, and `export_bindings`.

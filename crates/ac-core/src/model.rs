@@ -1283,24 +1283,60 @@ pub struct FileMatches {
     pub truncated: bool,
 }
 
-/// One open tab of the title bar (S-SH-4, M20-T27 phase 1): a session. A struct, so that a later phase adds a tab id and a
-/// kind without breaking the Api.
+/// What a tab shows (S-SH-4, M28-T06): a session's chat or terminal, a file, or a diff.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum TabKind {
+    Session,
+    File,
+    Diff,
+}
+
+/// One tab of a workspace (S-SH-4, M28-T06).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct TabRef {
+    pub id: String,
+    pub kind: TabKind,
+    /// The session the tab belongs to: a file or a diff is read through it, and every tab goes with its session.
     pub session_id: String,
-    #[serde(default)]
+    /// The file's path or the diff's target, as the UI wrote it; none for a session tab.
+    pub target: Option<String>,
     pub pinned: bool,
 }
 
-/// The tabs the user has open, in the order of the strip, and the one that has the focus. The UI writes the whole state after
-/// every user action; the core keeps it for the next launch.
+/// What `tabs_open` opens: a session's own tab (`target` none), or a file or a diff (`target` set) read through it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TabTarget {
+    pub session_id: String,
+    pub kind: TabKind,
+    pub target: Option<String>,
+}
+
+/// A workspace and its tabs (M28-T06): a worktree, a folder project on one host, or a session whose worktree row is gone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct WorkspaceTabs {
+    /// `wt:<worktree id>`, `dir:<project id>@<host id>` or `s:<session id>`: the core computes it from the tabs' session.
+    pub key: String,
+    /// In the order of the strip, pinned tabs first.
+    pub tabs: Vec<TabRef>,
+    /// The id of the tab last opened in this workspace, when it is still one of `tabs`.
+    pub active: Option<String>,
+    /// When the workspace was last opened (RFC 3339).
+    pub last_visit: Option<String>,
+}
+
+/// Every workspace that has tabs, and the one that is open. The core keeps them for the next launch; the UI changes them one
+/// tab at a time (`tabs_open`, `tabs_activate`, `tabs_close`, `tabs_pin`, `tabs_move`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct TabsState {
-    pub tabs: Vec<TabRef>,
-    /// A session id that is also in `tabs`, or none.
-    pub focused: Option<String>,
+    pub workspaces: Vec<WorkspaceTabs>,
+    /// The key of the open workspace, one of `workspaces`, or none (the home screen).
+    pub current: Option<String>,
 }
 
 #[cfg(test)]

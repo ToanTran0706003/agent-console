@@ -582,7 +582,7 @@ Người dùng duyệt 08/12/2026. Plan: `docs/plans/M28-ui-parity.md`.
 - [x] M28-T03 Chat gọn: dòng công cụ mảnh và gói lượt đã xong (U)
 - [x] M28-T04 Nút worker thay dải thẻ nhóm (U)
 - [x] M28-T05 Menu model: model thật, mức suy luận, Fast và Ultracode (R+U)
-- [ ] M28-T06 Không gian worktree và tab của nó trong core, migration 0029 (R)
+- [x] M28-T06 Không gian worktree và tab của nó trong core, migration 0029 (R)
 - [ ] M28-T07 Thanh tab hiện không gian đang mở (U)
 - [ ] M28-T08 File và diff mở thành tab của không gian (U)
 - [ ] M28-T09 Bảng lệnh, phím tắt và dáng thanh tab (U)

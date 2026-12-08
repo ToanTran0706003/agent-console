@@ -174,6 +174,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0026_agent_switch.sql")),
         M::up(include_str!("migrations/0027_open_tabs.sql")),
         M::up(include_str!("migrations/0028_open_tabs_pinned.sql")),
+        M::up(include_str!("migrations/0029_workspace_tabs.sql")),
     ])
 }
 
@@ -527,5 +528,40 @@ mod tests {
         let db = Db::open(&path).unwrap();
         let box_row = "SELECT count(*) FROM hosts WHERE id = 'ssh:box' AND work_root = '/srv/w'";
         assert_eq!(number(&db.conn(), box_row), 1);
+    }
+}
+
+#[cfg(test)]
+mod newer_database {
+    use super::*;
+
+    // S-HD-1: what an older build does with a database a newer one wrote (M28-T06: a downgrade past 0029). It refuses
+    // it with an error, which the window shows as its start-up error, and changes nothing: no migration, no copy.
+    #[test]
+    fn a_database_from_a_newer_app_is_refused_and_left_as_it_is() {
+        let dir = crate::testing::temp_dir();
+        let path = dir.path().join("agent-console.db");
+        drop(Db::open(&path).unwrap());
+        let newer = migrations()
+            .pending_migrations(&Connection::open_in_memory().unwrap())
+            .unwrap()
+            + 1;
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", newer)
+            .unwrap();
+        let refused = Db::open(&path)
+            .err()
+            .expect("an older app must refuse a newer database");
+        assert!(
+            refused.to_string().contains("database migration failed"),
+            "{refused}"
+        );
+        let conn = Connection::open(&path).unwrap();
+        let version: i32 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, newer);
+        assert!(!dir.path().join(backup::DIR).exists(), "nothing was copied");
     }
 }
