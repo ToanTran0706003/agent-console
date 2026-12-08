@@ -138,20 +138,20 @@ the user.
 - `docs/product/SPEC.md` (S-MD-1), `docs/design/DESIGN_SYSTEM.md` (model chip), `docs/architecture/PROTOCOLS.md`;
 - this plan, ROADMAP.
 
-- [ ] First, record the protocol with the installed CLI under `AC_LIVE=1`: `list_models`, `get_settings`,
+- [x] First, record the protocol with the installed CLI under `AC_LIVE=1`: `list_models`, `get_settings`,
   `supportsFastMode` and the `fastMode` / `ultracode` flag settings. The recordings go in `fixtures/protocol/`. The
   recorded fixtures are the only source of truth for the later steps.
-- [ ] The rows come from the CLI's real model list, one row per model. Each row is named by version ("Opus 5.5") and
+- [x] The rows come from the CLI's real model list, one row per model. Each row is named by version ("Opus 5.5") and
   keyed by the full id. Aliases are hidden when a versioned row covers them, and older versions sit under "Thêm model
   (N)". The default model carries a "mặc định" tag; there is no separate Default row.
-- [ ] The chip shows what runs, for example "Opus 5.5 · Cao". When the effort is unknown, the chip leaves it out.
-- [ ] The effort row has its label on the left in a fixed column. Its stops are only the model's own levels, weakest
+- [x] The chip shows what runs, for example "Opus 5.5 · Cao". When the effort is unknown, the chip leaves it out.
+- [x] The effort row has its label on the left in a fixed column. Its stops are only the model's own levels, weakest
   first.
-- [ ] **Fast** is a toggle when the model supports it: `fastMode` at launch, and a flag setting while running.
+- [x] **Fast** is a toggle when the model supports it: `fastMode` at launch, and a flag setting while running.
   **Ultracode** is a toggle when the model offers `xhigh`, in Chat only: effort `xhigh` plus `ultracode`. Turning it
   off restores the last effort chosen.
-- [ ] Codex uses the same menu, and its speed tier is the Fast toggle when offered.
-- [ ] The menu stays open after a pick and shows "Đang tải model…" while the list loads.
+- [x] Codex uses the same menu, and its speed tier is the Fast toggle when offered.
+- [x] The menu stays open after a pick and shows "Đang tải model…" while the list loads.
 
 **Verify:** RED core tests on the recorded fixtures, then `cargo test -p ac-core --all-features` for the agents, RED
 UI tests for the rows, chip and toggles, regenerated bindings, typecheck, and screenshots of Claude and Codex.

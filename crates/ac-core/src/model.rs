@@ -507,6 +507,11 @@ pub struct Session {
     // NULL follows the CLI default (S-MD-1); retained across Sleep/Wake.
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// S-MD-1: Fast as the user last set it, `None` while it follows the CLI. Memory only: kept across Sleep/Wake, gone
+    /// when the app restarts (ponytail: a `fast` column, with the next migration, if it must outlive the app).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fast: Option<bool>,
     pub context_usage: Option<ContextUsage>,
     // Session total, when the provider reports a cost (S-CX-1).
     pub cost_usd: Option<f64>,
@@ -558,8 +563,8 @@ pub enum TeamRole {
     Worker { lead_id: String },
 }
 
-/// The agent's catalog, never a hard-coded list (S-MD-1).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// The agent's catalog, never a hard-coded list (S-MD-1): one row per model the CLI runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct AgentModel {
     pub value: String,
@@ -571,6 +576,22 @@ pub struct AgentModel {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub resolved_model: Option<String>,
+    /// The other values the CLI takes for this model (Claude's `default`, `opus`): a saved alias is this row.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub aliases: Vec<String>,
+    /// Listed under "More models": the rows Claude marks `overflow`, a Codex model whose family has a newer version.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub older: bool,
+    /// Fast: Claude `supportsFastMode`; Codex lists a service tier named Fast.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub supports_fast: bool,
+    /// Ultracode (Claude): effort xhigh plus `ultracode`, offered with xhigh. Saved as the effort `ultracode`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub supports_ultracode: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

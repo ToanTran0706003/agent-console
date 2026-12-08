@@ -321,6 +321,7 @@ mod tests {
             reconnect: None,
             watchdog_frozen: None,
             stalled_since: None,
+            fast: None,
             switch: Default::default(),
             team: None,
             id: id.into(),

@@ -31,6 +31,13 @@ pub async fn session_set_model_settings(
     blocking(move || core.chat.set_model_settings(&id, model, effort)).await
 }
 
+/// S-MD-1: Fast on or off, where the model offers it.
+#[tauri::command]
+pub async fn session_set_fast(app: AppHandle, id: String, fast: bool) -> Result<Session, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.chat.set_fast(&id, fast)).await
+}
+
 /// S-CX-2: the provider-specific compact operation.
 #[tauri::command]
 pub async fn session_compact(app: AppHandle, id: String) -> Result<(), String> {
