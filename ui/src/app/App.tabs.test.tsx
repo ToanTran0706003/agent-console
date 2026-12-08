@@ -98,8 +98,7 @@ test("a_failed_read_leaves_the_app_usable_and_says_so", async () => {
   await waitFor(() => expect(useFlash.getState().messages.some(message => `${message.text} ${message.detail ?? ""}`.includes("unreadable"))).toBe(true));
 });
 
-// S-SH-4 (M28-T07): a card or a Split view pane opens its workspace: the strip swaps to that workspace's tabs, the card is
-// selected, nothing sleeps
+// S-SH-4: a card restores its workspace's active tab; a Split view pane opens its own session. Nothing sleeps.
 test("a_sidebar_pick_opens_its_workspace_and_sleeps_nothing", async () => {
   const api = new FakeApi();
   shareWorkspace(api, ["s-a1", "s-a2"]);
@@ -107,6 +106,9 @@ test("a_sidebar_pick_opens_its_workspace_and_sleeps_nothing", async () => {
   act(() => useUi.getState().openSession("s-a2"));
   await waitFor(() => expect(strip()).toEqual(["s-a2"]));
   fireEvent.click(card("s-a1")!);
+  expect(strip()).toEqual(["s-a2"]);
+  expect(selected()).toBe("s-a2");
+  act(() => useUi.getState().openSession("s-a1"));
   await waitFor(() => expect(strip()).toEqual(["s-a2", "s-a1"]));
   fireEvent.click(card("s-run")!);
   await waitFor(() => expect(strip()).toEqual(["s-run"]));
@@ -119,8 +121,8 @@ test("a_sidebar_pick_opens_its_workspace_and_sleeps_nothing", async () => {
   expect(useUi.getState()).toMatchObject({ view: "chat", currentSessionId: "s-perm" });
   fireEvent.click(card("s-a2")!);
   await waitFor(() => expect(strip()).toEqual(["s-a2", "s-a1"]));
-  expect(selected()).toBe("s-a2");
-  expect(card("s-a2")).toHaveAttribute("aria-current", "true");
+  expect(selected()).toBe("s-a1");
+  expect(card("s-a1")).toHaveAttribute("aria-current", "true");
   expect(card("s-run")).not.toHaveAttribute("aria-current");
   expect(processCalls(api)).toEqual([]);
 });
