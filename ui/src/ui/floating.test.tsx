@@ -187,6 +187,20 @@ describe("motion", () => {
       expect(closings()).toHaveLength(0);
     });
 
+    test("a copy whose animation never reports its end is gone after a fixed bound", async () => {
+      vi.useFakeTimers();
+      try {
+        const { rerender } = render(<>{menu(true)}</>);
+        rerender(<>{menu(false)}</>);
+        await settle();
+        expect(closings()).toHaveLength(1);
+        act(() => vi.advanceTimersByTime(999));
+        expect(closings()).toHaveLength(1);
+        act(() => vi.advanceTimersByTime(1));
+        expect(closings()).toHaveLength(0);
+      } finally { vi.useRealTimers(); }
+    });
+
     test("no animation, no copy: a surface without an exit rule closes at once", async () => {
       style.remove();
       const { rerender } = render(<>{menu(true)}</>);

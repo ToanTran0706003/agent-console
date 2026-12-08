@@ -591,7 +591,7 @@ Empty state: centred column `max-width 360`; 32 px icon (stroke 1.5, `--muted-fo
 | Chevron / caret rotate | 150 ms | standard | transform |
 | Spinners | linear, 0.8-1 s | | transform |
 
-Exit (M28-T02): the owner unmounts a menu, dialog or tooltip at once, so focus, Esc and the accessibility tree move on at once. A copy marked `[data-closing]`, `aria-hidden` and `inert`, without ids, plays the exit animation and is removed on `animationend` (`leaveClosingCopy` in `ui/src/ui/overlay.ts`). Under reduced motion, or without an exit rule, there is no copy.
+Exit (M28-T02): the owner unmounts a menu, dialog or tooltip at once, so focus, Esc and the accessibility tree move on at once. A copy marked `[data-closing]`, `aria-hidden` and `inert`, without ids, plays the exit animation and is removed on `animationend`, or after 1 s at most when a hidden window never reports the end (`leaveClosingCopy` in `ui/src/ui/overlay.ts`). Under reduced motion, or without an exit rule, there is no copy.
 
 Rules: transform and opacity only for movement (no animating width/height/top/left); one or two animated things per view; every animation expresses a cause (open, close, change of state); never block input; interruptible. Reduced motion: keep the existing `base.css` block (`animation: none !important; transition: none !important`) so the spinner/`tr-in` tests keep passing; replace spinners with a static "working" glyph + text when reduced. Message-row entrance `tr-in` (0.22 s translateY 6) is removed from list rows (it replays on re-mount); only a newly streamed message may fade in.
 

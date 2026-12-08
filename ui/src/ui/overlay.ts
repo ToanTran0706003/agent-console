@@ -67,5 +67,8 @@ export function leaveClosingCopy(el: HTMLElement | null) {
     const done = (event: Event) => { if (event.target === copy) copy.remove(); };
     copy.addEventListener("animationend", done);
     copy.addEventListener("animationcancel", done);
+    // A hidden or minimised window may never report the end. ponytail: a fixed bound well past every exit (140 ms);
+    // removing twice is a no-op, so the timer needs no clearing. Read the duration from CSS if an exit ever nears it.
+    setTimeout(() => copy.remove(), 1000);
   });
 }
