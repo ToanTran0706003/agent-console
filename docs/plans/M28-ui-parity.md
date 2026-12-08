@@ -73,19 +73,19 @@ that mix needs-you and sleeping states.
 **Size:** M. **Files:** `ui/src/ui/{Menu,Modal,Tooltip}.tsx` and their CSS, the token CSS,
 `docs/design/DESIGN_SYSTEM.md`, the tests of those primitives, this plan, ROADMAP.
 
-- [ ] Floating surfaces get a see-through edge that stands out from their own background in dark: about 1.28:1 for
+- [x] Floating surfaces get a see-through edge that stands out from their own background in dark: about 1.28:1 for
   menus and 1.5:1 for dialogs. Each role gets its own shadow, plus a thin top highlight in dark. Corner radii: menu
   12, dialog 10, toast 10.
-- [ ] Menu:
+- [x] Menu:
   - a see-through highlight with no cyan ring;
   - full-width separators;
   - bold section labels;
   - shortcuts as plain text instead of boxed keys.
-- [ ] Dialog: a compact size for confirm and form dialogs: padding 20, title 15 px, description 13 px, footer buttons
+- [x] Dialog: a compact size for confirm and form dialogs: padding 20, title 15 px, description 13 px, footer buttons
   32 px.
-- [ ] Menus, popovers, dialogs and tooltips animate in and out with the existing duration and easing tokens. Each
+- [x] Menus, popovers, dialogs and tooltips animate in and out with the existing duration and easing tokens. Each
   closing state is kept until its animation ends. Reduced motion turns this off.
-- [ ] Input fields use the field border colour and no darker fill inside dialogs.
+- [x] Input fields use the field border colour and no darker fill inside dialogs.
 
 **Verify:** RED tests for the closing state and the tokens, the Vitest files of the primitives, typecheck, and
 screenshots of a menu, a dialog and a toast in dark and light.

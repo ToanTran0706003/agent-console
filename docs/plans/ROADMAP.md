@@ -578,7 +578,7 @@ Duyệt 03/12/2026. Plan: `docs/plans/M27-sidebar-worktrees.md`. T00 chờ ngư�
 ### M28 — Giao diện ngang app tham chiếu, đợt 1
 Người dùng duyệt 08/12/2026. Plan: `docs/plans/M28-ui-parity.md`.
 - [x] M28-T01 Thẻ Xem song song cao bằng nhau (U)
-- [ ] M28-T02 Menu, hộp thoại, popover, toast và tooltip có viền, độ sâu và chuyển động (U)
+- [x] M28-T02 Menu, hộp thoại, popover, toast và tooltip có viền, độ sâu và chuyển động (U)
 - [x] M28-T03 Chat gọn: dòng công cụ mảnh và gói lượt đã xong (U)
 - [x] M28-T04 Nút worker thay dải thẻ nhóm (U)
 - [x] M28-T05 Menu model: model thật, mức suy luận, Fast và Ultracode (R+U)

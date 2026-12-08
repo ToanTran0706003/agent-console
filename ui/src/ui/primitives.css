@@ -99,7 +99,7 @@
   min-width: 0;
   height: var(--h-field);
   padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--border);
+  border: 1px solid var(--input);
   border-radius: 8px;
   background-color: var(--field-raised);
   color: var(--foreground);
@@ -219,7 +219,7 @@
 .row:is(button, a, [role="button"]):hover { background: var(--hover-fill); }
 .row:is(button, a, [role="button"]):active { background: var(--active-fill); }
 .row:is([aria-selected="true"], [aria-current="true"], [aria-pressed="true"]) { background: var(--accent); font-weight: 600; }
-.menu-surface { z-index: var(--z-menu); min-width: 176px; padding: var(--space-1h); border: 1px solid var(--border); border-radius: 8px; background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-floating); }
+.menu-surface { z-index: var(--z-menu); min-width: 176px; padding: var(--space-1h); border: 1px solid var(--menu-border); border-radius: var(--radius-menu); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-menu); }
 .menu-surface .i, .row > .i { color: var(--muted-foreground); stroke-width: 1.5; }
 
 /* Keep this after variants so hover/selected shadows cannot hide keyboard focus. */
@@ -320,4 +320,7 @@
 .tooltip[data-side="bottom"]::after { left: calc(var(--tooltip-arrow-x) - 5px); top: -4px; }
 .tooltip[data-side="left"]::after { top: calc(var(--tooltip-arrow-y) - 5px); right: -4px; }
 .tooltip[data-side="right"]::after { top: calc(var(--tooltip-arrow-y) - 5px); left: -4px; }
-@keyframes tooltip-enter { from { opacity: 0; } to { opacity: 1; } }
+/* the closing copy that stays on screen while the tooltip leaves (leaveClosingCopy) */
+.tooltip[data-closing] { animation: tooltip-exit var(--dur-exit) var(--ease-in) forwards; }
+@keyframes tooltip-enter { from { opacity: 0; transform: scale(.96); } }
+@keyframes tooltip-exit { to { opacity: 0; transform: scale(.96); } }

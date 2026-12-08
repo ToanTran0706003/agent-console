@@ -6,6 +6,7 @@
   display: grid;
   place-items: center;
   background: var(--overlay);
+  animation: backdrop-enter var(--dur-enter) var(--ease-out);
 }
 .modal {
   position: relative;
@@ -15,11 +16,11 @@
   max-width: calc(100% - 2rem);
   max-height: calc(100vh - 2rem);
   padding: var(--space-6);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: 1px solid var(--dialog-border);
+  border-radius: var(--radius-lg);
   background: var(--popover); /* opaque: the 96% --dialog-surface let the window behind tint the form unevenly */
   color: var(--foreground);
-  box-shadow: var(--shadow-floating);
+  box-shadow: var(--shadow-dialog);
   outline: none;
   animation: modal-pop var(--dur-enter) var(--ease-out);
 }
@@ -36,4 +37,18 @@
 .modal-check { display: flex; align-items: center; gap: var(--space-2); min-height: var(--h-xs); font-size: 14px; line-height: 20px; }
 .modal-footer { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .modal-error { display: flex; align-items: flex-start; gap: var(--space-2); color: var(--destructive-text); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+/* M28-T02: confirm and form dialogs are compact (the reference app's unified layout) */
+.modal-compact { gap: var(--space-3); padding: var(--space-5); }
+.modal-compact .modal-title { font-size: 15px; line-height: 21px; }
+.modal-compact .modal-description { font-size: 13px; line-height: 18px; }
+.modal-compact .modal-x { top: 18px; }
+.modal-compact .modal-footer .btn:not([class*="btn-icon"]) { height: var(--h-sm); padding-inline: var(--space-3); font-size: 13px; }
+/* a field is not sunk below the dialog: its edge is --input (primitives.css), its fill the dialog's own */
+.modal :is(.input, .textarea, .select):not(.input-compact, .select-compact, [type="search"]) { background-color: transparent; }
+/* the closing copy that stays on screen while the dialog leaves (leaveClosingCopy): the backdrop fades and takes the dialog with it */
+.modal-backdrop[data-closing], .palette-backdrop[data-closing] { animation: backdrop-exit var(--dur-exit) var(--ease-in) forwards; }
+[data-closing] > :is(.modal, .palette) { animation: modal-exit var(--dur-exit) var(--ease-in) forwards; }
+@keyframes backdrop-enter { from { opacity: 0; } }
+@keyframes backdrop-exit { to { opacity: 0; } }
+@keyframes modal-exit { to { transform: scale(.95); } }
 @keyframes modal-pop { from { opacity: 0; transform: scale(.95); } to { opacity: 1; transform: scale(1); } }

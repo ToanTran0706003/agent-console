@@ -1,6 +1,7 @@
 import { cloneElement, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { composing, isLocalEscape } from "./hotkeys";
+import { leaveClosingCopy } from "./overlay";
 import "./primitives.css";
 
 let lastClosedAt = -Infinity;
@@ -73,7 +74,8 @@ export function Tooltip({ children, content, side = "top", dismissOnEscape = tru
       const el = tip.current, trigger = anchor.current;
       if (!el || !trigger) return;
       const rect = trigger.getBoundingClientRect();
-      const { width, height } = el.getBoundingClientRect();
+      // the layout size: the enter animation scales the box
+      const width = el.offsetWidth, height = el.offsetHeight;
       const gap = 8, margin = 8;
       let placement = side;
       if (side === "top" && rect.top < height + gap + margin) placement = "bottom";
@@ -99,6 +101,12 @@ export function Tooltip({ children, content, side = "top", dismissOnEscape = tru
       window.removeEventListener("scroll", position, true);
     };
   }, [visible, side, content]);
+
+  useLayoutEffect(() => {
+    if (!visible) return;
+    const el = tip.current;
+    return () => leaveClosingCopy(el);
+  }, [visible]);
 
   const describedBy = [children.props["aria-describedby"], visible ? id : undefined].filter(Boolean).join(" ") || undefined;
   return (
