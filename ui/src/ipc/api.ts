@@ -285,11 +285,14 @@ export interface Api {
   sessionFocus(id: string | null): Promise<void>;
   /** S-SH-4 (M28-T06): every workspace that has tabs, with its tabs in order (pinned first), and the open one, as the last run left them. */
   tabsGet(): Promise<TabsState>;
-  /** Opens a session, a file or a diff as a tab of its session's workspace (added at the end, once), and makes it that workspace's active tab and that workspace the open one. Resolves with the workspace. Rejects an unknown session (`not_found`), a target that does not fit the kind, or one tab too many (`invalid`). */
+  /**
+   * Opens a session, a file or a diff as a tab of its session's workspace (added at the end, once), and makes it that workspace's active tab and that workspace the open one. Resolves with the workspace. Rejects an unknown session (`not_found`), a target that does not fit the kind, or one tab too many (`invalid`).
+   * M27-T01: `kind: "terminal"` (no target) always adds a new terminal tab, numbered with the lowest number free in the workspace (`target` "1", "2", …), keeping the `shell` it names (`pwsh`, `powershell`, `cmd`, `git-bash`, `wsl`; none: the default shell). Rejects a target, an unknown or missing shell (`invalid`), and a session on another host (`local_host_required`). Its shell starts on `termOpen`.
+   */
   tabsOpen(target: TabTarget): Promise<WorkspaceTabs>;
   /** Makes the tab the active one of its workspace and that workspace the open one; `null` leaves no workspace open. */
   tabsActivate(id: string | null): Promise<WorkspaceTabs | null>;
-  /** Removes the tabs; an id that is not a tab is skipped. A workspace left with no tab is no longer open. */
+  /** Removes the tabs; an id that is not a tab is skipped. A workspace left with no tab is no longer open. A terminal tab's shell ends with it. */
   tabsClose(ids: string[]): Promise<void>;
   /** Pins the tab at the end of its workspace's pinned tabs, or unpins it to the start of the others. */
   tabsPin(id: string, pinned: boolean): Promise<WorkspaceTabs>;
@@ -339,6 +342,19 @@ export interface Api {
   ptyList(): Promise<PtyInfo[]>;
   ptyKill(id: string): Promise<void>;
   ptyKillAll(): Promise<number>;
+  /**
+   * M27-T01: attaches a terminal tab's view to its shell (PTY id `tab:<tab id>`), starting the shell in the session's folder
+   * when none runs: the tab's first view since the launch, or after the shell exited. Output, subscription and `pty-lost` as
+   * for `ptyOpen`. Rejects a tab that is not there (`not_found`) or not a terminal (`invalid`), and a session on another host.
+   */
+  termOpen(tabId: string, cols: number, rows: number, onData: (data: string) => void): Promise<PtyAttach>;
+  /** Keystrokes and pastes for the tab's shell. Rejects when no view of it is open. */
+  termWrite(tabId: string, data: string): Promise<void>;
+  termResize(tabId: string, cols: number, rows: number): Promise<void>;
+  /** S-RS-5, as `ptyAck`. */
+  termAck(tabId: string, subscription: number, units: number): Promise<void>;
+  /** S-RS-4, as `ptyDetach`: the view went; the shell runs on until its tab is closed. */
+  termDetach(tabId: string, subscription: number): Promise<void>;
   appCommandCheck(command: string): Promise<boolean>;
   /** The accounts agents run under: a Claude or a Codex login, each with its own config folder or the provider's own. */
   accountsList(): Promise<Account[]>;

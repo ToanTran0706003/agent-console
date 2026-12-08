@@ -145,6 +145,88 @@ pub async fn pty_write(app: AppHandle, session_id: String, data: String) -> Resu
         .map_err(|error| ipc_error(&error))
 }
 
+/// M27-T01: attaches a terminal tab's view to its shell, starting the shell in the session's folder when none runs (the
+/// first view since the launch, or after the shell exited). Output and `pty-lost` as for `pty_open`.
+#[tauri::command]
+pub async fn term_open(
+    app: AppHandle,
+    tab_id: String,
+    cols: u16,
+    rows: u16,
+    on_data: Channel<PtyChunk>,
+) -> Result<PtyAttach, String> {
+    let core = state::core(&app)?;
+    // The subscription's number, and whether it was lost before `term_open` gave it (the backlog's own send can fail).
+    let lost = Arc::new(Mutex::new((None::<u32>, false)));
+    let (told, window) = (lost.clone(), app.clone());
+    // spawning the shell stays off the async workers
+    blocking(move || {
+        let attached = core.term_open(
+            &tab_id,
+            cols,
+            rows,
+            Box::new(move |data| on_data.send(PtyChunk { data }).is_ok()),
+            Box::new(move || {
+                let mut lost = told.lock().unwrap_or_else(PoisonError::into_inner);
+                match lost.0 {
+                    Some(subscription) => pty_lost(&window, subscription),
+                    None => lost.1 = true,
+                }
+            }),
+        )?;
+        if let Some(subscription) = attached.subscription {
+            let mut lost = lost.lock().unwrap_or_else(PoisonError::into_inner);
+            lost.0 = Some(subscription);
+            if lost.1 {
+                pty_lost(&app, subscription);
+            }
+        }
+        Ok(attached)
+    })
+    .await
+}
+
+/// A terminal tab's keys: only queued for its shell's writer thread, through the route `term_open` recorded (S-RS-3).
+#[tauri::command]
+pub async fn term_write(app: AppHandle, tab_id: String, data: String) -> Result<(), String> {
+    let core = state::core(&app)?;
+    core.term_write(&tab_id, &data)
+        .map_err(|error| ipc_error(&error))
+}
+
+#[tauri::command]
+pub async fn term_resize(
+    app: AppHandle,
+    tab_id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    core.term_resize(&tab_id, cols, rows)
+        .map_err(|error| ipc_error(&error))
+}
+
+/// As `pty_ack`, for a terminal tab's view (S-RS-5).
+#[tauri::command]
+pub async fn term_ack(
+    app: AppHandle,
+    tab_id: String,
+    subscription: u32,
+    units: u32,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    core.term_ack(&tab_id, subscription, units)
+        .map_err(|error| ipc_error(&error))
+}
+
+/// As `pty_detach`, for a terminal tab's view (S-RS-4): the shell runs on until its tab is closed.
+#[tauri::command]
+pub async fn term_detach(app: AppHandle, tab_id: String, subscription: u32) -> Result<(), String> {
+    let core = state::core(&app)?;
+    core.term_detach(&tab_id, subscription)
+        .map_err(|error| ipc_error(&error))
+}
+
 #[tauri::command]
 pub async fn pty_resize(
     app: AppHandle,
