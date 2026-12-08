@@ -64,7 +64,16 @@ pub trait AgentHandle: Send {
             "Model controls are unavailable",
         ))
     }
-    fn restore_effort(&mut self, _effort: &str) -> Result<()> {
+    /// S-MD-1: Fast on or off; Claude confirms it, Codex sends it with the next turn.
+    fn set_fast(&mut self, _fast: bool) -> Result<ModeChange> {
+        Err(CoreError::coded(
+            ErrorCode::ModelControlsUnavailable,
+            "Model controls are unavailable",
+        ))
+    }
+    /// S-MD-1: once the agent is initialized, applies the saved effort (`effort`, the session's) and Fast it started
+    /// with, before the first message.
+    fn restore_settings(&mut self, _effort: Option<&str>) -> Result<()> {
         Ok(())
     }
     /// S-CX-1: refreshed after a Claude result, supplied as notifications by Codex.
@@ -105,10 +114,24 @@ pub struct SpawnOptions {
     pub resume_ref: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// S-MD-1: Fast as the session last set it; `None` follows the CLI.
+    pub fast: Option<bool>,
     pub program: Option<PathBuf>,
     pub extra_env: Vec<(String, String)>,
     /// What the agent starts in (S-PM-1): the one the session had when it slept.
     pub permission_mode: PermissionMode,
+}
+
+/// The effort an Ultracode session saves: Claude's xhigh plus `ultracode` (S-MD-1).
+pub const ULTRACODE: &str = "ultracode";
+
+/// S-MD-1: a model's effort levels weakest first, whatever order the agent lists them in; a level without a known rank
+/// keeps its place after the known ones.
+pub(crate) fn sort_efforts(levels: &mut [String]) {
+    const RANK: [&str; 9] = [
+        "none", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
+    ];
+    levels.sort_by_key(|level| RANK.iter().position(|r| r == level).unwrap_or(RANK.len()));
 }
 
 pub fn spawn_agent(
@@ -148,6 +171,8 @@ pub enum Inbound {
     Models(Vec<AgentModel>),
     ModelChanged(Option<String>),
     EffortChanged(Option<String>),
+    /// Claude confirmed a Fast change (S-MD-1).
+    FastChanged(bool),
 }
 
 #[derive(Debug, Clone, PartialEq)]

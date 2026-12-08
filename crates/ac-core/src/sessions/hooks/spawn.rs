@@ -603,6 +603,7 @@ mod tests {
             resume_ref: Some("ref".into()),
             model: None,
             effort: None,
+            fast: None,
             program: Some(PathBuf::from("codex.exe")),
             extra_env: vec![
                 ("HTTP_PROXY".into(), "http://proxy:8080".into()),

@@ -892,6 +892,9 @@ export class TauriApi implements Api {
   sessionSetModelSettings(id: string, model: string | null, effort: string | null): Promise<Session> {
     return invoke<Session>("session_set_model_settings", { id, model, effort });
   }
+  sessionSetFast(id: string, fast: boolean): Promise<Session> {
+    return invoke<Session>("session_set_fast", { id, fast });
+  }
   sessionCompact(id: string): Promise<void> {
     return invoke<void>("session_compact", { id });
   }

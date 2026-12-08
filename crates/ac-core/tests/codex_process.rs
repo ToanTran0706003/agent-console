@@ -30,6 +30,7 @@ fn fake(name: &str, log: &Path) -> SpawnOptions {
         resume_ref: None,
         model: None,
         effort: None,
+        fast: None,
         program: Some(env!("CARGO_BIN_EXE_fake-agent").into()),
         extra_env: vec![
             (
