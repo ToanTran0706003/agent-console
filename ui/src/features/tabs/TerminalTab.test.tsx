@@ -1,0 +1,222 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Terminal } from "@xterm/xterm";
+import { afterEach, expect, test, vi } from "vitest";
+import App from "../../app/App";
+import type { TabRef } from "../../bindings/TabRef";
+import { FakeApi } from "../../ipc/fake";
+import { useTabs } from "../../state/tabs";
+import { useUi } from "../../state/ui";
+import { renderWithApi } from "../../test/render";
+
+// M27-T02: terminal tabs in the strip and the main area. xterm is the stand-in of test/setup.ts; its handlers are read from spies.
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+afterEach(() => vi.restoreAllMocks());
+
+/**
+ * A fake core whose `s-a1` workspace holds the session's own tab and `n` terminal tabs ("Terminal 1"…): the session's tab is the
+ * active one, or with `active: "terminal"` the last terminal tab.
+ */
+async function seeded(n: number, active: "session" | "terminal" = "session") {
+  const api = new FakeApi();
+  const own = () => api.tabsOpen({ session_id: "s-a1", kind: "session", target: null });
+  if (active === "terminal") await own();
+  const terminals: TabRef[] = [];
+  for (let i = 0; i < n; i++) terminals.push((await api.tabsOpen({ session_id: "s-a1", kind: "terminal", target: null })).tabs.at(-1)!);
+  if (active === "session") await own();
+  api.calls.length = 0;
+  return { api, terminals };
+}
+
+async function ready(api: FakeApi) {
+  const spies = {
+    open: vi.spyOn(Terminal.prototype, "open"),
+    focus: vi.spyOn(Terminal.prototype, "focus"),
+    dispose: vi.spyOn(Terminal.prototype, "dispose"),
+    keys: vi.spyOn(Terminal.prototype, "attachCustomKeyEventHandler"),
+    data: vi.spyOn(Terminal.prototype, "onData"),
+  };
+  renderWithApi(<App />, api);
+  await screen.findByRole("navigation");
+  await waitFor(() => expect(useTabs.getState().loaded).toBe(true));
+  await act(tick);
+  return spies;
+}
+
+const calls = (api: FakeApi, name: string) => api.calls.filter(call => call.name === name);
+/** The terminal tabs asked of the core (the launch opens the workspace's active tab with `tabsOpen` too). */
+const terminalOpens = (api: FakeApi) => calls(api, "tabsOpen").map(call => call.args[0] as { kind: string }).filter(target => target.kind === "terminal");
+const terminalTab = (n: number) => screen.findByRole("tab", { name: `Terminal ${n}` });
+const noTerminalTab = (n: number) => expect(screen.queryByRole("tab", { name: `Terminal ${n}` })).toBeNull();
+const ctrlT = () => fireEvent.keyDown(window, { key: "t", code: "KeyT", ctrlKey: true });
+const exitCard = () => screen.queryByText("Terminal đã thoát")?.closest<HTMLElement>("[role=alert]") ?? null;
+
+/** Keys into the newest terminal view, as xterm passes them: its key handler first, then what it lets through as data. */
+async function type(spies: Awaited<ReturnType<typeof ready>>, text: string) {
+  const handler = spies.keys.mock.calls.at(-1)![0] as (event: KeyboardEvent) => boolean;
+  const onData = spies.data.mock.calls.at(-1)![0] as unknown as (data: string) => void;
+  for (const char of text) {
+    if (handler(new KeyboardEvent("keydown", { key: char === "\r" ? "Enter" : char }))) onData(char);
+  }
+  await act(tick);
+}
+
+// S-SH-4, S-GL-4 (M27-T02): Ctrl T opens "Terminal N", N the lowest free number, in the open workspace, for the session of its
+// active tab, and shows it with the keyboard in it
+test("ctrl_t_opens_terminal_2_in_the_open_workspace_and_focuses_it", async () => {
+  const { api } = await seeded(1);
+  const spies = await ready(api);
+  expect(useUi.getState().currentSessionId).toBe("s-a1");
+  ctrlT();
+  const tab = await terminalTab(2);
+  await waitFor(() => expect(tab).toHaveAttribute("aria-selected", "true"));
+  expect(terminalOpens(api)).toEqual([{ session_id: "s-a1", kind: "terminal", target: null }]);
+  await waitFor(() => expect(calls(api, "termOpen").map(call => call.args[0])).toEqual([tab.getAttribute("data-tab-id")]));
+  expect(screen.getByTestId("terminal-slot")).toBeVisible();
+  expect(spies.focus.mock.contexts).toContain(spies.open.mock.contexts.at(-1));
+  expect(calls(api, "sessionSleep")).toEqual([]);
+});
+
+// S-SH-4 (M27-T02): a terminal tab is the terminal glyph and "Terminal n", never an agent state; so is its row in the Ctrl Tab list
+test("a_terminal_tab_shows_its_glyph_and_terminal_n", async () => {
+  const { api } = await seeded(1);
+  await ready(api);
+  const tab = await terminalTab(1);
+  expect(tab).toHaveTextContent("Terminal 1");
+  expect(tab.querySelector("svg.i")!.innerHTML).toContain("m4 17 6-6-6-6");
+  expect(tab.querySelector(".state-glyph")).toBeNull();
+  // a tab that is not shown runs no shell
+  expect(calls(api, "termOpen")).toEqual([]);
+  fireEvent.keyDown(window, { key: "Tab", code: "Tab", ctrlKey: true });
+  const row = within(screen.getByRole("listbox", { name: "Chuyển tab" })).getByRole("option", { name: "Terminal 1" });
+  expect(row.querySelector("svg.i")!.innerHTML).toContain("m4 17 6-6-6-6");
+  fireEvent.keyUp(window, { key: "Control", code: "ControlLeft" });
+});
+
+// S-SH-4 (M27-T02, the owner's decision 4): × closes a terminal tab at once, with no Sleep and no question, and the core ends its
+// shell (`tabsClose`); the tab used before it shows again
+test("closing_a_terminal_tab_never_sleeps_its_session", async () => {
+  const { api, terminals } = await seeded(1);
+  api.sessions.find(session => session.id === "s-a1")!.state = "working";
+  await ready(api);
+  fireEvent.click(await terminalTab(1));
+  await waitFor(() => expect(calls(api, "termOpen")).toHaveLength(1));
+  fireEvent.click((await terminalTab(1)).querySelector(".session-tab-close")!);
+  await waitFor(() => noTerminalTab(1));
+  await act(tick);
+  expect(calls(api, "tabsClose").map(call => call.args[0])).toEqual([[terminals[0]!.id]]);
+  expect(calls(api, "sessionSleep")).toEqual([]);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(useUi.getState()).toMatchObject({ currentSessionId: "s-a1", viewer: null });
+});
+
+// S-SH-4 (M27-T02): a terminal view stays mounted across a workspace switch: coming back attaches nothing again
+test("switching_workspace_and_back_keeps_the_terminal_attached", async () => {
+  const { api } = await seeded(1);
+  const spies = await ready(api);
+  fireEvent.click(await terminalTab(1));
+  await waitFor(() => expect(calls(api, "termOpen")).toHaveLength(1));
+  await act(async () => { useUi.getState().openSession("s-run"); await tick(); });
+  noTerminalTab(1);
+  await act(async () => { useUi.getState().openSession("s-a1"); await tick(); });
+  fireEvent.click(await terminalTab(1));
+  await act(tick);
+  expect(screen.getByTestId("terminal-slot")).toBeVisible();
+  expect(calls(api, "termOpen")).toHaveLength(1);
+  expect(calls(api, "termDetach")).toEqual([]);
+  expect(spies.open).toHaveBeenCalledTimes(1);
+});
+
+// S-SH-4, S-GL-4 (M27-T02): Ctrl Shift T brings a closed terminal tab back as a new tab of its workspace, with a fresh shell
+test("ctrl_shift_t_reopens_a_closed_terminal_as_a_new_shell_in_its_workspace", async () => {
+  const { api, terminals } = await seeded(2);
+  await ready(api);
+  fireEvent.click(await terminalTab(2));
+  await waitFor(() => expect(calls(api, "termOpen")).toHaveLength(1));
+  fireEvent.click((await terminalTab(2)).querySelector(".session-tab-close")!);
+  await waitFor(() => noTerminalTab(2));
+  fireEvent.keyDown(window, { key: "T", code: "KeyT", ctrlKey: true, shiftKey: true });
+  const back = await terminalTab(2);
+  await waitFor(() => expect(back).toHaveAttribute("aria-selected", "true"));
+  const id = back.getAttribute("data-tab-id");
+  expect(id).not.toBe(terminals[1]!.id);
+  expect(terminalOpens(api)).toEqual([{ session_id: "s-a1", kind: "terminal", target: null }]);
+  await waitFor(() => expect(calls(api, "termOpen").map(call => call.args[0])).toEqual([terminals[1]!.id, id]));
+});
+
+// S-SH-4 (M27-T02): at launch the terminal tabs are back; a shell starts only when its tab is shown
+test("at_launch_a_terminal_tab_is_back_and_its_shell_starts_when_shown", async () => {
+  const { api, terminals } = await seeded(2, "terminal");
+  await ready(api);
+  await terminalTab(1);
+  // the workspace opens at its active tab, Terminal 2: its shell starts, Terminal 1's does not
+  await waitFor(() => expect(screen.getByRole("tab", { name: "Terminal 2" })).toHaveAttribute("aria-selected", "true"));
+  await waitFor(() => expect(calls(api, "termOpen").map(call => call.args[0])).toEqual([terminals[1]!.id]));
+  fireEvent.click(await terminalTab(1));
+  await waitFor(() => expect(calls(api, "termOpen").map(call => call.args[0])).toEqual([terminals[1]!.id, terminals[0]!.id]));
+  expect(terminalOpens(api)).toEqual([]);
+});
+
+// S-SH-4 (M27-T02): deleting a session takes its terminal tabs and their views with it
+test("a_terminal_tab_goes_when_its_session_is_deleted", async () => {
+  const { api } = await seeded(1, "terminal");
+  const spies = await ready(api);
+  await terminalTab(1);
+  await waitFor(() => expect(calls(api, "termOpen")).toHaveLength(1));
+  await act(async () => { await api.sessionDelete("s-a1", false); await tick(); });
+  noTerminalTab(1);
+  expect(spies.dispose).toHaveBeenCalled();
+  expect(screen.queryByTestId("terminal-slot")).toBeNull();
+  expect(useUi.getState().viewer).toBeNull();
+});
+
+// S-SH-4 (M27-T02): when a shell someone typed into ends (`exit`), its tab closes and the tab used before it shows
+test("typing_exit_closes_the_terminal_tab", async () => {
+  const { api } = await seeded(1, "terminal");
+  const spies = await ready(api);
+  await waitFor(() => expect(calls(api, "termOpen")).toHaveLength(1));
+  await type(spies, "exit\r");
+  await waitFor(() => noTerminalTab(1));
+  expect(exitCard()).toBeNull();
+  expect(useUi.getState()).toMatchObject({ currentSessionId: "s-a1", viewer: null });
+  expect(calls(api, "sessionSleep")).toEqual([]);
+});
+
+// S-SH-4 (M27-T02, as the reference app keeps a failed fresh shell): a shell this view started that ends before any key stays,
+// with "Terminal exited", its code, Close and Restart
+test("a_shell_that_dies_before_any_key_stays_with_terminal_exited_close_and_restart", async () => {
+  const { api, terminals } = await seeded(1, "terminal");
+  await ready(api);
+  const id = terminals[0]!.id;
+  await waitFor(() => expect(calls(api, "termOpen")).toHaveLength(1));
+  act(() => api.emit("term-ended", { tab_id: id, code: 1 }));
+  await waitFor(() => expect(exitCard()).not.toBeNull());
+  expect(exitCard()).toHaveTextContent("Shell đã kết thúc với mã 1. Nội dung vẫn được giữ.");
+  expect(screen.getByRole("tab", { name: "Terminal 1" })).toBeInTheDocument();
+  // Restart: a fresh shell in the same tab
+  fireEvent.click(within(exitCard()!).getByRole("button", { name: "Khởi động lại" }));
+  await waitFor(() => expect(calls(api, "termOpen").map(call => call.args[0])).toEqual([id, id]));
+  expect(exitCard()).toBeNull();
+  // that one ends untouched too; Close takes the tab and sleeps nothing
+  act(() => api.emit("term-ended", { tab_id: id, code: 0 }));
+  await waitFor(() => expect(exitCard()).not.toBeNull());
+  fireEvent.click(within(exitCard()!).getByRole("button", { name: "Đóng" }));
+  await waitFor(() => noTerminalTab(1));
+  expect(calls(api, "tabsClose").map(call => call.args[0])).toEqual([[id]]);
+  expect(calls(api, "sessionSleep")).toEqual([]);
+  // the end of a shell whose tab is gone changes nothing
+  act(() => api.emit("term-ended", { tab_id: id, code: 0 }));
+  expect(useUi.getState()).toMatchObject({ currentSessionId: "s-a1", viewer: null });
+});
+
+// S-SH-7 (M27-T02): a terminal tab's menu has its own items, like a file tab's, and its close sleeps nothing
+test("a_terminal_tab_menu_closes_it_without_sleeping", async () => {
+  const { api, terminals } = await seeded(1);
+  await ready(api);
+  fireEvent.contextMenu(await terminalTab(1));
+  expect(screen.getAllByRole("menuitem").map(row => row.textContent)).toEqual(["Đóng tab", "Ghim tab", "Chuyển sang trái", "Chuyển sang phải", "Sao chép đường dẫn"]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Đóng tab" }));
+  await waitFor(() => noTerminalTab(1));
+  expect(calls(api, "tabsClose").map(call => call.args[0])).toEqual([[terminals[0]!.id]]);
+  expect(calls(api, "sessionSleep")).toEqual([]);
+});

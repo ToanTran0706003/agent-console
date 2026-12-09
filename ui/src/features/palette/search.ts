@@ -3,7 +3,7 @@ import type { Session } from "../../bindings/Session";
 import type { TabRef } from "../../bindings/TabRef";
 import { t as translate } from "../../i18n";
 import type { Workspace } from "../../state/tabs";
-import { useUi, viewerOf } from "../../state/ui";
+import { tabPath, useUi } from "../../state/ui";
 import type { IconName } from "../../ui/Icon";
 import { stateKey, statusVisual, type StatusVisual } from "../sidebar/status";
 import { buildSettingsIndex, searchSettings, settingsIndexFor, settingsPanesFor } from "../settings/filter";
@@ -110,16 +110,17 @@ export function buildOpenTabs(query: string, tabs: OpenTabs, sessions: ReadonlyM
     return [...used, ...w.tabs.filter(tab => !used.includes(tab))].flatMap((tab): PaletteItem[] => {
       const session = sessions.get(tab.session_id);
       if (!session) return [];
-      const path = tab.kind === "session" ? "" : viewerOf(tab).path;
-      const title = tab.kind === "session" ? session.title : path.slice(path.lastIndexOf("/") + 1);
+      const path = tabPath(tab);
+      // M27-T02: a terminal tab is "Terminal n", with the terminal glyph
+      const title = tab.kind === "session" ? session.title : tab.kind === "terminal" ? t("tab.terminal", { n: tab.target ?? "" }) : path.slice(path.lastIndexOf("/") + 1);
       const sub = [projects.find(project => project.id === session.project_id)?.name, branch(session)].filter(Boolean).join(" · ");
       if (q && ![title, sub, path].some(value => fold(value).includes(q))) return [];
       const seen = tabs.seen[tab.id];
       return [{
         id: tab.id, title, sub, sessionId: session.id,
-        badge: t(tab.kind === "session" ? stateKey(session.state) : tab.kind === "diff" ? "tabs.kind.diff" : "tabs.kind.file"),
+        badge: t(tab.kind === "session" ? stateKey(session.state) : tab.kind === "diff" ? "tabs.kind.diff" : tab.kind === "terminal" ? "tabs.kind.terminal" : "tabs.kind.file"),
         status: tab.kind === "session" ? session.state : undefined,
-        icon: tab.kind === "diff" ? "diff" : "file",
+        icon: tab.kind === "diff" ? "diff" : tab.kind === "terminal" ? "terminal" : "file",
         diff: tab.kind === "diff" ? tab : undefined,
         chip: w.key === tabs.current ? t("palette.currentWorkspace") : undefined,
         age: seen === undefined ? undefined : age(seen, now, t),

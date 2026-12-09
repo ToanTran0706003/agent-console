@@ -54,7 +54,7 @@ function closeAll(tabs: TabRef[]): void {
   if (sessions.length) requestCloseTabs(sessions);
 }
 
-/** S-SH-7: actions on the tab, independent of the sidebar's session menu. A file or diff tab (M28-T08) has only its own. */
+/** S-SH-7: actions on the tab, independent of the sidebar's session menu. A file, diff or terminal tab (M28-T08, M27-T02) has only its own. */
 export function TabMenu({ tab, anchor, onClose }: { tab: TabRef; anchor: HTMLButtonElement; onClose(): void }) {
   const t = useT();
   const id = tab.session_id;
@@ -71,16 +71,19 @@ export function TabMenu({ tab, anchor, onClose }: { tab: TabRef; anchor: HTMLBut
     { kind: "item", label: t("tabs.moveRight"), icon: "chevr", disabled: at === strip.length - 1 || strip[at + 1]!.pinned !== isPinned, onSelect: () => moveTabBy(tab.id, 1) },
   ];
   if (tab.kind !== "session") {
-    // closing a file or diff tab only removes it: no session sleeps, so the session-only items are not here
-    const { path } = viewerOf(tab);
+    // closing a file, diff or terminal tab only removes it (a terminal's shell ends): no session sleeps, so the session-only items
+    // are not here. A terminal's path is its session's folder, where its shell runs (M27-T02).
+    const viewer = viewerOf(tab);
+    const path = viewer.kind === "terminal" ? null : viewer.path;
     const items: MenuItem[] = [
       { kind: "item", label: t("palette.closeTab"), icon: "x", disabled: isPinned, onSelect: () => useUi.getState().closeFileTabs([tab.id]) },
       { kind: "sep" },
       ...arrange,
       { kind: "sep" },
-      { kind: "item", label: t("session.copyPath"), icon: "copy", onSelect: () => copySessionText(absolutePath(session.cwd, path)) },
+      { kind: "item", label: t("session.copyPath"), icon: "copy", onSelect: () => copySessionText(path === null ? session.cwd : absolutePath(session.cwd, path)) },
     ];
-    return <Menu label={t("tabs.menu", { title: path.slice(path.lastIndexOf("/") + 1) })} anchor={anchor} items={items} onClose={onClose} />;
+    const title = path === null ? t("tab.terminal", { n: tab.target ?? "" }) : path.slice(path.lastIndexOf("/") + 1);
+    return <Menu label={t("tabs.menu", { title })} anchor={anchor} items={items} onClose={onClose} />;
   }
   // M28-T09: the bulk closes take the workspace's file and diff tabs too
   const all = strip.filter(other => !other.pinned);

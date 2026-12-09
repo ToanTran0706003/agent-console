@@ -370,6 +370,8 @@ export function TerminalView(props: { session: Session; tab?: TabRef; hidden?: b
 // TerminalStack / TerminalSlot are keyed by "session:<id>" or "tab:<id>"; KEEP_TERMINALS (3) counts both kinds
 ```
 
+> As built: T01's binding has `TabRef.shell?: string`, so `openTerminal` takes `shell?: string`.
+
 Shortcut action `new-terminal`, default **Ctrl T**, rebindable; added to `SHORTCUT_ACTIONS`, the `SHORTCUTS` table and
 the action keywords. It follows the terminal key policy like every app key (`TerminalPolicy`, `shortcuts.rs:52-71`).
 
@@ -381,17 +383,17 @@ Strings (`term27`), en / vi:
   "Shell đã kết thúc với mã {code}. Nội dung vẫn được giữ.";
 - `term.close` "Close" / "Đóng", `term.restart` "Restart" / "Khởi động lại".
 
-- [ ] A terminal tab shows the terminal glyph and "Terminal n". The main area shows its terminal view, which stays
+- [x] A terminal tab shows the terminal glyph and "Terminal n". The main area shows its terminal view, which stays
   mounted across workspace switches within the stack's three views (a view that leaves the stack keeps its shell
   running and gets the backlog when it comes back).
-- [ ] × closes a terminal tab at once, with no Sleep and no question, and its shell ends (T01). Closing an agent tab is
+- [x] × closes a terminal tab at once, with no Sleep and no question, and its shell ends (T01). Closing an agent tab is
   unchanged (owner decision 4).
-- [ ] When the shell ends (`term-ended`), the tab closes. A shell this view started and nobody typed into stays, with
+- [x] When the shell ends (`term-ended`), the tab closes. A shell this view started and nobody typed into stays, with
   "Terminal exited", the code, Close and Restart, as the reference app keeps a failed fresh shell for diagnosis.
-- [ ] Ctrl+Shift+T brings a closed terminal tab back as a fresh shell in its workspace.
-- [ ] At launch the terminal tabs are back; a shell starts only when its tab is shown.
-- [ ] Not in this task: renaming a terminal tab (it needs a core column to survive a restart; see "Later").
-- [ ] **Failing tests:**
+- [x] Ctrl+Shift+T brings a closed terminal tab back as a fresh shell in its workspace.
+- [x] At launch the terminal tabs are back; a shell starts only when its tab is shown.
+- [x] Not in this task: renaming a terminal tab (it needs a core column to survive a restart; see "Later").
+- [x] **Failing tests:**
   - `ctrl_t_opens_terminal_2_in_the_open_workspace_and_focuses_it`. RED: Ctrl+T is unbound.
   - `a_terminal_tab_shows_its_glyph_and_terminal_n`
   - `closing_a_terminal_tab_never_sleeps_its_session`: no `sessionSleep` in the fake log.
@@ -403,7 +405,7 @@ Strings (`term27`), en / vi:
   - `a_shell_that_dies_before_any_key_stays_with_terminal_exited_close_and_restart`
   - The core allowlist equals the UI table (`se_shortcut_actions_match_every_ui_shortcut_row`,
     `shortcuts.rs:184`), RED until both tables have `new-terminal`.
-- [ ] **Verify:** the tabs, terminal and chat Vitest files, `cargo test -p ac-core --all-features
+- [x] **Verify:** the tabs, terminal and chat Vitest files, `cargo test -p ac-core --all-features
   se_shortcut_actions_match_every_ui_shortcut_row`, typecheck, traceability; screenshots of a workspace with an agent
   tab and two terminal tabs, and of "Terminal exited".
 

@@ -44,6 +44,7 @@ const keywords: Record<string, string[]> = {
   "move-tab-left": ["move tab left", "reorder tabs", "dời tab sang trái"],
   "move-tab-right": ["move tab right", "reorder tabs", "dời tab sang phải"],
   "new-tab": ["new tab", "tab search", "tìm tab mới"],
+  "new-terminal": ["new terminal tab", "open a shell", "terminal mới"],
   "settings.search": ["search settings", "find settings", "tìm cài đặt", "tìm trong cài đặt"],
 };
 

@@ -16,6 +16,7 @@ import { FileTab } from "./FileTab";
 import { useTabDrag } from "./reorder";
 import { SessionTab } from "./SessionTab";
 import { TabMenu } from "./TabMenu";
+import { TerminalTab } from "./TerminalTab";
 import { TabSwitcher } from "./TabSwitcher";
 import "./tabs.css";
 
@@ -36,7 +37,7 @@ const FITS: Edges = { overflow: false, before: false, after: false };
 /**
  * The tabs of the open workspace, in the title bar (S-SH-4, M28-T07). A click opens the session; × (and middle-click, Delete, the
  * palette's "Đóng tab") puts it to sleep as Sleep does, through the same questions, and then removes the tab. A file or diff tab
- * (M28-T08) shows its file; closing it only removes it.
+ * (M28-T08) shows its file, a terminal tab (M27-T02) its shell; closing one only removes it (a terminal's shell ends with it).
  */
 export function SessionTabs() {
   const t = useT();
@@ -153,7 +154,9 @@ export function SessionTabs() {
         onKeyDown={move} onWheel={wheel} onScroll={onScroll} {...drag}>
         {tabs.map(tab => tab.kind === "session"
           ? <SessionTab key={tab.id} id={tab.session_id} tabId={tab.id} selected={tab.id === selectedId} tabbable={tab.id === tabbable} onOpen={openTab} onClose={requestCloseTab} onMenu={openMenu} />
-          : <FileTab key={tab.id} tab={tab} selected={tab.id === selectedId} tabbable={tab.id === tabbable} onOpen={openFile} onClose={closeFile} onMenu={openMenu} />)}
+          : tab.kind === "terminal"
+            ? <TerminalTab key={tab.id} tab={tab} selected={tab.id === selectedId} tabbable={tab.id === tabbable} onOpen={openFile} onClose={closeFile} onMenu={openMenu} />
+            : <FileTab key={tab.id} tab={tab} selected={tab.id === selectedId} tabbable={tab.id === tabbable} onOpen={openFile} onClose={closeFile} onMenu={openMenu} />)}
       </div>
       {edges.overflow && scrollButton(1)}
     </div>

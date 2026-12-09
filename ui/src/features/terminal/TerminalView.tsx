@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { create } from "zustand";
 import type { Gpu } from "../../bindings/Gpu";
 import type { Session } from "../../bindings/Session";
+import type { TabRef } from "../../bindings/TabRef";
 import type { TerminalSettings } from "../../bindings/TerminalSettings";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
@@ -19,6 +20,8 @@ import { resetters } from "../../state/registry";
 import { useHosts } from "../../state/hosts";
 import { useSettings } from "../../state/settings";
 import { useTranscript } from "../../state/transcript";
+import { useUi } from "../../state/ui";
+import { shellRestarted, shellTyped, useShellExits } from "../tabs/terminalShells";
 import { flash } from "../../ui/flash";
 import { composing, useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
@@ -119,7 +122,8 @@ function isFindShortcut(e: KeyboardEvent) {
  * exited a banner offers Restart. A chat session's plain shell (the core still opens one for `pty_open` on a chat session,
  * key `<id>:shell`) has no UI since 17/11/2026, when the tabs went (S-TM-2); if one is ever shown its end is not reported,
  * because the session's state must stay the agent's. Unmounting leaves the PTY running: the next mount attaches again and
- * gets the backlog.
+ * gets the backlog. With `tab` (M27-T02) it is a terminal tab's view: the same terminal on the tab's own shell (`api.term*`, PTY
+ * `tab:<tab id>`), which knows nothing of the session's state; a shell that ended untouched shows "Terminal exited".
  */
 /** xterm's mouse-reporting modes (S-UB-12): what "Chọn chữ không cần Shift" refuses for a remote tmux terminal. */
 const MOUSE_MODES = new Set([1000, 1002, 1003, 1005, 1006, 1015]);
@@ -131,6 +135,8 @@ const CLEAR_ARM_MS = 4000;
  */
 const ACK_UNITS = 64 * 1024;
 const ACK_IDLE_MS = 1000;
+/** M27-T02: a key that only modifies the next one is not typing into a terminal tab's shell. */
+const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock"]);
 
 /** The session's PTY runs or is starting: an open attaches to it, where in any other state it would start one. */
 function runs(state: Session["state"]) {
@@ -191,10 +197,11 @@ function ReconnectNotice({ session }: { session: Session }) {
   </div>;
 }
 
-export function TerminalView({ session, hidden = false }: { session: Session; hidden?: boolean }) {
+export function TerminalView({ session, tab, hidden = false }: { session: Session; tab?: TabRef; hidden?: boolean }) {
   const id = session.id;
+  const tabId = tab?.id;
   const location = usePromptLocation(id);
-  const tmux = isTmuxTerminal(session);
+  const tmux = !tab && isTmuxTerminal(session);
   const tmuxRef = useRef(tmux);
   tmuxRef.current = tmux;
   const [focused, setFocused] = useState(false);
@@ -233,6 +240,8 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
   // S-RS-4: why the view shows no terminal: nothing to attach to, or the words of an open that failed or timed out
   const [openProblem, setOpenProblem] = useState<"not_running" | { title: string } | null>(null);
   const exit = lastExit(useTranscript(s => s.bySession[id]));
+  // M27-T02: the code of a terminal tab's shell that ended untouched (null: none was given); undefined while it runs
+  const shellExit = useShellExits(s => (tabId !== undefined && Object.hasOwn(s, tabId) ? s[tabId] : undefined));
   const previousState = useRef(session.state);
   const attachGeneration = useRef(0);
   const openToken = useRef(0);
@@ -246,6 +255,25 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
 
   useEffect(() => {
     const el = host.current!;
+    // M27-T02: a terminal tab's view talks to the tab's shell, every other view to the session's PTY. A tab's shell that ended
+    // starts afresh on its next open, so its open needs no restart flag.
+    const pty = tabId === undefined ? {
+      open: (cols: number, rows: number, onData: (data: string) => void, restart: boolean) => api.ptyOpen(id, cols, rows, onData, restart),
+      write: (data: string) => api.ptyWrite(id, data),
+      resize: (cols: number, rows: number) => api.ptyResize(id, cols, rows),
+      ack: (subscription: number, units: number) => api.ptyAck(id, subscription, units),
+      detach: (subscription: number) => api.ptyDetach(id, subscription),
+    } : {
+      open: (cols: number, rows: number, onData: (data: string) => void) => api.termOpen(tabId, cols, rows, onData),
+      write: (data: string) => api.termWrite(tabId, data),
+      resize: (cols: number, rows: number) => api.termResize(tabId, cols, rows),
+      ack: (subscription: number, units: number) => api.termAck(tabId, subscription, units),
+      detach: (subscription: number) => api.termDetach(tabId, subscription),
+    };
+    /** A key or a paste reached a terminal tab's shell: its end now closes the tab (M27-T02). */
+    const typed = () => { if (tabId !== undefined) shellTyped(tabId); };
+    /** A terminal tab's shell ended untouched and the tab stays, with "Terminal exited". */
+    const ended = () => tabId !== undefined && Object.hasOwn(useShellExits.getState(), tabId);
     // xterm names its input from these at `open`: in the interface language, saying how the keyboard gets out (S-GL-6)
     Terminal.strings.promptLabel = translate.current("terminal.inputLabel");
     Terminal.strings.tooMuchOutput = translate.current("terminal.tooMuchOutput");
@@ -373,7 +401,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
       writing = true;
       const leave = inCopy ? api.sessionScroll(id, "exit", 1).catch(() => {}) : null;
       inCopy = false;
-      void (leave ? leave.then(() => api.ptyWrite(id, data)) : api.ptyWrite(id, data))
+      void (leave ? leave.then(() => pty.write(data)) : pty.write(data))
         .then(
           () => { if (live) setInputError(null); },
           error => { if (live && describeError(error).code !== "pty_exited") setInputError({ error }); },
@@ -411,7 +439,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
         if (acking === null || !parsed || !live || token !== openToken.current) return;
         const units = parsed;
         parsed = 0;
-        void api.ptyAck(id, acking, units).catch(() => {});
+        void pty.ack(acking, units).catch(() => {});
       };
       const onParsed = (units: number) => {
         if (!live || token !== openToken.current) return;
@@ -426,7 +454,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
         .then(() => {
           if (!live) return;
           ({ cols, rows } = term);
-          return api.ptyOpen(id, cols, rows, data => {
+          return pty.open(cols, rows, data => {
             if (!live || token !== openToken.current) return;
             if (firstChunk) {
               firstChunk = false;
@@ -446,12 +474,12 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
             firstSuccessfulOpen = Math.min(firstSuccessfulOpen, token);
             // The core gives the pty the size it was opened with when the open ends, and a resize sent before then finds no pty:
             // a fit that changed the grid meanwhile (a renderer swap, a resized window) is told again now, once.
-            if (live && (term.cols !== cols || term.rows !== rows)) void api.ptyResize(id, term.cols, term.rows).catch(() => {});
+            if (live && (term.cols !== cols || term.rows !== rows)) void pty.resize(term.cols, term.rows).catch(() => {});
             const got = attach?.subscription ?? null;
             // S-RS-4: an answer for a view that went, or that a newer open of this view replaced, ends its subscription
             // (the core ends it only if no newer view's replaced it)
             if (!live || token !== openToken.current) {
-              if (got !== null && got !== subscription) void api.ptyDetach(id, got).catch(() => {});
+              if (got !== null && got !== subscription) void pty.detach(got).catch(() => {});
               return;
             }
             subscription = got;
@@ -487,7 +515,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
       if (isHidden.current) return;
       window.clearTimeout(resizeTimer);
       fitAddon.fit();
-      void api.ptyResize(id, term.cols, term.rows).catch(() => {});
+      void pty.resize(term.cols, term.rows).catch(() => {});
     };
     // GPU rendering (terminal.4). The WebGL addon is a lazy chunk, fetched only by a terminal that wants it. When it cannot
     // load, or loses its context later, it comes off again: xterm falls back to its DOM renderer, which it never stopped
@@ -594,7 +622,8 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     // or events were dropped on their way to the window (S-RS-1). The backlog then replaces the screen. Only while the
     // session runs (`previousState` holds the state last rendered): an open starts a PTY that is not running, so a resync
     // must not wake a sleeping session or restart one that exited, whose banner has Restart for that.
-    const reopenRunning = () => { if (runs(previousState.current)) reopen(); };
+    // A terminal tab's shell runs until its end is told (M27-T02): one kept after its end waits for Restart.
+    const reopenRunning = () => { if (tabId !== undefined ? !ended() : runs(previousState.current)) reopen(); };
     const offLost = api.on("pty-lost", ({ subscription: lost }) => {
       if (lost === subscription) reopenRunning();
       else lostBefore.add(lost);
@@ -608,9 +637,9 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.type === "auxclick") {
-        if (selectionBuffer) { term.paste(selectionBuffer); term.focus(); }
+        if (selectionBuffer) { typed(); term.paste(selectionBuffer); term.focus(); }
       } else {
-        void navigator.clipboard?.readText().then(text => { if (live && !isHidden.current) { term.paste(text); term.focus(); } }).catch(() => {});
+        void navigator.clipboard?.readText().then(text => { if (live && !isHidden.current) { typed(); term.paste(text); term.focus(); } }).catch(() => {});
       }
     };
     el.addEventListener("contextmenu", paste, true);
@@ -674,6 +703,9 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
         }
         return false;
       }
+      // M27-T02: a key the shell gets is typing; xterm's own replies to the shell's queries (ConPTY asks for the cursor at
+      // start) come through `onData` too, so `onData` cannot tell (reference: terminal-input-activity.ts:34)
+      if (e.type === "keydown" && !MODIFIER_KEYS.has(e.key)) typed();
       return !(e.type === "keydown" && e.ctrlKey && e.key.toLowerCase() === "v");
     });
 
@@ -683,14 +715,15 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
       fitAddon.fit();
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
-        if (!isHidden.current) void api.ptyResize(id, term.cols, term.rows).catch(() => {});
+        if (!isHidden.current) void pty.resize(term.cols, term.rows).catch(() => {});
       }, 100);
     });
     observer.observe(el);
 
     // After the microtask, so React's dev-mode remount (mount, unmount, mount) attaches once, not twice.
+    // A terminal tab kept after its shell ended untouched waits for Restart: an open would start a new shell (M27-T02).
     queueMicrotask(() => {
-      if (live) void open();
+      if (live && !ended()) void open();
     });
     if (!isHidden.current) term.focus();
 
@@ -702,7 +735,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
       offResync();
       // S-RS-4: the view went, and so does its subscription: dead views stop costing window messages. An open still on
       // its way ends its own when it answers.
-      if (subscription !== null) void api.ptyDetach(id, subscription).catch(() => {});
+      if (subscription !== null) void pty.detach(subscription).catch(() => {});
       window.clearTimeout(resizeTimer);
       observer.disconnect();
       themeObserver.disconnect();
@@ -720,7 +753,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
       search.results.dispose();
       term.dispose();
     };
-  }, [api, id]);
+  }, [api, id, tabId]);
 
   useEffect(() => {
     if (!hidden && wasHidden.current) {
@@ -737,7 +770,8 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     const starting = session.state === "starting" || session.state === "waiting_input";
     const running = runs(session.state);
     const replaced = before === "sleeping" || before === "exited" || before === "disconnected" || (before === "error" && starting);
-    if (running && replaced) {
+    // a terminal tab's shell is not the session's: the agent waking starts nothing in it
+    if (running && replaced && !tab) {
       // Sleep can be reported while the old PTY still accepts attaches. Wake needs a fresh subscription.
       attachGeneration.current++;
       void attached.current?.open();
@@ -757,9 +791,11 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
   useEffect(() => {
     const term = attached.current?.term;
     if (!term) return;
-    term.options.disableStdin = session.state === "disconnected";
-    if (session.state === "disconnected") term.write("\x1b[?25l");
-  }, [id, session.state]);
+    // a terminal tab's shell is not the session's: only its own end stops the keys (M27-T02)
+    const offline = !tab && session.state === "disconnected";
+    term.options.disableStdin = offline || shellExit !== undefined;
+    if (offline) term.write("\x1b[?25l");
+  }, [id, session.state, tab, shellExit]);
 
   useLayoutEffect(() => {
     if (findOpen && !isHidden.current) findInput.current?.focus();
@@ -815,11 +851,12 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     : matches.resultIndex < 0 ? t(matches.resultCount >= FIND_LIMIT ? "terminal.findMore" : "terminal.findTotal", { n: matches.resultCount })
     : t(matches.resultCount >= FIND_LIMIT ? "terminal.findCountMore" : "terminal.findCount", { i: matches.resultIndex + 1, n: matches.resultCount });
 
-  const showExit = session.mode === "terminal" && (session.state === "exited" || session.state === "error") && exit !== null && exit.seq !== restartedOver;
+  // the session's state and its exit are the agent's, never a terminal tab's shell's (M27-T02)
+  const showExit = !tab && session.mode === "terminal" && (session.state === "exited" || session.state === "error") && exit !== null && exit.seq !== restartedOver;
 
   // S-RS-4: the exit banner says it already, with its own Restart, when the program that ran there ended; so does the
   // reconnect card while it counts down to its next try, or offers Kết nối lại when there is none (M22-T01n)
-  const reconnecting = (session.state === "disconnected" && !!session.reconnect) || manualReconnect(session);
+  const reconnecting = !tab && ((session.state === "disconnected" && !!session.reconnect) || manualReconnect(session));
   const shownProblem = openProblem === "not_running" && (showExit || reconnecting) ? null : openProblem;
 
   const notice: LineNotice | null = clearArmed ? { kind: "clear" }
@@ -827,7 +864,7 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     : reconnecting ? { kind: "reconnect" }
     : shownProblem !== null ? { kind: "open", problem: shownProblem }
     : inputError ? { kind: "input", error: inputError.error }
-    : session.watchdog_frozen ? { kind: "frozen" } : null;
+    : !tab && session.watchdog_frozen ? { kind: "frozen" } : null;
 
   function openFind() {
     if (findInput.current) {
@@ -853,8 +890,17 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
     attached.current?.term.focus();
   }
 
+  /** M27-T02: a fresh shell in the terminal tab whose shell ended untouched. */
+  function restartShell() {
+    if (tabId === undefined) return;
+    shellRestarted(tabId);
+    attached.current?.term.reset();
+    void attached.current?.open(true);
+    attached.current?.term.focus();
+  }
+
   return (
-    <div ref={pane} className="term" data-offline={session.state === "disconnected" ? "" : undefined}
+    <div ref={pane} className="term" data-offline={!tab && session.state === "disconnected" ? "" : undefined}
       data-kbd-focus={focused && keyboardFocus ? "" : undefined}
       onFocusCapture={() => { setFocused(true); setKeyboardFocus(lastInput === "key"); }}
       onBlurCapture={e => { if (!pane.current?.contains(e.relatedTarget as Node | null)) setFocused(false); }}>
@@ -883,6 +929,19 @@ export function TerminalView({ session, hidden = false }: { session: Session; hi
           </Tooltip>
         </div>
       )}
+      {/* M27-T02: as the reference app's exit card (TerminalProcessExitOverlay.tsx:33-53): at the foot of the terminal, over it */}
+      {shellExit !== undefined && <div className="term-exit">
+        <div className="term-exit-card" role="alert">
+          <div className="term-exit-text">
+            <div className="term-exit-title">{t("term.exited")}</div>
+            {shellExit !== null && <div className="term-exit-body">{t("term.exited.body", { code: String(shellExit) })}</div>}
+          </div>
+          <div className="term-exit-actions">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => useUi.getState().closeFileTabs([tabId!])}><Icon name="x" size={12} />{t("term.close")}</button>
+            <button type="button" className="btn btn-default btn-sm" onClick={restartShell}><Icon name="refresh" size={12} />{t("term.restart")}</button>
+          </div>
+        </div>
+      </div>}
       <RebootBanner hostId={session.host_id} />
       <div className="term-line">
         <PromptLine {...location} right={notice?.kind === "reconnect" ? <ReconnectNotice session={session} />
