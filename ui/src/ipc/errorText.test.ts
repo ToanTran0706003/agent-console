@@ -105,6 +105,7 @@ const codes = {
   pty_not_attached: true,
   pty_not_found: true,
   pty_start_cancelled: true,
+  reauth_other_account: true,
   recipe_agent_empty_result: true,
   recipe_agent_failed: true,
   recipe_agent_job_failed: true,

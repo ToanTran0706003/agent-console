@@ -404,6 +404,41 @@ impl AccountService {
         Ok(())
     }
 
+    /// "Sign in again" on an imported account, for the same person (S-AC-13): `dir`, the folder Termplex made and the
+    /// sign-in ran in, becomes the account's folder. In one transaction the row stops being the import's, takes the
+    /// identity and time, and an exclusion keeps sync from importing that profile again. The reference app's folder is
+    /// not touched. Refused when `dir` is not Termplex's, or the row is no longer an imported one.
+    pub(crate) fn adopt_folder(
+        &self,
+        id: &str,
+        dir: &Path,
+        root: &Path,
+        email: &str,
+        organization: Option<&str>,
+    ) -> Result<()> {
+        self.ensure_owned(dir, root)?;
+        let mut conn = self.db.conn();
+        let tx = conn.transaction()?;
+        let account = tx
+            .query_row(&format!("{SELECT} WHERE id = ?1"), [id], row_account)
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound(id.into()))?;
+        if account.source.as_deref() != Some("orca") {
+            return Err(CoreError::Invalid(
+                "the account is no longer linked to the other app".into(),
+            ));
+        }
+        if let Some(external_id) = account.external_id.as_deref() {
+            crate::orca_import::exclude(&tx, account.provider, external_id)?;
+        }
+        tx.execute(
+            "UPDATE accounts SET config_dir = ?2, source = NULL, external_id = NULL, label = ?3, organization = ?4, last_authenticated_at = ?5 WHERE id = ?1",
+            params![id, dir.to_string_lossy(), email, organization, crate::ids::now_rfc3339()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Commit the CLI identity and Codex selection together, only after a successful sign-in.
     pub fn add_authenticated(
         &self,
@@ -498,8 +533,8 @@ impl AccountService {
             .optional()?
             .ok_or_else(|| CoreError::NotFound(id.into()))?;
         if remember && account.source.as_deref() == Some("orca") {
-            if let Some(external_id) = account.external_id {
-                tx.execute("INSERT OR IGNORE INTO orca_account_exclusions(provider, external_id) VALUES (?1, ?2)", params![provider_name(account.provider), external_id])?;
+            if let Some(external_id) = account.external_id.as_deref() {
+                crate::orca_import::exclude(&tx, account.provider, external_id)?;
             }
         }
         // Only conversations launched under this account lose their resume reference.
@@ -579,6 +614,14 @@ pub fn forget_folder(account: &Account, root: &Path) {
                 let _ = std::fs::remove_dir_all(dir);
             }
         }
+    }
+}
+
+/// The account's own login file, found by name and never opened (S-AC-4, S-AC-14).
+pub(crate) fn login_file(provider: Provider) -> &'static str {
+    match provider {
+        Provider::Claude => ".credentials.json",
+        Provider::Codex => "auth.json",
     }
 }
 

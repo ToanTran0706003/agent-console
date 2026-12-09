@@ -465,7 +465,7 @@ pub(crate) fn login_file(provider: Provider) -> &'static str;   // Claude ".cred
   fallback is in-place re-auth, and only for Claude folders that Termplex made, as the reference app does
   (Open question 4).
 
-- [ ] **Failing tests** (`crates/ac-core/tests/login.rs`, with the fake `.cmd` CLI pattern of `crates/ac-core/tests/login.rs:340-380` writing a
+- [x] **Failing tests** (`crates/ac-core/tests/login.rs`, with the fake `.cmd` CLI pattern of `crates/ac-core/tests/login.rs:340-380` writing a
   fake login file into the folder it was given):
   - `reauth_signs_in_a_staging_folder_and_moves_only_the_login_file`, cites S-AC-4. The account folder's other files keep
     their bytes and times. RED: today it signs in in place.
@@ -477,7 +477,12 @@ pub(crate) fn login_file(provider: Provider) -> &'static str;   // Claude ".cred
     its file list and times; the row's `config_dir` passes `ensure_owned`; the next sync does not import it again.
     RED: refused since T01a.
   - UI: `a_reauth_as_another_person_says_who_signed_in` (`ui/src/state/accounts.test.tsx`).
-- [ ] **Verify:** the named tests, `npm --prefix ui test -- src/state/accounts.test.tsx`, and typecheck. The full check
+  - Also (same file): `a_failed_reauth_keeps_the_working_login`, and
+    `a_login_that_does_not_work_in_the_account_folder_is_put_back` (the move is undone when `auth::check` on the
+    account's folder does not say the same person). The T01a test
+    `an_imported_account_is_not_signed_in_inside_the_other_apps_folder` is replaced by
+    `an_imported_account_moves_to_a_termplex_folder_on_reauth`, which keeps its check on the other app's folder.
+- [x] **Verify:** the named tests, `npm --prefix ui test -- src/state/accounts.test.tsx`, and typecheck. The full check
   in CI.
 
 ### Task M30-T02 (R+U): Shared history
