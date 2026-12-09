@@ -3443,7 +3443,10 @@ impl TerminalRuntime {
     /// What `term_open` does (M27-T01): starts the terminal tab's shell in the session's folder when none runs (its first
     /// view since the launch, or after the shell exited), as `open_shell` starts a chat session's shell but with the tab's
     /// own shell when it names one, fits it to the view, then gives `on_data` the backlog followed by the live output, as
-    /// `attach` does. A session on another host is refused: there is no folder here to start a shell in.
+    /// `attach` does. A session on a WSL host (M27-T08b) runs the user's login shell in its folder on the distro
+    /// (`wsl_terminal_argv`; the tab's own shell does not apply, as in the reference app), and only while the distro runs:
+    /// the app never boots a stopped one unasked, so then nothing starts and the refusal is `RemoteTerminalRefused`, which
+    /// the view answers with its start panel. A session on an SSH host or in a container is refused.
     #[allow(clippy::too_many_arguments)]
     pub fn attach_tab(
         &self,
@@ -3456,15 +3459,57 @@ impl TerminalRuntime {
         on_lost: OnLost,
         sink: Weak<dyn EventSink>,
     ) -> Result<PtyAttach> {
-        if session.host_id != "local" || self.remote_context(session)?.is_some() {
-            return Err(crate::tabs::not_on_this_computer());
-        }
+        self.attach_tab_on(
+            tab_id,
+            session,
+            shell,
+            cols,
+            rows,
+            on_data,
+            on_lost,
+            sink,
+            crate::monitor::remote::read_wsl_running,
+        )
+    }
+
+    /// `attach_tab` with the reader of the running distros passed in, so that a test never asks the real `wsl.exe`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn attach_tab_on(
+        &self,
+        tab_id: &str,
+        session: &Session,
+        shell: Option<&str>,
+        cols: u16,
+        rows: u16,
+        on_data: Subscriber,
+        on_lost: OnLost,
+        sink: Weak<dyn EventSink>,
+        read_running: impl FnOnce() -> Option<Vec<String>>,
+    ) -> Result<PtyAttach> {
+        let wsl = match session.host_id.as_str() {
+            "local" if self.remote_context(session)?.is_none() => None,
+            "local" => return Err(crate::tabs::not_on_this_computer()),
+            id => {
+                let reporter = self
+                    .reporter()
+                    .ok_or_else(crate::tabs::not_on_this_computer)?;
+                let host = reporter.terminal_host(id)?;
+                if host.kind != HostKind::Wsl || !host.enabled {
+                    return Err(crate::tabs::not_on_this_computer());
+                }
+                Some(host)
+            }
+        };
         let key = tab_key(tab_id);
         {
             let operation = self.operation(&key);
             let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
             if !self.pty.is_alive(&key) {
-                let settings = self.settings.get()?;
+                // S-UB-8: no shell starts in a distro under maintenance (a stop or a reboot holds it)
+                let _permit = wsl
+                    .as_ref()
+                    .map(|host| crate::hosts::maintenance::permit(&host.id))
+                    .transpose()?;
                 let mut spec = PtySpec {
                     program: String::new(),
                     args: vec![],
@@ -3473,7 +3518,33 @@ impl TerminalRuntime {
                     cols,
                     rows,
                 };
-                super::hooks::spawn::tab_command_spec(&settings, shell, &mut spec)?;
+                match &wsl {
+                    None => {
+                        let settings = self.settings.get()?;
+                        super::hooks::spawn::tab_command_spec(&settings, shell, &mut spec)?;
+                    }
+                    Some(host) => {
+                        let (program, args) =
+                            crate::hosts::exec::wsl_terminal_argv(host, &session.cwd)?;
+                        if !wsl_ready(host, read_running) {
+                            return Err(remote_refused());
+                        }
+                        spec.program = program
+                            .to_str()
+                            .and_then(crate::proc::resolve_program)
+                            .ok_or_else(|| {
+                                CoreError::Invalid("WSL (wsl.exe) was not found on PATH".into())
+                            })?
+                            .to_string_lossy()
+                            .into_owned();
+                        spec.args = args
+                            .iter()
+                            .map(|arg| arg.to_string_lossy().into_owned())
+                            .collect();
+                        // the folder is the distro's (the guard's `$1`); the PTY's own is a Windows one, as a session's
+                        spec.cwd = std::env::temp_dir();
+                    }
+                }
                 let tab_id = tab_id.to_owned();
                 let hooks = PtyHooks {
                     on_exit: Box::new(move |code| {

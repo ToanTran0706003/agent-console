@@ -239,6 +239,9 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
   const [restartedOver, setRestartedOver] = useState<number | null>(null);
   // S-RS-4: why the view shows no terminal: nothing to attach to, or the words of an open that failed or timed out
   const [openProblem, setOpenProblem] = useState<"not_running" | { title: string } | null>(null);
+  // M27-T08b: the distro of a WSL terminal tab whose shell the core did not start because the distro is stopped, and its start
+  const [stoppedDistro, setStoppedDistro] = useState<string | null>(null);
+  const [startingDistro, setStartingDistro] = useState(false);
   const exit = lastExit(useTranscript(s => s.bySession[id]));
   // M27-T02: the code of a terminal tab's shell that ended untouched (null: none was given); undefined while it runs
   const shellExit = useShellExits(s => (tabId !== undefined && Object.hasOwn(s, tabId) ? s[tabId] : undefined));
@@ -274,6 +277,9 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
     const typed = () => { if (tabId !== undefined) shellTyped(tabId); };
     /** A terminal tab's shell ended untouched and the tab stays, with "Terminal exited". */
     const ended = () => tabId !== undefined && Object.hasOwn(useShellExits.getState(), tabId);
+    /** The distro of a terminal tab of a WSL session (M27-T08b), whose refused open means the distro is not running. */
+    const wslDistro = () => tabId === undefined || !session.host_id.startsWith("wsl:") ? null
+      : useHosts.getState().hosts.find(h => h.id === session.host_id)?.distro ?? session.host_id.slice("wsl:".length);
     // xterm names its input from these at `open`: in the interface language, saying how the keyboard gets out (S-GL-6)
     Terminal.strings.promptLabel = translate.current("terminal.inputLabel");
     Terminal.strings.tooMuchOutput = translate.current("terminal.tooMuchOutput");
@@ -486,6 +492,7 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
             acking = got;
             if (parsed) ack();
             setOpenProblem(attach && got === null ? "not_running" : null);
+            setStoppedDistro(null);
             const lostAlready = got !== null && lostBefore.has(got);
             lostBefore.clear();
             if (lostAlready) reopen();
@@ -494,6 +501,12 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
             if (lastOpen?.result === result) lastOpen = undefined;
             // The core words its errors in English; the cap is the one a user meets by design, so it is said in their language.
             const error = describeError(e);
+            // M27-T08b: the core never boots a stopped distro for a terminal tab; the panel says so and offers the start
+            const distro = error.code === "remote_terminal_refused" ? wslDistro() : null;
+            if (distro !== null) {
+              if (live && token === openToken.current) setStoppedDistro(distro);
+              return;
+            }
             const limit = /^Too many terminals open \(limit (\d+)\)/.exec(error.detail)?.[1];
             const said = limit ? { ...error, title: translate.current("terminal.tooMany", { n: limit }) } : error;
             flash(said);
@@ -890,6 +903,16 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
     attached.current?.term.focus();
   }
 
+  /** M27-T08b: one click boots the stopped distro (the app never does it unasked), then the view attaches again. */
+  function startDistro() {
+    if (stoppedDistro === null || startingDistro) return;
+    setStartingDistro(true);
+    void api.wslStart(stoppedDistro).catch(e => flash(describeError(e))).finally(() => {
+      setStartingDistro(false);
+      retryOpen();
+    });
+  }
+
   /** M27-T02: a fresh shell in the terminal tab whose shell ended untouched. */
   function restartShell() {
     if (tabId === undefined) return;
@@ -939,6 +962,17 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
           <div className="term-exit-actions">
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => useUi.getState().closeFileTabs([tabId!])}><Icon name="x" size={12} />{t("term.close")}</button>
             <button type="button" className="btn btn-default btn-sm" onClick={restartShell}><Icon name="refresh" size={12} />{t("term.restart")}</button>
+          </div>
+        </div>
+      </div>}
+      {/* M27-T08b: no shell, because its distro is stopped; the same card, in place of the terminal's output */}
+      {stoppedDistro !== null && <div className="term-exit">
+        <div className="term-exit-card" role="status">
+          <div className="term-exit-text"><div className="term-exit-title">{t("wsl27.stopped", { name: stoppedDistro })}</div></div>
+          <div className="term-exit-actions">
+            <button type="button" className="btn btn-default btn-sm" disabled={startingDistro} aria-busy={startingDistro} onClick={startDistro}>
+              <Icon name="play" size={12} />{t("wsl27.start")}
+            </button>
           </div>
         </div>
       </div>}

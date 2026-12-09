@@ -379,7 +379,7 @@ export class FakeApi implements Api {
     }
   }
   async wslStart(name: string): Promise<void> {
-    this.log("wslStart");
+    this.log("wslStart", name);
     const distro = this.wslDistro(name);
     if (distro.state !== "stopped") throw new Error("[conflict] distro_not_stopped");
     this.wslGuard(distro);
@@ -1819,7 +1819,7 @@ export class FakeApi implements Api {
       throw new Error(`[invalid] a ${target.kind} tab ${target.kind === "session" || terminal ? "has no" : "needs a"} target`);
     }
     if (!terminal && target.shell !== undefined) throw new Error(`[invalid] a ${target.kind} tab has no shell`);
-    if (terminal && session.host_id !== "local") throw new Error("[local_host_required] a terminal tab runs a shell on this computer only");
+    if (terminal && !this.tabShellHost(session.host_id)) throw new Error("[local_host_required] a terminal tab runs a shell on this computer only");
     let tab = terminal ? undefined : this.liveTabs().find(t => t.session_id === session.id && t.kind === target.kind && t.target === target.target);
     if (!tab) {
       if (this.tabRows.length >= 500) throw new Error("[invalid] at most 500 tabs are open");
@@ -1861,9 +1861,14 @@ export class FakeApi implements Api {
     const tab = this.tabById(tabId);
     if (tab.kind !== "terminal") throw new Error(`[invalid] tab ${tabId} is not a terminal`);
     const session = this.sessionById(tab.session_id);
-    if (session.host_id !== "local") throw new Error("[local_host_required] a terminal tab runs a shell on this computer only");
+    if (!this.tabShellHost(session.host_id)) throw new Error("[local_host_required] a terminal tab runs a shell on this computer only");
+    const wsl = session.host_id !== "local";
     const key = `tab:${tabId}`;
     if (!this.ptys.has(key)) {
+      // M27-T08b: as the core, a stopped distro (or one the list does not name) is never booted by a terminal tab
+      if (wsl && this.seed.wslDistros?.find(d => (d.hostId ?? `wsl:${d.name}`) === session.host_id)?.state !== "running") {
+        throw new Error("[remote_terminal_refused] Remote terminal operation refused");
+      }
       const limit = this.seed.settings.terminal.max_terminals;
       if (this.ptyInfos.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
       this.tabInput.delete(tabId);
@@ -1872,7 +1877,7 @@ export class FakeApi implements Api {
     this.ptys.set(key, onData);
     const subscription = this.nextPtySubscription++;
     this.ptySubscriptions.set(key, subscription);
-    onData(`fake shell${tab.shell ? ` (${tab.shell})` : ""}\r\n${session.cwd}> `);
+    onData(wsl ? `fake login shell (${session.host_id})\r\n${session.cwd}$ ` : `fake shell${tab.shell ? ` (${tab.shell})` : ""}\r\n${session.cwd}> `);
     return { subscription };
   }
 
@@ -1908,10 +1913,16 @@ export class FakeApi implements Api {
     this.dropPtySubscription(`tab:${tabId}`, subscription);
   }
 
-  /** M27-T02: a `ping ` line keeps the fake shell busy until Ctrl C; no shell runs no command. */
+  /** M27-T02: a `ping ` line keeps the fake shell busy until Ctrl C; no shell runs no command. M27-T08b: a live WSL shell always does. */
   async termRunningWork(tabId: string): Promise<boolean> {
     this.log("termRunningWork", tabId);
-    return this.ptys.has(`tab:${tabId}`) && this.busyTabs.has(tabId);
+    const wsl = this.sessionById(this.tabById(tabId).session_id).host_id !== "local";
+    return this.ptys.has(`tab:${tabId}`) && (wsl || this.busyTabs.has(tabId));
+  }
+
+  /** M27-T08b: this computer and WSL run terminal tabs; SSH hosts and containers do not. */
+  private tabShellHost(hostId: string): boolean {
+    return hostId === "local" || hostId.startsWith("wsl:");
   }
 
   private endTabShell(tabId: string): void {

@@ -23,8 +23,8 @@ const KEYS: &str = "SELECT s.id AS session_id, \
          ELSE 's:' || s.id END AS key \
     FROM sessions s JOIN projects p ON p.id = s.project_id LEFT JOIN worktrees w ON w.id = s.worktree_id";
 
-/// A terminal tab's shell runs on this computer only (M27-T01): a session on another host (WSL, SSH, Docker) has no folder
-/// here to start it in.
+/// A terminal tab's shell runs on this computer or in a WSL distro (M27-T01, M27-T08b): a session on an SSH host or in a
+/// container gets none.
 pub(crate) fn not_on_this_computer() -> CoreError {
     CoreError::coded(
         ErrorCode::LocalHostRequired,
@@ -209,19 +209,20 @@ pub fn open(db: &Db, target: TabTarget) -> Result<WorkspaceTabs> {
     }
     let mut conn = db.conn();
     let tx = conn.transaction()?;
-    let (key, host): (String, String) = tx
+    let (key, host, host_kind): (String, String, Option<String>) = tx
         .query_row(
             &format!(
-                "WITH k AS ({KEYS}) SELECT k.key, s.host_id FROM k JOIN sessions s ON s.id = k.session_id \
-                 WHERE k.session_id = ?1"
+                "WITH k AS ({KEYS}) SELECT k.key, s.host_id, h.kind FROM k JOIN sessions s ON s.id = k.session_id \
+                 LEFT JOIN hosts h ON h.id = s.host_id WHERE k.session_id = ?1"
             ),
             [&target.session_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?
         .ok_or_else(|| CoreError::NotFound(format!("session {}", target.session_id)))?;
     let terminal = target.kind == TabKind::Terminal;
-    if terminal && host != "local" {
+    // M27-T08b: a WSL session's terminal runs in its distro (`wsl_terminal_argv`); SSH and Docker stay refused
+    if terminal && host != "local" && host_kind.as_deref() != Some("wsl") {
         return Err(not_on_this_computer());
     }
     let found: Option<String> = if terminal {
@@ -852,15 +853,45 @@ mod tests {
         ));
     }
 
-    // S-SH-4 (M27-T01): a session on another host has no folder here to start a shell in
+    // S-SH-4 (M27-T01, M27-T08b): a session on an SSH host or in a container gets no terminal tab, before any row is written
     #[test]
     fn a_terminal_tab_of_a_remote_session_is_refused() {
         let db = fixture();
-        let refused = open(&db, terminal_tab("e")).unwrap_err();
-        assert_eq!(refused.code(), ErrorCode::LocalHostRequired, "{refused}");
-        assert_eq!(count(&db, "SELECT count(*) FROM workspace_tabs"), 0);
-        // its other tabs still open
-        assert_eq!(open(&db, session_tab("e")).unwrap().key, "dir:f@wsl:Ubuntu");
+        db.conn()
+            .execute_batch(
+                "INSERT INTO hosts(id, kind, name, target) VALUES ('ssh:box', 'ssh', 'box', 'box'), ('docker:ctr', 'docker', 'ctr', 'ctr');
+                 INSERT INTO sessions(id, project_id, host_id, title, creature, agent, mode, state, created_at, updated_at) VALUES
+                   ('ssh', 'f', 'ssh:box', 't', 'otter', 'claude', 'terminal', 'sleeping', 't', 't'),
+                   ('ctr', 'f', 'docker:ctr', 't', 'otter', 'claude', 'terminal', 'sleeping', 't', 't');",
+            )
+            .unwrap();
+        for (session, key) in [("ssh", "dir:f@ssh:box"), ("ctr", "dir:f@docker:ctr")] {
+            let refused = open(&db, terminal_tab(session)).unwrap_err();
+            assert_eq!(refused.code(), ErrorCode::LocalHostRequired, "{refused}");
+            assert_eq!(count(&db, "SELECT count(*) FROM workspace_tabs"), 0);
+            // its other tabs still open
+            assert_eq!(open(&db, session_tab(session)).unwrap().key, key);
+            tabs_close_all(&db);
+        }
+    }
+
+    // S-SH-4 (M27-T08b): a session on a WSL host gets terminal tabs like one of this computer, numbered in its workspace
+    #[test]
+    fn a_terminal_tab_of_a_wsl_session_opens() {
+        let db = fixture();
+        let opened = open(&db, terminal_tab("e")).unwrap();
+        assert_eq!(opened.key, "dir:f@wsl:Ubuntu");
+        assert_eq!(numbers(&opened), ["1"]);
+        assert_eq!(opened.active.as_deref(), Some(opened.tabs[0].id.as_str()));
+        assert_eq!(
+            terminal(&db, &opened.tabs[0].id).unwrap(),
+            ("e".to_string(), None)
+        );
+        assert_eq!(numbers(&open(&db, terminal_tab("e")).unwrap()), ["1", "2"]);
+    }
+
+    fn tabs_close_all(db: &Db) {
+        db.conn().execute("DELETE FROM workspace_tabs", []).unwrap();
     }
 
     // S-SH-4 (M27-T01): the shell a terminal tab names is kept with it; an unknown one is refused
@@ -1327,6 +1358,68 @@ mod shells {
         });
         assert!(!core.term_running_work(&tab), "an ended shell runs nothing");
         core.pty.kill_all();
+    }
+
+    // S-SH-4 (M27-T08b): a terminal tab of a WSL session whose distro is stopped (or whose state cannot be read) starts no
+    // shell: Termplex never boots a distro unasked (`wsl.exe -d` would). The view gets the refusal and offers the start. No
+    // real `wsl.exe` runs here: the distro list is a pretend one, and a spawn would fail the test before it starts anything.
+    #[test]
+    fn a_stopped_distro_starts_no_shell() {
+        let data = crate::testing::temp_dir();
+        let core = open_core(data.path());
+        core.db
+            .conn()
+            .execute_batch(
+                "INSERT INTO hosts(id, kind, name, distro, work_root) VALUES
+                   ('wsl:Ac-Test-Stopped', 'wsl', 'Ac-Test-Stopped', 'Ac-Test-Stopped', '/home/demo/work');
+                 INSERT INTO projects(id, name, root_path, kind, color, created_at) VALUES ('r', 'r', 'C:/r', 'repo', 'red', 't');
+                 INSERT INTO repos(id, project_id, name, path, default_branch) VALUES ('r1', 'r', 'r', 'C:/r', 'main');
+                 INSERT INTO worktrees(id, repo_id, path, branch, base_ref, created_at) VALUES
+                   ('w1', 'r1', '/home/demo/work/ac-wt-w1', 'one', 'main', 't');
+                 INSERT INTO sessions(id, project_id, worktree_id, host_id, title, creature, agent, mode, state, created_at, updated_at)
+                   VALUES ('s', 'r', 'w1', 'wsl:Ac-Test-Stopped', 't', 'otter', 'claude', 'terminal', 'sleeping', 't', 't');
+                 INSERT INTO workspace_tabs(id, session_id, kind, target, position, pinned) VALUES ('t1', 's', 'terminal', '1', 0, 0);",
+            )
+            .unwrap();
+        let session = core.sessions.get("s").unwrap();
+        assert_eq!(session.cwd, "/home/demo/work/ac-wt-w1");
+        let sink = Arc::downgrade(&core.sessions.event_sink());
+        for (what, list) in [
+            ("another distro runs", Some(vec!["Other".to_string()])),
+            ("none runs", Some(vec![])),
+            ("the list cannot be read", None),
+        ] {
+            *core.pty.before_spawn.lock().unwrap() = Some(Box::new(|key: &str| {
+                panic!("{key} spawned: a stopped distro starts no shell")
+            }));
+            let asked = std::cell::Cell::new(false);
+            let refused = core
+                .terminal
+                .attach_tab_on(
+                    "t1",
+                    &session,
+                    None,
+                    80,
+                    24,
+                    Box::new(|_| true),
+                    Box::new(|| {}),
+                    sink.clone(),
+                    || {
+                        asked.set(true);
+                        list
+                    },
+                )
+                .unwrap_err();
+            assert_eq!(
+                refused.code(),
+                crate::error::ErrorCode::RemoteTerminalRefused,
+                "{what}: {refused}"
+            );
+            assert!(asked.get(), "{what}: the distro list is read");
+            assert!(!running(&core, "t1"), "{what}");
+            assert!(core.term_write("t1", "x").is_err(), "{what}");
+        }
+        core.pty.before_spawn.lock().unwrap().take();
     }
 
     // S-SH-4 (M27-T01): a session's terminal tabs go with it, and so do their shells
