@@ -349,7 +349,6 @@ fn wrapper_passes_every_argument_and_the_exit_code() {
         "@echo off\r\nset CLAUDE_CONFIG_DIR> \"%~dp0seen.txt\"\r\nexit /b 7\r\n",
     )
     .unwrap();
-    let mut env = env;
     env.retain(|(name, _)| name != "TERMPLEX_CLAUDE_EXE");
     env.push(("TERMPLEX_CLAUDE_EXE".into(), path(&shim)));
     let b = w.account(Provider::Claude, "claude-b");
