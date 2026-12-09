@@ -78,6 +78,16 @@ fn main() {
         .setup(move |app| {
             let data_dir = app.path().app_data_dir()?;
             app.manage(logging::init_logging(&data_dir));
+            // S-RS-27: the log above is non-blocking and can lose its last lines; a panic from here on also goes to
+            // logs/panic.log at once.
+            ac_core::crash::install_panic_hook(logging::logs_dir(&data_dir));
+            // This run's mark, which only a normal quit deletes (`RunEvent::Exit` below); the last run's, if it left one.
+            let last_run = ac_core::crash::begin_run(&data_dir, env!("CARGO_PKG_VERSION"))
+                .unwrap_or_else(|e| {
+                    tracing::error!("could not read or write the run mark: {e}");
+                    None
+                });
+            app.manage(commands::app::LastRun(last_run));
             let mut first_focus = true;
             if let Some(window) = app.get_webview_window("main") {
                 first_focus = window.is_focused().unwrap_or(true);
@@ -347,6 +357,12 @@ fn main() {
                 tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
             ) {
                 shutdown(app);
+            }
+            // S-RS-27: the run closed normally, after the core shut down: its mark goes. Nowhere else.
+            if matches!(event, tauri::RunEvent::Exit) {
+                if let Ok(data_dir) = app.path().app_data_dir() {
+                    ac_core::crash::end_run(&data_dir);
+                }
             }
         });
 }

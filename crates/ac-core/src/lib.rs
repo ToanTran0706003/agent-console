@@ -8,6 +8,7 @@ pub mod background;
 pub mod chat_image;
 pub mod cleanup;
 pub mod commit_message;
+pub mod crash;
 pub mod db;
 pub mod diagnostics;
 pub mod error;

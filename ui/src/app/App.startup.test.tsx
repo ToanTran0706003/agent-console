@@ -5,10 +5,12 @@ import { setLanguage } from "../i18n";
 import { FakeApi } from "../ipc/fake";
 import { previewFake } from "../ipc/preview";
 import type { Session } from "../bindings/Session";
+import { useAccounts } from "../state/accounts";
 import { useProjects } from "../state/projects";
 import { useSessions } from "../state/sessions";
 import { useUi } from "../state/ui";
 import { renderWithApi } from "../test/render";
+import { useFlash } from "../ui/flash";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -407,4 +409,21 @@ test("retry_reloads_only_that_store", async () => {
   expect(api.calls.filter(call => loads.includes(call.name)).map(call => call.name).sort()).toEqual(
     ["appInfo", "hostsList", "projectsList", "projectsList", "sessionsList", "settingsGet"],
   );
+});
+
+// S-RS-27
+test("an_unclean_exit_is_said_once_at_start", async () => {
+  const api = new FakeApi();
+  api.seed.appInfo.unclean_exit = { version: "0.2.9", started_at: "2026-12-09T08:00:00Z" };
+  const appInfo = vi.spyOn(api, "appInfo");
+  const text = "Lần trước Termplex không đóng bình thường. Chi tiết nằm trong thư mục nhật ký (Cài đặt > Giới thiệu).";
+  const said = () => useFlash.getState().messages.filter(message => message.text === text);
+  await act(async () => { renderWithApi(<App />, api); });
+
+  await waitFor(() => expect(said()).toHaveLength(1));
+  expect(screen.getByText(text)).toBeVisible();
+  // a later read of the same answer (the CLI check again) says nothing more
+  await act(async () => { await useAccounts.getState().refreshHealth(); });
+  expect(appInfo).toHaveBeenCalledTimes(2);
+  expect(said()).toHaveLength(1);
 });

@@ -149,7 +149,8 @@ function AppBody() {
 
   useEffect(() => {
     let live = true;
-    api.settingsGet().then(s => {
+    const settings = api.settingsGet();
+    settings.then(s => {
       if (!live) return;
       useSettings.getState().set(s);
       setLanguage(s.language);
@@ -161,7 +162,13 @@ function AppBody() {
       setPhase({ name: "failed", error });
     });
     // The shell does not wait for this: `app_info` starts three version probes (git, claude, codex).
-    void api.appInfo().then(appInfo => { if (live) useAccounts.setState({ appInfo }); }, () => undefined);
+    const appInfo = api.appInfo();
+    void appInfo.then(appInfo => { if (live) useAccounts.setState({ appInfo }); }, () => undefined);
+    // S-RS-27: the last run did not close normally. Said once per start, here, in the saved language (after the
+    // settings); a later read of appInfo says nothing.
+    void Promise.all([appInfo, settings]).then(([appInfo]) => {
+      if (live && appInfo.unclean_exit) flash(t("m31t12.unclean"), { kind: "warning" });
+    }, () => undefined);
     // Each store keeps its own error for the section that can retry it.
     void useProjects.getState().load(api).catch(() => undefined);
     void useHosts.getState().load(api).catch(() => undefined);

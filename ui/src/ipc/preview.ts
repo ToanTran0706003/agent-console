@@ -74,6 +74,7 @@ function slowPreview(fake: FakeApi): FakeApi {
  * "Đẩy nhánh lên remote" in the one of "UAT-95": two workspaces of several tabs each.
  * `?scenario=worktree-card` (M27-T06b) adds a Codex session, "Rà soát truy vấn", to the worktree of "Tối ưu truy vấn" (Claude).
  * `?scenario=local-files` (M32-T03): deleting "Sửa lỗi đơn hàng" lists 2 local-only files, deleting "Báo cáo doanh thu" 60 (50 shown).
+ * `?scenario=unclean-exit` (M31-T12): the last run left its run mark, so the start says it did not close normally.
  * `lang=en` in the query opens it in English (UI_AUDIT_4).
  * ponytail: browser preview only; the Tauri window uses the real API.
  */
@@ -300,6 +301,7 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
       : async () => { throw new Error("[io] Cannot read the Claude usage folder: access is denied (os error 5)"); };
   }
   if (scenario === "stats-empty") { seed.projects = []; seed.sessions = []; }
+  if (scenario === "unclean-exit") seed.appInfo.unclean_exit = { version: seed.appInfo.version, started_at: new Date(Date.now() - 3_600_000).toISOString() };
   if (scenario === "local-files") {
     fake.setDeletePreview("s-a1", { local_files: { paths: [".env", "local.db"], total: 2, complete: true } });
     const logs = Array.from({ length: 58 }, (_, i) => `logs/run-${String(i + 1).padStart(2, "0")}.log`);
