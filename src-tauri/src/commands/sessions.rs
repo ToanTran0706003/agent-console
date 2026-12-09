@@ -347,4 +347,48 @@ mod tests {
             "session_focus must run through blocking: {compact}"
         );
     }
+
+    // S-NT-1, S-RS-10
+    #[test]
+    fn window_focus_reaches_the_core_off_the_window_thread() {
+        let compact =
+            |text: &str| -> String { text.chars().filter(|c| !c.is_whitespace()).collect() };
+        // The compact text of `source` between `start` and `end`.
+        let between = |source: &str, start: &str, end: &str| -> String {
+            let (_, rest) = source
+                .split_once(start)
+                .unwrap_or_else(|| panic!("no `{start}`"));
+            compact(
+                rest.split_once(end)
+                    .unwrap_or_else(|| panic!("no `{end}`"))
+                    .0,
+            )
+        };
+        let main = include_str!("../main.rs");
+        // The window's focus, its first focus at start and hiding in the tray all reach the core...
+        let arm = between(main, "WindowEvent::Focused(focused) => {", "WindowEvent::");
+        assert!(
+            arm.contains("window_focus_to_core(window.app_handle(),*focused);"),
+            "the Focused arm must tell the core: {arm}"
+        );
+        assert!(
+            between(main, ".setup(", ".invoke_handler(")
+                .contains("window_focus_to_core(app.handle(),first_focus);"),
+            "setup must give the core the window's first focus"
+        );
+        let hide = between(include_str!("../tray.rs"), "pub fn hide(", "\n}");
+        assert!(
+            hide.contains("crate::window_focus_to_core(app,false);"),
+            "hiding in the tray must tell the core the window is away: {hide}"
+        );
+        // ...on a blocking thread: turning it true marks the open session read, which waits for the database.
+        let tell = between(main, "fn window_focus_to_core(", "\n}");
+        let (before, spawned) = tell
+            .split_once("tauri::async_runtime::spawn_blocking(move||{")
+            .unwrap_or_else(|| panic!("the core must be told on a blocking thread: {tell}"));
+        assert!(
+            !before.contains("set_window_focused") && spawned.contains(".set_window_focused("),
+            "set_window_focused must run inside spawn_blocking: {tell}"
+        );
+    }
 }

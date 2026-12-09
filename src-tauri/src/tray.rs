@@ -71,6 +71,8 @@ pub fn hide(window: &Window, language: Language) -> tauri::Result<()> {
     }
     window.hide()?;
     crate::window_visible::set(app, false);
+    // S-NT-1: hidden in the tray is away, whether or not hiding blurred the window.
+    crate::window_focus_to_core(app, false);
     Ok(())
 }
 

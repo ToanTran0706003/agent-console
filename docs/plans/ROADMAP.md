@@ -680,7 +680,7 @@ Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi các chức năng 
 - [ ] M31-T03a Lỗi kèm các dòng stderr cuối của agent (tối đa 8192 ký tự) (R+U)
 - [ ] M31-T03b Cuộc trò chuyện đã lưu bị mất thì nói rõ, nút Bắt đầu cuộc trò chuyện mới; hai phép thử thật không tốn token (R+U)
 - [ ] M31-T04 Phiên Terminal Claude làm tiếp cuộc trò chuyện ở mọi đường: đánh thức, đóng rồi mở lại tab, Khởi động lại, sau khi khởi động lại ứng dụng (dựa trên M30-T04a) (R)
-- [ ] M31-T05 Cửa sổ ở phía sau, thu nhỏ hay ẩn vào khay thì lượt xong của phiên đang mở vẫn là chưa đọc và có thông báo (R)
+- [x] M31-T05 Cửa sổ ở phía sau, thu nhỏ hay ẩn vào khay thì lượt xong của phiên đang mở vẫn là chưa đọc và có thông báo (R)
 - [ ] M31-T06 Chứng minh chat nhớ cuộc trò chuyện sau khi khởi động lại ứng dụng: test agent giả trong CI và test thật với Claude, Codex (`AC_LIVE=1`, đăng nhập sẵn có, chỉ đọc) (R + L)
 - [ ] M31-T07 Bấm Dừng thì hàng đợi tạm dừng, không gửi tin nhắn kế tiếp (R+U)
 - [ ] M31-T08 Thoát bình thường không đánh dấu phiên Terminal là lỗi: lần mở sau là Đã thoát, không có mã (R)
