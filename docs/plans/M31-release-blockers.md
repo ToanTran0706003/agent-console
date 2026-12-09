@@ -1184,8 +1184,10 @@ pub fn end_run(data_dir: &Path);
 **Strings:** `m31t12.unclean`:
 - en: "{app} did not close normally last time. What happened is in the logs folder (Settings › About)."
 - vi: "Lần trước {app} không đóng bình thường. Chi tiết nằm trong thư mục nhật ký (Cài đặt › Giới thiệu)."
+- Built with ">" in place of "›" (en "Settings > About", vi "Cài đặt > Giới thiệu"): S-VI-4's test refuses "›" in every
+  dictionary value, and the other strings that name a Settings page write "Cài đặt > Máy". S-RS-27 says the same.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `a_run_mark_left_behind_is_reported_once` (`crash.rs` unit, cites S-RS-27).
     - Expected: `begin_run` twice without `end_run` gives `None`, then `Some` with the first run's `started_at`. After
       `end_run`, `begin_run` gives `None`.
@@ -1198,8 +1200,8 @@ pub fn end_run(data_dir: &Path);
     - RED: no hook.
   - `an_unclean_exit_is_said_once_at_start` (`App.startup.test.tsx`). Expected: FakeApi `appInfo` with `unclean_exit`
     gives one flash with the text, and a second `appInfo` read gives none. RED: no field.
-- [ ] **Step:** see each fail, then implement. Run `export_bindings`. Put S-RS-27 and the ARCHITECTURE row.
-- [ ] **Verify:** `cargo test -p ac-core --all-features crash`, `npm --prefix ui test -- src/app/App.startup.test.tsx`,
+- [x] **Step:** see each fail, then implement. Run `export_bindings`. Put S-RS-27 and the ARCHITECTURE row.
+- [x] **Verify:** `cargo test -p ac-core --all-features crash`, `npm --prefix ui test -- src/app/App.startup.test.tsx`,
   typecheck, and the full check in CI.
 
 ---

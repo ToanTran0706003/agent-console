@@ -661,7 +661,7 @@ Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi tài khoản chưa
 - [x] M30-T01b "Đăng nhập lại" qua thư mục tạm: chỉ thay đăng nhập khi CLI báo đúng người đó; đăng nhập người khác bị từ chối và đăng nhập đang dùng giữ nguyên; tài khoản nhập từ app tham chiếu không bao giờ ghi vào thư mục của app kia (R+U)
 - [x] M30-T02 Lịch sử dùng chung: thư mục lịch sử của mọi tài khoản là junction vào `~/.claude` và `~/.codex`, `history.jsonl` là hard link, tệp đăng nhập giữ riêng, gộp thư mục cũ không ghi đè, Gỡ tài khoản không bao giờ đi theo liên kết (R+U)
 - [x] M30-T03a Một môi trường tài khoản cho mọi agent và trình trợ giúp (tiêu đề, lời nhắn đầu, commit message, sổ ticket); cài đặt khởi chạy không được chuyển tài khoản được quản lý; ma trận CLI giả (R)
-- [ ] M30-T03b Tab terminal, phiên Terminal trống và shell của phiên chat theo lựa chọn tài khoản: môi trường và trình bọc `claude`/`codex` cho PowerShell, cmd và Git Bash, đọc lại lựa chọn mỗi lần chạy (R)
+- [x] M30-T03b Tab terminal, phiên Terminal trống và shell của phiên chat theo lựa chọn tài khoản: môi trường và trình bọc `claude`/`codex` cho PowerShell, cmd và Git Bash, đọc lại lựa chọn mỗi lần chạy (R)
 - [ ] M30-T03c Bỏ đổi tài khoản theo từng phiên (UI, IPC, core); `sessions.account_id` chỉ ghi tài khoản của lần chạy cuối, DB cũ vẫn mở được (R+U)
 - [ ] M30-T04a Đổi tài khoản giữ hội thoại: phiên rảnh tiếp tục bằng `--resume` trên tài khoản mới, transcript ghi "Đang dùng <tài khoản>"; chat đang giữa lượt làm xong lượt trên tài khoản cũ (R)
 - [ ] M30-T04b Terminal Claude đang chạy: hộp thoại "Đã chuyển sang <tài khoản>" với Giữ nguyên / Khởi động lại (tiếp tục hội thoại tại chỗ), cài đặt Hỏi / Khởi động lại / Giữ (mặc định Hỏi) (R+U)
@@ -687,7 +687,7 @@ Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi các chức năng 
 - [ ] M31-T09 Xem phiên Terminal không tự khởi chạy agent: màn hình cuối giữ nguyên, dòng "Đang ngủ · Đánh thức" và "Đã thoát · Khởi động lại" (R+U)
 - [ ] M31-T10 Đóng tab của agent Claude hay Codex đang chạy trong phiên Terminal thì hỏi trước, kể cả khi agent đang chờ (U)
 - [x] M31-T11 Yêu cầu cho phép hay câu hỏi đến khi phiên đang chờ hoặc đang khởi chạy thì phiên thành Cần cho phép (R)
-- [ ] M31-T12 Panic ghi lời, vị trí và backtrace vào `logs/panic.log`; lần mở sau báo lần trước không đóng bình thường (R+U)
+- [x] M31-T12 Panic ghi lời, vị trí và backtrace vào `logs/panic.log`; lần mở sau báo lần trước không đóng bình thường (R+U)
 
 ### M32 — An toàn worktree trước 0.3.0
 CEO chốt 09/12/2026 sau đợt kiểm tra backend: ba cách làm mất việc phải sửa trước khi phát hành, thêm hai lỗi rẻ cùng chỗ. Plan: `docs/plans/M32-worktree-safety.md`. Mọi task chặn bản 0.3.0; làm theo thứ tự, mỗi task một PR; T02 không chung tệp mã với task nào nên chạy song song được. Không task nào sửa cùng hàm với task M30.

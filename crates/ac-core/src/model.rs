@@ -324,6 +324,10 @@ pub struct AppInfo {
     pub claude_version: Option<String>,
     pub codex_version: Option<String>,
     pub default_ledger_template: String,
+    /// S-RS-27: the run before this one did not close normally (its run mark was still there at this start).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub unclean_exit: Option<crate::crash::UncleanExit>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

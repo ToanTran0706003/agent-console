@@ -4,6 +4,10 @@ use tauri::{AppHandle, Manager};
 
 use crate::{quit, state};
 
+/// S-RS-27: the mark the last run left, read once at this start (`crash::begin_run` in `setup`); `None` when it closed
+/// normally.
+pub struct LastRun(pub Option<ac_core::crash::UncleanExit>);
+
 #[tauri::command]
 pub async fn ui_pong(app: AppHandle, seq: u32) {
     app.state::<crate::ui_heartbeat::UiHeartbeat>()
@@ -33,6 +37,7 @@ pub fn app_quit_cancel(app: AppHandle) {
 #[tauri::command]
 pub async fn app_info(app: AppHandle) -> Result<AppInfo, String> {
     let core = state::core(&app)?;
+    let unclean_exit = app.try_state::<LastRun>().and_then(|last| last.0.clone());
     // The versions come from the last probe (warmed at startup); a first probe starts processes: off the async worker.
     tauri::async_runtime::spawn_blocking(move || {
         let health = core
@@ -45,6 +50,7 @@ pub async fn app_info(app: AppHandle) -> Result<AppInfo, String> {
             claude_version: health.claude,
             codex_version: health.codex,
             default_ledger_template: ac_core::ledger::DEFAULT_LEDGER_TEMPLATE.into(),
+            unclean_exit,
         })
     })
     .await
