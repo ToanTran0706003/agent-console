@@ -152,10 +152,24 @@ fn is_intent_to_add(worktree: &Path, path: &str) -> Result<bool, GitError> {
         .any(|file| file.path == path && (file.index, file.worktree) == ('.', 'A')))
 }
 
+/// The index has a gitlink (mode 160000: a submodule) at the path or under it.
+fn has_submodule(worktree: &Path, path: &str) -> Result<bool, GitError> {
+    let output = run_git(worktree, &["ls-files", "--stage", "-z", "--", path])?;
+    Ok(output.split('\0').any(|entry| entry.starts_with("160000 ")))
+}
+
+/// A discard error whose text names the path: `<path>: <reason>`.
+fn discard_error(path: &str, reason: impl std::fmt::Display) -> GitError {
+    GitError::Failed {
+        args: format!("discard {path}"),
+        stderr: format!("{path}: {reason}"),
+    }
+}
+
 /// S-CG-1: drops only what is not staged. A path in the index gets its staged version back (`git restore --worktree`,
 /// never from HEAD), so a file in the index is never deleted. An intent-to-add path (`git add -N`) leaves the index.
 /// Whatever the worktree held at the path goes to the Recycle Bin first (a link is only unlinked). An untracked path
-/// goes to the Recycle Bin, as before.
+/// goes to the Recycle Bin, as before. A submodule is never changed: the call refuses before any change.
 pub fn discard(worktree: &Path, paths: &[String]) -> Result<(), GitError> {
     discard_with(worktree, paths, &recycle)
 }
@@ -169,12 +183,17 @@ pub(crate) fn discard_with(
         .iter()
         .map(|path| ensure_inside(worktree, path))
         .collect::<Result<Vec<_>, _>>()?;
+    // A submodule's checkout is a whole repository: Discard would send it to the Recycle Bin and leave an empty folder.
+    for path in paths {
+        if has_submodule(worktree, path)? {
+            return Err(discard_error(
+                path,
+                "Discard does not change a submodule. Open the submodule to discard its changes.",
+            ));
+        }
+    }
     for (path, resolved) in paths.iter().zip(resolved) {
-        // The text names the path: `<path>: <reason>`.
-        let failed = |error: std::io::Error| GitError::Failed {
-            args: format!("discard {path}"),
-            stderr: format!("{path}: {error}"),
-        };
+        let failed = |error: std::io::Error| discard_error(path, error);
         check_folder(worktree, &resolved, &failed)?;
         if !is_tracked(worktree, path)? {
             let meta = std::fs::symlink_metadata(&resolved).map_err(&failed)?;
@@ -574,6 +593,54 @@ mod tests {
             "{error}"
         );
         assert_eq!(trash.got(), got(&[("a.txt", "edit\n")]));
+    }
+
+    // S-CG-1: Discard does not change a submodule (a gitlink entry): it refuses, and the submodule's checkout and its edit
+    // stay where they are.
+    #[test]
+    fn discard_refuses_a_submodule_and_changes_nothing() {
+        let r = TestRepo::new();
+        let lib = r.dir.path().join("lib");
+        std::fs::create_dir(&lib).unwrap();
+        for args in [
+            &["init", "-b", "main"][..],
+            &["config", "user.name", "Test User"],
+            &["config", "user.email", "test@example.com"],
+            &["config", "commit.gpgsign", "false"],
+        ] {
+            run_git(&lib, args).unwrap();
+        }
+        std::fs::write(lib.join("a.txt"), "lib\n").unwrap();
+        run_git(&lib, &["add", "--", "a.txt"]).unwrap();
+        run_git(&lib, &["commit", "-m", "lib"]).unwrap();
+        // A local folder as the submodule's URL, so no network.
+        run_git(
+            &r.path,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "--quiet",
+                "../lib",
+                "sub",
+            ],
+        )
+        .unwrap();
+        run_git(&r.path, &["commit", "-m", "add the submodule"]).unwrap();
+        std::fs::write(r.path.join("sub").join("a.txt"), "edit\n").unwrap();
+        let trash = MovingTrash::new(&r);
+        let result = discard_with(&r.path, &["sub".into()], &|path| trash.take(path));
+        assert_eq!(
+            trash.got(),
+            got(&[]),
+            "the submodule's checkout went to the trash"
+        );
+        assert_eq!(read(&r, "sub/a.txt"), "edit\n");
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "sub: Discard does not change a submodule. Open the submodule to discard its changes."
+        );
     }
 
     // S-CG-1: an untracked file or folder goes to the Recycle Bin (undoable), never a permanent delete; a tracked file's

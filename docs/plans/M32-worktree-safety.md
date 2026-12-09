@@ -456,6 +456,8 @@ fn is_intent_to_add(worktree: &Path, path: &str) -> Result<bool, GitError>;
 > When that nearest one is a file, Discard refuses and changes nothing, since Git would delete that file to make room for
 > the folder (`discard_refuses_when_a_file_stands_where_the_folder_was`). The restore failure after the trash has its own
 > test (`a_restore_failure_after_the_trash_says_the_copy_is_in_the_recycle_bin`).
+> CEO review: Discard on a submodule entry (a gitlink at the path or under it) refuses before any change, since its whole
+> checkout would go to the Recycle Bin (`discard_refuses_a_submodule_and_changes_nothing`).
 
 ### Task M32-T03 (R+U): Delete lists the local-only files and waits for a tick
 
