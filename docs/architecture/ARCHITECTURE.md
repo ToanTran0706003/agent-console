@@ -228,7 +228,7 @@ pub enum WorkStatus { Todo, InProgress, InReview, Done }
 pub struct Session { id, project_id, worktree: Option<Worktree>, cwd: String, host_id, account_id: Option<String>, parent_id: Option<String>,
   title, creature, auto_named: bool, agent: AgentKind, mode: SessionMode, state: SessionState, work_status: WorkStatus,
   note, pinned: bool, ticket: Option<String>, unread: bool, created_at, updated_at }
-pub struct CreateSessionInput { project_id, repo_id: Option<String>, host_id: Option<String>, name: Option<String>,
+pub struct CreateSessionInput { project_id, repo_id: Option<String>, worktree_id: Option<String>, host_id: Option<String>, name: Option<String>,
   base_ref: Option<String>, branch: Option<String>, agent: AgentKind, mode: SessionMode, account_id: Option<String>,
   parent_id: Option<String>, note: Option<String> }
 pub struct SessionPatch { title: Option<String>, note: Option<String>, pinned: Option<bool>, work_status: Option<WorkStatus> }
@@ -267,6 +267,10 @@ pub trait RuntimeReporter: Send + Sync {
 `SessionService` implements it: `report` applies `set_state_input`; `bell` marks unread unless the session is focused; `exited` appends `AgentEvent::Exited { code }`, then applies `StateInput::ProcessExited { code, terminal: true }`.
 
 `Session.cwd` is the worktree path, or the project's `root_path` for folder projects, which have no worktree. Runtimes use it as the process working directory.
+
+A session can join an existing worktree via `CreateSessionInput.worktree_id`. The core verifies the project, repo, and host, and uses the worktree's repo when `repo_id` is omitted. It links to the existing row and uses its branch and working directory. Joining clears pending first-message branch renames for every session using that worktree. Session titles can still be auto-named. Team workers have exclusive worktrees.
+
+Sessions that share a worktree use the workspace key `wt:<id>`. Only deletion of the final session can remove the worktree and its registration. Every persisted reference counts, including live, sleeping, and completed or exited sessions, because those sessions still have the worktree as their working directory. Automatic workspace cleanup keeps shared worktrees.
 
 `SessionService::mark_read(id)` sets `seen_seq = last_seq`. `set_focused(id: Option<String>)` tracks the focused session; while it is focused, `append_event` keeps `seen_seq = last_seq`. `open(id)` marks read and focuses the session.
 

@@ -267,11 +267,11 @@ export interface Api {
   sshKeyInstallTerminal(target: string, name: string, cols: number, rows: number, onData: (data: string) => void): Promise<string>;
   /** Every session with its worktree; `unread` is already worked out. */
   sessionsList(): Promise<Session[]>;
-  /** Makes the worktree and the session. Rejects with git's message, creating nothing, when git refuses (the branch exists, a bad base…). */
+  /** Makes a session in a new worktree or joins the supplied worktree_id. Git errors from new worktree creation are returned to the caller. */
   sessionCreate(input: CreateSessionInput): Promise<Session>;
   /** Rename, re-note, pin or change the work status. A new title also stops the automatic rename from the first message. */
   sessionUpdate(id: string, patch: SessionPatch): Promise<Session>;
-  /** Removes the worktree and the session; resolves with whether the branch went too (only when asked and fully merged). Rejects, keeping the session, when git refuses (uncommitted changes). */
+  /** Removes the session. The final reference also removes the worktree and can delete a merged branch when asked. Git refusal leaves that session in place. */
   sessionDelete(id: string, deleteBranch: boolean): Promise<boolean>;
   /** The newest transcript page, extended to include unresolved requests. Marks the session read and focuses it. */
   sessionOpen(id: string, limit?: number): Promise<TranscriptPage>;

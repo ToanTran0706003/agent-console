@@ -612,6 +612,9 @@ pub struct CreateSessionInput {
     pub team: Option<bool>,
     pub project_id: String,
     pub repo_id: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub worktree_id: Option<String>,
     pub host_id: Option<String>,
     pub name: Option<String>,
     pub base_ref: Option<String>,
@@ -632,6 +635,7 @@ impl Default for CreateSessionInput {
             team: None,
             project_id: String::new(),
             repo_id: None,
+            worktree_id: None,
             host_id: None,
             name: None,
             base_ref: None,

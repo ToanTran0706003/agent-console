@@ -66,6 +66,6 @@ export default {
   "op15.error.cleanup_scan_stale": "The scan is older than 10 minutes or already used. Scan again and pick again.",
   "op15.error.cleanup_not_scanned": "An item is not in the last scan. Scan again and pick again.",
   "op15.error.cleanup_total_changed": "The total no longer matches the scan. Scan again and pick again.",
-  "op15.error.cleanup_session_live": "A build folder's session is running again or was removed. Scan again and pick again.",
+  "op15.error.cleanup_session_live": "A selected folder could affect a shared or active worktree, or its session was removed. Scan again and pick again.",
   "op15.error.op_cleanup_failed": "The cleanup failed. Check the connection and try again.",
 };

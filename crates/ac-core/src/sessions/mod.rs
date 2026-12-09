@@ -172,6 +172,8 @@ pub struct SessionService {
     focused: Mutex<Option<String>>,
     // Reserve creature names and paths until the new row exists, including concurrent creates.
     pub(crate) worktrees: Mutex<()>,
+    // Serialize joins with first-prompt branch changes without taking the deletion lock from a running turn.
+    branch_names: Mutex<()>,
     first_message_prefixes: Mutex<HashMap<String, String>>,
     weak_self: Weak<SessionService>,
     lifecycle_stopped: AtomicBool,
@@ -414,6 +416,7 @@ impl SessionService {
             projects,
             focused: Mutex::new(None),
             worktrees: Mutex::new(()),
+            branch_names: Mutex::new(()),
             first_message_prefixes: Mutex::new(HashMap::new()),
             weak_self: weak.clone(),
             lifecycle_stopped: AtomicBool::new(false),
@@ -539,16 +542,41 @@ impl SessionService {
             }
         }
 
-        let permits = crate::hosts::maintenance::permits_for_hosts(
-            [input.host_id.as_deref().unwrap_or("local")],
-            inherited,
-        )?;
+        let host_id = input.host_id.clone().unwrap_or_else(|| "local".into());
+        let permits = crate::hosts::maintenance::permits_for_hosts([host_id.as_str()], inherited)?;
+        let join = || {
+            input
+                .worktree_id
+                .as_deref()
+                .map(|id| {
+                    queries::worktree_for_join(
+                        &self.db.conn(),
+                        id,
+                        &input.project_id,
+                        input.repo_id.as_deref(),
+                        &host_id,
+                    )
+                })
+                .transpose()
+        };
+        let joining_worktree = input.worktree_id.is_some();
+        if joining_worktree && matches!(team, Some(TeamRole::Worker { .. })) {
+            return Err(CoreError::Invalid(
+                "a team worker requires its own worktree".into(),
+            ));
+        }
+        let existing = join()?;
         let mut project = self.projects.get(&input.project_id)?;
         project.config.workflow = project.config.workflow.normalized()?;
         let settings = self.settings.get()?;
         settings.worktree.validate()?;
-        let repo = pick_repo(&project, input.repo_id.as_deref())?;
-        let host_id = input.host_id.unwrap_or_else(|| "local".into());
+        let repo = pick_repo(
+            &project,
+            existing
+                .as_ref()
+                .map(|w| w.repo_id.as_str())
+                .or(input.repo_id.as_deref()),
+        )?;
         let remote = hooks::worktree::remote_context(self, repo, &host_id)?;
         if let Some((git::Runner::Host(host), _)) = &remote {
             if input.mode != SessionMode::Terminal || team.is_some() {
@@ -610,7 +638,9 @@ impl SessionService {
         }
         // Fetch and pin the base before reserving paths: a slow remote must not block create/delete.
         let mut refresh_warning = None;
-        let prepared_base = if let Some((runner, path)) = &remote {
+        let prepared_base = if joining_worktree {
+            None
+        } else if let Some((runner, path)) = &remote {
             let path = Path::new(path);
             let base = match input
                 .base_ref
@@ -670,6 +700,18 @@ impl SessionService {
         let repo_id = current_repo.map(|repo| repo.id.clone());
         let project = current_project;
         let repo = pick_repo(&project, repo_id.as_deref())?;
+        let branch_name_reservation = joining_worktree.then(|| {
+            self.branch_names
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        });
+        let existing = join()?;
+        if let Some(w) = &existing {
+            let stored_remote = queries::worktree_remote_repo(&self.db.conn(), &w.id)?;
+            if stored_remote.as_deref() != remote.as_ref().map(|(_, path)| path.as_str()) {
+                return Err(git::remote_refusal().into());
+            }
+        }
         let mut taken: HashSet<String> = self
             .list()?
             .into_iter()
@@ -682,7 +724,9 @@ impl SessionService {
             .as_nanos() as u64;
         let mut creature = pick_creature(&taken, seed);
         // A deleted session leaves its branch behind: an auto name must not reuse a branch that exists.
-        if let (None, Some(repo), None, None) = (&remote, repo, &input.name, &input.branch) {
+        if let (false, None, Some(repo), None, None) =
+            (joining_worktree, &remote, repo, &input.name, &input.branch)
+        {
             let repo_path = Path::new(&repo.path);
             let branches = worktree::list_branches(repo_path)?;
             let user = git::user_name(repo_path);
@@ -706,7 +750,10 @@ impl SessionService {
         let mut cwd = project.root_path.clone();
         let mut base_commit = None;
         let mut local_undo: Option<LocalUndo> = None;
-        let worktree = if let (Some((runner, remote_repo)), Some(repo)) = (&remote, repo) {
+        let worktree = if let Some(w) = existing {
+            cwd.clone_from(&w.path);
+            Some(w)
+        } else if let (Some((runner, remote_repo)), Some(repo)) = (&remote, repo) {
             let (base_ref, commit) =
                 prepared_base.expect("repository base was resolved before locking");
             let branches = worktree::list_branches_with_runner(runner, Path::new(remote_repo))?;
@@ -857,10 +904,16 @@ impl SessionService {
                     return Err(git::remote_refusal().into());
                 }
             }
-            queries::insert(&mut conn, &session, base_commit.as_deref(), remote_repo)
+            queries::insert(
+                &mut conn,
+                &session,
+                base_commit.as_deref(),
+                remote_repo,
+                joining_worktree,
+            )
         })();
         if let Err(error) = inserted {
-            if let Some((runner, repo)) = &remote {
+            if let (false, Some((runner, repo))) = (joining_worktree, &remote) {
                 if runner
                     .remove_worktree_with(repo, &session.cwd, false, &mut |program, argv| {
                         runner.capture(program, argv)
@@ -877,12 +930,13 @@ impl SessionService {
             }
             return Err(error);
         }
+        drop(branch_name_reservation);
         drop(reservation);
         self.sink.emit(CoreEvent::SessionChanged(session.clone()));
         if let Some(text) = refresh_warning {
             self.append_event(&session.id, AgentEvent::Notice { text })?;
         }
-        if let (None, Some(repo)) = (&remote, repo) {
+        if let (false, None, Some(repo)) = (joining_worktree, &remote, repo) {
             if let Err(error) = hooks::worktree::after_create(
                 self,
                 &project,
@@ -1543,6 +1597,10 @@ impl SessionService {
         )?)
     }
 
+    pub(crate) fn worktree_is_shared(&self, session: &Session, w: &Worktree) -> Result<bool> {
+        queries::worktree_has_other_session(&self.db.conn(), &w.id, &session.id)
+    }
+
     /// Cleanup revalidates under the same worktree/runtime locks as normal deletion.
     pub(crate) fn delete_checked(
         &self,
@@ -1580,7 +1638,11 @@ impl SessionService {
             if let Some(check) = check {
                 check(&fresh)?;
             }
-            if let Some(w) = &session.worktree {
+            let removing_worktree = match &session.worktree {
+                Some(w) if !self.worktree_is_shared(&session, w)? => Some(w),
+                _ => None,
+            };
+            if let Some(w) = removing_worktree {
                 let project = self.projects.get(&session.project_id)?;
                 let repo = project
                     .repos
@@ -1960,6 +2022,7 @@ impl SessionService {
         }
         hooks::first_prompt::rename_from_first_message(
             &self.db,
+            &self.branch_names,
             &self.sink,
             &self.settings.get()?,
             id,
@@ -2204,5 +2267,439 @@ mod team_tests {
         assert_eq!(svc.list().unwrap().len(), count);
         assert_eq!(runtime.0.lock().unwrap().len(), 2);
         assert_eq!(sink.events().len(), events);
+    }
+}
+
+#[cfg(test)]
+mod shared_worktree_tests {
+    use super::*;
+    use crate::events::RecordingSink;
+    use crate::model::{AddMode, AddProjectInput, TabKind, TabTarget};
+    use crate::sessions::runtime::NoopRuntime;
+    use crate::testing::{temp_dir, TestDir, TestRepo};
+    use crate::Core;
+
+    struct Fixture {
+        core: Core,
+        repo: TestRepo,
+        _data: TestDir,
+        project: Project,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let repo = TestRepo::new();
+            let data = temp_dir();
+            let core =
+                Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
+                    .unwrap();
+            let project = Self::add_project(&core, &repo);
+            Self {
+                core,
+                repo,
+                _data: data,
+                project,
+            }
+        }
+
+        fn add_project(core: &Core, repo: &TestRepo) -> Project {
+            core.projects
+                .add(AddProjectInput {
+                    path: repo.path.to_string_lossy().into_owned(),
+                    mode: AddMode::Repo,
+                })
+                .unwrap()
+                .remove(0)
+        }
+
+        fn input(&self) -> CreateSessionInput {
+            CreateSessionInput {
+                project_id: self.project.id.clone(),
+                ..Default::default()
+            }
+        }
+
+        fn create(&self) -> Session {
+            self.core.sessions.create(self.input()).unwrap()
+        }
+
+        fn join_input(input: CreateSessionInput, w: &Worktree) -> CreateSessionInput {
+            let mut wire = serde_json::to_value(input).unwrap();
+            wire["worktree_id"] = serde_json::json!(w.id);
+            serde_json::from_value(wire).unwrap()
+        }
+
+        fn join(&self, w: &Worktree) -> Session {
+            self.core
+                .sessions
+                .create(Self::join_input(self.input(), w))
+                .unwrap()
+        }
+
+        fn worktree_exists(&self, w: &Worktree) -> bool {
+            self.core
+                .db
+                .conn()
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM worktrees WHERE id=?1)",
+                    [&w.id],
+                    |row| row.get(0),
+                )
+                .unwrap()
+        }
+
+        fn git_worktrees(&self) -> String {
+            git::run_git(&self.repo.path, &["worktree", "list", "--porcelain"]).unwrap()
+        }
+
+        fn share_in_db(&self, original: &Session, state: &str) {
+            self.core.db.conn().execute(
+                "INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at)
+                 SELECT 'other',project_id,worktree_id,host_id,'Second','otter','codex','chat',?2,created_at,updated_at
+                 FROM sessions WHERE id=?1",
+                rusqlite::params![original.id, state],
+            ).unwrap();
+        }
+    }
+
+    #[test]
+    fn create_in_an_existing_worktree_runs_no_git_worktree_add() {
+        let f = Fixture::new();
+        let original = f.create();
+        let w = original.worktree.unwrap();
+        let before = f.git_worktrees();
+        let joining = f
+            .core
+            .sessions
+            .create(Fixture::join_input(
+                CreateSessionInput {
+                    agent: AgentKind::Codex,
+                    branch: Some(w.branch.clone()),
+                    base_ref: Some("ref-that-does-not-exist".into()),
+                    ..f.input()
+                },
+                &w,
+            ))
+            .expect("joining skips branch and base resolution");
+        assert_ne!(joining.id, original.id);
+        assert_eq!(joining.cwd, original.cwd);
+        assert_eq!(joining.worktree, Some(w));
+        assert_eq!(f.git_worktrees(), before);
+        let rows: i64 = f
+            .core
+            .db
+            .conn()
+            .query_row("SELECT COUNT(*) FROM worktrees", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 1);
+    }
+
+    #[test]
+    fn deleting_one_of_two_sessions_keeps_the_worktree_folder_and_row() {
+        let f = Fixture::new();
+        for state in ["working", "sleeping", "done"] {
+            let original = f.create();
+            let w = original.worktree.as_ref().unwrap();
+            f.share_in_db(&original, state);
+            let local = Path::new(&w.path).join("keep.txt");
+            std::fs::write(&local, state).unwrap();
+            assert!(!f
+                .core
+                .sessions
+                .delete(&original.id, true)
+                .expect("dirty check is for the last reference"));
+            assert_eq!(std::fs::read_to_string(&local).unwrap(), state);
+            assert!(f.worktree_exists(w), "lost the {state} worktree row");
+            assert_eq!(
+                f.core.sessions.get("other").unwrap().worktree.as_ref(),
+                Some(w)
+            );
+            std::fs::remove_file(local).unwrap();
+            f.core.sessions.delete("other", true).unwrap();
+        }
+    }
+
+    #[test]
+    fn deleting_the_last_session_of_a_worktree_removes_it() {
+        let f = Fixture::new();
+        let original = f.create();
+        let w = original.worktree.as_ref().unwrap();
+        f.share_in_db(&original, "sleeping");
+        assert!(
+            !f.core.sessions.delete(&original.id, true).unwrap(),
+            "branch must survive the first delete"
+        );
+        assert!(Path::new(&w.path).is_dir());
+        assert!(f.core.sessions.delete("other", true).unwrap());
+        assert!(!Path::new(&w.path).exists());
+        assert!(!f.worktree_exists(w));
+    }
+
+    #[test]
+    fn a_joining_session_never_renames_the_branch() {
+        let f = Fixture::new();
+        let original = f.create();
+        let w = original.worktree.as_ref().unwrap();
+        let joining = f.join(w);
+        f.core
+            .sessions
+            .rename_from_first_message(&joining.id, "Keep the original branch")
+            .unwrap();
+        let joining = f.core.sessions.get(&joining.id).unwrap();
+        assert_eq!(joining.title, "Keep the original branch");
+        assert_eq!(joining.worktree.as_ref(), Some(w));
+        assert_eq!(
+            git::run_git(Path::new(&w.path), &["branch", "--show-current"])
+                .unwrap()
+                .trim(),
+            w.branch
+        );
+        let auto_branch: Option<String> = f
+            .core
+            .db
+            .conn()
+            .query_row(
+                "SELECT auto_branch FROM sessions WHERE id=?1",
+                [&joining.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(auto_branch, None);
+    }
+
+    #[test]
+    fn joining_a_worktree_stops_the_first_session_renaming_the_shared_branch() {
+        let f = Fixture::new();
+        let original = f.create();
+        let w = original.worktree.as_ref().unwrap();
+        f.join(w);
+
+        f.core
+            .sessions
+            .rename_from_first_message(&original.id, "Keep the shared branch")
+            .unwrap();
+
+        assert_eq!(
+            f.core.sessions.get(&original.id).unwrap().title,
+            "Keep the shared branch"
+        );
+        assert_eq!(
+            git::run_git(Path::new(&w.path), &["branch", "--show-current"])
+                .unwrap()
+                .trim(),
+            w.branch
+        );
+    }
+
+    #[test]
+    fn joining_during_first_prompt_branch_checks_cancels_the_pending_rename() {
+        let f = Fixture::new();
+        let original = f.create();
+        let w = original.worktree.as_ref().unwrap();
+        let cwd = Path::new(&w.path);
+        let hook = f.repo.dir.path().join("pause-branch-check");
+        std::fs::write(
+            &hook,
+            "#!/bin/sh\n: > rename-check-started\ni=0\nwhile [ \"$i\" -lt 600 ] && [ ! -f rename-check-released ]; do\n  sleep 0.1\n  i=$((i+1))\ndone\nexit 1\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        git::run_git(
+            cwd,
+            &[
+                "config",
+                "core.fsmonitor",
+                &hook.to_str().unwrap().replace('\\', "/"),
+            ],
+        )
+        .unwrap();
+
+        std::thread::scope(|scope| {
+            let prompt = scope.spawn(|| {
+                f.core
+                    .sessions
+                    .rename_from_first_message(&original.id, "Keep the shared branch")
+            });
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while !cwd.join("rename-check-started").exists() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "branch check did not start"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let joining = f.join(w);
+            std::fs::write(cwd.join("rename-check-released"), "").unwrap();
+            prompt.join().unwrap().unwrap();
+
+            assert_eq!(
+                f.core.sessions.get(&joining.id).unwrap().worktree.as_ref(),
+                Some(w)
+            );
+            assert_eq!(
+                git::run_git(cwd, &["branch", "--show-current"])
+                    .unwrap()
+                    .trim(),
+                w.branch
+            );
+        });
+    }
+
+    #[test]
+    fn create_here_refuses_a_worktree_of_another_project_or_host() {
+        let repo = TestRepo::new();
+        let f = Fixture::new();
+        let sibling_path = repo.path.with_file_name("sibling");
+        std::fs::rename(&repo.path, &sibling_path).unwrap();
+        let sibling = f
+            .core
+            .projects
+            .add(AddProjectInput {
+                path: sibling_path.to_string_lossy().into_owned(),
+                mode: AddMode::Repo,
+            })
+            .unwrap()
+            .remove(0);
+        let original = f.create();
+        let w = original.worktree.as_ref().unwrap();
+        for input in [
+            CreateSessionInput {
+                host_id: Some("other-host".into()),
+                ..f.input()
+            },
+            CreateSessionInput {
+                project_id: sibling.id,
+                ..f.input()
+            },
+            CreateSessionInput {
+                repo_id: Some(sibling.repos[0].id.clone()),
+                ..f.input()
+            },
+        ] {
+            let error = f
+                .core
+                .sessions
+                .create(Fixture::join_input(input, w))
+                .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("worktree of another project/repo/host"),
+                "{error}"
+            );
+        }
+        assert_eq!(f.core.sessions.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn team_workers_still_get_their_own_worktree() {
+        let f = Fixture::new();
+        let lead = f
+            .core
+            .sessions
+            .create(CreateSessionInput {
+                team: Some(true),
+                ..f.input()
+            })
+            .unwrap();
+        let w = lead.worktree.as_ref().unwrap();
+        let worker = f
+            .core
+            .sessions
+            .create_worker(f.input(), &lead.id, PermissionMode::Ask)
+            .unwrap();
+        assert_ne!(worker.worktree.as_ref().unwrap().id, w.id);
+        assert_ne!(worker.cwd, lead.cwd);
+        assert!(
+            f.core
+                .sessions
+                .create_worker(
+                    Fixture::join_input(f.input(), w),
+                    &lead.id,
+                    PermissionMode::Ask
+                )
+                .is_err(),
+            "a team worker must never join an existing worktree"
+        );
+    }
+
+    #[test]
+    fn create_here_refuses_a_team_worker_worktree() {
+        let f = Fixture::new();
+        let lead = f
+            .core
+            .sessions
+            .create(CreateSessionInput {
+                team: Some(true),
+                ..f.input()
+            })
+            .unwrap();
+        let worker = f
+            .core
+            .sessions
+            .create_worker(f.input(), &lead.id, PermissionMode::Ask)
+            .unwrap();
+        let w = worker.worktree.as_ref().unwrap();
+
+        let error = f
+            .core
+            .sessions
+            .create(Fixture::join_input(f.input(), w))
+            .expect_err("a worker's worktree is exclusive");
+        assert!(error.to_string().contains("team worker"), "{error}");
+        assert_eq!(f.core.sessions.list().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn both_sessions_have_the_same_workspace_key() {
+        let f = Fixture::new();
+        let original = f.create();
+        let w = original.worktree.as_ref().unwrap();
+        let joining = f.join(w);
+        let open = |id: &str| {
+            crate::tabs::open(
+                &f.core.db,
+                TabTarget {
+                    session_id: id.into(),
+                    kind: TabKind::Session,
+                    target: None,
+                    shell: None,
+                },
+            )
+            .unwrap()
+        };
+        let first = open(&original.id);
+        let second = open(&joining.id);
+        assert_eq!(first.key, format!("wt:{}", w.id));
+        assert_eq!(first.key, second.key);
+        assert_eq!(
+            second
+                .tabs
+                .iter()
+                .map(|tab| tab.session_id.as_str())
+                .collect::<Vec<_>>(),
+            [original.id.as_str(), joining.id.as_str()]
+        );
+    }
+
+    #[test]
+    fn deleting_a_missing_worktree_does_not_prune_another_registration() {
+        let f = Fixture::new();
+        let missing = f.create();
+        let shared = f.create();
+        let w = shared.worktree.as_ref().unwrap();
+        f.share_in_db(&shared, "sleeping");
+        std::fs::rename(&missing.cwd, f.repo.dir.path().join("missing-one")).unwrap();
+        std::fs::rename(&shared.cwd, f.repo.dir.path().join("missing-two")).unwrap();
+        git::run_git(&f.repo.path, &["config", "gc.worktreePruneExpire", "now"]).unwrap();
+        f.core.sessions.delete(&missing.id, false).unwrap();
+        assert!(f
+            .git_worktrees()
+            .contains(&format!("branch refs/heads/{}", w.branch)));
+        assert!(f.worktree_exists(w));
     }
 }
