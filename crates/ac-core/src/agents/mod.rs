@@ -8,7 +8,7 @@ pub mod event;
 pub mod fixtures;
 pub mod process;
 
-use crate::model::{Account, AgentCommand, AgentKind, AgentModel, PermissionMode};
+use crate::model::{AgentCommand, AgentKind, AgentModel, PermissionMode};
 use crate::{CoreError, Result};
 use event::{AgentEvent, AskQuestion, PermissionDecision};
 use serde_json::Value;
@@ -110,14 +110,15 @@ pub enum ModeChange {
 pub struct SpawnOptions {
     pub session_id: String,
     pub cwd: PathBuf,
-    pub account: Option<Account>,
     pub resume_ref: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
     /// S-MD-1: Fast as the session last set it; `None` follows the CLI.
     pub fast: Option<bool>,
     pub program: Option<PathBuf>,
-    pub extra_env: Vec<(String, String)>,
+    /// The whole environment the agent gets on top of Termplex's own: `accounts::agent_env` (S-AC-2), the launch
+    /// settings with the account's login folder last.
+    pub env: Vec<(String, String)>,
     /// What the agent starts in (S-PM-1): the one the session had when it slept.
     pub permission_mode: PermissionMode,
 }

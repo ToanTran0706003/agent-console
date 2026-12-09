@@ -47,6 +47,18 @@ test("S-SE-10 delete skips the dialog when the confirmation is off (the branch i
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+// S-SB-7
+test("delete_without_confirmation_opens_the_dialog_for_local_only_files", async () => {
+  const seeded = new FakeApi().sessions.find(x => x.id === "s-a3")!;
+  const { api, user } = await open({ confirm_delete_worktree: false }, seeded);
+  api.setDeletePreview("s-a3", { local_files: { paths: [".env", "local.db"], total: 2, complete: true } });
+  await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
+  expect(await screen.findByRole("dialog", { name: "Delete session" })).toBeVisible();
+  expect(await screen.findByText("local.db")).toBeVisible();
+  expect(api.calls).toContainEqual({ name: "sessionDelete", args: ["s-a3", false] });
+  expect(api.sessions.some(x => x.id === "s-a3")).toBe(true);
+});
+
 // S-SE-10
 test("S-SE-10 putting a working agent to sleep asks first when the confirmation is on", async () => {
   const { api, user } = await open({ confirm_close_running: true });

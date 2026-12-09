@@ -839,7 +839,7 @@ pub fn set_window_focused(&self, focused: bool);
 - No change to `notify_rules.rs`. With `unread` now true, `should_notify` gives the finished-turn toast for the open
   session while the window is away (S-NT-1).
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `the_open_session_turns_unread_while_the_window_is_away` (`crates/ac-core/tests/sessions.rs`, cites S-NT-1).
     - Setup: `open(id)`, then `set_window_focused(false)`, then `append_event(id, TurnCompleted)`.
     - Expected: the session is unread. After `set_window_focused(true)` it is read, and a `SessionChanged` says so.
@@ -847,10 +847,17 @@ pub fn set_window_focused(&self, focused: bool);
   - `a_bell_in_the_open_session_counts_while_the_window_is_away` (same file). RED: today `bell` returns early.
   - `window_focus_reaches_the_core_off_the_window_thread` (`src-tauri/src/commands/sessions.rs` source test). Expected:
     the `Focused` arm of `main.rs` calls `set_window_focused` inside `spawn_blocking`. RED: no call.
-- [ ] **Step:** see each fail, then implement. Put the S-NT-1 wording (Appendix A).
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test sessions`, `cargo test -p agent-console window_focus`, and
+- [x] **Step:** see each fail, then implement. Put the S-NT-1 wording (Appendix A).
+- [x] **Verify:** `cargo test -p ac-core --all-features --test sessions`, `cargo test -p agent-console window_focus`, and
   the full check in CI. One manual check on fake data is not possible here (the fake has no window focus), so the PR
   says which test covers it.
+
+> Done (10/12/2026). The three callers in `src-tauri` (the `Focused` arm, `setup`, the tray's hide) go through one
+> helper, `window_focus_to_core` in `main.rs`, which runs `set_window_focused` inside `spawn_blocking`. A blur and a
+> focus can come a moment apart and blocking tasks run in any order, so the helper keeps the latest focus in an atomic
+> and each task applies it one at a time: the last task leaves the core right. The source test follows each caller to
+> that helper. The switch's transcript row (`ChatRuntime::append_with` in `runtime_chat/mod.rs`) uses the same "on
+> screen" rule as `append_event`, so no row is marked seen while the window is away.
 
 ### Task M31-T06 (R + L): Proof: a chat remembers after the app restarts
 

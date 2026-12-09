@@ -5,7 +5,7 @@ use rusqlite::params;
 
 use crate::db::Db;
 use crate::events::{CoreEvent, EventSink};
-use crate::model::{Account, Provider, UsageSnapshot};
+use crate::model::{Provider, UsageSnapshot};
 use crate::Result;
 
 pub struct UsageTracker {
@@ -82,41 +82,14 @@ impl UsageTracker {
     }
 }
 
-pub fn account_for_usage(
-    session_account: Option<&str>,
-    provider: Provider,
-    accounts: &[Account],
-) -> Option<String> {
-    session_account.map(str::to_owned).or_else(|| {
-        accounts
-            .iter()
-            .find(|a| a.provider == provider && a.is_default)
-            .map(|a| a.id.clone())
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::accounts::AccountService;
     use crate::db::Db;
     use crate::events::{CoreEvent, RecordingSink};
-    use crate::model::{Account, Provider};
+    use crate::model::Provider;
     use std::sync::Arc;
-
-    fn acc(id: &str, provider: Provider, is_default: bool) -> Account {
-        Account {
-            id: id.into(),
-            provider,
-            label: id.into(),
-            config_dir: None,
-            is_default,
-            organization: None,
-            last_authenticated_at: None,
-            source: None,
-            external_id: None,
-        }
-    }
 
     // S-ST-1
     #[test]
@@ -159,32 +132,6 @@ mod tests {
             .query_row("SELECT observed_at FROM usage_snapshots", [], |r| r.get(0))
             .unwrap();
         assert!(chrono::DateTime::parse_from_rfc3339(&observed).is_ok());
-    }
-
-    #[test]
-    fn account_for_usage_falls_back_to_default() {
-        let accs = vec![
-            acc("a", Provider::Claude, false),
-            acc("b", Provider::Claude, true),
-            acc("c", Provider::Codex, true),
-        ];
-        assert_eq!(
-            account_for_usage(Some("a"), Provider::Claude, &accs).as_deref(),
-            Some("a")
-        );
-        assert_eq!(
-            account_for_usage(None, Provider::Claude, &accs).as_deref(),
-            Some("b")
-        );
-        assert_eq!(
-            account_for_usage(None, Provider::Codex, &accs).as_deref(),
-            Some("c")
-        );
-        assert_eq!(account_for_usage(None, Provider::Codex, &[]), None);
-        assert_eq!(
-            account_for_usage(None, Provider::Claude, &[acc("a", Provider::Claude, false)]),
-            None
-        );
     }
 
     // S-ST-1

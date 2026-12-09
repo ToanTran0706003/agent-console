@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use crate::accounts::{account_env, AccountService};
+use crate::accounts::AccountService;
 use crate::agents::event::AgentEvent;
 use crate::events::{CoreEvent, EventSink};
 use crate::model::{
@@ -1331,13 +1331,6 @@ pub fn terminal_key(session: &Session) -> String {
         SessionMode::Terminal => session.id.clone(),
         SessionMode::Chat => format!("{}:shell", session.id),
     }
-}
-
-pub fn terminal_env(agent: AgentKind, account: Option<&Account>) -> Vec<(String, String)> {
-    if agent == AgentKind::Blank {
-        return vec![];
-    }
-    account.map(account_env).unwrap_or_default()
 }
 
 /// Where a view's keys go (S-RS-3): learnt when the view attaches, so a key reads no database.
@@ -4021,12 +4014,15 @@ impl TerminalRuntime {
             let settings = self.settings.get()?;
             let account = match (session.agent, self.accounts.get()) {
                 (AgentKind::Blank, _) | (_, None) => None,
-                (agent, Some(accounts)) => accounts.default_for(match agent {
+                // the provider's choice, read at each launch (S-AC-2)
+                (agent, Some(accounts)) => accounts.current(match agent {
                     AgentKind::Claude => Provider::Claude,
                     AgentKind::Codex => Provider::Codex,
                     AgentKind::Blank => unreachable!(),
                 })?,
             };
+            // Before the launch is recorded: a refused one keeps the session's account and conversation.
+            crate::accounts::agent_env(&settings, session.agent, account.as_ref())?;
             if let Some(reporter) = reporter.as_ref() {
                 reporter.bind_account(&session.id, account.as_ref().map(|a| a.id.as_str()))?;
             }
@@ -4319,13 +4315,15 @@ fn pty_spec(
         program: pty_program(session.agent, override_path.unwrap_or(program), resolve)?,
         args,
         cwd: PathBuf::from(&session.cwd),
-        env: terminal_env(session.agent, account),
+        env: Vec::new(),
         cols: 80,
         rows: 24,
     };
+    // the launch settings, then the account's login folder last (S-AC-2)
     super::hooks::spawn::worker_command_spec(
         settings,
         session.agent,
+        account,
         &mut spec,
         matches!(session.team, Some(TeamRole::Worker { .. })),
     )?;
@@ -8867,32 +8865,6 @@ echo "$T_ALT $T_MODE"
             "{:?}",
             shell.env
         );
-    }
-
-    #[test]
-    fn terminal_env_uses_account_folder() {
-        let mut a = crate::model::Account {
-            id: "1".into(),
-            provider: crate::model::Provider::Claude,
-            label: "x".into(),
-            config_dir: Some("D:\\cfg".into()),
-            is_default: true,
-            organization: None,
-            last_authenticated_at: None,
-            source: None,
-            external_id: None,
-        };
-        assert_eq!(
-            terminal_env(AgentKind::Claude, Some(&a)),
-            vec![("CLAUDE_CONFIG_DIR".into(), "D:\\cfg".into())]
-        );
-        a.provider = crate::model::Provider::Codex;
-        assert_eq!(
-            terminal_env(AgentKind::Codex, Some(&a)),
-            vec![("CODEX_HOME".into(), "D:\\cfg".into())]
-        );
-        assert!(terminal_env(AgentKind::Blank, Some(&a)).is_empty());
-        assert!(terminal_env(AgentKind::Claude, None).is_empty());
     }
 
     #[test]

@@ -2032,25 +2032,27 @@ impl TeamService {
         })
     }
 
-    /// The folder of the user's own Codex config for the next launch, in the order the launch's environment is built: the
-    /// launch settings' extra environment, the default account's login folder, this process' `CODEX_HOME`, else `~/.codex`.
+    /// The folder of the user's own Codex config for the next launch, as `accounts::agent_env` builds its environment
+    /// (S-AC-2): the selected account's login folder (it goes last), else the launch settings' `CODEX_HOME` (System
+    /// default), else this process' `CODEX_HOME`, else `~/.codex`.
     fn codex_user_dir(&self) -> Option<PathBuf> {
         let set = |dir: &String| !dir.is_empty();
-        self.settings
-            .get()
-            .ok()
-            .and_then(|settings| {
-                settings
-                    .agents_launch
-                    .codex
-                    .env
-                    .into_iter()
-                    .rev()
-                    .find(|(name, _)| name.eq_ignore_ascii_case("CODEX_HOME"))
-                    .map(|(_, dir)| dir)
-            })
+        self.chat
+            .default_config_dir(Provider::Codex)
             .filter(set)
-            .or_else(|| self.chat.default_config_dir(Provider::Codex).filter(set))
+            .or_else(|| {
+                self.settings.get().ok().and_then(|settings| {
+                    settings
+                        .agents_launch
+                        .codex
+                        .env
+                        .into_iter()
+                        .rev()
+                        .find(|(name, _)| name.eq_ignore_ascii_case("CODEX_HOME"))
+                        .map(|(_, dir)| dir)
+                        .filter(set)
+                })
+            })
             .or_else(|| std::env::var("CODEX_HOME").ok().filter(set))
             .map(PathBuf::from)
             .or_else(|| {

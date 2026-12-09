@@ -17,6 +17,8 @@ pub enum ErrorCode {
     Internal,
     AccountConfigMissing,
     AccountConfigParentTraversal,
+    // a launch setting names the login folder of a managed account's launch (S-AC-2)
+    AccountEnvOverride,
     AccountExists,
     // a sign-in in a folder Termplex did not make (S-AC-14)
     AccountFolderNotOwned,
@@ -153,6 +155,8 @@ pub enum ErrorCode {
     // a delete that would drop commits on no branch (S-SB-7)
     WorktreeCommitsOnNoBranch,
     WorktreeDirty,
+    // a delete that would lose files Git ignores and the user has not seen (S-SB-7)
+    WorktreeHasLocalFiles,
     WorktreeRootNotAbsolute,
     WorktreeScriptFailed,
     WorktreeScriptUnavailable,

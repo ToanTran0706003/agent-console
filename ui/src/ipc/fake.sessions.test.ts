@@ -311,3 +311,23 @@ test("create: a branch checked out elsewhere is refused with git's reason, and a
   await expect(api.sessionCreate({ project_id: "a", name: "Sửa lỗi đơn hàng" } as CreateSessionInput)).rejects.toThrow("a branch named 'demo/sua-loi-don-hang' already exists");
   expect(api.sessions).toHaveLength(count);
 });
+
+// S-SB-7
+test("delete: local-only files are refused until the same list is confirmed", async () => {
+  const api = new FakeApi();
+  expect(await api.sessionDeletePreview("s-a3")).toEqual({ local_files: { paths: [], total: 0, complete: true } });
+  const two = { paths: [".env", "local.db"], total: 2, complete: true };
+  api.setDeletePreview("s-a3", { local_files: two });
+  expect(await api.sessionDeletePreview("s-a3")).toEqual({ local_files: two });
+  await expect(api.sessionDelete("s-a3", false)).rejects.toThrow("[worktree_has_local_files]");
+  await expect(api.sessionDelete("s-a3", false, { paths: [".env"], total: 1, complete: true })).rejects.toThrow("[worktree_has_local_files]");
+  expect(api.sessions.some(s => s.id === "s-a3")).toBe(true);
+  // a copy of the list the dialog showed
+  expect(await api.sessionDelete("s-a3", false, structuredClone(two))).toBe(false);
+  expect(api.sessions.some(s => s.id === "s-a3")).toBe(false);
+  expect(api.calls.filter(c => c.name === "sessionDelete").map(c => c.args)).toEqual([
+    ["s-a3", false],
+    ["s-a3", false, { paths: [".env"], total: 1, complete: true }],
+    ["s-a3", false, two],
+  ]);
+});

@@ -513,9 +513,10 @@ fn g1_branch_recipe_does_not_expand_git_checkout_expressions() {
     );
 }
 
-// S-SE-12
+// S-SE-12, S-AC-2: the branch-name helper runs on the provider's choice; the session's row (its last launch) is never
+// read as one.
 #[test]
-fn g1_branch_recipe_prefers_session_account_and_falls_back_to_default() {
+fn g1_branch_recipe_runs_on_the_choice_not_the_session_account() {
     for session_provider in [Some(Provider::Claude), None, Some(Provider::Codex)] {
         let (data, _repo, core, s) = setup();
         let default_dir = data.path().join("default-config");
@@ -554,11 +555,8 @@ fn g1_branch_recipe_prefers_session_account_and_falls_back_to_default() {
             std::fs::read_to_string(Path::new(&s.cwd).join("source-control-env.txt")).unwrap();
         assert_eq!(
             Path::new(&seen),
-            if session_provider == Some(Provider::Claude) {
-                &session_dir
-            } else {
-                &default_dir
-            }
+            &default_dir,
+            "session row on {session_provider:?}"
         );
     }
 }

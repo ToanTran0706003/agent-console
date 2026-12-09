@@ -1,0 +1,619 @@
+//! S-AC-2: one account choice per provider drives every process Termplex starts. Each row of the matrix starts a spawn
+//! path on the fake agent (`fake-agent`, never a real CLI); the fake agent writes `AC_FAKE_ENV_JSON`, the login folders it
+//! was started on, and each cell checks that the folder is the column's. The folders are temp folders the test made, and
+//! nothing reads or writes them.
+#![cfg(windows)]
+
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+use ac_core::{
+    events::RecordingSink,
+    ledger::DEFAULT_LEDGER_TEMPLATE,
+    model::*,
+    settings_blocks::{source_control::RecipeAgent, TeamSettings},
+    team::mcp::{CreateWorkerArgs, TeamOps},
+    testing::{temp_dir, TestDir, TestRepo},
+    Core,
+};
+use serde_json::Value;
+
+/// Every shipped file that starts a `claude` or `codex` process, with the rows of this matrix that start it. The source
+/// guard `every_cli_spawn_is_in_the_account_matrix` fails when the files that call `find_cli`, `pty_program` or
+/// `LineProcess::spawn` are not exactly these. A file with no row starts its CLI on one named folder, never on the choice.
+const SPAWN_PATHS: &[(&str, &[Row])] = &[
+    (
+        "crates/ac-core/src/agents/claude.rs",
+        &[
+            Row::ChatClaude,
+            Row::ChatRestart,
+            Row::ChatWake,
+            Row::TeamWorker,
+        ],
+    ),
+    ("crates/ac-core/src/agents/codex.rs", &[Row::ChatCodex]),
+    (
+        "crates/ac-core/src/sessions/terminal.rs",
+        &[Row::TerminalClaude, Row::TerminalCodex, Row::PlusInWorktree],
+    ),
+    (
+        "crates/ac-core/src/commit_message.rs",
+        &[Row::FirstPrompt, Row::CommitMessage],
+    ),
+    ("crates/ac-core/src/ledger/draft.rs", &[Row::LedgerDraft]),
+    // the status check of one account's folder (`auth::check`)
+    ("crates/ac-core/src/auth.rs", &[]),
+    // the sign-in, only in a folder Termplex made (S-AC-14)
+    ("crates/ac-core/src/login.rs", &[]),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Row {
+    ChatClaude,
+    ChatCodex,
+    ChatRestart,
+    ChatWake,
+    TerminalClaude,
+    TerminalCodex,
+    PlusInWorktree,
+    TeamWorker,
+    FirstPrompt,
+    CommitMessage,
+    LedgerDraft,
+}
+
+const ROWS: [Row; 11] = [
+    Row::ChatClaude,
+    Row::ChatCodex,
+    Row::ChatRestart,
+    Row::ChatWake,
+    Row::TerminalClaude,
+    Row::TerminalCodex,
+    Row::PlusInWorktree,
+    Row::TeamWorker,
+    Row::FirstPrompt,
+    Row::CommitMessage,
+    Row::LedgerDraft,
+];
+
+impl Row {
+    fn provider(self) -> Provider {
+        match self {
+            Row::ChatCodex | Row::TerminalCodex => Provider::Codex,
+            _ => Provider::Claude,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Column {
+    SystemDefault,
+    A,
+    B,
+}
+
+const COLUMNS: [Column; 3] = [Column::SystemDefault, Column::A, Column::B];
+
+impl Column {
+    /// Another column: where a restart or a wake was started before the choice moved to this one.
+    fn before(self) -> Column {
+        match self {
+            Column::SystemDefault => Column::B,
+            Column::A => Column::SystemDefault,
+            Column::B => Column::A,
+        }
+    }
+
+    /// An account the session row names that is not this column's: the helpers must not read it.
+    fn other(self) -> Column {
+        match self {
+            Column::A => Column::B,
+            _ => Column::A,
+        }
+    }
+}
+
+/// The only row of the Claude replay: it waits for an interrupt that never comes, so the process lives until the app
+/// ends it.
+const GATE: &str =
+    r#"{"_dir":"host->cli","msg":{"type":"control_request","request":{"subtype":"interrupt"}}}"#;
+
+struct Matrix {
+    core: Core,
+    folder_project: Project,
+    repo_project: Project,
+    env_json: PathBuf,
+    /// The launch settings' own login folders: what System default runs on here.
+    system: [PathBuf; 2],
+    claude: [Account; 2],
+    codex: [Account; 2],
+    _repo: TestRepo,
+    _work: TestDir,
+    data: TestDir,
+}
+
+fn index(provider: Provider) -> usize {
+    match provider {
+        Provider::Claude => 0,
+        Provider::Codex => 1,
+    }
+}
+
+impl Matrix {
+    fn new() -> Matrix {
+        let data = temp_dir();
+        let work = temp_dir();
+        let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+        let repo = TestRepo::new();
+        let folder_project = core
+            .projects
+            .add(AddProjectInput {
+                path: work.path().to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let repo_project = core
+            .projects
+            .add(AddProjectInput {
+                path: repo.path.to_string_lossy().into_owned(),
+                mode: AddMode::Repo,
+            })
+            .unwrap()
+            .remove(0);
+        let mut config = repo_project.config.clone();
+        config.ticket_pattern = Some(r"TICKET-\d+".into());
+        config.ledger = Some(LedgerConfig {
+            path: "docs/LEDGER.md".into(),
+            template: DEFAULT_LEDGER_TEMPLATE.into(),
+        });
+        config.workflow.team_skip_spawn_confirm = true;
+        let repo_project = core
+            .projects
+            .update(
+                &repo_project.id,
+                ProjectPatch {
+                    config: Some(config),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let folder = |name: &str| {
+            let dir = data.path().join("logins").join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            dir
+        };
+        let account = |provider, name: &str| {
+            core.accounts
+                .add(provider, name, Some(&folder(name).to_string_lossy()))
+                .unwrap()
+        };
+        let claude = [
+            account(Provider::Claude, "claude-a"),
+            account(Provider::Claude, "claude-b"),
+        ];
+        let codex = [
+            account(Provider::Codex, "codex-a"),
+            account(Provider::Codex, "codex-b"),
+        ];
+        let system = [folder("system-claude"), folder("system-codex")];
+        std::fs::write(data.path().join("gate.jsonl"), GATE).unwrap();
+        let fake = env!("CARGO_BIN_EXE_fake-agent").to_owned();
+        let mut source_control = core.settings.get().unwrap().source_control;
+        source_control.ai_enabled = true;
+        source_control.auto_rename_branch = true;
+        source_control.recipes.commit_message.agent = RecipeAgent::Claude;
+        core.settings
+            .set(SettingsPatch {
+                claude_path: Some(Some(fake.clone())),
+                codex_path: Some(Some(fake)),
+                source_control: Some(source_control),
+                // the limits are the product's; the machine that runs the tests may be short of RAM or disk
+                team: Some(TeamSettings {
+                    max_workers_per_session: 4,
+                    max_workers_global: 8,
+                    min_free_ram_mb: 0,
+                    min_free_disk_gb: 0,
+                    token_budget: 0,
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+        core.team.set_confirm_wait(Duration::from_secs(5));
+        let matrix = Matrix {
+            env_json: data.path().join("env.json"),
+            core,
+            folder_project,
+            repo_project,
+            system,
+            claude,
+            codex,
+            _repo: repo,
+            _work: work,
+            data,
+        };
+        matrix.choose(Column::SystemDefault, false);
+        matrix
+    }
+
+    fn account(&self, provider: Provider, column: Column) -> Option<&Account> {
+        let accounts = match provider {
+            Provider::Claude => &self.claude,
+            Provider::Codex => &self.codex,
+        };
+        match column {
+            Column::SystemDefault => None,
+            Column::A => Some(&accounts[0]),
+            Column::B => Some(&accounts[1]),
+        }
+    }
+
+    /// The folder a launch of `provider` must name in `column`.
+    fn expected(&self, provider: Provider, column: Column) -> String {
+        match self.account(provider, column) {
+            Some(account) => account.config_dir.clone().unwrap(),
+            None => self.system[index(provider)].to_string_lossy().into_owned(),
+        }
+    }
+
+    /// Selects the column's account for both providers. The launch settings name the fake agent's files, and on System
+    /// default (or when `override_folders`) the launch settings' own login folders too.
+    fn choose(&self, column: Column, override_folders: bool) {
+        for provider in [Provider::Claude, Provider::Codex] {
+            self.core
+                .accounts
+                .select(
+                    provider,
+                    self.account(provider, column).map(|a| a.id.as_str()),
+                )
+                .unwrap();
+        }
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/protocol");
+        let mut launch = self.core.settings.get().unwrap().agents_launch;
+        let folders = override_folders || column == Column::SystemDefault;
+        let env = |fixture: PathBuf, variable: &str, folder: &Path| {
+            let mut env = vec![
+                (
+                    "AC_FAKE_FIXTURE".to_owned(),
+                    fixture.to_string_lossy().into_owned(),
+                ),
+                (
+                    "AC_FAKE_ENV_JSON".to_owned(),
+                    self.env_json.to_string_lossy().into_owned(),
+                ),
+            ];
+            if folders {
+                env.push((variable.to_owned(), folder.to_string_lossy().into_owned()));
+            }
+            env
+        };
+        launch.claude.env = env(
+            self.data.path().join("gate.jsonl"),
+            "CLAUDE_CONFIG_DIR",
+            &self.system[0],
+        );
+        launch.codex.env = env(
+            fixtures.join("codex-app-server-turn.jsonl"),
+            "CODEX_HOME",
+            &self.system[1],
+        );
+        self.core
+            .settings
+            .set(SettingsPatch {
+                agents_launch: Some(launch),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+
+    fn session(&self, repo: bool, agent: AgentKind, mode: SessionMode, name: &str) -> Session {
+        self.create(CreateSessionInput {
+            project_id: if repo {
+                self.repo_project.id.clone()
+            } else {
+                self.folder_project.id.clone()
+            },
+            name: Some(name.into()),
+            agent,
+            mode,
+            ..Default::default()
+        })
+    }
+
+    fn create(&self, input: CreateSessionInput) -> Session {
+        self.core.create_session(input).unwrap()
+    }
+
+    /// What the next fake agent reported: `None` when none started within `wait`. The report is taken away, so the next
+    /// launch can be told from this one.
+    fn take_launch(&self, wait: Duration) -> Option<Value> {
+        let start = Instant::now();
+        while !self.env_json.exists() {
+            if start.elapsed() > wait {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let text = std::fs::read_to_string(&self.env_json).unwrap();
+        std::fs::remove_file(&self.env_json).unwrap();
+        Some(serde_json::from_str(&text).unwrap())
+    }
+
+    fn launched(&self) -> Option<Value> {
+        self.take_launch(Duration::from_secs(20))
+    }
+
+    fn block_on<T>(&self, future: impl std::future::Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(future)
+    }
+
+    fn stop(&self, id: &str) {
+        let _ = self.core.sleep_session(id);
+    }
+
+    /// The branch-name helper runs at a session's first message only in the first prompt's row: in any other row its
+    /// report would be taken for the agent's.
+    fn name_branches(&self, on: bool) {
+        let mut source_control = self.core.settings.get().unwrap().source_control;
+        source_control.recipes.branch_name.agent = if on {
+            RecipeAgent::Claude
+        } else {
+            RecipeAgent::None
+        };
+        self.core
+            .settings
+            .set(SettingsPatch {
+                source_control: Some(source_control),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+
+    /// Starts `row` with the choice on `column` and answers what its fake agent reported (`None`: nothing started).
+    fn run(&self, row: Row, column: Column, overridden: bool) -> Option<Value> {
+        let name = format!(
+            "{row:?} {column:?}{}",
+            if overridden { " overridden" } else { "" }
+        );
+        let _ = std::fs::remove_file(&self.env_json);
+        match row {
+            Row::ChatClaude | Row::ChatCodex => {
+                let agent = match row {
+                    Row::ChatClaude => AgentKind::Claude,
+                    _ => AgentKind::Codex,
+                };
+                let session = self.session(false, agent, SessionMode::Chat, &name);
+                let sent = self.core.chat.send(&session.id, "hello", vec![], false);
+                let launch = self.wait_unless(overridden);
+                eprintln!("{name}: send {sent:?}");
+                self.stop(&session.id);
+                launch
+            }
+            Row::ChatRestart | Row::ChatWake => {
+                // The agent started on another choice; the restart or the wake reads the choice again.
+                self.choose(column.before(), false);
+                let session = self.session(false, AgentKind::Claude, SessionMode::Chat, &name);
+                self.core
+                    .chat
+                    .send(&session.id, "hello", vec![], false)
+                    .unwrap();
+                let first = self.launched();
+                assert!(first.is_some(), "{name}: the first start");
+                self.choose(column, overridden);
+                let again = if row == Row::ChatRestart {
+                    self.core.chat.restart(&session.id).map(|_| ())
+                } else {
+                    self.stop(&session.id);
+                    self.core
+                        .chat
+                        .send(&session.id, "again", vec![], false)
+                        .map(|_| ())
+                };
+                let launch = self.wait_unless(overridden);
+                eprintln!("{name}: {again:?}");
+                self.stop(&session.id);
+                launch
+            }
+            Row::TerminalClaude | Row::TerminalCodex => {
+                let agent = match row {
+                    Row::TerminalClaude => AgentKind::Claude,
+                    _ => AgentKind::Codex,
+                };
+                let created = self.core.create_session(CreateSessionInput {
+                    project_id: self.folder_project.id.clone(),
+                    name: Some(name.clone()),
+                    agent,
+                    mode: SessionMode::Terminal,
+                    ..Default::default()
+                });
+                let launch = self.wait_unless(overridden);
+                if let Ok(session) = created {
+                    self.stop(&session.id);
+                }
+                launch
+            }
+            Row::PlusInWorktree => {
+                // "+" in the worktree of a session that is already there
+                let first = self.session(true, AgentKind::Blank, SessionMode::Chat, &name);
+                let created = self.core.create_session(CreateSessionInput {
+                    project_id: self.repo_project.id.clone(),
+                    worktree_id: first.worktree.as_ref().map(|w| w.id.clone()),
+                    agent: AgentKind::Claude,
+                    mode: SessionMode::Terminal,
+                    ..Default::default()
+                });
+                let launch = self.wait_unless(overridden);
+                if let Ok(session) = created {
+                    self.stop(&session.id);
+                }
+                launch
+            }
+            Row::TeamWorker => {
+                let lead = self.create(CreateSessionInput {
+                    project_id: self.repo_project.id.clone(),
+                    team: Some(true),
+                    name: Some(name.clone()),
+                    agent: AgentKind::Claude,
+                    ..Default::default()
+                });
+                let reply = self.core.team.create_worker(
+                    &lead.id,
+                    CreateWorkerArgs {
+                        title: "Matrix".into(),
+                        agent: AgentKind::Claude,
+                        task: "Report the login folder.".into(),
+                        edit: false,
+                    },
+                );
+                let launch = self.wait_unless(overridden);
+                eprintln!("{name}: {reply:?}");
+                let _ = self.core.team.stop_all(&lead.id);
+                launch
+            }
+            Row::FirstPrompt | Row::CommitMessage | Row::LedgerDraft => {
+                // The session row names another account than the choice (its last launch was elsewhere): a helper
+                // follows the choice, never the row. The first prompt names a branch only of a session the app named.
+                let session = self.create(CreateSessionInput {
+                    project_id: self.repo_project.id.clone(),
+                    name: (row != Row::FirstPrompt).then(|| format!("TICKET-12 {name}")),
+                    agent: AgentKind::Claude,
+                    mode: SessionMode::Chat,
+                    ..Default::default()
+                });
+                let other = self.account(Provider::Claude, column.other()).unwrap();
+                self.core
+                    .sessions
+                    .set_account(&session.id, &other.id)
+                    .unwrap();
+                match row {
+                    Row::FirstPrompt => {
+                        self.name_branches(true);
+                        let named = self
+                            .core
+                            .sessions
+                            .rename_from_first_message(&session.id, "fix the login page");
+                        self.name_branches(false);
+                        eprintln!("{name}: {named:?}");
+                    }
+                    Row::CommitMessage => {
+                        let message = self.block_on(self.core.commit_message_suggest(&session.id));
+                        eprintln!("{name}: {message:?}");
+                    }
+                    _ => {
+                        let draft = self.block_on(self.core.ledger.draft(&session.id, false));
+                        eprintln!("{name}: {:?}", draft.map(|d| (d.source, d.note)));
+                    }
+                }
+                self.take_launch(Duration::from_secs(if overridden { 1 } else { 10 }))
+            }
+        }
+    }
+
+    /// The report of the launch the row just made; when the launch settings override a managed account, a short wait
+    /// that must find none.
+    fn wait_unless(&self, overridden: bool) -> Option<Value> {
+        if overridden {
+            self.take_launch(Duration::from_secs(2))
+        } else {
+            self.launched()
+        }
+    }
+}
+
+impl Drop for Matrix {
+    fn drop(&mut self) {
+        self.core.shutdown();
+    }
+}
+
+fn variable(provider: Provider) -> &'static str {
+    match provider {
+        Provider::Claude => "claude",
+        Provider::Codex => "codex",
+    }
+}
+
+// S-AC-2
+#[test]
+fn account_matrix_every_agent_and_helper_uses_the_choice() {
+    let m = Matrix::new();
+    let mut wrong = Vec::new();
+    for column in COLUMNS {
+        for row in ROWS {
+            m.choose(column, false);
+            let provider = row.provider();
+            let want = m.expected(provider, column);
+            match m.run(row, column, false) {
+                None => wrong.push(format!("{row:?} on {column:?}: no fake agent started")),
+                Some(env) => {
+                    let got = env[variable(provider)].as_str().map(str::to_owned);
+                    if got.as_deref() != Some(want.as_str()) {
+                        wrong.push(format!("{row:?} on {column:?}: {got:?}, want {want:?}"));
+                    }
+                }
+            }
+        }
+    }
+    // A launch setting that names a login folder never moves a managed account's launch to it: the launch is refused,
+    // and no fake agent starts.
+    for row in [
+        Row::ChatClaude,
+        Row::ChatCodex,
+        Row::TerminalClaude,
+        Row::TerminalCodex,
+        Row::FirstPrompt,
+        Row::CommitMessage,
+        Row::LedgerDraft,
+    ] {
+        m.choose(Column::A, true);
+        if let Some(env) = m.run(row, Column::A, true) {
+            wrong.push(format!(
+                "{row:?} on A with the launch settings' folder: started on {}",
+                env[variable(row.provider())]
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+// S-AC-2: audit proof 3's setup. The session row names B (its last launch), the choice is A: the next start is on A.
+#[test]
+fn the_choice_is_read_at_each_launch_not_from_the_session_row() {
+    let m = Matrix::new();
+    m.choose(Column::A, false);
+    let session = m.session(false, AgentKind::Claude, SessionMode::Chat, "row on B");
+    m.core
+        .sessions
+        .set_account(&session.id, &m.claude[1].id)
+        .unwrap();
+    m.core
+        .chat
+        .send(&session.id, "hello", vec![], false)
+        .unwrap();
+    let env = m.launched().expect("the agent started");
+    assert_eq!(
+        env["claude"].as_str(),
+        Some(m.expected(Provider::Claude, Column::A).as_str())
+    );
+}
+
+// S-AC-2: the list the source guard compares with names each row once.
+#[test]
+fn every_row_has_a_spawn_path() {
+    for row in ROWS {
+        assert_eq!(
+            SPAWN_PATHS
+                .iter()
+                .filter(|(_, rows)| rows.contains(&row))
+                .count(),
+            1,
+            "{row:?}"
+        );
+    }
+}

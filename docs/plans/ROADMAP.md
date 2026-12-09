@@ -660,7 +660,7 @@ Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi tài khoản chưa
 - [x] M30-T01a Chỉ đăng nhập trong thư mục do Termplex tạo: biến môi trường lúc chạy không đổi được thư mục đăng nhập, bỏ `login_open` và `account_add`, đóng hai lỗ của chốt chặn test (terminal và kiểm tra đăng nhập không lấy CLI thật từ PATH) (R+U)
 - [x] M30-T01b "Đăng nhập lại" qua thư mục tạm: chỉ thay đăng nhập khi CLI báo đúng người đó; đăng nhập người khác bị từ chối và đăng nhập đang dùng giữ nguyên; tài khoản nhập từ app tham chiếu không bao giờ ghi vào thư mục của app kia (R+U)
 - [x] M30-T02 Lịch sử dùng chung: thư mục lịch sử của mọi tài khoản là junction vào `~/.claude` và `~/.codex`, `history.jsonl` là hard link, tệp đăng nhập giữ riêng, gộp thư mục cũ không ghi đè, Gỡ tài khoản không bao giờ đi theo liên kết (R+U)
-- [ ] M30-T03a Một môi trường tài khoản cho mọi agent và trình trợ giúp (tiêu đề, lời nhắn đầu, commit message, sổ ticket); cài đặt khởi chạy không được chuyển tài khoản được quản lý; ma trận CLI giả (R)
+- [x] M30-T03a Một môi trường tài khoản cho mọi agent và trình trợ giúp (tiêu đề, lời nhắn đầu, commit message, sổ ticket); cài đặt khởi chạy không được chuyển tài khoản được quản lý; ma trận CLI giả (R)
 - [ ] M30-T03b Tab terminal, phiên Terminal trống và shell của phiên chat theo lựa chọn tài khoản: môi trường và trình bọc `claude`/`codex` cho PowerShell, cmd và Git Bash, đọc lại lựa chọn mỗi lần chạy (R)
 - [ ] M30-T03c Bỏ đổi tài khoản theo từng phiên (UI, IPC, core); `sessions.account_id` chỉ ghi tài khoản của lần chạy cuối, DB cũ vẫn mở được (R+U)
 - [ ] M30-T04a Đổi tài khoản giữ hội thoại: phiên rảnh tiếp tục bằng `--resume` trên tài khoản mới, transcript ghi "Đang dùng <tài khoản>"; chat đang giữa lượt làm xong lượt trên tài khoản cũ (R)
@@ -680,7 +680,7 @@ Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi các chức năng 
 - [ ] M31-T03a Lỗi kèm các dòng stderr cuối của agent (tối đa 8192 ký tự) (R+U)
 - [ ] M31-T03b Cuộc trò chuyện đã lưu bị mất thì nói rõ, nút Bắt đầu cuộc trò chuyện mới; hai phép thử thật không tốn token (R+U)
 - [ ] M31-T04 Phiên Terminal Claude làm tiếp cuộc trò chuyện ở mọi đường: đánh thức, đóng rồi mở lại tab, Khởi động lại, sau khi khởi động lại ứng dụng (dựa trên M30-T04a) (R)
-- [ ] M31-T05 Cửa sổ ở phía sau, thu nhỏ hay ẩn vào khay thì lượt xong của phiên đang mở vẫn là chưa đọc và có thông báo (R)
+- [x] M31-T05 Cửa sổ ở phía sau, thu nhỏ hay ẩn vào khay thì lượt xong của phiên đang mở vẫn là chưa đọc và có thông báo (R)
 - [ ] M31-T06 Chứng minh chat nhớ cuộc trò chuyện sau khi khởi động lại ứng dụng: test agent giả trong CI và test thật với Claude, Codex (`AC_LIVE=1`, đăng nhập sẵn có, chỉ đọc) (R + L)
 - [ ] M31-T07 Bấm Dừng thì hàng đợi tạm dừng, không gửi tin nhắn kế tiếp (R+U)
 - [ ] M31-T08 Thoát bình thường không đánh dấu phiên Terminal là lỗi: lần mở sau là Đã thoát, không có mã (R)
@@ -693,7 +693,7 @@ Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi các chức năng 
 CEO chốt 09/12/2026 sau đợt kiểm tra backend: ba cách làm mất việc phải sửa trước khi phát hành, thêm hai lỗi rẻ cùng chỗ. Plan: `docs/plans/M32-worktree-safety.md`. Mọi task chặn bản 0.3.0; làm theo thứ tự, mỗi task một PR; T02 không chung tệp mã với task nào nên chạy song song được. Không task nào sửa cùng hàm với task M30.
 - [x] M32-T01 Nhánh chỉ có trên remote (`origin/x`) thành nhánh cục bộ `x` theo dõi nó, không bao giờ là HEAD tách rời; thư mục mang tên nhánh cục bộ; xoá bị từ chối khi worktree có commit không thuộc nhánh nào; không báo "Giữ lại nhánh" cho nhánh không có ở máy (R+U)
 - [ ] M32-T02 Bỏ thay đổi khôi phục từ index, không từ HEAD: tệp đã stage rồi sửa (AM) và tệp stage một phần (MM) giữ bản đã stage, không xoá tệp nào đang nằm trong index, phần bị bỏ vào Thùng rác trước (R)
-- [ ] M32-T03 Hộp xoá phiên liệt kê tệp chỉ có trong worktree (Git bỏ qua, không phải thư mục build lại được, không phải bản sao y hệt thư mục chính; `.env` lên đầu), nút Xoá chờ bạn đánh dấu "Xoá luôn các tệp này"; core từ chối xoá khi chưa được xác nhận; dọn dẹp giữ quy tắc riêng (R+U)
+- [x] M32-T03 Hộp xoá phiên liệt kê tệp chỉ có trong worktree (Git bỏ qua, không phải thư mục build lại được, không phải bản sao y hệt thư mục chính; `.env` lên đầu), nút Xoá chờ bạn đánh dấu "Xoá luôn các tệp này"; core từ chối xoá khi chưa được xác nhận; dọn dẹp giữ quy tắc riêng (R+U)
 - [ ] M32-T04 Worktree hỏng (repo bị chuyển hoặc đổi tên, mục quản trị bị gỡ, mất tệp `.git`) vẫn xoá được phiên; thư mục được giữ nguyên trên đĩa và hộp xoá nói rõ điều đó (R+U)
 - [ ] M32-T05 Xoá worktree còn thay đổi chưa commit: hộp xoá và thông báo lỗi nêu tên tệp; chỉ liệt kê, không thêm nút bỏ hết hay xoá cưỡng bức (R+U)
 

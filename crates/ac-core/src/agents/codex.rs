@@ -1004,12 +1004,7 @@ impl CodexHandle {
         let program = crate::proc::find_cli(program)?;
         let mut args = vec!["app-server".to_owned()];
         args.extend(extra_args);
-        let mut env = opts
-            .account
-            .as_ref()
-            .map(crate::accounts::account_env)
-            .unwrap_or_default();
-        env.extend(opts.extra_env);
+        let env = opts.env;
         let child = LineProcess::spawn(
             &program,
             &args,

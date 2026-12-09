@@ -17,6 +17,8 @@ import type { AgentEvent } from "../bindings/AgentEvent";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { RunningWork } from "../bindings/RunningWork";
 import type { BranchPlan } from "../bindings/BranchPlan";
+import type { DeletePreview } from "../bindings/DeletePreview";
+import type { LocalOnlyFiles } from "../bindings/LocalOnlyFiles";
 import type { BranchPrefix } from "../bindings/BranchPrefix";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitFileStatus } from "../bindings/GitFileStatus";
@@ -190,6 +192,12 @@ function preflightFailed(reason: string): Preflight {
  * `calls.at(-1)` always names the last thing a component asked for.
  */
 /** Name order of the core's listing (`files.rs`): ignoring case, then as written. */
+/** Deep equality of two local-only file lists (S-SB-7), as the core compares the list the user saw with a fresh one. */
+function sameLocalFiles(a: LocalOnlyFiles, b: LocalOnlyFiles | undefined): boolean {
+  return b !== undefined && a.total === b.total && a.complete === b.complete
+    && a.paths.length === b.paths.length && a.paths.every((path, i) => path === b.paths[i]);
+}
+
 const byName = (a: string, b: string) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : a < b ? -1 : a > b ? 1 : 0);
 
 function dbError(kind: DbErrorKind, message: string): DbError {
@@ -955,6 +963,10 @@ export class FakeApi implements Api {
   private cleanupReview: { hash: string; ids: string[]; confirmed: boolean } | null = null;
   /** `<repo id>:<branch>` of the branches that outlived their session (deleted without the branch), as git keeps them. */
   private kept = new Set<string>();
+  /** S-SB-7: what a session's delete dialog is told (see `setDeletePreview`); a session not in here has no local-only files. */
+  private deletePreviews = new Map<string, DeletePreview>();
+  /** Cleanup applies its own rule (S-SE-13) and never asks about local-only files. */
+  private cleaningUp = false;
   private managedLogins = new Map<string, { provider: Provider; accountId: string | null; configDir: string; resolve: (list: Account[]) => void; reject: (error: Error) => void }>();
 
   constructor(seed: Seed = defaultSeed()) {
@@ -1141,7 +1153,12 @@ export class FakeApi implements Api {
       try {
         const session = this.sessions.find(s => s.id === candidate.session_id);
         const project = this.seed.projects.find(p => p.id === session?.project_id);
-        await this.sessionDelete(candidate.session_id, candidate.reasons.includes("merged"));
+        this.cleaningUp = true;
+        try {
+          await this.sessionDelete(candidate.session_id, candidate.reasons.includes("merged"));
+        } finally {
+          this.cleaningUp = false;
+        }
         run.removed.push({ session_id: candidate.session_id, branch: candidate.branch, title: session?.title ?? "", project: project?.name ?? "", reasons: candidate.reasons, freed_bytes: null });
         run.freed_bytes = null;
         run.kept_count--;
@@ -1650,10 +1667,14 @@ export class FakeApi implements Api {
     return id != null && this.sessions.some(s => s.id !== session.id && s.worktree?.id === id);
   }
 
-  /** Removes the session and frees its children. The branch can go with the final reference. */
-  async sessionDelete(id: string, deleteBranch: boolean): Promise<boolean> {
-    this.log("sessionDelete", id, deleteBranch);
+  /** Removes the session and frees its children. The branch can go with the final reference. Local-only files (S-SB-7) need the list the dialog showed. */
+  async sessionDelete(id: string, deleteBranch: boolean, localFiles?: LocalOnlyFiles): Promise<boolean> {
+    this.log("sessionDelete", id, deleteBranch, ...(localFiles === undefined ? [] : [localFiles]));
     const session = this.sessionById(id);
+    const found = this.deletePreviews.get(id)?.local_files;
+    if (!this.cleaningUp && found && found.total > 0 && !sameLocalFiles(found, localFiles)) {
+      throw new Error("[worktree_has_local_files] worktree has local-only files that are not in git");
+    }
     const lastWorktree = this.worktreeIsShared(session) ? null : session.worktree;
     if (session.team?.role === "worker") {
       const leadId = session.team.lead_id;
@@ -1663,6 +1684,7 @@ export class FakeApi implements Api {
       }
     }
     this.seed.sessions.splice(this.seed.sessions.indexOf(session), 1);
+    this.deletePreviews.delete(id);
     // its tabs go with it, and the shells of its terminal tabs end (M27-T01)
     this.liveTabs();
     this.teamBudgets.delete(id);
@@ -2327,6 +2349,18 @@ export class FakeApi implements Api {
   }
 
   /** The core's `branch_plan`: `<prefix>/<slug>` of the name (or the branch asked for), whether it exists, where it is checked out, the first free name. */
+  /** S-SB-7: the preview `setDeletePreview` gave the session, else nothing to lose. */
+  async sessionDeletePreview(id: string): Promise<DeletePreview> {
+    this.log("sessionDeletePreview", id);
+    this.sessionById(id);
+    return structuredClone(this.deletePreviews.get(id) ?? { local_files: { paths: [], total: 0, complete: true } });
+  }
+
+  /** Test and dev helper: what the delete dialog of `sessionId` is told (S-SB-7). Not a command, so not in `calls`. */
+  setDeletePreview(sessionId: string, preview: DeletePreview): void {
+    this.deletePreviews.set(sessionId, structuredClone(preview));
+  }
+
   async sessionBranchPlan(input: CreateSessionInput): Promise<BranchPlan | null> {
     this.log("sessionBranchPlan", input);
     const project = this.projectById(input.project_id);

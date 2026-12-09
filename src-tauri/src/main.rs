@@ -15,7 +15,8 @@ mod ui_heartbeat;
 mod window_recreate;
 mod window_visible;
 
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use ac_core::Core;
@@ -56,6 +57,7 @@ fn main() {
                 // A toast's click is not reported on Windows: the window getting focus soon after one stands in for it.
                 WindowEvent::Focused(focused) => {
                     window_visible::sync(window);
+                    window_focus_to_core(window.app_handle(), *focused);
                     let Some(notifier) = window.try_state::<Arc<Notifier>>() else {
                         return;
                     };
@@ -76,8 +78,10 @@ fn main() {
         .setup(move |app| {
             let data_dir = app.path().app_data_dir()?;
             app.manage(logging::init_logging(&data_dir));
+            let mut first_focus = true;
             if let Some(window) = app.get_webview_window("main") {
-                notifier.set_focused(window.is_focused().unwrap_or(true), Instant::now());
+                first_focus = window.is_focused().unwrap_or(true);
+                notifier.set_focused(first_focus, Instant::now());
                 window_visible::sync(&window.as_ref().window());
             }
             match open_core(app.handle(), notifier.clone()) {
@@ -89,6 +93,8 @@ fn main() {
                     let warm = core.clone();
                     std::thread::spawn(move || warm.health(false));
                     app.manage(state::AppState { core });
+                    // The core's first window focus, as the notifier's above: it needs the core, which opened only now.
+                    window_focus_to_core(app.handle(), first_focus);
                 }
                 // The window still loads; `app_info` returns this message and the UI shows it.
                 Err(error) => {
@@ -220,6 +226,7 @@ fn main() {
             commands::sessions::session_create,
             commands::sessions::session_update,
             commands::sessions::session_delete,
+            commands::sessions::session_delete_preview,
             commands::sessions::session_open,
             commands::sessions::session_transcript_page,
             commands::sessions::session_task_transcript,
@@ -353,6 +360,26 @@ fn open_core(app: &AppHandle, notifier: Arc<Notifier>) -> Result<Arc<Core>, stat
     Core::open(&data_dir, sink)
         .map(Arc::new)
         .map_err(state::StartupError::from_core)
+}
+
+/// S-NT-1: tells the core whether the main window has the focus (in the background, minimised or hidden in the tray
+/// it does not), so the open session's turns count as unseen while the user is away. On a blocking thread, never on
+/// the window's: turning it true marks the open session read, which waits for the database. A blur and a focus can
+/// come a moment apart and blocking tasks run in any order, so each task applies the latest focus, one at a time: the
+/// last to run leaves the core right.
+fn window_focus_to_core(app: &AppHandle, focused: bool) {
+    static LATEST: AtomicBool = AtomicBool::new(true);
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    LATEST.store(focused, Ordering::SeqCst);
+    let Some(state) = app.try_state::<state::AppState>() else {
+        return;
+    };
+    let core = state.core.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+        core.sessions
+            .set_window_focused(LATEST.load(Ordering::SeqCst));
+    });
 }
 
 fn shutdown(app: &AppHandle) {

@@ -21,6 +21,8 @@ import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { RunningWork } from "../bindings/RunningWork";
 import type { BranchPlan } from "../bindings/BranchPlan";
+import type { DeletePreview } from "../bindings/DeletePreview";
+import type { LocalOnlyFiles } from "../bindings/LocalOnlyFiles";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
@@ -417,8 +419,12 @@ export class TauriApi implements Api {
     return invoke<Session>("session_update", { id, patch });
   }
 
-  sessionDelete(id: string, deleteBranch: boolean): Promise<boolean> {
-    return invoke<boolean>("session_delete", { id, deleteBranch });
+  sessionDelete(id: string, deleteBranch: boolean, localFiles?: LocalOnlyFiles): Promise<boolean> {
+    return invoke<boolean>("session_delete", { id, deleteBranch, localFiles: localFiles ?? null });
+  }
+
+  sessionDeletePreview(id: string): Promise<DeletePreview> {
+    return invoke<DeletePreview>("session_delete_preview", { id });
   }
 
   sessionOpen(id: string, limit?: number): Promise<TranscriptPage> {

@@ -69,13 +69,12 @@ fn run_turn(kind: AgentKind, model: String, prompt: &str, initial_file: Option<&
         SpawnOptions {
             session_id: "live".into(),
             cwd: repo.path.clone(),
-            account: None,
             resume_ref: None,
             model: Some(model),
             effort: None,
             fast: None,
             program: None,
-            extra_env: Vec::new(),
+            env: Vec::new(),
             permission_mode: Default::default(),
         },
         Arc::new(move |inbound| {
