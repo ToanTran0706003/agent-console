@@ -879,17 +879,54 @@ export function groupSessionsByWorktree(sessions: Session[]): SidebarEntry[];
   title rendering (start at R `components/sidebar/workspace-card/identity/worktree-branch-display.ts:6-8`) and write in
   this task, with file:line, what the card's title, second line and right side show; then match it with our card's
   sizes. Pinning stays per session: a pinned session of a shared worktree shows alone under "Đã ghim", as today.
-- **The agents pill.** With two or more agents the card shows a pill "{count} agent" (vi) / "{count} agents" (en, "1
-  agent" singular), with one state dot per agent, collapsed by default (R
-  `components/sidebar/workspace-card/activity/WorktreeCardAgents.tsx:169-208`,
-  `worktree-card-agent-keyed-summary.tsx:58-61`, `worktree-card-agents-expansion-state.ts:17-21`; compact is the default,
-  S `agent-status/presentation/agent-activity-display-mode.ts:3`). Clicking it shows or hides the agent rows; the open
-  state lives in the window only.
+  - **Read on 09/12/2026 (T06b).** The classic card is drawn from R `components/sidebar/workspace-card/template/
+    default-workspace-card.json`. Left: the status lane (`:276-280`). **Title** (first line): the workspace's name, a name
+    the user set first, else a linked issue or review title, else the stored name (R `.../identity/
+    worktree-card-title-display.ts:41-75`), 13 px on a 20 px line (R `.../template/card-identity-parts.tsx:83`), bold while
+    anything the card speaks for is unread (`card-identity-parts.tsx:74-75`). **Second line**: the branch with `refs/heads/`
+    dropped (R `.../identity/worktree-branch-display.ts:6-8`, `.../review/worktree-card-pr-derivation.ts:29`), on the classic
+    card only (`default-workspace-card.json:19,218-222`), 11 px muted, one line with an ellipsis (R
+    `components/ui/truncated-sidebar-label.tsx:28`). **Right side**: no time; the classic card puts its linked-item and port
+    icons at the right end of the second line (`default-workspace-card.json:33,231-254`); the first line's right end holds
+    only the compact layout's star and the delete quick action (`:164-179`). The agents pill comes after both lines
+    (`:304-308`).
+  - **Ours** is the card of the worktree's first session (U `features/sidebar/SessionCard.tsx:180-208`): a worktree has no
+    name here, so the title is that session's, 13 px on 18 px (U `features/sidebar/cards.css:35`); the second line is the
+    branch's last part, 11 px muted monospace (`cards.css:37-38`), hidden while it repeats the title (Termplex's own,
+    `SessionCard.tsx:115`); the right side keeps our time (S-UX-14), the newest of the agents, 11 px (`cards.css:25`). The
+    card is 28 px, 44 px with a second line (`cards.css:9,30`). (CEO re-read 09/12/2026). The reference has three card styles, classic, v1 and v2 (R
+  `store/appearance/worktree-card-style.ts:4-48`). The pill below belongs to its classic and v1 cards: only v2 passes
+  `newCardStyle` (R `components/sidebar/workspace-card/template/card-activity-parts.tsx:63-70`), and the pill needs it off
+  (R `components/sidebar/workspace-card/activity/WorktreeCardAgents.tsx:169`). A new profile starts on v2 "Minimal"
+  (S `settings/default-experimental-settings.ts:11-12`), which folds the agents behind a row of agent icons on its second
+  line instead (R `.../activity/WorktreeCardAgentMarkStack.tsx:346-408`). Termplex's card has the classic shape, a state
+  glyph at the left (U `features/sidebar/SessionCard.tsx:169-187`), so this task copies the classic pill; the v2 card is
+  under "Later".
+- **The agents pill** (R `.../activity/worktree-card-compact-agents.tsx`, `CompactAgentSummaryButton`; through
+  `.../activity/worktree-card-agent-keyed-summary.tsx:53-65`). It shows with two or more agents
+  (`WorktreeCardAgents.tsx:169`), in the default compact display (S `agent-status/presentation/agent-activity-display-mode.ts:3`).
+  - One button under the card's title row: 24 px high, 4 px side padding, 4 px gaps, 11 px muted text, a small radius.
+    Collapsed, it has a 1 px border and a faint fill and sits 2 px lower (`translate-y-0.5`).
+  - **Collapsed**, it shows up to 3 groups, one per state. Each group is the state's mark, the group's agent icons and
+    "+N" for icons over the cap. The icons are 13 px and overlap by 2 px (R `components/IconStack.tsx`). Then comes "+N"
+    for the agents in groups past 3, then a chevron pointing right.
+  - **Expanded**, it shows "{count} agent" (vi) / "{count} agents" (en, "1 agent" singular)
+    (`worktree-card-agent-keyed-summary.tsx:58-61`), and the chevron points down.
+  - Its label is "Mở rộng …" / "Expand …" followed by the agents and their states, or "Thu gọn …" / "Collapse …".
+  - A click, Enter or Space toggles it and never opens the card (it stops the event).
+  - The rows open with a 180 ms height grid and a fade (R `assets/main.css:3362-3370,3487-3505`), with no motion under
+    reduced motion (`:3591-3599`). Use our motion tokens.
+  - The open state is window memory, kept per worktree and reset on reload
+    (`.../activity/worktree-card-agents-expansion-state.ts:23-25,53-67`).
+  - **Termplex's own:** a group's mark is our `StateGlyph` (a shape, never colour alone, S-GL-7), not a coloured dot.
+  - Our card is one `<button>` today (U `SessionCard.tsx:111`). The pill must not sit inside it, so the worktree card is a
+    container holding the card button and the pill side by side in the tree.
 - **Agent rows.** 24 px high, 4 px at each side, 11 px text, 4 px between icon and text, 2 px between rows (R
   `.../activity/worktree-card-compact-agent-row.tsx:319-331`, `WorktreeCardAgents.tsx:173`); a 10 px state dot (R
   `components/agent/status/AgentStateDot.tsx:104-106`) and a 13 px agent icon (R `worktree-card-compact-agent-row.tsx:
   289`); oldest first (R `.../activity/worktree-agent-row-order.ts:17-23`). A needs-you row is bold and bright until it
-  is seen (R `worktree-card-compact-agent-row.tsx:205-207`). A row's title is the session's title.
+  is seen (R `worktree-card-compact-agent-row.tsx:205-207`). A row shows the session's title, then a muted " - " and its
+  state word, and the time at its right end (R `worktree-card-compact-agent-row.tsx:193-235`).
 - **Clicks.** The card opens the worktree's workspace at its last tab (`openSessionWorkspace`, U `app/sessionKeys.ts:56-62`;
   R `.../controller/use-worktree-card-activation-actions.ts:87-100`). An agent row opens that session's own tab and does
   not also run the card's click (R `worktree-card-compact-agent-row.tsx:183-191`,
@@ -908,7 +945,7 @@ export function groupSessionsByWorktree(sessions: Session[]): SidebarEntry[];
   The window decides from the sessions it has loaded; the core keeps a worktree any other session uses
   (C `db/sessions.rs:224-235`), so a wrong guess can only say less than happens, never lose a folder.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `two_sessions_of_one_worktree_are_one_card` (and in Group by Status and None)
   - `a_worktree_with_one_session_keeps_its_session_card`
   - `the_card_shows_an_agents_pill_collapsed_with_one_dot_each`
@@ -919,9 +956,31 @@ export function groupSessionsByWorktree(sessions: Session[]): SidebarEntry[];
   - `ctrl_digits_and_the_arrows_count_a_worktree_card_once`
   - `deleting_an_agent_of_a_shared_worktree_says_the_worktree_stays` (single and bulk)
   - `a_pinned_session_of_a_shared_worktree_shows_alone_under_pinned`
-- [ ] **Verify:** the sidebar Vitest files including `Sidebar.perf.test.tsx`, full Vitest, typecheck, traceability;
+- [x] **Verify:** the sidebar Vitest files including `Sidebar.perf.test.tsx`, full Vitest, typecheck, traceability;
   screenshots of a sidebar with Claude and Codex in one worktree, pill closed and open, light and dark, vi and en,
   1536×816 and 960×816.
+
+> **As built (09/12/2026).** The tests are in `worktreeGroups.test.ts` (the pure grouping and rollup) and
+> `WorktreeCard.test.tsx` (the sidebar). The worktree card is `WorktreeCard.tsx`: the first session's `SessionCard` with a
+> `rollup` prop (`SessionCard.tsx:38,82`), then the pill and the rows; the open state is a small store,
+> `useAgentLists` (`WorktreeCard.tsx:18-30`). Differences from the text above, each with its reason:
+> - **Group by Status** groups by the work status, which is per session and set by the user, not by the agent state, so
+>   "its rolled-up state" has no heading to go under. The card goes under its first session's work status, the session
+>   whose title and menu it shows (`Sidebar.tsx:346-353`).
+> - **The card's button is its first session's**: its right-click menu, Ctrl-click selection, F2 and Delete act on that
+>   session; the other agents are reached from their rows. Worktree menus are T16's.
+> - **Agent icons are 12 px**, not 13: `Icon` has no 13 px size (U `ui/Icon.tsx:76`). The open pill's "N agents" is regular
+>   weight, not 500: the chrome never uses 500 (U `app/P3Shell.test.tsx:84-87`).
+> - **Motion**: `--dur-enter` (200 ms) and `--ease-out`, not 180 ms on the reference's curve; reduced motion is the global
+>   rule (U `styles/base.css:110-115`). The group chip and icon circle fills are `--sidebar` at 70 %, which keeps them off
+>   the wallpaper's surface list (U `features/background/background.surfaces.test.ts:17-27`).
+> - **Added:** Ctrl Shift ↑/↓ from an agent drawn only as a row goes on from its card (`app/sessionKeys.ts:41-45`), and
+>   "Show in sidebar" on such an agent opens the card's rows and focuses its row (`Sidebar.tsx:255-283`, as the
+>   reference's `expandWorktreeAgentList`, R `.../activity/worktree-card-agents-expansion-state.ts:71-80`).
+> - **Tests outside the list** whose fixtures cloned one session into several, all in one worktree, now give each clone a
+>   worktree of its own, as the core does (`Sidebar.team.test.tsx`, `team/StopLeadDialog.test.tsx`); the tabs tests that put
+>   every session in one worktree find the session's row (`tabs/TabMenu.test.tsx`, `app/App.tabs.test.tsx`).
+> - **Preview:** `?scenario=worktree-card` adds a Codex session to the worktree of "Tối ưu truy vấn" (`ipc/preview.ts`).
 
 ---
 
@@ -1446,6 +1505,9 @@ remote catalogs not authoritative; crews under their lead's row), C1–C8, and A
 - Split panes inside a tab.
 - Every menu's enter slide: 8 px in the reference app (`renderer/src/components/ui/dropdown-menu.tsx:109`,
   `slide-in-from-top-2`), 4 px here (`ui/src/ui/menu.css:10,16`); one change for all menus, with a look check.
+- The reference app's v2 "Minimal" worktree card (its default for new profiles): agent icons on the second line in place of
+  the pill, and the state as a pill in the title row (`components/sidebar/workspace-card/activity/WorktreeCardAgentMarkStack.tsx`,
+  `.../slots/WorktreeCardSlot.tsx:79-105`).
 - The "+" agent card's optional first prompt (the reference app's `components/agent/AgentLaunchPromptComposer.tsx:105-107`),
   its Fast and Ultracode choices, and shortcut labels on the agent rows once Termplex has per-agent "new agent" actions.
 - A WSL terminal tab's history file and shell-ready setup (the reference app's `shell-args.ts:113-116`); terminal tabs

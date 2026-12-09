@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "../../app/App";
+import type { Session } from "../../bindings/Session";
 import type { SessionState } from "../../bindings/SessionState";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
@@ -14,6 +15,9 @@ import { useFlash } from "../../ui/flash";
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 // TA: the full App exercises all real Sleep routes, stores, overlay priority and focus return.
+/** A clone's worktree of its own, as the core makes them: sessions that share one are one sidebar card (M27-T06b). */
+const own = (like: Session, id: string) => like.worktree && { ...like.worktree, id: `wt-${id}` };
+
 async function teamApp({ workers = ["working", "needs_permission"] as SessionState[], busy = false, queued = false, kind = "lead" } = {}) {
   const seed = defaultSeed();
   const lead = seed.sessions.find(s => s.id === "s-wait")!;
@@ -22,7 +26,7 @@ async function teamApp({ workers = ["working", "needs_permission"] as SessionSta
   seed.transcripts[lead.id] = [];
   for (const [i, state] of workers.entries()) {
     const id = `worker${i}`;
-    seed.sessions.push({ ...lead, id, title: `Worker ${i}`, state, team: { role: "worker", lead_id: lead.id }, created_at: `2026-11-19T09:00:0${i}Z` });
+    seed.sessions.push({ ...lead, id, worktree: own(lead, id), title: `Worker ${i}`, state, team: { role: "worker", lead_id: lead.id }, created_at: `2026-11-19T09:00:0${i}Z` });
     seed.transcripts[id] = [];
   }
   const api = new FakeApi(seed);
@@ -153,9 +157,9 @@ test.each(["menu", "commands", "bulk"])("stop_dialog_routes: %s", async route =>
   view.unmount();
   if (route === "bulk") {
     const bulk = await teamApp();
-    const second = { ...bulk.lead, id: "second-lead", title: "Second lead", team: { role: "lead" as const } };
-    const worker = { ...bulk.lead, id: "second-worker", title: "Second worker", state: "working" as const, team: { role: "worker" as const, lead_id: second.id } };
-    const plainSession = { ...bulk.lead, id: "plain-selected", title: "Plain selected", team: null };
+    const second = { ...bulk.lead, id: "second-lead", worktree: own(bulk.lead, "second-lead"), title: "Second lead", team: { role: "lead" as const } };
+    const worker = { ...bulk.lead, id: "second-worker", worktree: own(bulk.lead, "second-worker"), title: "Second worker", state: "working" as const, team: { role: "worker" as const, lead_id: second.id } };
+    const plainSession = { ...bulk.lead, id: "plain-selected", worktree: own(bulk.lead, "plain-selected"), title: "Plain selected", team: null };
     bulk.api.sessions.push(second, worker, plainSession);
     act(() => {
       for (const session of [second, worker, plainSession]) bulk.api.emit("session-changed", session);
@@ -251,7 +255,7 @@ test("stop_dialog_a11y_and_english", async () => {
 // Review round 1 / S-SE-10 + S-TEAM-9: a lead's one question about its workers does not stand in for the confirmation of the other busy sessions of a bulk Sleep.
 test("bulk_mixed_busy_session_still_confirms", async () => {
   const view = await teamApp({ busy: true });
-  const plain = { ...view.lead, id: "plain-busy", title: "Plain busy", state: "working" as const, team: null };
+  const plain = { ...view.lead, id: "plain-busy", worktree: own(view.lead, "plain-busy"), title: "Plain busy", state: "working" as const, team: null };
   view.api.sessions.push(plain); act(() => view.api.emit("session-changed", plain));
   select("s-wait", plain.id);
   const nothingCalled = () => { for (const name of ["teamStopAll", "sessionSleep", "sessionStop"]) expect(calls(view.api, name)).toEqual([]); };

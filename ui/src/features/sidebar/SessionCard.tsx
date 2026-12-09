@@ -1,7 +1,8 @@
 import { memo, useEffect, useId, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { Session } from "../../bindings/Session";
-import { formatDateTime, locales, useT } from "../../i18n";
+import type { SessionState } from "../../bindings/SessionState";
+import { formatDateTime, locales, useT, type UiLanguage } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { openDevServer, useHostDevServers } from "../../state/devservers";
@@ -15,7 +16,7 @@ import { Icon } from "../../ui/Icon";
 import { composing } from "../../ui/hotkeys";
 import { Tooltip } from "../../ui/Tooltip";
 import { StateGlyph } from "../../ui/StateGlyph";
-import { stateKey, statusVisual, teamLine } from "./status";
+import { stateKey, statusVisual, teamLine, type StatusVisual } from "./status";
 import { useLimitChips } from "../hosts/Watchdog";
 import "./cards.css";
 
@@ -24,6 +25,17 @@ const sessionTimes = {
   en: new Intl.DateTimeFormat(locales.en, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
 };
 const sessionDates = new Intl.DateTimeFormat(locales.en, { month: "short", day: "numeric" });
+
+/** A card's time: hh:mm today, else its day; null for a time that does not parse. */
+export function cardTime(at: string, language: UiLanguage): string | null {
+  const ms = Date.parse(at);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms).toDateString() === new Date().toDateString() ? sessionTimes[language].format(ms)
+    : language === "vi" ? formatDateTime(at).slice(0, 5) : sessionDates.format(ms);
+}
+
+/** A worktree card's button (M27-T06b): what it says for all its agents (`ids`) in place of its first session's own. */
+export type CardRollup = { mark: StatusVisual; state: SessionState; unread: boolean; updatedAt: string; ids: string[] };
 
 /** Mounted for one idle turn: editing metadata must not restart the cache lifetime. */
 function CacheTimer({ session }: { session: Session }) {
@@ -67,6 +79,7 @@ function SessionCardImpl(props: {
   teamWorkers?: number;
   teamWaiting?: number;
   layout: "detailed" | "compact";
+  rollup?: CardRollup;
   selected?: boolean;
   onSelectionAnchor?(card: HTMLButtonElement): void;
   onToggleSelection?(id: string): void;
@@ -74,15 +87,13 @@ function SessionCardImpl(props: {
   onOpen(id: string): void;
   onContextMenu(id: string, x: number, y: number): void;
 }) {
-  const { session: s, child, depth = child ? 1 : 0, showProject, childCount = 0, terminalCount = 0, layout, onOpen, onContextMenu } = props;
+  const { session: s, child, depth = child ? 1 : 0, showProject, childCount = 0, terminalCount = 0, layout, rollup, onOpen, onContextMenu } = props;
+  const unread = rollup?.unread ?? s.unread;
+  const updatedAt = rollup?.updatedAt ?? s.updated_at;
   const t = useT();
   const cacheTimer = useSettings(s => s.settings?.appearance.cache_timer ?? false) && s.agent === "claude" && s.mode === "chat";
   const language = useUi(u => u.language);
-  const updatedAt = Date.parse(s.updated_at);
-  const today = new Date(updatedAt).toDateString() === new Date().toDateString();
-  const time = !Number.isFinite(updatedAt) ? null
-    : today ? sessionTimes[language].format(updatedAt)
-    : language === "vi" ? formatDateTime(s.updated_at).slice(0, 5) : sessionDates.format(updatedAt);
+  const time = cardTime(updatedAt, language);
   const terminals = terminalCount > 0 ? t("sidebar.terminalCount", { n: terminalCount }) : null;
   const detailsId = useId();
   const hosts = useHosts(x => x.hosts);
@@ -96,7 +107,7 @@ function SessionCardImpl(props: {
   const devText = dev ? servers.length > 1 ? t("op17.chipMore", { port: String(dev.port), n: servers.length - 1 }) : t("op17.chip", { port: String(dev.port) }) : "";
   const devHost = s.host_id === "local" ? { id: "local", kind: "local" as const } : host;
   const badge = useLedger(useShallow(l => l.badges[s.id]));
-  const open = useUi(u => u.view === "chat" && u.currentSessionId === s.id);
+  const open = useUi(u => u.view === "chat" && (rollup ? rollup.ids.includes(u.currentSessionId ?? "") : u.currentSessionId === s.id));
   const project = useProjects(p => (showProject ? p.projects.find(x => x.id === s.project_id) : undefined));
   const branch = s.worktree?.branch ?? "";
   const slug = branch.split("/").at(-1) ?? "";
@@ -105,8 +116,8 @@ function SessionCardImpl(props: {
   const counts = teamLine(t, { n: props.teamWorkers ?? 0, m: props.teamWaiting ?? 0 });
   const otherMeta = Boolean(hostLabel || dev || project || s.ticket || s.note || childCount || counts || badge?.logged || badge?.not_logged || badge?.tried);
   const hasMeta = layout === "detailed" && (otherMeta || (branch !== "" && (!redundant || open)));
-  const classes = ["ns", "wc", layout, hasMeta ? "has-meta" : "", redundant && !hasMeta ? "branch-only" : "", s.unread ? "unread" : "", child ? "child" : "", open ? "on" : ""].filter(Boolean).join(" ");
-  const label = `${s.unread ? `${t("sidebar.unread")} ` : ""}${s.title} · ${t(stateKey(s.state))}${s.permission_mode === "bypass" ? ` · ${t("mode.bypass.badgeTitle")}` : ""}${devText ? ` · ${devText}` : ""}${counts ? ` · ${counts}` : ""}${hostLabel ? ` · ${hostLabel}` : ""}${s.watchdog_frozen ? ` · ${t("ub23.frozen")}` : ""}${limits.map(k => ` · ${t(`ub23.over.${k}`)}`).join("")}`;
+  const classes = ["ns", "wc", layout, hasMeta ? "has-meta" : "", redundant && !hasMeta ? "branch-only" : "", unread ? "unread" : "", child ? "child" : "", open ? "on" : ""].filter(Boolean).join(" ");
+  const label = `${unread ? `${t("sidebar.unread")} ` : ""}${s.title} · ${t(stateKey(rollup?.state ?? s.state))}${rollup ? ` · ${t("wtcard27.count", { count: rollup.ids.length })}` : ""}${s.permission_mode === "bypass" ? ` · ${t("mode.bypass.badgeTitle")}` : ""}${devText ? ` · ${devText}` : ""}${counts ? ` · ${counts}` : ""}${hostLabel ? ` · ${hostLabel}` : ""}${s.watchdog_frozen ? ` · ${t("ub23.frozen")}` : ""}${limits.map(k => ` · ${t(`ub23.over.${k}`)}`).join("")}`;
 
   // Mouse only, inside the card's button: the keyboard opens it from Details (S-OPS-11), the card stays one control.
   const devChip = dev && (
@@ -163,17 +174,17 @@ function SessionCardImpl(props: {
       }}
     >
       {(time || terminals) && <span id={detailsId} hidden>
-        {time && t("look06.updated", { time: formatDateTime(s.updated_at) })}{time && terminals ? " " : null}{terminals}
+        {time && t("look06.updated", { time: formatDateTime(updatedAt) })}{time && terminals ? " " : null}{terminals}
       </span>}
       {props.onToggleSelection && <span className="session-selection-check" aria-hidden="true">{props.selected && <Icon name="check" size={12} />}</span>}
-      <StateGlyph visual={statusVisual(s)} />
+      <StateGlyph visual={rollup?.mark ?? statusVisual(s)} />
       <span className="wtx">
         <span className="w1">
-          {s.unread ? <span className="srx">{t("sidebar.unread")}</span> : null}
+          {unread ? <span className="srx">{t("sidebar.unread")}</span> : null}
           <span className="wt">{s.title}</span>
           {layout === "compact" && hostLabel && <span className="wmeta">{hostLabel}</span>}
           {layout === "compact" && devChip}
-          {s.unread ? <Icon name="eye" size={12} /> : null}
+          {unread ? <Icon name="eye" size={12} /> : null}
           {s.pinned ? <Icon name="pin" size={12} /> : null}
           {s.permission_mode === "bypass" ? (
             <Tooltip content={t("mode.bypass.badgeTitle")}><span className="wbp" aria-label={t("mode.bypass.badgeTitle")}><Icon name="alert" size={12} />{t("mode.bypass.badge")}</span></Tooltip>
@@ -181,7 +192,7 @@ function SessionCardImpl(props: {
           {s.watchdog_frozen ? <span className="wfrozen">{t("ub23.frozen")}</span> : null}
           {limits.map(k => <span key={k} className="wlimit">{t(`ub23.over.${k}`)}</span>)}
           {(time || terminals) && <span className="session-time">
-            {time && <time dateTime={s.updated_at}>{time}</time>}
+            {time && <time dateTime={updatedAt}>{time}</time>}
             {terminals && <span>{terminals}</span>}
           </span>}
         </span>

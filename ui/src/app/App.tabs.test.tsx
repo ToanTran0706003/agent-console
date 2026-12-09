@@ -141,7 +141,8 @@ test("closing_the_active_tab_opens_the_one_used_before_it", async () => {
   await waitFor(() => expect(strip()).toEqual(["s-a2", "s-run"]));
   expect(useUi.getState().currentSessionId).toBe("s-run");
   expect(selected()).toBe("s-run");
-  expect(card("s-run")).toHaveAttribute("aria-current", "true");
+  // s-a2 and s-run share a worktree: one card, s-a2's, with s-run as an agent row (M27-T06b)
+  expect(card("s-a2")).toHaveAttribute("aria-current", "true");
 });
 
 // S-SH-4 (M28-T07): closing the workspace's last tab shows the home screen; the other workspaces stay
