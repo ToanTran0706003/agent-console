@@ -764,6 +764,11 @@ impl Core {
             .detach(&sessions::terminal::tab_key(tab_id), subscription)
     }
 
+    /// Whether a terminal tab's shell runs a command now (M27-T02), asked before the tab closes; no database.
+    pub fn term_running_work(&self, tab_id: &str) -> bool {
+        self.pty.runs_work(&sessions::terminal::tab_key(tab_id))
+    }
+
     pub fn shutdown(&self) {
         self.terminal.begin_shutdown();
         self.pg.close_all();

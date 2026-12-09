@@ -12,6 +12,7 @@ import { StopLeadDialog } from "../team/StopLeadDialog";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { requestCloseTab, sleepThenClose, stopLeadThenClose, useClosing } from "./closing";
+import { CloseTerminalDialog, closeTerminals } from "./CloseTerminal";
 import { FileTab } from "./FileTab";
 import { useTabDrag } from "./reorder";
 import { SessionTab } from "./SessionTab";
@@ -60,6 +61,7 @@ export function SessionTabs() {
     useUi.getState().openTab(tab);
   }, []);
   const closeFile = useCallback((tab: TabRef) => useUi.getState().closeFileTabs([tab.id]), []);
+  const closeTerminal = useCallback((tab: TabRef) => closeTerminals([tab.id]), []);
   const strip = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState(FITS);
   const drag = useTabDrag();
@@ -155,7 +157,7 @@ export function SessionTabs() {
         {tabs.map(tab => tab.kind === "session"
           ? <SessionTab key={tab.id} id={tab.session_id} tabId={tab.id} selected={tab.id === selectedId} tabbable={tab.id === tabbable} onOpen={openTab} onClose={requestCloseTab} onMenu={openMenu} />
           : tab.kind === "terminal"
-            ? <TerminalTab key={tab.id} tab={tab} selected={tab.id === selectedId} tabbable={tab.id === tabbable} onOpen={openFile} onClose={closeFile} onMenu={openMenu} />
+            ? <TerminalTab key={tab.id} tab={tab} selected={tab.id === selectedId} tabbable={tab.id === tabbable} onOpen={openFile} onClose={closeTerminal} onMenu={openMenu} />
             : <FileTab key={tab.id} tab={tab} selected={tab.id === selectedId} tabbable={tab.id === tabbable} onOpen={openFile} onClose={closeFile} onMenu={openMenu} />)}
       </div>
       {edges.overflow && scrollButton(1)}
@@ -165,5 +167,6 @@ export function SessionTabs() {
     <BulkSleepDialogs source="tabs" />
     {asking?.kind === "sleep" ? <SleepConfirm onClose={() => useClosing.setState({ asking: null })} onConfirm={() => { void sleepThenClose(asking.id); }} /> : null}
     {asking?.kind === "stop" ? <StopLead id={asking.id} /> : null}
+    <CloseTerminalDialog />
   </>;
 }

@@ -227,6 +227,13 @@ pub async fn term_detach(app: AppHandle, tab_id: String, subscription: u32) -> R
         .map_err(|error| ipc_error(&error))
 }
 
+/// M27-T02: whether a terminal tab's shell runs a command, asked before the tab closes; no database.
+#[tauri::command]
+pub async fn term_running_work(app: AppHandle, tab_id: String) -> Result<bool, String> {
+    let core = state::core(&app)?;
+    Ok(core.term_running_work(&tab_id))
+}
+
 #[tauri::command]
 pub async fn pty_resize(
     app: AppHandle,

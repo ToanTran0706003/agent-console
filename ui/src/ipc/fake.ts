@@ -910,6 +910,8 @@ export class FakeApi implements Api {
   /** S-SH-4 (M28-T06): the saved tabs, in the core's order, and each open workspace's active tab and last visit. */
   private tabRows: TabRef[] = [];
   private tabInput = new Map<string, string>();
+  /** M27-T02: the terminal tabs whose fake shell runs a command: a line starting `ping ` keeps it busy until Ctrl C or its end. */
+  private busyTabs = new Set<string>();
   private tabSeq = 0;
   private openWorkspaces = new Map<string, { active: string | null; last_visit: string }>();
   private currentWorkspace: string | null = null;
@@ -1878,6 +1880,7 @@ export class FakeApi implements Api {
     this.log("termWrite", tabId, data);
     const write = this.ptys.get(`tab:${tabId}`);
     if (!write) throw new Error(`[pty_not_attached] PTY not attached: tab:${tabId}`);
+    if (data.includes("\x03")) this.busyTabs.delete(tabId);
     const lines = ((this.tabInput.get(tabId) ?? "") + data).split("\r");
     const pending = lines.pop()!;
     if (lines.includes("exit")) {
@@ -1885,7 +1888,8 @@ export class FakeApi implements Api {
       this.emit("term-ended", { tab_id: tabId, code: 0 });
       return;
     }
-    // Five characters are enough to rule out an exact "exit" on this line.
+    if (lines.some(line => line.startsWith("ping "))) this.busyTabs.add(tabId);
+    // Five characters are enough to rule out an exact "exit" on this line, and to tell a `ping `.
     this.tabInput.set(tabId, pending.slice(0, 5));
     write(data.replace(/\r/g, "\r\n> "));
   }
@@ -1904,9 +1908,16 @@ export class FakeApi implements Api {
     this.dropPtySubscription(`tab:${tabId}`, subscription);
   }
 
+  /** M27-T02: a `ping ` line keeps the fake shell busy until Ctrl C; no shell runs no command. */
+  async termRunningWork(tabId: string): Promise<boolean> {
+    this.log("termRunningWork", tabId);
+    return this.ptys.has(`tab:${tabId}`) && this.busyTabs.has(tabId);
+  }
+
   private endTabShell(tabId: string): void {
     const key = `tab:${tabId}`;
     this.tabInput.delete(tabId);
+    this.busyTabs.delete(tabId);
     this.ptys.delete(key);
     this.ptyInfos.delete(key);
     this.ptySubscriptions.delete(key);

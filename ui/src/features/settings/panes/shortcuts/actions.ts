@@ -36,7 +36,7 @@ const keywords: Record<string, string[]> = {
   "tab-recent": ["previous recent tab", "recently used tab", "về tab vừa dùng"],
   "tab-number": ["go to tab by number", "jump to tab", "chọn tab theo số"],
   "close-tab": ["close tab", "end session tab", "đóng tab phiên"],
-  "close-file-tab": ["close file tab", "close diff tab", "đóng tab tệp"],
+  "close-file-tab": ["close file tab", "close diff tab", "close terminal tab", "đóng tab tệp", "đóng terminal"],
   "reopen-tab": ["reopen closed tab", "undo close tab", "mở lại tab vừa đóng"],
   "nav-back": ["back tab", "navigation history", "quay lại tab"],
   "nav-forward": ["forward tab", "navigation history", "tiến tới tab"],

@@ -4,10 +4,11 @@ import { openNewTab } from "../../app/newSession";
 import type { TabRef } from "../../bindings/TabRef";
 import { useApi } from "../../ipc/context";
 import { useSessions } from "../../state/sessions";
-import { itemTab, useTabs } from "../../state/tabs";
+import { itemTab, tabById, useTabs } from "../../state/tabs";
 import { shownTabKey, tabKey, useUi, viewerItem } from "../../state/ui";
 import { useHotkey } from "../../ui/hotkeys";
 import { requestCloseTab } from "./closing";
+import { closeTerminals } from "./CloseTerminal";
 import { moveTabBy, toggleTabPin } from "./TabMenu";
 import { stepSwitcher } from "./TabSwitcher";
 import { newTerminal, shellEnded } from "./terminalShells";
@@ -41,12 +42,15 @@ function onScreen(): string | null {
 }
 
 /**
- * Ctrl W (M28-T08): the file or diff tab on screen closes, unless it is pinned. It never closes a session tab, nor a terminal tab,
- * whose shell would end (M27-T02); "Đóng tab" (`terminals`) closes that one too.
+ * Ctrl W (M28-T08): the file, diff or terminal tab on screen closes, unless it is pinned; a terminal tab through its question when
+ * its shell runs a command (M27-T02). It never closes a session tab.
  */
-function closeFileTab(terminals = false) {
+function closeFileTab() {
   const { view, viewer } = useUi.getState();
-  if (view === "chat" && viewer && (terminals || viewer.kind !== "terminal") && !itemTab(viewer.sessionId, viewerItem(viewer))?.pinned) useUi.getState().closeViewer();
+  if (view !== "chat" || !viewer) return;
+  if (viewer.kind !== "terminal") {
+    if (!itemTab(viewer.sessionId, viewerItem(viewer))?.pinned) useUi.getState().closeViewer();
+  } else if (tabById(viewer.tabId)?.pinned === false) closeTerminals([viewer.tabId]);
 }
 
 /** Ctrl Shift ] and [: the next and the previous tab in strip order, wrapping. With no tab on screen: the first, or the last. */
@@ -96,7 +100,8 @@ function newTerminalHere() {
 /**
  * The bracket chords and Alt 1–9 switch tabs everywhere. Ctrl Tab and Ctrl Shift Tab open the list by use, outside a terminal
  * only: inside one they stay the way out of it (S-GL-6). "Đóng tab" has no default chord (Ctrl W is the shell's delete-word) and
- * can be bound in Settings. Ctrl W closes a file or diff tab outside a terminal, and only while one is on screen. Ctrl Shift T
+ * can be bound in Settings. Ctrl W closes a file or diff tab outside a terminal, and only while one is on screen; it closes the
+ * terminal tab on screen from inside its terminal too, as the reference app's Mod+W does (M27-T02). Ctrl Shift T
  * reopens a closed tab. Ctrl T opens a terminal tab (M27-T02), in a terminal too while the key policy lets the app go first. All of
  * them are rows of Settings › Phím tắt. The end of a terminal tab's shell is handled here too, whatever the screen.
  */
@@ -104,7 +109,7 @@ export function useTabKeys(ready: boolean, inSettings: boolean) {
   const api = useApi();
   useEffect(() => api.on("term-ended", shellEnded), [api]);
   const options = { enabled: ready && !inSettings, allowInInput: true };
-  const viewing = useUi(s => s.view === "chat" && s.viewer !== null && s.viewer.kind !== "terminal");
+  const viewing = useUi(s => (s.view === "chat" && s.viewer !== null ? s.viewer.kind : null));
   useHotkey("ctrl+shift+]", () => cycle(1), options);
   useHotkey("ctrl+shift+[", () => cycle(-1), options);
   useHotkey("ctrl+tab", () => recent(1), { ...options, outsideTerminal: true });
@@ -120,13 +125,16 @@ export function useTabKeys(ready: boolean, inSettings: boolean) {
   useHotkey("alt+9", () => pick(8), options);
   useHotkey("ctrl+shift+t", reopen, options);
   useHotkey("", () => {
-    if (useUi.getState().viewer) closeFileTab(true);
+    if (useUi.getState().viewer) closeFileTab();
     else {
       const id = selected();
       if (id !== null) requestCloseTab(id);
     }
   }, { ...options, actionId: "close-tab" });
-  useHotkey("ctrl+w", () => closeFileTab(), { ...options, enabled: options.enabled && viewing, outsideTerminal: true, actionId: "close-file-tab" });
+  useHotkey("ctrl+w", closeFileTab, { ...options, enabled: options.enabled && viewing !== null && viewing !== "terminal", outsideTerminal: true, actionId: "close-file-tab" });
+  // the key never reaches the shell of the terminal tab on screen, and a held key closes one tab only (reference:
+  // terminal-workspace-keydown.ts:207-215)
+  useHotkey("ctrl+w", e => { if (!e.repeat) closeFileTab(); }, { ...options, enabled: options.enabled && viewing === "terminal", actionId: "close-file-tab" });
   useHotkey("", () => {
     const id = onScreen();
     if (id !== null) toggleTabPin(id);

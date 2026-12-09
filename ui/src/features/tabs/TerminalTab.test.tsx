@@ -50,6 +50,17 @@ const terminalTab = (n: number) => screen.findByRole("tab", { name: `Terminal ${
 const noTerminalTab = (n: number) => expect(screen.queryByRole("tab", { name: `Terminal ${n}` })).toBeNull();
 const ctrlT = () => fireEvent.keyDown(window, { key: "t", code: "KeyT", ctrlKey: true });
 const exitCard = () => screen.queryByText("Terminal đã thoát")?.closest<HTMLElement>("[role=alert]") ?? null;
+/** Ctrl W pressed with the keyboard in the terminal on screen. */
+function ctrlWInTerminal() {
+  const event = new KeyboardEvent("keydown", { key: "w", code: "KeyW", ctrlKey: true, bubbles: true, cancelable: true });
+  screen.getByTestId("terminal-slot").querySelector(".term-host")!.dispatchEvent(event);
+  return event;
+}
+const stopDialog = () => screen.findByRole("alertdialog", { name: "Dừng lệnh đang chạy?" });
+const noDialog = () => expect(screen.queryByRole("alertdialog")).toBeNull();
+const closeX = async (n: number) => fireEvent.click((await terminalTab(n)).querySelector(".session-tab-close")!);
+/** Past the pause a newly shown question ignores clicks for (a double click must not answer the next one unseen). */
+const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 400)));
 
 /** Keys into the newest terminal view, as xterm passes them: its key handler first, then what it lets through as data. */
 async function type(spies: Awaited<ReturnType<typeof ready>>, text: string) {
@@ -93,8 +104,8 @@ test("a_terminal_tab_shows_its_glyph_and_terminal_n", async () => {
   fireEvent.keyUp(window, { key: "Control", code: "ControlLeft" });
 });
 
-// S-SH-4 (M27-T02, the owner's decision 4): × closes a terminal tab at once, with no Sleep and no question, and the core ends its
-// shell (`tabsClose`); the tab used before it shows again
+// S-SH-4 (M27-T02, the owner's decision 4): × closes a terminal tab with no Sleep; a shell that runs no command closes with no
+// question (the core is asked), and the core ends it (`tabsClose`); the tab used before it shows again
 test("closing_a_terminal_tab_never_sleeps_its_session", async () => {
   const { api, terminals } = await seeded(1);
   api.sessions.find(session => session.id === "s-a1")!.state = "working";
@@ -105,6 +116,7 @@ test("closing_a_terminal_tab_never_sleeps_its_session", async () => {
   await waitFor(() => noTerminalTab(1));
   await act(tick);
   expect(calls(api, "tabsClose").map(call => call.args[0])).toEqual([[terminals[0]!.id]]);
+  expect(calls(api, "termRunningWork").map(call => call.args[0])).toEqual([terminals[0]!.id]);
   expect(calls(api, "sessionSleep")).toEqual([]);
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(useUi.getState()).toMatchObject({ currentSessionId: "s-a1", viewer: null });
@@ -219,4 +231,115 @@ test("a_terminal_tab_menu_closes_it_without_sleeping", async () => {
   await waitFor(() => noTerminalTab(1));
   expect(calls(api, "tabsClose").map(call => call.args[0])).toEqual([[terminals[0]!.id]]);
   expect(calls(api, "sessionSleep")).toEqual([]);
+});
+
+// S-SH-4, S-GL-4 (M27-T02, the reference app's Mod+W): Ctrl W closes the terminal tab on screen, from inside its terminal too; the
+// shell never gets the key
+test("ctrl_w_inside_a_terminal_closes_its_tab", async () => {
+  const { api, terminals } = await seeded(1, "terminal");
+  await ready(api);
+  await waitFor(() => expect(calls(api, "termOpen")).toHaveLength(1));
+  expect(ctrlWInTerminal().defaultPrevented).toBe(true);
+  await waitFor(() => noTerminalTab(1));
+  expect(calls(api, "tabsClose").map(call => call.args[0])).toEqual([[terminals[0]!.id]]);
+  expect(calls(api, "termWrite")).toEqual([]);
+  noDialog();
+  expect(useUi.getState()).toMatchObject({ currentSessionId: "s-a1", viewer: null });
+});
+
+// S-SH-4 (M27-T02, the reference app's running-terminal close guard): closing a terminal whose shell runs a command asks first,
+// with the keyboard on Huỷ; Huỷ keeps the tab and its shell
+test("a_busy_terminal_asks_before_closing_and_cancel_keeps_it", async () => {
+  const { api } = await seeded(1, "terminal");
+  const spies = await ready(api);
+  await waitFor(() => expect(calls(api, "termOpen")).toHaveLength(1));
+  await type(spies, "ping 127.0.0.1\r");
+  ctrlWInTerminal();
+  const dialog = await stopDialog();
+  expect(within(dialog).getByRole("checkbox", { name: "Không hỏi lại" })).not.toBeChecked();
+  expect(within(dialog).getAllByRole("button").map(button => button.textContent)).toEqual(["Huỷ", "Dừng và đóng"]);
+  expect(within(dialog).getByRole("button", { name: "Huỷ" })).toHaveFocus();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Huỷ" }));
+  await waitFor(noDialog);
+  expect(screen.getByRole("tab", { name: "Terminal 1" })).toBeInTheDocument();
+  expect(calls(api, "tabsClose")).toEqual([]);
+});
+
+// S-SH-4 (M27-T02): "Dừng và đóng" closes the busy terminal, and the switch stays on
+test("stop_and_close_closes_a_busy_terminal", async () => {
+  const { api, terminals } = await seeded(1, "terminal");
+  const spies = await ready(api);
+  await waitFor(() => expect(calls(api, "termOpen")).toHaveLength(1));
+  await type(spies, "ping 127.0.0.1\r");
+  await closeX(1);
+  fireEvent.click(within(await stopDialog()).getByRole("button", { name: "Dừng và đóng" }));
+  await waitFor(() => noTerminalTab(1));
+  noDialog();
+  expect(calls(api, "tabsClose").map(call => call.args[0])).toEqual([[terminals[0]!.id]]);
+  expect(calls(api, "settingsSet")).toEqual([]);
+  expect(calls(api, "sessionSleep")).toEqual([]);
+});
+
+// S-SH-4 (M27-T02): "Không hỏi lại" turns off the Settings › Chung switch the agent tabs use, and the next busy close does not ask
+test("dont_ask_again_turns_the_switch_off_and_the_next_busy_close_does_not_ask", async () => {
+  const { api } = await seeded(2, "terminal");
+  const spies = await ready(api);
+  await waitFor(() => expect(calls(api, "termOpen")).toHaveLength(1));
+  await type(spies, "ping 127.0.0.1\r");
+  await closeX(2);
+  const dialog = await stopDialog();
+  fireEvent.click(within(dialog).getByRole("checkbox", { name: "Không hỏi lại" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Dừng và đóng" }));
+  await waitFor(() => noTerminalTab(2));
+  await waitFor(() => expect(api.seed.settings.general.confirm_close_running).toBe(false));
+  fireEvent.click(await terminalTab(1));
+  await waitFor(() => expect(calls(api, "termOpen")).toHaveLength(2));
+  await type(spies, "ping 127.0.0.1\r");
+  const asked = calls(api, "termRunningWork").length;
+  await closeX(1);
+  await waitFor(() => noTerminalTab(1));
+  noDialog();
+  expect(calls(api, "termRunningWork")).toHaveLength(asked);
+});
+
+// S-SH-4 (M27-T02): with the switch off, a busy terminal closes at once and the core is not asked
+test("with_the_switch_off_a_busy_terminal_closes_at_once", async () => {
+  const { api } = await seeded(1, "terminal");
+  api.seed.settings.general.confirm_close_running = false;
+  const spies = await ready(api);
+  await waitFor(() => expect(calls(api, "termOpen")).toHaveLength(1));
+  await type(spies, "ping 127.0.0.1\r");
+  await closeX(1);
+  await waitFor(() => noTerminalTab(1));
+  noDialog();
+  expect(calls(api, "termRunningWork")).toEqual([]);
+});
+
+// S-SH-7 (M27-T02, the reference app's queued close questions): a bulk close shuts the idle terminals at once and asks for each
+// busy one in turn; a probe that fails cannot tell, so it asks too; "Không hỏi lại" closes the rest of the queue
+test("a_bulk_close_asks_for_each_busy_terminal_in_turn", async () => {
+  const { api, terminals } = await seeded(4);
+  const [, two, three, four] = terminals.map(tab => tab.id);
+  vi.spyOn(api, "termRunningWork").mockImplementation(async id => {
+    if (id === three) throw new Error("[io] the job cannot be read");
+    return id !== two;
+  });
+  await ready(api);
+  const own = screen.getAllByRole("tab").find(tab => tab.getAttribute("data-tab-kind") !== "terminal")!;
+  fireEvent.contextMenu(own);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Đóng các tab khác" }));
+  await stopDialog();
+  await waitFor(() => noTerminalTab(2));
+  expect(calls(api, "tabsClose").map(call => call.args[0])).toEqual([[two]]);
+  // Terminal 1 asks first: Huỷ keeps it, and Terminal 3's question follows
+  fireEvent.click(screen.getByRole("button", { name: "Huỷ" }));
+  await settle();
+  const dialog = await stopDialog();
+  fireEvent.click(within(dialog).getByRole("checkbox", { name: "Không hỏi lại" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Dừng và đóng" }));
+  await waitFor(() => { noTerminalTab(3); noTerminalTab(4); });
+  noDialog();
+  expect(screen.getByRole("tab", { name: "Terminal 1" })).toBeInTheDocument();
+  expect(calls(api, "tabsClose").map(call => call.args[0]).flat().sort()).toEqual([two, three, four].sort());
+  await waitFor(() => expect(api.seed.settings.general.confirm_close_running).toBe(false));
 });

@@ -1292,6 +1292,43 @@ mod shells {
         core.pty.kill_all();
     }
 
+    /// Polls `done` for up to 30 seconds.
+    fn wait_until(what: &str, done: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !done() {
+            assert!(Instant::now() < deadline, "never: {what}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    // S-SH-4 (M27-T02): closing a terminal tab asks while its shell runs a command: a process in the shell's job beside the
+    // shell itself. No shell yet, an idle one and an ended one run nothing. Measured on Windows 11 (build 26300, 09/12/2026):
+    // an idle shell's job holds the shell alone (pwsh.exe, powershell.exe or cmd.exe), no conhost, which ConPTY runs outside
+    // it; while `ping` runs it holds the shell and PING.EXE.
+    #[test]
+    fn a_terminal_tab_runs_work_only_while_its_shell_runs_a_command() {
+        let data = crate::testing::temp_dir();
+        let core = open_core(data.path());
+        sessions(&core, data.path(), &["s"]);
+        let tab = open_tab(&core, "s", Some("cmd"));
+        assert!(!core.term_running_work(&tab), "no shell has started");
+        let seen = attach(&core, &tab);
+        wait_for(&seen, FOLDER);
+        assert!(!core.term_running_work(&tab), "an idle shell runs nothing");
+        // about four seconds of work, which then ends by itself and leaves the shell idle again
+        core.term_write(&tab, "ping -n 5 127.0.0.1\r").unwrap();
+        wait_until("the ping runs", || core.term_running_work(&tab));
+        wait_until("the ping ended", || !core.term_running_work(&tab));
+        let process = shell_process(&core, &tab);
+        core.term_write(&tab, "exit\r").unwrap();
+        crate::testing::wait_for_process_exit_within(&process, 10_000);
+        wait_until("the shell's end is known", || {
+            !core.pty.is_alive(&tab_key(&tab))
+        });
+        assert!(!core.term_running_work(&tab), "an ended shell runs nothing");
+        core.pty.kill_all();
+    }
+
     // S-SH-4 (M27-T01): a session's terminal tabs go with it, and so do their shells
     #[test]
     fn deleting_a_session_ends_its_terminal_tabs_shells() {
