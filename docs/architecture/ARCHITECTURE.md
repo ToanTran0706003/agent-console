@@ -378,7 +378,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `project_remove` | `id` | `()` (DB only, never touches disk) | M1 |
 | `project_dir_list` | `project_id: String, rel_dir: String` (`""` = project root) | `Vec<FileEntry { name, path, kind: dir\|file, ignored }>`; same ordering and traversal guard as `files_list`, rooted at the project folder; unknown project is an error | S-SE-5 (repo.25a) |
 | `repo_branches` | `repo_id` | `Vec<String>` (local + remote-tracking, default first) | M2 |
-| `session_branch_plan` | `input: CreateSessionInput` | `Option<BranchPlan { branch, exists, checked_out_at: Option<String>, free_name }>` (what `session_create` would do about the branch; `None` when there is nothing to decide; S-CW-10) | M2 |
+| `session_branch_plan` | `input: CreateSessionInput` | `Option<BranchPlan { branch, exists, checked_out_at: Option<String>, free_name, local_branch: Option<String> }>` (what `session_create` would do about the branch; `None` when there is nothing to decide; S-CW-10) | M2 |
 | `hosts_list` | – | `Vec<Host>` | M1 |
 | `hosts_detect` | – | `Vec<Host>` (adds newly found WSL distros as disabled) | M1 |
 | `hosts_add_ssh` | `alias` | `Host` (id `ssh:<alias>`, enabled, no work folder). The alias must match `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$` (`hosts::valid_target`); an alias that is already a host is an error. Nothing is run or contacted | M11-T14 |
@@ -483,7 +483,7 @@ Before merge, a security reviewer must sign the method/current-name checks, head
 ## 8. Rules that cut across everything
 
 1. Never write to a user's repository except through an explicit user action: create worktree, delete worktree, stage/unstage/discard/commit. No automatic commits, ever.
-2. Removing a project or session from the app never deletes folders, except `session_delete`, which runs `git worktree remove` (and `git branch -d` only when `delete_branch` is true and the branch is fully merged; otherwise it keeps the branch and says so).
+2. Removing a project or session from the app never deletes folders, except `session_delete`, which runs `git worktree remove` (and `git branch -d` only when `delete_branch` is true and the branch is fully merged; otherwise it keeps the branch and says so). A branch that does not exist locally is not reported as kept.
 3. Every spawned process gets `cwd` = the session's worktree path and the account env (`CLAUDE_CONFIG_DIR` for Claude, `CODEX_HOME` for Codex) when the account has a `config_dir`.
 4. On Windows spawn with `CREATE_NO_WINDOW` (no console flashes).
 5. On app exit, shut down every agent handle and PTY (kill the process tree).

@@ -1565,13 +1565,15 @@ export class FakeApi implements Api {
     for (let n = 1; !creature; n++) {
       creature = FAKE_CREATURES.map(c => (n === 1 ? c : `${c}-${n}`)).find(c => !taken.has(c)) ?? "";
     }
-    const slug = slugify(input.name ?? "") || input.branch || creature;
     const repo = project.kind === "folder" ? undefined : (project.repos.find(r => r.id === input.repo_id) ?? project.repos[0]);
+    // S-CW-10: a remote-only branch works on its local branch, and the folder is named after that one
+    const local = !worktree && repo && input.branch != null ? this.localOfRemote(repo, input.branch) : null;
+    const slug = slugify(input.name ?? "") || local || input.branch || creature;
     let cwd = worktree?.path ?? project.root_path;
     if (!worktree && repo) {
       const base = input.base_ref ?? repo.default_branch;
       const existing = input.branch != null && this.branchExists(repo, input.branch);
-      const branch = input.branch ?? branchName(project.config.branch_prefix, slug);
+      const branch = local ?? input.branch ?? branchName(project.config.branch_prefix, slug);
       if (!existing && this.branchExists(repo, branch)) throw new Error(`[branch_exists] git: fatal: a branch named '${branch}' already exists`);
       const busy = existing ? this.checkedOutAt(repo, branch) : null;
       if (busy) throw new Error(`[branch_checked_out] fatal: '${branch}' is already used by worktree at '${busy}'`);
@@ -2333,9 +2335,15 @@ export class FakeApi implements Api {
     const slug = slugify(input.name ?? "");
     const branch = input.branch ?? (slug ? branchName(project.config.branch_prefix, slug) : null);
     if (!repo || !branch) return null;
+    const local = this.localOfRemote(repo, branch);
+    if (local !== null) {
+      let free = `${local}-2`;
+      for (let n = 3; this.branchExists(repo, free) || this.branchExists(repo, `origin/${free}`); n++) free = `${local}-${n}`;
+      return { branch, exists: true, checked_out_at: this.checkedOutAt(repo, local), free_name: free, local_branch: local };
+    }
     let free = branch;
     for (let n = 2; this.branchExists(repo, free); n++) free = `${branch}-${n}`;
-    return { branch, exists: this.branchExists(repo, branch), checked_out_at: this.checkedOutAt(repo, branch), free_name: free };
+    return { branch, exists: this.branchExists(repo, branch), checked_out_at: this.checkedOutAt(repo, branch), free_name: free, local_branch: null };
   }
 
   /** Opens nothing; a test makes it fail with `failNext("openInEditor", …)`. */
@@ -2671,11 +2679,21 @@ export class FakeApi implements Api {
     return project;
   }
 
-  /** The repo's default branch first, then a few others the demo can pick. */
+  /** The repo's default branch first, then a few others the demo can pick; last a remote-only one, as the core lists it. */
   private branchesOf(repoId: string): string[] {
     const repo = this.seed.projects.flatMap(p => p.repos).find(r => r.id === repoId);
     if (!repo) throw new Error(`[not_found] not found: repository ${repoId}`);
-    return [repo.default_branch, ...["develop", "feat/login", "fix/rounding"].filter(b => b !== repo.default_branch)];
+    return [repo.default_branch, ...["develop", "feat/login", "fix/rounding"].filter(b => b !== repo.default_branch), "origin/feature"];
+  }
+
+  /**
+   * S-CW-10, as the core's `pick_branch`: `origin/<name>` that the demo lists works on the local branch `<name>` (made
+   * to track it, or the one already there). Null for a local or a new branch.
+   */
+  private localOfRemote(repo: Repo, branch: string): string | null {
+    const name = branch.startsWith("origin/") ? branch.slice("origin/".length) : "";
+    if (!name || name === "HEAD" || !this.branchesOf(repo.id).includes(branch)) return null;
+    return name;
   }
 
   /** A branch of the repo: the demo's own, one a session works on, or one that outlived its session. */

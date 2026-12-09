@@ -46,12 +46,17 @@ impl super::Runner {
         branch: &str,
         base: &str,
         new_branch: bool,
+        track: bool,
         capture: &mut F,
     ) -> Result<String, GitError>
     where
         F: FnMut(&Path, &[std::ffi::OsString]) -> Result<String, GitError>,
     {
         let (host, repo, root) = self.host_context(repo)?;
+        // `--track` only makes sense for a new branch from a remote-tracking ref (S-CW-10).
+        if track && !new_branch {
+            return Err(super::remote_refusal());
+        }
         if slug.is_empty()
             || !slug.as_bytes()[0].is_ascii_alphanumeric()
             || !slug
@@ -66,7 +71,9 @@ impl super::Runner {
             return Err(super::remote_refusal());
         }
         let path = super::posix_path(&format!("{root}/{slug}"))?;
-        let args = if new_branch {
+        let args = if track {
+            vec!["worktree", "add", "--track", "-b", branch, &path, base]
+        } else if new_branch {
             vec!["worktree", "add", "-b", branch, &path, base]
         } else {
             vec!["worktree", "add", &path, branch]
@@ -259,35 +266,165 @@ pub fn add_worktree(
     } else {
         vec!["worktree", "add", path, branch]
     };
-    run_git(repo, &args).map(|_| ()).map_err(|error| {
-        use crate::error::ErrorCode;
+    run_git(repo, &args)
+        .map(|_| ())
+        .map_err(|error| branch_refusal(error, branch, new_branch))
+}
 
-        let GitError::Failed { stderr, .. } = &error else {
-            return error;
-        };
-        let last_line = stderr.lines().last();
-        let code = if new_branch
-            && last_line
-                == Some(format!("fatal: a branch named '{branch}' already exists").as_str())
-        {
-            ErrorCode::BranchExists
-        } else if !new_branch
-            && last_line.is_some_and(|line| {
-                line.starts_with(&format!("fatal: '{branch}' is already checked out at '"))
-                    || line.starts_with(&format!(
-                        "fatal: '{branch}' is already used by worktree at '"
-                    ))
-            })
-        {
-            ErrorCode::BranchCheckedOut
-        } else {
-            return error;
-        };
-        GitError::BranchRefused {
-            code,
-            detail: stderr.clone(),
-        }
-    })
+/// `git worktree add --track -b <local> <path> <remote_ref>`: a local branch that tracks the remote one, never a
+/// detached HEAD (S-CW-10). "a branch named '<local>' already exists" maps to BranchExists, as in `add_worktree`.
+pub fn add_tracking_worktree(
+    repo: &Path,
+    path: &Path,
+    local: &str,
+    remote_ref: &str,
+) -> Result<(), GitError> {
+    super::validate_ref_argument(local)?;
+    super::validate_ref_argument(remote_ref)?;
+    let path = path_arg(path)?;
+    run_git(
+        repo,
+        &["worktree", "add", "--track", "-b", local, path, remote_ref],
+    )
+    .map(|_| ())
+    .map_err(|error| branch_refusal(error, local, true))
+}
+
+/// Git's refusal of `worktree add` on `branch` with its own code: a new branch that exists, or a branch checked out
+/// elsewhere. Any other failure stays as Git said it.
+fn branch_refusal(error: GitError, branch: &str, new_branch: bool) -> GitError {
+    use crate::error::ErrorCode;
+
+    let GitError::Failed { stderr, .. } = &error else {
+        return error;
+    };
+    let last_line = stderr.lines().last();
+    let code = if new_branch
+        && last_line == Some(format!("fatal: a branch named '{branch}' already exists").as_str())
+    {
+        ErrorCode::BranchExists
+    } else if !new_branch
+        && last_line.is_some_and(|line| {
+            line.starts_with(&format!("fatal: '{branch}' is already checked out at '"))
+                || line.starts_with(&format!(
+                    "fatal: '{branch}' is already used by worktree at '"
+                ))
+        })
+    {
+        ErrorCode::BranchCheckedOut
+    } else {
+        return error;
+    };
+    GitError::BranchRefused {
+        code,
+        detail: stderr.clone(),
+    }
+}
+
+/// What a branch name given to Create stands for (S-CW-10). Decided from refs, never from `repo_branches`' list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PickedBranch {
+    /// `refs/heads/<asked>` exists: `git worktree add <path> <asked>`, as today.
+    Local,
+    /// `<remote>/<name>` exists only as `refs/remotes/<remote>/<name>`, and `refs/heads/<name>` does not exist:
+    /// `git worktree add --track -b <name> <path> refs/remotes/<remote>/<name>`. `commit` is the remote branch's.
+    Track {
+        local: String,
+        remote_ref: String,
+        commit: String,
+    },
+    /// As Track, but `refs/heads/<name>` already exists at the remote branch's commit: `git worktree add <path> <name>`.
+    LocalAtRemote { local: String },
+    /// None of these: `git worktree add -b <asked> <path> <base>`, as today.
+    New,
+}
+
+/// `<remote>` is the longest name `git remote` lists such that `asked` starts with `<remote>/`; `<name>` is the rest,
+/// never empty and never `HEAD`. `refs/heads/<asked>` wins over a remote reading (a local branch literally named
+/// `origin/x` stays Local). Refused with `GitError::BranchRefused { code: ErrorCode::LocalBranchDiffers, .. }` when
+/// `refs/heads/<name>` exists at another commit than the remote branch.
+pub fn pick_branch(repo: &Path, asked: &str) -> Result<PickedBranch, GitError> {
+    pick_branch_with_runner(&super::Runner::Local, repo, asked)
+}
+
+pub(crate) fn pick_branch_with_runner(
+    runner: &super::Runner,
+    repo: &Path,
+    asked: &str,
+) -> Result<PickedBranch, GitError> {
+    super::validate_ref_argument(asked)?;
+    if ref_commit(runner, repo, &format!("refs/heads/{asked}"))?.is_some() {
+        return Ok(PickedBranch::Local);
+    }
+    let remotes = runner.run_git(repo, &["remote"])?;
+    let remote = remotes
+        .lines()
+        .map(str::trim)
+        .filter(|remote| !remote.is_empty())
+        .filter_map(|remote| {
+            asked
+                .strip_prefix(remote)
+                .and_then(|rest| rest.strip_prefix('/'))
+                .map(|name| (remote, name))
+        })
+        .max_by_key(|(remote, _)| remote.len());
+    let Some((remote, name)) = remote.filter(|(_, name)| !name.is_empty() && *name != "HEAD")
+    else {
+        return Ok(PickedBranch::New);
+    };
+    let remote_ref = format!("refs/remotes/{remote}/{name}");
+    let Some(commit) = ref_commit(runner, repo, &remote_ref)? else {
+        return Ok(PickedBranch::New);
+    };
+    match ref_commit(runner, repo, &format!("refs/heads/{name}"))? {
+        None => Ok(PickedBranch::Track {
+            local: name.to_owned(),
+            remote_ref,
+            commit,
+        }),
+        Some(local) if local == commit => Ok(PickedBranch::LocalAtRemote {
+            local: name.to_owned(),
+        }),
+        Some(_) => Err(GitError::BranchRefused {
+            code: crate::error::ErrorCode::LocalBranchDiffers,
+            detail: format!("local branch {name} is not at {remote}/{name}"),
+        }),
+    }
+}
+
+/// The commit a full ref name points at, or None when the ref does not exist (`rev-parse` exit 1 is an answer).
+fn ref_commit(
+    runner: &super::Runner,
+    repo: &Path,
+    reference: &str,
+) -> Result<Option<String>, GitError> {
+    let commit = runner.run_git_allow_codes(
+        repo,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{reference}^{{commit}}"),
+        ],
+        &[0, 1],
+    )?;
+    let commit = commit.trim();
+    Ok((!commit.is_empty()).then(|| commit.to_owned()))
+}
+
+/// `git rev-parse --verify --quiet refs/heads/<branch>`: exit 1 is `false`, not an error.
+pub fn local_branch_exists(repo: &Path, branch: &str) -> Result<bool, GitError> {
+    let found = super::run_git_allow_codes(
+        repo,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ],
+        &[0, 1],
+    )?;
+    Ok(!found.trim().is_empty())
 }
 
 pub fn remove_worktree(repo: &Path, path: &Path, force: bool) -> Result<(), GitError> {
@@ -869,6 +1006,7 @@ mod tests {
                         "topic/test",
                         "main",
                         new_branch,
+                        false,
                         &mut |program: &Path, argv: &[OsString]| {
                             record(&mut calls, program, argv);
                             Ok(String::new())
@@ -967,6 +1105,7 @@ mod tests {
                     branch,
                     base,
                     true,
+                    false,
                     &mut |program: &Path, argv: &[OsString]| {
                         record(&mut calls, program, argv);
                         Ok(String::new())
@@ -975,6 +1114,49 @@ mod tests {
                 assert!(result.is_err(), "invalid create must fail closed");
                 assert!(calls.is_empty(), "refused create must not execute");
             }
+        }
+    }
+
+    // S-CW-10, S-VM-10: on a remote host a remote-only branch becomes a local branch that tracks it, never a detached HEAD.
+    #[test]
+    fn remote_add_tracks_a_remote_only_branch() {
+        for kind in [HostKind::Wsl, HostKind::Docker, HostKind::Ssh] {
+            let h = host(kind);
+            let mut calls = Vec::new();
+            let result = Runner::Host(h.clone())
+                .add_worktree_with(
+                    "/srv//repos/./project/",
+                    "session-17",
+                    "feature",
+                    "refs/remotes/origin/feature",
+                    true,
+                    true,
+                    &mut |program: &Path, argv: &[OsString]| {
+                        record(&mut calls, program, argv);
+                        Ok(String::new())
+                    },
+                )
+                .unwrap();
+            assert!(
+                result == "/srv/work/session-17",
+                "normalized confined target"
+            );
+            assert!(calls.len() == 1, "one create, no unrelated probe");
+            let script = super::add_remote_script();
+            let args = [
+                ["-c", &script, "sh", "/srv/work"].as_slice(),
+                &[
+                    "worktree",
+                    "add",
+                    "--track",
+                    "-b",
+                    "feature",
+                    "/srv/work/session-17",
+                    "refs/remotes/origin/feature",
+                ],
+            ]
+            .concat();
+            expect_call(&calls[0], &h, "sh", &args);
         }
     }
 
