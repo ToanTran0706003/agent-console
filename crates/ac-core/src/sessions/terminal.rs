@@ -2333,10 +2333,15 @@ impl TerminalRuntime {
                 team.terminal_exited(id);
             }
         }
+        // S-NT-2: a local process that a normal quit killed is no failure. It reports nothing (no exit row, no state), and
+        // restart recovery makes the session Exited at the next start, as after a crash.
         if let Some(r) = self.reporter() {
             if let Some(state) = remote_state {
                 r.remote_ended(id, state);
-            } else {
+            } else if !self
+                .shutting_down
+                .load(std::sync::atomic::Ordering::Acquire)
+            {
                 r.exited(id, code);
             }
         }

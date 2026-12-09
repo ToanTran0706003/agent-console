@@ -173,7 +173,7 @@ The Changes tab of the Details pane (S-DT-2); until 17/11/2026 a tab of the chat
 ## 13. Notifications
 
 - **S-NT-1** Windows toast when a session enters NeedsPermission or finishes a turn (WaitingInput) and the window is not focused or that session is not open. Click focuses the app; opening the session follows S-UX-6 (no automatic switch on focus). Toggles per kind in Settings.
-- **S-NT-2** Windows toast when a session stops with an error (state Error) or exits (state Exited), each with its own switch in Settings › Thông báo, both on by default; no toast when the app quits, a session is put to sleep, deleted or moved to another account, or during restart recovery.
+- **S-NT-2** Windows toast when a session stops with an error (state Error) or exits (state Exited), each with its own switch in Settings › Thông báo, both on by default; no toast when the app quits, a session is put to sleep, deleted or moved to another account, or during restart recovery. A normal quit leaves running local terminal sessions Exited, without an exit code, never Error.
 
 ## 14. Settings (only settings that really work)
 

@@ -683,7 +683,7 @@ Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi các chức năng 
 - [ ] M31-T05 Cửa sổ ở phía sau, thu nhỏ hay ẩn vào khay thì lượt xong của phiên đang mở vẫn là chưa đọc và có thông báo (R)
 - [ ] M31-T06 Chứng minh chat nhớ cuộc trò chuyện sau khi khởi động lại ứng dụng: test agent giả trong CI và test thật với Claude, Codex (`AC_LIVE=1`, đăng nhập sẵn có, chỉ đọc) (R + L)
 - [ ] M31-T07 Bấm Dừng thì hàng đợi tạm dừng, không gửi tin nhắn kế tiếp (R+U)
-- [ ] M31-T08 Thoát bình thường không đánh dấu phiên Terminal là lỗi: lần mở sau là Đã thoát, không có mã (R)
+- [x] M31-T08 Thoát bình thường không đánh dấu phiên Terminal là lỗi: lần mở sau là Đã thoát, không có mã (R)
 - [ ] M31-T09 Xem phiên Terminal không tự khởi chạy agent: màn hình cuối giữ nguyên, dòng "Đang ngủ · Đánh thức" và "Đã thoát · Khởi động lại" (R+U)
 - [ ] M31-T10 Đóng tab của agent Claude hay Codex đang chạy trong phiên Terminal thì hỏi trước, kể cả khi agent đang chờ (U)
 - [ ] M31-T11 Yêu cầu cho phép hay câu hỏi đến khi phiên đang chờ hoặc đang khởi chạy thì phiên thành Cần cho phép (R)
