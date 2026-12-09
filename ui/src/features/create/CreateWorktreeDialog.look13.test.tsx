@@ -33,12 +33,12 @@ test("create_shows_where_the_session_lives", async () => {
   expect(preview()).not.toBeNull();
   expect(preview().querySelector(".prompt-location")).toHaveAccessibleName("This computer · worktrees\\…");
   expect(preview().querySelector(".prompt-branch")).toBeNull();
-  const branchPlan = vi.spyOn(api, "sessionBranchPlan").mockResolvedValue({ branch: "server/chosen", exists: false, checked_out_at: null, free_name: "server/chosen" });
+  const branchPlan = vi.spyOn(api, "sessionBranchPlan").mockResolvedValue({ branch: "server/chosen", exists: false, checked_out_at: null, free_name: "server/chosen", local_branch: null });
   await user.click(screen.getByRole("tab", { name: "Name" }));
   await user.type(screen.getByLabelText(new RegExp(t("create.from"))), "new name");
   await waitFor(() => expect(preview()).toHaveTextContent("server/chosen"));
   expect(branchPlan).toHaveBeenCalled();
-  branchPlan.mockResolvedValue({ branch: "fix/from-core", exists: false, checked_out_at: null, free_name: "fix/from-core" });
+  branchPlan.mockResolvedValue({ branch: "fix/from-core", exists: false, checked_out_at: null, free_name: "fix/from-core", local_branch: null });
   await user.click(screen.getByRole("tab", { name: "Branch" }));
   await user.clear(screen.getByLabelText(new RegExp(t("create.from"))));
   expect(preview().querySelector(".prompt-branch")).toBeNull();

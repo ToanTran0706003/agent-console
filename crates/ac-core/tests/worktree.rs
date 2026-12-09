@@ -53,6 +53,82 @@ fn add_existing_branch_checks_it_out() {
     );
 }
 
+// S-CW-10: what a branch name given to Create stands for comes from refs: a local branch, a remote-only branch, or a new one
+#[test]
+fn pick_branch_tells_local_remote_and_new_apart() {
+    use ac_core::error::ErrorCode;
+    use ac_core::git::worktree::{pick_branch, PickedBranch};
+    use ac_core::CoreError;
+
+    let r = TestRepo::new();
+    let remote = r.dir.path().join("remote.git");
+    run_git(r.dir.path(), &["init", "--bare", remote.to_str().unwrap()]).unwrap();
+    run_git(
+        &r.path,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    )
+    .unwrap();
+    for name in ["feature", "feat/deep"] {
+        run_git(
+            &r.path,
+            &["update-ref", &format!("refs/remotes/origin/{name}"), "main"],
+        )
+        .unwrap();
+    }
+    r.branch("only-local");
+    let main = run_git(&r.path, &["rev-parse", "main"])
+        .unwrap()
+        .trim()
+        .to_owned();
+
+    assert_eq!(
+        pick_branch(&r.path, "only-local").unwrap(),
+        PickedBranch::Local
+    );
+    assert_eq!(
+        pick_branch(&r.path, "origin/feature").unwrap(),
+        PickedBranch::Track {
+            local: "feature".into(),
+            remote_ref: "refs/remotes/origin/feature".into(),
+            commit: main.clone(),
+        }
+    );
+    assert_eq!(
+        pick_branch(&r.path, "origin/feat/deep").unwrap(),
+        PickedBranch::Track {
+            local: "feat/deep".into(),
+            remote_ref: "refs/remotes/origin/feat/deep".into(),
+            commit: main.clone(),
+        }
+    );
+    assert_eq!(
+        pick_branch(&r.path, "brand-new").unwrap(),
+        PickedBranch::New
+    );
+
+    // a local branch of the same name at the remote branch's commit is checked out as it is
+    run_git(&r.path, &["branch", "feature", "main"]).unwrap();
+    assert_eq!(
+        pick_branch(&r.path, "origin/feature").unwrap(),
+        PickedBranch::LocalAtRemote {
+            local: "feature".into()
+        }
+    );
+
+    // at another commit it is not the user's remote branch: refused
+    let tree = format!("{main}^{{tree}}");
+    let moved = run_git(
+        &r.path,
+        &["commit-tree", &tree, "-p", &main, "-m", "local work"],
+    )
+    .unwrap()
+    .trim()
+    .to_owned();
+    run_git(&r.path, &["update-ref", "refs/heads/feature", &moved]).unwrap();
+    let error = CoreError::from(pick_branch(&r.path, "origin/feature").unwrap_err());
+    assert_eq!(error.code(), ErrorCode::LocalBranchDiffers, "{error}");
+}
+
 #[test]
 fn add_existing_name_as_new_branch_errors() {
     let r = TestRepo::new();

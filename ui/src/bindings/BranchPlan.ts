@@ -20,4 +20,8 @@ checked_out_at: string | null,
 /**
  * The first of `branch`, `branch-2`, `branch-3`… that does not exist: what "New branch" takes when no name is typed.
  */
-free_name: string, };
+free_name: string, 
+/**
+ * For a remote-only branch (`origin/x`): the local branch Create works on (`x`). None for a local or a new branch.
+ */
+local_branch: string | null, };

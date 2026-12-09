@@ -320,7 +320,7 @@ pub local_branch: Option<String>,
   in a terminal (git switch -c <name>) before you delete it" / "Worktree có commit không thuộc nhánh nào. Hãy tạo nhánh
   cho chúng trong terminal (git switch -c <tên>) trước khi xoá".
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `pick_branch_tells_local_remote_and_new_apart` (`crates/ac-core/tests/worktree.rs`, cites S-CW-10).
     - Setup: a TestRepo with `git remote add origin <TempDir>/remote.git`, `refs/remotes/origin/feature` and
       `refs/remotes/origin/feat/deep` at `main`'s commit (`git update-ref`), and a local branch `only-local`.
@@ -363,11 +363,11 @@ pub local_branch: Option<String>,
   - Fake: `create: a remote-only branch works on a local branch of the same name` (`ui/src/ipc/fake.sessions.test.ts`).
     The fake mirrors the rule: a fake branch `origin/<name>` with no `<name>` gives the plan `local_branch: <name>`, and
     the create makes `worktree.branch = <name>`.
-- [ ] **Step:** see each test fail for its reason, then implement. Run `export_bindings`.
-- [ ] **Step:** in the same commit, the SPEC wording (Appendix A: S-CW-10, S-SB-7 part 1) and the ARCHITECTURE row and
+- [x] **Step:** see each test fail for its reason, then implement. Run `export_bindings`.
+- [x] **Step:** in the same commit, the SPEC wording (Appendix A: S-CW-10, S-SB-7 part 1) and the ARCHITECTURE row and
   rule. Run `node scripts/traceability.mjs --check`.
-- [ ] **Step:** screenshot of the Create dialog with `origin/feature` picked, light and dark, at 1536×816.
-- [ ] **Verify:**
+- [x] **Step:** screenshot of the Create dialog with `origin/feature` picked, light and dark, at 1536×816.
+- [x] **Verify:**
   - `cargo test -p ac-core --all-features --test worktree`, `cargo test -p ac-core --all-features --test sessions`, and
     `cargo test -p ac-core --all-features remote_add_tracks_a_remote_only_branch`.
   - `export_bindings`, `npm --prefix ui test -- src/features/create/CreateWorktreeDialog.branch.test.tsx
