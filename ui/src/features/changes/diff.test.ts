@@ -1,6 +1,35 @@
 import { expect, test } from "vitest";
+import { screen } from "@testing-library/react";
+import { createElement } from "react";
 import type { GitStatus } from "../../bindings/GitStatus";
-import { groupFiles, parseUnifiedDiff, reconcile } from "./diff";
+import { renderWithApi } from "../../test/render";
+import { DiffView } from "./DiffView";
+import { DIFF_RENDER_LIMIT, groupFiles, parseUnifiedDiff, reconcile, visibleLines } from "./diff";
+
+// S-CG-2
+test("diff_hides_git_headers_but_keeps_a_rename_note", () => {
+  const text = [
+    "diff --git a/old.sql b/new.sql", "similarity index 82%", "rename from old.sql", "rename to new.sql",
+    "index abc..def 100644", "--- a/old.sql", "+++ b/new.sql", "@@ -1 +1 @@", "-SELECT 1;", "+SELECT 2;",
+  ].join("\n");
+  renderWithApi(createElement(DiffView, { path: "new.sql", lines: visibleLines(parseUnifiedDiff(text)), limit: DIFF_RENDER_LIMIT, error: null }));
+  const diff = screen.getByRole("region");
+  expect(diff).not.toHaveTextContent(/diff --git|similarity index|index abc|--- a\/|\+\+\+ b\//);
+  expect(diff.querySelectorAll(".dl.note")).toHaveLength(1);
+  expect(diff.querySelector(".dl.note")).toHaveTextContent("old.sql → new.sql");
+  expect(diff).toHaveTextContent("SELECT 2;");
+});
+
+// S-CG-2
+test("a mode change and binary patch share one muted summary", () => {
+  const text = "diff --git a/x b/x\nold mode 100644\nnew mode 100755\nGIT binary patch\nliteral 4\nABCDE\n";
+  renderWithApi(createElement(DiffView, { path: "x", lines: visibleLines(parseUnifiedDiff(text)), limit: DIFF_RENDER_LIMIT, error: null }));
+  const diff = screen.getByRole("region");
+  expect(diff.querySelectorAll(".dl.note")).toHaveLength(1);
+  expect(diff.querySelector(".dl.note")).toHaveTextContent("100644 → 100755");
+  expect(diff.querySelector(".dl.note")).toHaveTextContent("Tệp nhị phân");
+  expect(diff).not.toHaveTextContent(/old mode|new mode|literal|ABCDE/);
+});
 
 // S-CG-2
 test("parse_unified_diff_numbers_lines", () => {

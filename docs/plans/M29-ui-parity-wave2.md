@@ -356,8 +356,8 @@ export function ViewerBar(props: { children: ReactNode; actions?: ReactNode }): 
 ```
 i18n: `diff.prevFile`, `diff.nextFile`, `diff.prevHunk`, `diff.nextHunk`, `diff.stage`, `diff.unstage`, `diff.totals`.
 
-- [ ] Raw git header lines are not drawn; a rename, mode change or binary note shows as one muted line.
-- [ ] The bar's actions: ‹ › previous and next changed file in the Changes order (page keys `[` and `]` outside text
+- [x] Raw git header lines are not drawn; a rename, mode change or binary note shows as one muted line.
+- [x] The bar's actions: ‹ › previous and next changed file in the Changes order (page keys `[` and `]` outside text
   fields), ↑ ↓ previous and next hunk (Alt+↑ / Alt+↓), "+A −R" for this file, and Stage or Unstage. Moving to another file
   opens its diff tab and closes this one through the existing tab actions (no change to `state/tabs.ts`). Page keys are
   local to the page, like Split view's J and K, and are not in the shortcut table.

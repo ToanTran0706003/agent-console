@@ -88,7 +88,7 @@ test("the bar says which file it is and how it stands, and the session's tab goe
   const bar = (await screen.findByRole("region", { name: "Diff của b.txt" })).closest(".vw")!.querySelector("header")!;
   expect(within(bar).getByText("b.txt")).toBeInTheDocument();
   expect(within(bar).getByText("M")).toBeInTheDocument();
-  expect(within(bar).queryByRole("button")).toBeNull();
+  expect(within(bar).queryByRole("button", { name: /quay lại/i })).toBeNull();
   act(() => useUi.getState().openSession(SID));
   expect(useUi.getState().viewer).toBeNull();
   expect(await screen.findByTestId("chat-body")).toBeInTheDocument();
@@ -126,10 +126,11 @@ test("the selected row is marked, and its diff follows a stage: the file moves t
 test("a file that is no longer changed closes the diff: the chat is back", async () => {
   const { api, user } = await renderPair();
   await pick(user, /chưa theo dõi/i, "n.txt");
-  await screen.findByText(/new file mode/);
+  const diff = await screen.findByRole("region", { name: "Diff của n.txt" });
+  await waitFor(() => expect(diff.querySelector(".dl.add")).toBeInTheDocument());
   await user.click(screen.getByRole("button", { name: "Bỏ thay đổi ở n.txt" }));
   await user.click(screen.getByRole("button", { name: /bấm lần nữa để bỏ n\.txt/i }));
-  await waitFor(() => expect(screen.queryByText(/new file mode/)).toBeNull());
+  await waitFor(() => expect(diff).not.toBeInTheDocument());
   expect(calls(api, "gitDiscard")).toHaveLength(1);
   expect(useUi.getState().viewer).toBeNull();
   expect(await screen.findByTestId("chat-body")).toBeInTheDocument();
@@ -170,12 +171,22 @@ test("S-GL-12 a failed diff load shows diagnostics and retries the same diff", a
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("a file with nothing to show (a mode change, a binary) says so", async () => {
+test("a file with an empty diff says so", async () => {
   const api = fakeWithStatus();
   vi.spyOn(api, "gitDiff").mockResolvedValue("");
   const { user } = await renderPair(api);
   await pick(user, /^thay đổi/i, "b.txt");
   expect(await screen.findByText("Không có nội dung diff để hiện")).toBeInTheDocument();
+});
+
+// S-CG-2
+test("the staged rename has a note even when the per-path patch reports an addition", async () => {
+  const api = fakeWithStatus([file("new.sql", "R", ".", "old.sql")]);
+  vi.spyOn(api, "gitDiff").mockResolvedValue("diff --git a/new.sql b/new.sql\nnew file mode 100644\n--- /dev/null\n+++ b/new.sql\n@@ -0,0 +1 @@\n+SELECT 1;\n");
+  const { user } = await renderPair(api);
+  await pick(user, /đã stage/i, "new.sql");
+  expect(await screen.findByText("Đổi tên: old.sql → new.sql")).toBeInTheDocument();
+  expect(await screen.findByText("SELECT 1;")).toBeInTheDocument();
 });
 
 // S-CG-2
