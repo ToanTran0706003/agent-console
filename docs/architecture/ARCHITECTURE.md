@@ -400,7 +400,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `session_create` | `input: CreateSessionInput` | `Session` | M2 |
 | `session_update` | `id, patch: SessionPatch` | `Session` | M2 |
 | `session_delete` | `id, delete_branch: bool, local_files: Option<LocalOnlyFiles>` | `bool` (whether the branch was deleted). `local_files` is the list the user saw and ticked; without it, or when the list changed, a worktree with local-only files is refused (`worktree_has_local_files`, S-SB-7) | M2, M32 |
-| `session_delete_preview` | `id` | `DeletePreview { local_files, broken }` (what the delete dialog shows: the worktree's `LocalOnlyFiles { paths, total, complete }`, empty when the worktree stays, is remote or is gone; `broken` when Git can no longer read the worktree, whose delete then removes only the session and leaves the folder; S-SB-7) | M32 |
+| `session_delete_preview` | `id` | `DeletePreview { local_files, broken, uncommitted, uncommitted_total }` (what the delete dialog shows: the worktree's `LocalOnlyFiles { paths, total, complete }`, empty when the worktree stays, is remote or is gone; `broken` when Git can no longer read the worktree, whose delete then removes only the session and leaves the folder; `uncommitted` the first 20 paths of the `git status` the delete's dirty check reads, in Git's order, and `uncommitted_total` their count, none when the worktree stays, is remote, is broken or is gone; S-SB-7) | M32 |
 | `session_open` | `id` | `Vec<TranscriptItem>` (marks seen, focuses) | M2 |
 | `session_mark_read` / `session_mark_unread` | `id` | `()` | M2 |
 | `session_focus` | `id: Option<String>` | `()` (the session on screen; events for it stay read) | M2 |

@@ -21,9 +21,9 @@ use crate::events::{CoreEvent, EventSink};
 use crate::git::{self, worktree, worktree::PickedBranch};
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
-    AgentKind, BranchPlan, CreateSessionInput, DeletePreview, LocalOnlyFiles, PermissionMode,
-    Project, ProjectKind, Repo, Session, SessionMode, SessionPatch, SessionPeek, SessionState,
-    TeamRole, TranscriptItem, TranscriptPage, WorkStatus, Worktree,
+    AgentKind, BranchPlan, CreateSessionInput, DeletePreview, GitFileStatus, LocalOnlyFiles,
+    PermissionMode, Project, ProjectKind, Repo, Session, SessionMode, SessionPatch, SessionPeek,
+    SessionState, TeamRole, TranscriptItem, TranscriptPage, WorkStatus, Worktree,
 };
 use crate::names::{branch_name, pick_creature, slugify, unique_worktree_path};
 use crate::projects::ProjectService;
@@ -53,6 +53,30 @@ enum LocalFilesRule<'a> {
     /// `delete_checked`: cleanup's own "Keep worktrees with" rule decided, re-checked in its closure (S-SE-13).
     Cleanup,
 }
+
+/// How many uncommitted changes the delete dialog lists (S-SB-7).
+const UNCOMMITTED_LISTED: usize = 20;
+/// How many of them the `WorktreeDirty` refusal names (S-SB-7).
+const UNCOMMITTED_NAMED: usize = 5;
+
+/// S-SB-7: the refusal of a delete while the worktree has uncommitted changes names the first files, in Git's order:
+/// `git: Worktree has modified or untracked files: a.ts, b.ts, c.ts, d.ts, e.ts (+21)`.
+fn dirty_refusal(files: &[GitFileStatus]) -> CoreError {
+    let named: Vec<&str> = files
+        .iter()
+        .take(UNCOMMITTED_NAMED)
+        .map(|f| f.path.as_str())
+        .collect();
+    let mut detail = format!(
+        "git: Worktree has modified or untracked files: {}",
+        named.join(", ")
+    );
+    if files.len() > UNCOMMITTED_NAMED {
+        detail.push_str(&format!(" (+{})", files.len() - UNCOMMITTED_NAMED));
+    }
+    CoreError::coded(ErrorCode::WorktreeDirty, detail)
+}
+
 type ActivityClock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
 const ACTIVITY_EMIT_EVERY: Duration = Duration::from_secs(30);
@@ -1719,7 +1743,8 @@ impl SessionService {
 
     /// S-SB-7: what the delete dialog shows. Empty for a folder project, a worktree another session uses, a remote
     /// worktree (its delete refuses any ignored entry by itself) and a worktree folder that is gone. A worktree Git can
-    /// no longer read is `broken`, with an empty list: its delete leaves the folder on disk.
+    /// no longer read is `broken`, with an empty list: its delete leaves the folder on disk. A healthy one also lists its
+    /// uncommitted changes (the first 20, with the total), from the same `git status` the delete's dirty check reads.
     pub fn delete_preview(&self, id: &str) -> Result<DeletePreview> {
         let session = self.get(id)?;
         let Some(w) = &session.worktree else {
@@ -1739,9 +1764,17 @@ impl SessionService {
         if !path.exists() {
             return Ok(DeletePreview::default());
         }
+        // the same `git status` the delete's dirty check reads, in Git's order
+        let files = crate::git::status::status(path)?.files;
         Ok(DeletePreview {
             local_files: git::local_files::local_only_files(path, Path::new(&repo.path))?,
             broken: false,
+            uncommitted: files
+                .iter()
+                .take(UNCOMMITTED_LISTED)
+                .map(|f| f.path.clone())
+                .collect(),
+            uncommitted_total: u32::try_from(files.len()).unwrap_or(u32::MAX),
         })
     }
 
@@ -1843,9 +1876,7 @@ impl SessionService {
                     if path.exists() {
                         let status = crate::git::status::status(path)?;
                         if !status.files.is_empty() {
-                            return Err(CoreError::coded(
-                                ErrorCode::WorktreeDirty, "git: Worktree has modified or untracked files",
-                            ));
+                            return Err(dirty_refusal(&status.files));
                         }
                         // S-SB-7: a detached HEAD may hold commits that no branch, remote branch or tag reaches;
                         // removing the worktree would lose them (a session from before S-CW-10, or `git switch --detach`).

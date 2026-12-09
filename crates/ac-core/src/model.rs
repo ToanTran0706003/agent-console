@@ -713,6 +713,10 @@ pub struct DeletePreview {
     pub local_files: LocalOnlyFiles,
     /// Git can no longer read the worktree: Delete removes the session and leaves the folder on disk.
     pub broken: bool,
+    /// The worktree's uncommitted changes (every `git status` row: staged, changed, untracked): the first 20 paths.
+    pub uncommitted: Vec<String>,
+    /// How many uncommitted changes there are (more than `uncommitted.len()` when the list was cut).
+    pub uncommitted_total: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

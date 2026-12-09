@@ -1159,6 +1159,45 @@ fn delete_dirty_worktree_keeps_session() {
     assert_eq!(svc.list().unwrap().len(), 1);
 }
 
+// S-SB-7: the dialog lists a dirty worktree's changes (the first 20, with the total) and the refusal names the first
+// files
+#[test]
+fn delete_preview_and_the_dirty_refusal_name_the_files() {
+    let r = TestRepo::new();
+    let (svc, _, p) = core_with(&r);
+    let s = svc
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            ..Default::default()
+        })
+        .unwrap();
+    let cwd = Path::new(&s.cwd);
+    for i in 0..25 {
+        std::fs::write(cwd.join(format!("f{i:02}.txt")), "new").unwrap();
+    }
+    std::fs::write(cwd.join("README.md"), "edited").unwrap();
+
+    let preview = svc.delete_preview(&s.id).unwrap();
+    assert_eq!(preview.uncommitted.len(), 20, "{preview:?}");
+    assert_eq!(preview.uncommitted_total, 26, "{preview:?}");
+    assert!(
+        preview.uncommitted.contains(&"README.md".to_string()),
+        "{preview:?}"
+    );
+    assert!(
+        preview.uncommitted.contains(&"f00.txt".to_string()),
+        "{preview:?}"
+    );
+
+    let error = svc.delete(&s.id, false).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::WorktreeDirty, "{error}");
+    let text = error.to_string();
+    assert!(text.contains("f00.txt"), "{text}");
+    assert!(text.contains("(+21)"), "{text}");
+    assert!(svc.get(&s.id).is_ok());
+    assert!(cwd.join("f24.txt").exists());
+}
+
 // S-SB-7
 #[test]
 fn delete_clean_removes_row_and_dir() {
