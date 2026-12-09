@@ -133,7 +133,29 @@ pub fn unstage(worktree: &Path, paths: &[String]) -> Result<(), GitError> {
     run_git(worktree, &args).map(|_| ())
 }
 
-/// Tracked paths go back to HEAD; untracked files and folders go to the Recycle Bin, never a permanent delete.
+/// The path's entry in `git status --porcelain=v2 -z --untracked-files=no -- <path>` has XY `.A`: an intent-to-add entry.
+fn is_intent_to_add(worktree: &Path, path: &str) -> Result<bool, GitError> {
+    let output = run_git(
+        worktree,
+        &[
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--untracked-files=no",
+            "--",
+            path,
+        ],
+    )?;
+    Ok(super::status::parse_porcelain_v2(&output)
+        .files
+        .iter()
+        .any(|file| file.path == path && (file.index, file.worktree) == ('.', 'A')))
+}
+
+/// S-CG-1: drops only what is not staged. A path in the index gets its staged version back (`git restore --worktree`,
+/// never from HEAD), so a file in the index is never deleted. An intent-to-add path (`git add -N`) leaves the index.
+/// Whatever the worktree held at the path goes to the Recycle Bin first (a link is only unlinked). An untracked path
+/// goes to the Recycle Bin, as before.
 pub fn discard(worktree: &Path, paths: &[String]) -> Result<(), GitError> {
     discard_with(worktree, paths, &recycle)
 }
@@ -148,44 +170,91 @@ pub(crate) fn discard_with(
         .map(|path| ensure_inside(worktree, path))
         .collect::<Result<Vec<_>, _>>()?;
     for (path, resolved) in paths.iter().zip(resolved) {
-        if is_tracked(worktree, path)? {
-            run_git(
-                worktree,
-                &["restore", "--worktree", "--source=HEAD", "--", path],
-            )?;
-        } else {
-            let failed = |error: std::io::Error| GitError::Failed {
-                args: format!("discard {path}"),
-                stderr: error.to_string(),
-            };
-            // Resolve the parent, not the target: an outside link itself may be removed,
-            // but deleting one of its children must never reach outside the worktree.
-            let parent = resolved.parent().ok_or(GitError::PathOutsideWorktree)?;
-            let parent = std::fs::canonicalize(parent).map_err(&failed)?;
-            if !parent.starts_with(std::fs::canonicalize(worktree).map_err(&failed)?) {
-                return Err(GitError::PathOutsideWorktree);
-            }
+        // The text names the path: `<path>: <reason>`.
+        let failed = |error: std::io::Error| GitError::Failed {
+            args: format!("discard {path}"),
+            stderr: format!("{path}: {error}"),
+        };
+        check_folder(worktree, &resolved, &failed)?;
+        if !is_tracked(worktree, path)? {
             let meta = std::fs::symlink_metadata(&resolved).map_err(&failed)?;
-            // A link is removed itself (its target is untouched, nothing is lost); real files and folders are recycled.
-            let result = if meta.file_type().is_symlink() {
-                #[cfg(windows)]
-                {
-                    use std::os::windows::fs::FileTypeExt;
-                    if meta.file_type().is_symlink_dir() {
-                        std::fs::remove_dir(&resolved)
-                    } else {
-                        std::fs::remove_file(&resolved)
-                    }
-                }
-                #[cfg(not(windows))]
-                std::fs::remove_file(&resolved)
-            } else {
-                trash(&resolved)
-            };
-            result.map_err(failed)?;
+            move_away(&resolved, &meta, trash).map_err(failed)?;
+            continue;
         }
+        let intent_to_add = is_intent_to_add(worktree, path)?;
+        // What the worktree holds goes first, so a trash failure stops before Git changes the file or the index. A
+        // missing path (` D`) has nothing to move.
+        let trashed = match std::fs::symlink_metadata(&resolved) {
+            Ok(meta) => move_away(&resolved, &meta, trash).map_err(&failed)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => return Err(failed(error)),
+        };
+        let result = if intent_to_add {
+            // The only change to the index: an intent-to-add entry has no staged version to keep.
+            run_git(worktree, &["rm", "--cached", "--quiet", "--", path])
+        } else {
+            // No `--source`: from the index, never HEAD.
+            run_git(worktree, &["restore", "--worktree", "--", path])
+        };
+        result.map_err(|error| match error {
+            GitError::Failed { args, stderr } if trashed => GitError::Failed {
+                args,
+                stderr: format!("{stderr}\n{path}: the worktree copy is in the Recycle Bin"),
+            },
+            error => error,
+        })?;
     }
     Ok(())
+}
+
+/// Checks the folder, not the target: an outside link itself may be removed, but nothing below it may be reached. The
+/// nearest folder above the path that exists (a deleted file's folder may be gone too), canonical, is inside the
+/// canonical worktree and is a folder: Git would delete a file that stands where the path's folder was, to make room.
+fn check_folder(
+    worktree: &Path,
+    resolved: &Path,
+    failed: &dyn Fn(std::io::Error) -> GitError,
+) -> Result<(), GitError> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    let exists = |folder: &&Path| {
+        !matches!(std::fs::symlink_metadata(folder),
+            Err(error) if matches!(error.kind(), NotFound | NotADirectory))
+    };
+    let folder = resolved
+        .ancestors()
+        .skip(1)
+        .find(exists)
+        .ok_or(GitError::PathOutsideWorktree)?;
+    let folder = std::fs::canonicalize(folder).map_err(failed)?;
+    if !folder.starts_with(std::fs::canonicalize(worktree).map_err(failed)?) {
+        return Err(GitError::PathOutsideWorktree);
+    }
+    if !folder.is_dir() {
+        return Err(failed(std::io::Error::other(
+            "a file stands where its folder was; nothing was changed",
+        )));
+    }
+    Ok(())
+}
+
+/// Moves what the worktree holds at the path away. A link is removed itself (its target is untouched, nothing is lost);
+/// a real file or folder goes to the trash. True when the trash took it.
+fn move_away(
+    resolved: &Path,
+    meta: &std::fs::Metadata,
+    trash: &dyn Fn(&Path) -> std::io::Result<()>,
+) -> std::io::Result<bool> {
+    if !meta.file_type().is_symlink() {
+        return trash(resolved).map(|()| true);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileTypeExt;
+        if meta.file_type().is_symlink_dir() {
+            return std::fs::remove_dir(resolved).map(|()| false);
+        }
+    }
+    std::fs::remove_file(resolved).map(|()| false)
 }
 
 /// The real Recycle Bin. Testing builds delete instead: tests never fill the user's Recycle Bin (the discard logic is
@@ -304,9 +373,211 @@ pub fn commit_command_text(message: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::TestRepo;
     use std::sync::Mutex;
 
-    // S-CG-1: an untracked file or folder goes to the Recycle Bin (undoable), never a permanent delete.
+    /// A trash that records `(path inside the repo, text)` and then removes the path, the way the Recycle Bin moves it
+    /// away.
+    struct MovingTrash {
+        root: PathBuf,
+        got: Mutex<Vec<(String, String)>>,
+    }
+
+    impl MovingTrash {
+        fn new(r: &TestRepo) -> MovingTrash {
+            MovingTrash {
+                root: r.path.clone(),
+                got: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn take(&self, path: &Path) -> std::io::Result<()> {
+            let name = path
+                .strip_prefix(&self.root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            if path.is_dir() {
+                self.got.lock().unwrap().push((name, String::new()));
+                return std::fs::remove_dir_all(path);
+            }
+            let text = std::fs::read_to_string(path)?.replace("\r\n", "\n");
+            self.got.lock().unwrap().push((name, text));
+            std::fs::remove_file(path)
+        }
+
+        fn got(&self) -> Vec<(String, String)> {
+            self.got.lock().unwrap().clone()
+        }
+    }
+
+    fn got(items: &[(&str, &str)]) -> Vec<(String, String)> {
+        items
+            .iter()
+            .map(|(path, text)| (path.to_string(), text.to_string()))
+            .collect()
+    }
+
+    fn read(r: &TestRepo, path: &str) -> String {
+        let file = r.path.join(path);
+        assert!(file.exists(), "{path} is gone from disk");
+        std::fs::read_to_string(file).unwrap().replace("\r\n", "\n")
+    }
+
+    fn status_of(r: &TestRepo, path: &str) -> Option<(char, char)> {
+        crate::git::status::status(&r.path)
+            .unwrap()
+            .files
+            .into_iter()
+            .find(|file| file.path == path)
+            .map(|file| (file.index, file.worktree))
+    }
+
+    // S-CG-1: a file staged as new and then edited (AM) keeps its staged version; the edit goes to the Recycle Bin.
+    #[test]
+    fn discard_of_a_staged_new_file_keeps_the_staged_version() {
+        let r = TestRepo::new();
+        std::fs::write(r.path.join("new.ts"), "v1").unwrap();
+        run_git(&r.path, &["add", "--", "new.ts"]).unwrap();
+        std::fs::write(r.path.join("new.ts"), "v2").unwrap();
+        let trash = MovingTrash::new(&r);
+        discard_with(&r.path, &["new.ts".into()], &|path| trash.take(path)).unwrap();
+        assert_eq!(read(&r, "new.ts"), "v1");
+        assert_eq!(trash.got(), got(&[("new.ts", "v2")]));
+        assert_eq!(status_of(&r, "new.ts"), Some(('A', '.')));
+    }
+
+    // S-CG-1: a partly staged file (MM) keeps its staged part: it gets the index's version back, not HEAD's.
+    #[test]
+    fn discard_of_a_partly_staged_file_keeps_the_staged_part() {
+        let r = TestRepo::new();
+        r.commit_file("a.txt", "head\n");
+        std::fs::write(r.path.join("a.txt"), "index\n").unwrap();
+        run_git(&r.path, &["add", "--", "a.txt"]).unwrap();
+        std::fs::write(r.path.join("a.txt"), "worktree\n").unwrap();
+        let trash = MovingTrash::new(&r);
+        discard_with(&r.path, &["a.txt".into()], &|path| trash.take(path)).unwrap();
+        assert_eq!(read(&r, "a.txt"), "index\n");
+        assert_eq!(diff_file(&r.path, "a.txt", false).unwrap(), "");
+        assert!(diff_file(&r.path, "a.txt", true)
+            .unwrap()
+            .contains("+index"));
+        assert_eq!(trash.got(), got(&[("a.txt", "worktree\n")]));
+    }
+
+    // S-CG-1: a modified file (M) gets its committed version back, and its edit goes to the Recycle Bin first.
+    #[test]
+    fn discard_of_a_modified_file_sends_the_edit_to_the_recycle_bin() {
+        let r = TestRepo::new();
+        r.commit_file("a.txt", "head\n");
+        std::fs::write(r.path.join("a.txt"), "edit\n").unwrap();
+        let trash = MovingTrash::new(&r);
+        discard_with(&r.path, &["a.txt".into()], &|path| trash.take(path)).unwrap();
+        assert_eq!(read(&r, "a.txt"), "head\n");
+        assert_eq!(trash.got(), got(&[("a.txt", "edit\n")]));
+    }
+
+    // S-CG-1: a deleted file ( D) comes back; with nothing at the path, the Recycle Bin is not called.
+    #[test]
+    fn discard_of_a_deleted_file_brings_it_back() {
+        let r = TestRepo::new();
+        r.commit_file("a.txt", "head\n");
+        std::fs::remove_file(r.path.join("a.txt")).unwrap();
+        let trash = MovingTrash::new(&r);
+        discard_with(&r.path, &["a.txt".into()], &|path| trash.take(path)).unwrap();
+        assert_eq!(read(&r, "a.txt"), "head\n");
+        assert_eq!(trash.got(), got(&[]));
+    }
+
+    // S-CG-1: a deleted file whose folder is gone too comes back: the folder check looks at the nearest folder that
+    // exists.
+    #[test]
+    fn discard_of_a_file_in_a_deleted_folder_brings_it_back() {
+        let r = TestRepo::new();
+        r.commit_file("gone/sub/a.txt", "head\n");
+        std::fs::remove_dir_all(r.path.join("gone")).unwrap();
+        let trash = MovingTrash::new(&r);
+        discard_with(&r.path, &["gone/sub/a.txt".into()], &|path| {
+            trash.take(path)
+        })
+        .unwrap();
+        assert_eq!(read(&r, "gone/sub/a.txt"), "head\n");
+        assert_eq!(trash.got(), got(&[]));
+    }
+
+    // S-CG-1: Git would delete a file that stands where a deleted file's folder was, to make room for the folder. Discard
+    // refuses instead and changes nothing; that file can be discarded first, to the Recycle Bin.
+    #[test]
+    fn discard_refuses_when_a_file_stands_where_the_folder_was() {
+        let r = TestRepo::new();
+        r.commit_file("a/b.txt", "head\n");
+        std::fs::remove_dir_all(r.path.join("a")).unwrap();
+        std::fs::write(r.path.join("a"), "precious\n").unwrap();
+        let trash = MovingTrash::new(&r);
+        let error = discard_with(&r.path, &["a/b.txt".into()], &|path| trash.take(path))
+            .unwrap_err()
+            .to_string();
+        assert!(error.starts_with("a/b.txt: "), "{error}");
+        assert_eq!(read(&r, "a"), "precious\n");
+        assert_eq!(trash.got(), got(&[]));
+    }
+
+    // S-CG-1: an intent-to-add file (`git add -N`) goes to the Recycle Bin and its entry leaves the index.
+    #[test]
+    fn discard_of_an_intent_to_add_file_recycles_it_and_drops_the_entry() {
+        let r = TestRepo::new();
+        std::fs::write(r.path.join("n.ts"), "draft\n").unwrap();
+        run_git(&r.path, &["add", "-N", "--", "n.ts"]).unwrap();
+        let trash = MovingTrash::new(&r);
+        discard_with(&r.path, &["n.ts".into()], &|path| trash.take(path)).unwrap();
+        assert!(!r.path.join("n.ts").exists());
+        assert_eq!(trash.got(), got(&[("n.ts", "draft\n")]));
+        assert_eq!(run_git(&r.path, &["ls-files", "--", "n.ts"]).unwrap(), "");
+    }
+
+    // S-CG-1: when the Recycle Bin refuses a tracked file's edit, nothing changes, and the error names the path.
+    #[test]
+    fn a_trash_failure_on_a_tracked_file_changes_nothing() {
+        let r = TestRepo::new();
+        r.commit_file("a.txt", "head\n");
+        std::fs::write(r.path.join("a.txt"), "index\n").unwrap();
+        run_git(&r.path, &["add", "--", "a.txt"]).unwrap();
+        std::fs::write(r.path.join("a.txt"), "edit\n").unwrap();
+        let staged = run_git(&r.path, &["diff", "--cached"]).unwrap();
+        let trash = |_: &Path| Err(std::io::Error::other("the Recycle Bin refused"));
+        let error = discard_with(&r.path, &["a.txt".into()], &trash)
+            .unwrap_err()
+            .to_string();
+        assert!(error.starts_with("a.txt: "), "{error}");
+        assert!(error.contains("the Recycle Bin refused"), "{error}");
+        assert_eq!(read(&r, "a.txt"), "edit\n");
+        assert_eq!(run_git(&r.path, &["diff", "--cached"]).unwrap(), staged);
+    }
+
+    // S-CG-1: when Git fails after the edit went to the Recycle Bin, the error says where the edit is.
+    #[test]
+    fn a_restore_failure_after_the_trash_says_the_copy_is_in_the_recycle_bin() {
+        let r = TestRepo::new();
+        r.commit_file("a.txt", "head\n");
+        std::fs::write(r.path.join("a.txt"), "edit\n").unwrap();
+        // Another Git holds the index: `git restore` cannot run.
+        let lock = r.path.join(".git").join("index.lock");
+        std::fs::write(&lock, "").unwrap();
+        let trash = MovingTrash::new(&r);
+        let error = discard_with(&r.path, &["a.txt".into()], &|path| trash.take(path))
+            .unwrap_err()
+            .to_string();
+        std::fs::remove_file(lock).unwrap();
+        assert!(error.contains("index.lock"), "{error}");
+        assert!(
+            error.ends_with("a.txt: the worktree copy is in the Recycle Bin"),
+            "{error}"
+        );
+        assert_eq!(trash.got(), got(&[("a.txt", "edit\n")]));
+    }
+
+    // S-CG-1: an untracked file or folder goes to the Recycle Bin (undoable), never a permanent delete; a tracked file's
+    // edit goes there too before the file gets its index version back.
     #[test]
     fn discard_sends_untracked_paths_to_the_trash_and_restores_tracked_ones() {
         let r = crate::testing::TestRepo::new();
@@ -328,7 +599,11 @@ mod tests {
         .unwrap();
         assert_eq!(
             *trashed.lock().unwrap(),
-            [r.path.join("junk.txt"), r.path.join("dir")]
+            [
+                r.path.join("a.txt"),
+                r.path.join("junk.txt"),
+                r.path.join("dir")
+            ]
         );
         assert!(trashed
             .lock()

@@ -103,8 +103,9 @@ fn diff_and_mutations_handle_unicode_spaces_and_leading_dash() {
     assert!(status(&r.path).unwrap().files.is_empty());
 }
 
+// S-CG-1: discard drops only what is not staged: the staged version stays in the file and in the index.
 #[test]
-fn discard_removes_untracked_directory_and_restores_head_not_index() {
+fn discard_removes_untracked_directory_and_restores_the_index_not_head() {
     let r = TestRepo::new();
     r.commit_file("a.txt", "head\n");
     std::fs::write(r.path.join("a.txt"), "index\n").unwrap();
@@ -117,7 +118,7 @@ fn discard_removes_untracked_directory_and_restores_head_not_index() {
         std::fs::read_to_string(r.path.join("a.txt"))
             .unwrap()
             .replace("\r\n", "\n"),
-        "head\n"
+        "index\n"
     );
     assert!(diff_file(&r.path, "a.txt", true)
         .unwrap()
