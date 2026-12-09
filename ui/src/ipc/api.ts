@@ -114,6 +114,7 @@ export type EventPayload = {
   "commands-changed": { session_id: string; commands: AgentCommand[] };
   /** A sign-in terminal ended (S-AC-7): `code` is the CLI's exit code, `null` when it was cancelled or killed. */
   "login-ended": { login_id: string; code: number | null };
+  "term-ended": { tab_id: string; code: number | null };
   "models-changed": { session_id: string; models: AgentModel[] };
 };
 export type EventName = keyof EventPayload;
@@ -266,11 +267,11 @@ export interface Api {
   sshKeyInstallTerminal(target: string, name: string, cols: number, rows: number, onData: (data: string) => void): Promise<string>;
   /** Every session with its worktree; `unread` is already worked out. */
   sessionsList(): Promise<Session[]>;
-  /** Makes the worktree and the session. Rejects with git's message, creating nothing, when git refuses (the branch exists, a bad base…). */
+  /** Makes a session in a new worktree or joins the supplied worktree_id. Git errors from new worktree creation are returned to the caller. */
   sessionCreate(input: CreateSessionInput): Promise<Session>;
   /** Rename, re-note, pin or change the work status. A new title also stops the automatic rename from the first message. */
   sessionUpdate(id: string, patch: SessionPatch): Promise<Session>;
-  /** Removes the worktree and the session; resolves with whether the branch went too (only when asked and fully merged). Rejects, keeping the session, when git refuses (uncommitted changes). */
+  /** Removes the session. The final reference also removes the worktree and can delete a merged branch when asked. Git refusal leaves that session in place. */
   sessionDelete(id: string, deleteBranch: boolean): Promise<boolean>;
   /** The newest transcript page, extended to include unresolved requests. Marks the session read and focuses it. */
   sessionOpen(id: string, limit?: number): Promise<TranscriptPage>;
@@ -285,11 +286,14 @@ export interface Api {
   sessionFocus(id: string | null): Promise<void>;
   /** S-SH-4 (M28-T06): every workspace that has tabs, with its tabs in order (pinned first), and the open one, as the last run left them. */
   tabsGet(): Promise<TabsState>;
-  /** Opens a session, a file or a diff as a tab of its session's workspace (added at the end, once), and makes it that workspace's active tab and that workspace the open one. Resolves with the workspace. Rejects an unknown session (`not_found`), a target that does not fit the kind, or one tab too many (`invalid`). */
+  /**
+   * Opens a session, a file or a diff as a tab of its session's workspace (added at the end, once), and makes it that workspace's active tab and that workspace the open one. Resolves with the workspace. Rejects an unknown session (`not_found`), a target that does not fit the kind, or one tab too many (`invalid`).
+   * M27-T01: `kind: "terminal"` (no target) always adds a new terminal tab, numbered with the lowest number free in the workspace (`target` "1", "2", …), keeping the `shell` it names (`pwsh`, `powershell`, `cmd`, `git-bash`, `wsl`; none: the default shell). Rejects a target, an unknown or missing shell (`invalid`), and a session on another host (`local_host_required`). Its shell starts on `termOpen`.
+   */
   tabsOpen(target: TabTarget): Promise<WorkspaceTabs>;
   /** Makes the tab the active one of its workspace and that workspace the open one; `null` leaves no workspace open. */
   tabsActivate(id: string | null): Promise<WorkspaceTabs | null>;
-  /** Removes the tabs; an id that is not a tab is skipped. A workspace left with no tab is no longer open. */
+  /** Removes the tabs; an id that is not a tab is skipped. A workspace left with no tab is no longer open. A terminal tab's shell ends with it. */
   tabsClose(ids: string[]): Promise<void>;
   /** Pins the tab at the end of its workspace's pinned tabs, or unpins it to the start of the others. */
   tabsPin(id: string, pinned: boolean): Promise<WorkspaceTabs>;
@@ -339,6 +343,24 @@ export interface Api {
   ptyList(): Promise<PtyInfo[]>;
   ptyKill(id: string): Promise<void>;
   ptyKillAll(): Promise<number>;
+  /**
+   * M27-T01: attaches a terminal tab's view to its shell (PTY id `tab:<tab id>`), starting the shell in the session's folder
+   * when none runs: the tab's first view since the launch, or after the shell exited. Output, subscription and `pty-lost` as
+   * for `ptyOpen`. Rejects a tab that is not there (`not_found`) or not a terminal (`invalid`), and a session on another host.
+   */
+  termOpen(tabId: string, cols: number, rows: number, onData: (data: string) => void): Promise<PtyAttach>;
+  /** Keystrokes and pastes for the tab's shell. Rejects when no view of it is open. */
+  termWrite(tabId: string, data: string): Promise<void>;
+  termResize(tabId: string, cols: number, rows: number): Promise<void>;
+  /** S-RS-5, as `ptyAck`. */
+  termAck(tabId: string, subscription: number, units: number): Promise<void>;
+  /** S-RS-4, as `ptyDetach`: the view went; the shell runs on until its tab is closed. */
+  termDetach(tabId: string, subscription: number): Promise<void>;
+  /**
+   * M27-T02: whether the tab's shell runs a command now (a process in its job beside the shell), asked before the tab closes.
+   * False when no shell runs; true when the core cannot tell.
+   */
+  termRunningWork(tabId: string): Promise<boolean>;
   appCommandCheck(command: string): Promise<boolean>;
   /** The accounts agents run under: a Claude or a Codex login, each with its own config folder or the provider's own. */
   accountsList(): Promise<Account[]>;

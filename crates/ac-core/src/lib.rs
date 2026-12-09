@@ -683,8 +683,14 @@ impl Core {
         tabs::get(&self.db)
     }
 
-    /// Opens a session, a file or a diff as a tab of its session's workspace, and that workspace.
+    /// Opens a session, a file or a diff as a tab of its session's workspace, or a new terminal tab there (M27-T01), and
+    /// that workspace. The shell a terminal tab names must be installed: it is refused here, before the tab is made.
     pub fn tabs_open(&self, target: model::TabTarget) -> Result<model::WorkspaceTabs> {
+        if target.kind == model::TabKind::Terminal {
+            if let Some(shell) = &target.shell {
+                sessions::hooks::spawn::installed_tab_shell(shell)?;
+            }
+        }
         tabs::open(&self.db, target)
     }
 
@@ -693,8 +699,10 @@ impl Core {
         tabs::activate(&self.db, id)
     }
 
+    /// Removes the tabs; a terminal tab's shell ends with it (M27-T01).
     pub fn tabs_close(&self, ids: &[String]) -> Result<()> {
-        tabs::close(&self.db, ids)
+        tabs::close(&self.db, ids)?;
+        self.terminal.end_tabs(ids)
     }
 
     pub fn tabs_pin(&self, id: &str, pinned: bool) -> Result<model::WorkspaceTabs> {
@@ -703,6 +711,62 @@ impl Core {
 
     pub fn tabs_move(&self, id: &str, to: usize) -> Result<model::WorkspaceTabs> {
         tabs::move_to(&self.db, id, to)
+    }
+
+    /// Attaches a terminal tab's view to its shell (M27-T01), starting the shell in the session's folder when none runs:
+    /// the first view since the launch, or after the shell exited. The view's subscription comes back, as from `pty_open`.
+    pub fn term_open(
+        &self,
+        tab_id: &str,
+        cols: u16,
+        rows: u16,
+        on_data: pty::Subscriber,
+        on_lost: pty::OnLost,
+    ) -> Result<pty::PtyAttach> {
+        let (session_id, shell) = tabs::terminal(&self.db, tab_id)?;
+        let session = self.sessions.get(&session_id)?;
+        let attached = self.terminal.attach_tab(
+            tab_id,
+            &session,
+            shell.as_deref(),
+            cols,
+            rows,
+            on_data,
+            on_lost,
+            Arc::downgrade(&self.sessions.event_sink()),
+        )?;
+        // The tab may have been closed, or its session deleted, while its shell started: that shell has no tab to keep it.
+        if let Err(gone) = tabs::terminal(&self.db, tab_id) {
+            self.terminal.end_tabs(&[tab_id.to_owned()])?;
+            return Err(gone);
+        }
+        Ok(attached)
+    }
+
+    /// Keystrokes and pastes for a terminal tab's shell, through the route its view's `term_open` left: no database.
+    pub fn term_write(&self, tab_id: &str, data: &str) -> Result<()> {
+        self.terminal.write_tab(tab_id, data)
+    }
+
+    pub fn term_resize(&self, tab_id: &str, cols: u16, rows: u16) -> Result<()> {
+        self.terminal.resize_tab(tab_id, cols, rows)
+    }
+
+    /// The view parsed `units` more of its subscription's output (S-RS-5); no database.
+    pub fn term_ack(&self, tab_id: &str, subscription: u32, units: u32) -> Result<()> {
+        self.terminal
+            .ack(&sessions::terminal::tab_key(tab_id), subscription, units)
+    }
+
+    /// The view went (S-RS-4): its subscription ends, never a newer view's. The shell runs on until its tab is closed.
+    pub fn term_detach(&self, tab_id: &str, subscription: u32) -> Result<()> {
+        self.terminal
+            .detach(&sessions::terminal::tab_key(tab_id), subscription)
+    }
+
+    /// Whether a terminal tab's shell runs a command now (M27-T02), asked before the tab closes; no database.
+    pub fn term_running_work(&self, tab_id: &str) -> bool {
+        self.pty.runs_work(&sessions::terminal::tab_key(tab_id))
     }
 
     pub fn shutdown(&self) {

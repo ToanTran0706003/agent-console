@@ -107,12 +107,13 @@ export function ChatView(props: { sessionId?: string; composerLabel?: string; do
       onCompositionStartCapture={event => { composingBox.current = event.target; }}
       onCompositionEndCapture={event => { if (composingBox.current === event.target) composingBox.current = null; }}>
       <div className="chat-panel">
-        <TerminalSlot sessionId={session.mode === "terminal" && !shownViewer ? session.id : undefined} />
+        {/* M27-T02: a terminal tab of the workspace shows its own shell, over a chat or a terminal session alike */}
+        <TerminalSlot id={shownViewer?.kind === "terminal" ? `tab:${shownViewer.tabId}` : session.mode === "terminal" && !shownViewer ? `session:${session.id}` : undefined} />
         {shownViewer?.kind === "diff" ? (
           <DiffPage key={`diff-${session.id}`} session={session} viewer={shownViewer} />
         ) : shownViewer?.kind === "file" ? (
           <FilePage key={`file-${session.id}`} session={session} viewer={shownViewer} />
-        ) : session.mode === "chat" ? (
+        ) : session.mode === "chat" && !shownViewer ? (
           <div className="chat-body" data-testid="chat-body">
             <Transcript key={`transcript-${session.id}`} sessionId={session.id} sendCount={sendCount} />
             {props.dock}

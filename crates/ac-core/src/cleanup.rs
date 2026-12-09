@@ -34,6 +34,7 @@ pub enum Reason {
 #[ts(export)]
 pub enum Cause {
     Running,
+    SharedWorktree,
     UncommittedChanges,
     UnpushedCommits,
     IgnoredFiles,
@@ -413,6 +414,13 @@ impl Service {
         now: i64,
     ) -> std::result::Result<Vec<Reason>, Cause> {
         let w = session.worktree.as_ref().ok_or(Cause::MainCheckout)?;
+        if self
+            .sessions
+            .worktree_is_shared(session, w)
+            .map_err(|_| Cause::GitError)?
+        {
+            return Err(Cause::SharedWorktree);
+        }
         if self
             .sessions
             .remote_worktree_repo(session)
@@ -1053,10 +1061,11 @@ mod tests {
         let receipt = run(&f.core, Trigger::Manual, Some(vec![])).unwrap();
         assert_eq!(receipt.kept_count, 52);
         assert_eq!(receipt.kept.len(), 50);
+        // These fixture sessions share one checkout, so sharing takes precedence over pinning.
         assert!(receipt
             .kept
             .iter()
-            .all(|row| row.cause == Cause::Pinned && !row.title.is_empty()));
+            .all(|row| row.cause == Cause::SharedWorktree && !row.title.is_empty()));
     }
 
     // S-SE-13: an aborted scan is a run failure, not a per-session deletion failure.
@@ -1788,6 +1797,69 @@ mod tests {
     }
 
     // S-SE-13
+    #[test]
+    fn the_cleanup_sweep_keeps_a_shared_worktree() {
+        let f = Fixture::new();
+        let s = f.session();
+        let w = s.worktree.as_ref().unwrap();
+        f.rules(CleanupSettings {
+            merged: true,
+            ..Default::default()
+        });
+        assert_eq!(candidates(&f.core).unwrap().remove.len(), 1);
+        f.core.db.conn().execute(
+            "INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at)
+             SELECT 'other',project_id,worktree_id,host_id,'Second','otter','codex','chat','sleeping',created_at,updated_at
+             FROM sessions WHERE id=?1",
+            [&s.id],
+        ).unwrap();
+        let receipt = run(&f.core, Trigger::Manual, Some(vec![s.id.clone()])).unwrap();
+        assert!(receipt.removed.is_empty());
+        assert_eq!(receipt.kept_count, 2);
+        assert_eq!(receipt.freed_bytes, Some(0));
+        assert!(Path::new(&w.path).is_dir());
+        for id in [&s.id, "other"] {
+            assert_eq!(f.core.sessions.get(id).unwrap().worktree.as_ref(), Some(w));
+        }
+    }
+
+    #[test]
+    fn the_cleanup_preview_skips_a_shared_worktree_under_the_inactive_rule() {
+        let f = Fixture::new();
+        let s = f.session();
+        f.rules(CleanupSettings {
+            merged: false,
+            unchanged: false,
+            inactive: true,
+            inactive_days: 1,
+            ..Default::default()
+        });
+        let preview = candidates(&f.core).unwrap();
+        assert_eq!(preview.remove[0].reasons, [Reason::Inactive]);
+
+        let joining = f
+            .core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: f.project.clone(),
+                worktree_id: Some(s.worktree.unwrap().id),
+                ..Default::default()
+            })
+            .unwrap();
+        f.core.db.conn().execute(
+            "UPDATE sessions SET state='sleeping', updated_at='2000-01-01T00:00:00Z' WHERE id=?1",
+            [&joining.id],
+        ).unwrap();
+
+        let preview = candidates(&f.core).unwrap();
+        assert!(preview.remove.is_empty(), "{:?}", preview.remove);
+        assert_eq!(preview.kept.len(), 2);
+        assert!(preview
+            .kept
+            .iter()
+            .all(|kept| kept.cause == Cause::SharedWorktree));
+    }
+
     #[test]
     fn cleanup_confirmation_persists_and_startup_removes_only_reviewed_worktrees() {
         let f = Fixture::new();

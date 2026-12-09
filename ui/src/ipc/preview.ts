@@ -72,6 +72,7 @@ function slowPreview(fake: FakeApi): FakeApi {
  * makes it a Codex chat with the recorded Codex catalog (M28-T05).
  * `?scenario=workspaces` (M28-T07) puts "Báo cáo doanh thu" and "Tối ưu truy vấn" in the worktree of "Sửa lỗi đơn hàng", and
  * "Đẩy nhánh lên remote" in the one of "UAT-95": two workspaces of several tabs each.
+ * `?scenario=worktree-card` (M27-T06b) adds a Codex session, "Rà soát truy vấn", to the worktree of "Tối ưu truy vấn" (Claude).
  * `lang=en` in the query opens it in English (UI_AUDIT_4).
  * ponytail: browser preview only; the Tauri window uses the real API.
  */
@@ -88,6 +89,12 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     };
     share("s-a1", "s-a2", "s-run");
     share("s-wait", "s-perm");
+  }
+  if (scenario === "worktree-card") {
+    const run = seed.sessions.find(session => session.id === "s-run")!;
+    const later = (at: string, minutes: number) => new Date(Date.parse(at) + minutes * 60000).toISOString();
+    seed.sessions.push({ ...run, id: "s-run-codex", title: "Rà soát truy vấn", agent: "codex", state: "waiting_input",
+      created_at: later(run.created_at, 30), updated_at: later(run.updated_at, -5) });
   }
   if (scenario === "composer-menu" || scenario === "composer-menu-codex") {
     const session = seed.sessions.find(session => session.id === "s-wait")!;

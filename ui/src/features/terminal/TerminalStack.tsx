@@ -1,42 +1,45 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { useShallow } from "zustand/react/shallow";
-import type { Session } from "../../bindings/Session";
 import { useSessions } from "../../state/sessions";
+import { useTabs } from "../../state/tabs";
 import { TerminalView } from "./TerminalView";
 import { ErrorBoundary } from "../../app/ErrorBoundary";
 
+/** The terminal views kept mounted, the shown one first: a terminal session's (`session:<id>`) and a terminal tab's (`tab:<id>`). */
 export const KEEP_TERMINALS = 3;
 
-export function TerminalStack({ sessionId }: { sessionId?: string }) {
+const TAB = "tab:";
+const SESSION = "session:";
+
+export function TerminalStack({ id }: { id?: string }) {
   const [recent, setRecent] = useState<string[]>([]);
-  const sessions = useSessions(useShallow(s => recent.map(id => s.byId[id])));
-  const current = useSessions(s => sessionId ? s.byId[sessionId] : undefined);
-  const active = current?.mode === "terminal" ? current : undefined;
-  // The store already handles both session removal and project pruning.
-  const kept = sessions.filter((session): session is Session => session?.mode === "terminal");
-  if (active && active.id !== kept[0]?.id) {
-    const previous = kept.findIndex(session => session.id === active.id);
-    if (previous !== -1) kept.splice(previous, 1);
-    kept.unshift(active);
-    kept.length = Math.min(kept.length, KEEP_TERMINALS);
-  }
-  if (kept.length !== recent.length || kept.some((session, index) => session.id !== recent[index])) {
-    setRecent(kept.map(session => session.id));
+  const wanted = id === undefined ? recent : [id, ...recent.filter(key => key !== id)];
+  const tabs = useTabs(useShallow(s => wanted.map(key => (key.startsWith(TAB) ? s.workspaces.flatMap(w => w.tabs).find(tab => tab.id === key.slice(TAB.length)) : undefined))));
+  const sessions = useSessions(useShallow(s => wanted.map((key, i) => s.byId[key.startsWith(TAB) ? tabs[i]?.session_id ?? "" : key.slice(SESSION.length)])));
+  // The stores already drop a deleted session, a pruned project and a closed tab.
+  const kept = wanted.flatMap((key, i) => {
+    const session = sessions[i];
+    const tab = tabs[i];
+    if (!session || (key.startsWith(TAB) ? !tab : session.mode !== "terminal")) return [];
+    return [{ key, session, tab }];
+  }).slice(0, KEEP_TERMINALS);
+  if (kept.length !== recent.length || kept.some((view, index) => view.key !== recent[index])) {
+    setRecent(kept.map(view => view.key));
   }
 
-  return kept.map(session => {
-    const hidden = session.id !== active?.id;
+  return kept.map(({ key, session, tab }) => {
+    const hidden = key !== id;
     return (
-      <div key={session.id} className={hidden ? undefined : "chat-slot"} data-testid={hidden ? undefined : "terminal-slot"}
+      <div key={key} className={hidden ? undefined : "chat-slot"} data-testid={hidden ? undefined : "terminal-slot"}
         hidden={hidden} inert={hidden} aria-hidden={hidden || undefined}>
-        <ErrorBoundary fallback="inline"><TerminalView session={session} hidden={hidden} /></ErrorBoundary>
+        <ErrorBoundary fallback="inline"><TerminalView session={session} tab={tab} hidden={hidden} /></ErrorBoundary>
       </div>
     );
   });
 }
 
-type Slot = { node: HTMLDivElement; sessionId: string };
+type Slot = { node: HTMLDivElement; id: string };
 const StackSlot = createContext<Dispatch<SetStateAction<Slot | null>> | null>(null);
 
 /** The main chat and the meeting stage can replace each other. Keep one portal container across both. */
@@ -56,21 +59,22 @@ export function TerminalStackScope({ children }: { children: ReactNode }) {
     <StackSlot.Provider value={setSlot}>
       {children}
       <div hidden ref={parked} />
-      {createPortal(<TerminalStack sessionId={slot?.sessionId} />, host)}
+      {createPortal(<TerminalStack id={slot?.id} />, host)}
     </StackSlot.Provider>
   );
 }
 
-export function TerminalSlot({ sessionId }: { sessionId?: string }) {
+/** Where the stack's shown view goes: `id` is `session:<id>` for a terminal session, `tab:<id>` for a terminal tab (M27-T02). */
+export function TerminalSlot({ id }: { id?: string }) {
   const setSlot = useContext(StackSlot);
   const node = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (!setSlot || !sessionId || !node.current) return;
-    const slot = { node: node.current, sessionId };
+    if (!setSlot || !id || !node.current) return;
+    const slot = { node: node.current, id };
     setSlot(slot);
     return () => setSlot(current => current === slot ? null : current);
-  }, [sessionId, setSlot]);
+  }, [id, setSlot]);
 
-  if (!setSlot) return <TerminalStack sessionId={sessionId} />;
-  return sessionId ? <div className="chat-slot" ref={node} /> : null;
+  if (!setSlot) return <TerminalStack id={id} />;
+  return id ? <div className="chat-slot" ref={node} /> : null;
 }

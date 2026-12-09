@@ -138,7 +138,7 @@ function AppBody() {
   // Ctrl N: Create worktree for the project of the open session (the title bar's "+" does the same). A chord, so it works while typing too.
   useHotkey("mod+n", openCreateForOpenSession, { enabled: phase.name === "ready", allowInInput: true });
 
-  // Ctrl Shift G (Orca's Source Control key): the Details pane on its Changes tab, for the open session. A chord, so it works while typing too.
+  // Ctrl Shift G (the reference app's Source Control key): the Details pane on its Changes tab, for the open session. A chord, so it works while typing too.
   useHotkey("mod+shift+g", () => useUi.getState().openDetails("changes"), {
     enabled: phase.name === "ready" && view === "chat" && openSession !== undefined,
     allowInInput: true,

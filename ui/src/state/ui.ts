@@ -13,7 +13,7 @@ import { flash } from "../ui/flash";
 import { anyOpen } from "../ui/overlay";
 import { resetters } from "./registry";
 import { useSessions } from "./sessions";
-import { itemTab, useTabs, type TabItem } from "./tabs";
+import { itemTab, tabById, useTabs, type TabItem } from "./tabs";
 import { useNav } from "./nav";
 import { useTranscript } from "./transcript";
 import { flushDrafts } from "./unsent";
@@ -21,28 +21,41 @@ import { flushDrafts } from "./unsent";
 export type View = "chat" | "grid" | "db" | "settings";
 export type GridTarget = "running" | "errors";
 export type SettingsSection = string;
-type PaletteMode = "all" | "files" | "contents" | "tab";
+type PaletteMode = "all" | "files" | "contents";
 export type SettingsTarget = { pane: string; sectionId?: string; intent?: string };
 /** The tabs of the Details pane (user decision 17/11/2026): the session's facts, its git changes, and the files of its folder. */
 export type DetailsTab = "details" | "changes" | "files";
 /**
  * What the main area shows in place of the session's chat or terminal: one file's diff, opened from the Details pane's Changes
- * tab, or one file of the session's folder, opened from its Files tab or the palette. Each is a tab of the session's workspace
- * (M28-T08): `viewer` is the file or diff tab on screen, and null while the session's own tab is.
+ * tab, or one file of the session's folder, opened from its Files tab or the palette, or (M27-T02) a terminal tab. Each is a tab
+ * of the session's workspace (M28-T08): `viewer` is the file, diff or terminal tab on screen, and null while the session's own tab is.
  */
-export type Viewer = ({ kind: "diff"; sessionId: string } & Selection) | { kind: "file"; sessionId: string; path: string };
+export type Viewer = ({ kind: "diff"; sessionId: string } & Selection) | { kind: "file"; sessionId: string; path: string }
+  /** M27-T02: a terminal tab of the session's workspace, a shell in its folder. */
+  | { kind: "terminal"; sessionId: string; tabId: string };
 
 const GROUPS: Group[] = ["staged", "changes", "untracked"];
-/** The tab a viewer is: a file's target is its path, a diff's `<group>:<path>` (the group never holds a colon). */
+/**
+ * The tab a viewer is: a file's target is its path, a diff's `<group>:<path>` (the group never holds a colon), a terminal's its
+ * number (none once the tab is gone).
+ */
 export const viewerItem = (viewer: Viewer): TabItem =>
-  viewer.kind === "file" ? { kind: "file", target: viewer.path } : { kind: "diff", target: `${viewer.group}:${viewer.path}` };
-/** What a file or diff tab shows; a diff target without a known group reads as Changes. */
+  viewer.kind === "file" ? { kind: "file", target: viewer.path }
+    : viewer.kind === "diff" ? { kind: "diff", target: `${viewer.group}:${viewer.path}` }
+    : { kind: "terminal", target: tabById(viewer.tabId)?.target ?? "" };
+/** What a file, diff or terminal tab shows; a diff target without a known group reads as Changes. */
 export function viewerOf(tab: TabRef): Viewer {
+  if (tab.kind === "terminal") return { kind: "terminal", sessionId: tab.session_id, tabId: tab.id };
   const target = tab.target ?? "";
   if (tab.kind !== "diff") return { kind: "file", sessionId: tab.session_id, path: target };
   const colon = target.indexOf(":");
   const group = GROUPS.find(g => g === target.slice(0, colon)) ?? "changes";
   return { kind: "diff", sessionId: tab.session_id, group, path: target.slice(colon + 1) };
+}
+/** The path of a file or diff tab's file; none for any other tab. */
+export function tabPath(tab: TabRef): string {
+  const viewer = tab.kind === "session" ? null : viewerOf(tab);
+  return viewer && viewer.kind !== "terminal" ? viewer.path : "";
 }
 /** The tab on screen, as `kind`, session and target joined by new lines: a file or diff tab, else the open session's own tab; none off the chat. */
 export function shownTabKey(s: Pick<UiData, "view" | "currentSessionId" | "viewer">): string | null {
@@ -98,11 +111,12 @@ type UiState = UiData & {
   openGrid(kind: GridTarget): void;
   /** Show a session's own tab: its chat or terminal (by its mode); its file tabs stay. Expand its project, load its transcript (which marks it read). */
   openSession(id: string): void;
-  /** What a click on a tab does: a session tab opens its session, a file or diff tab shows it. */
+  /** What a click on a tab does: a session tab opens its session, a file, diff or terminal tab shows it. */
   openTab(tab: TabRef): void;
   /** Takes the session's tab off its workspace (S-SH-4) and shows the tab used before it, or the home screen when none is left. Ending the session is not its job. */
   closeTab(id: string): void;
-  closeTabs(ids: string[]): void;
+  /** `closeTab` for several sessions; with `everyTab` (a deleted session) their file, diff and terminal tabs go too. */
+  closeTabs(ids: string[], everyTab?: boolean): void;
   toggleSelected(id: string): void;
   selectRange(toId: string, orderedIds: string[], positions?: { from: number; to: number }): void;
   clearSelection(): void;
@@ -110,7 +124,7 @@ type UiState = UiData & {
   openViewer(viewer: Viewer): void;
   /** Close the file or diff tab on screen (Ctrl W; a diff whose file is no longer changed) and show the tab used before it. Never sleeps a session. */
   closeViewer(): void;
-  /** Close file and diff tabs by tab id; when the one on screen goes, the tab used before it shows. Never sleeps a session. */
+  /** Close file, diff and terminal tabs by tab id; when the one on screen goes, the tab used before it shows. Never sleeps a session. */
   closeFileTabs(ids: string[]): void;
   /** Collapse or expand the sidebar and save the choice in `settings.sidebar.collapsed`. */
   setSidebarCollapsed(collapsed: boolean): void;
@@ -228,12 +242,15 @@ export const useUi = create<UiState>()((set, get) => ({
   openSession: id => show(id, null),
   openTab: tab => (tab.kind === "session" ? show(tab.session_id, null) : show(tab.session_id, viewerOf(tab))),
   closeTab: id => get().closeTabs([id]),
-  closeTabs: ids => {
+  closeTabs: (ids, everyTab = false) => {
     if (!ids.length) return;
     const { currentSessionId, viewer } = get();
-    const next = useTabs.getState().closeMany(ids);
+    // a deleted session (`everyTab`) loses its file, diff and terminal tabs too, the one on screen with them (M27-T02)
+    const closing = new Set(ids);
+    const tabs = useTabs.getState().workspaces.flatMap(w => w.tabs).filter(tab => closing.has(tab.session_id) && (everyTab || tab.kind === "session"));
+    const next = useTabs.getState().close(tabs.map(tab => tab.id));
     // only the open session's own tab changes the screen: a file tab of it on screen stays (M28-T08)
-    if (currentSessionId !== null && ids.includes(currentSessionId) && viewer?.sessionId !== currentSessionId) replace(next);
+    if (currentSessionId !== null && closing.has(currentSessionId) && (everyTab || viewer?.sessionId !== currentSessionId)) replace(next);
   },
   toggleSelected: id => set(s => ({ selectedSessions: toggled(s.selectedSessions, id), selectionAnchor: id })),
   selectRange: (toId, orderedIds, positions) => set(s => {

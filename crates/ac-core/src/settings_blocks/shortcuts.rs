@@ -42,6 +42,8 @@ pub const SHORTCUT_ACTIONS: &[&str] = &[
     "move-tab-left",
     "move-tab-right",
     "new-tab",
+    // a new terminal tab in the open workspace (M27-T02)
+    "new-terminal",
 ];
 
 // Priority for Ctrl, Alt or Meta combinations only. Plain keys stay in the terminal,

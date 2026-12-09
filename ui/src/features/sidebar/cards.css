@@ -22,7 +22,7 @@
 .ns:hover { background: var(--sidebar-accent); }
 .ns:active { background: var(--active-fill); }
 .ns.on { background: var(--selection-fill); color: var(--foreground); font-weight: 400; }
-.session-time { flex: none; margin-left: auto; color: var(--muted-foreground); font-family: var(--font-data); font-size: 11px; line-height: 14px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.session-time { display: inline-flex; flex: none; gap: 4px; margin-left: auto; color: var(--muted-foreground); font-family: var(--font-data); font-size: 11px; line-height: 14px; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ns[aria-pressed="true"] { background: var(--sidebar-accent); color: var(--sidebar-accent-foreground); }
 .ns[aria-pressed="true"]:active { background: var(--active-fill); }
 .session-selection-check { display: grid; place-items: center; flex: none; width: var(--space-3); }
@@ -78,3 +78,44 @@
 /* S-GL-9: the selection tint is not a pane (muted ink is 3.51:1 on it in dark, the badge inks 4.2:1 in light): on the selected card every text is --foreground, icons keep their colour. */
 .ns.on .session-time, .ns.on .w2, .ns.on .wpj, .ns.on .cache-timer, .ns.on .wbp, .ns.on .wlimit, .ns.on .wfrozen, .ns.on .wdev { color: var(--foreground); }
 .ns.on .wdev { text-decoration: underline; }
+
+/* M27-T06b: a worktree several agents share. Its first session's card, then the reference's classic agents pill and rows
+   (activity/worktree-card-compact-agents.tsx:153-237, worktree-card-compact-agent-row.tsx:319-331). They line up with the
+   title, as the reference's sit right of its status lane: the card's 8 px padding, the 12 px selection slot and 8 px gap,
+   the 10 px glyph and 8 px gap, less the pill's 2 px margin. */
+.wtc { display: flex; flex-direction: column; min-width: 0; }
+.wtc-agents { display: flex; flex-direction: column; min-width: 0; margin-left: calc(var(--thread-depth) * 12px); padding: 0 var(--space-2) var(--space-1) 44px; }
+/* 24 px, 4 px sides and gaps, 11 px muted, small radius; folded it has a border, a faint fill and sits 2 px lower */
+.wtc-pill { display: flex; align-items: center; gap: 4px; width: calc(100% - 2px); min-width: 0; height: 24px; margin-left: 2px; padding: 0 4px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--muted-foreground); font-size: 11px; line-height: 1; text-align: left; cursor: pointer; transition: background-color var(--dur-base) var(--ease-standard); }
+.wtc-pill:not(.open) { transform: translateY(2px); border-color: var(--sidebar-border); background: var(--sidebar-accent); }
+.wtc-pill:hover { background: var(--active-fill); }
+.wtc-pill:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--ring); }
+.wtc-pill > .i:last-child { flex: none; transition: transform var(--dur-base) var(--ease-standard); }
+.wtc-pill:not(.open) > .i:last-child { transform: rotate(-90deg); }
+.wtc-subject { flex: 1; min-width: 0; overflow-x: clip; padding: 0 4px; text-overflow: ellipsis; white-space: nowrap; }
+.wtc-groups { display: flex; flex: 1; align-items: center; gap: 4px; min-width: 0; overflow-x: clip; }
+/* one state: its mark, its agents' icons overlapping by 2 px (reference: components/IconStack.tsx), "+N" past the icons */
+.wtc-group { display: inline-flex; flex: none; align-items: center; gap: 2px; padding: 2px 4px; border-radius: 4px; background: color-mix(in srgb, var(--sidebar) 70%, transparent); }
+.wtc-icons { display: inline-flex; flex: none; align-items: center; padding-left: 2px; }
+.wtc-icons > .wtc-icon { width: 16px; height: 16px; border: 1px solid var(--sidebar-border); border-radius: 50%; background: color-mix(in srgb, var(--sidebar) 70%, transparent); }
+.wtc-icons > .wtc-icon + .wtc-icon { margin-left: -2px; }
+.wtc-icon { display: inline-grid; flex: none; place-items: center; color: var(--foreground); }
+.wtc-more { flex: none; color: var(--muted-foreground); font-size: 10px; line-height: 14px; font-variant-numeric: tabular-nums; }
+/* the rows open on a grid track with a fade (reference: assets/main.css:3362-3370, 3487-3505); reduced motion: base.css */
+.wtc-grid { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--dur-enter) var(--ease-out); }
+.wtc-grid.open { grid-template-rows: 1fr; }
+.wtc-clip { min-height: 0; min-width: 0; overflow-y: clip; }
+.wtc-rows { display: flex; flex-direction: column; gap: 2px; padding-top: 2px; }
+.wtc-grid.open .wtc-rows { animation: wtc-reveal var(--dur-enter) var(--ease-out) both; }
+@keyframes wtc-reveal { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
+/* a row: 24 px, 4 px sides, 11 px; the title, then a muted " - " and the state; the time at the end */
+.wtc-row { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; height: 24px; padding: 0 4px; border: 0; border-radius: 4px; background: transparent; color: var(--muted-foreground); font-size: 11px; line-height: 1; text-align: left; cursor: pointer; }
+.wtc-row:hover { background: var(--sidebar-accent); }
+.wtc-row.on { background: var(--selection-fill); color: var(--foreground); }
+.wtc-row:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
+.wtc-line { flex: 1; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+.wtc-lead { color: var(--foreground); }
+/* a row that needs you is bold and bright until it is seen (reference: worktree-card-compact-agent-row.tsx:205-207) */
+.wtc-row.unread .wtc-lead { font-weight: 600; }
+.wtc-time { flex: none; min-width: 24px; color: var(--muted-foreground); font-family: var(--font-data); font-size: 10px; line-height: 14px; font-variant-numeric: tabular-nums; text-align: right; }
+.wtc-row.on .wtc-trail, .wtc-row.on .wtc-time { color: var(--foreground); }

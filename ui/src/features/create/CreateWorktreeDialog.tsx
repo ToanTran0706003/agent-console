@@ -571,7 +571,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
               spellCheck={false}
               onChange={e => setText(e.target.value)}
               onKeyDown={e => {
-                // Enter goes on to the Agent picker (Orca), it does not submit
+                // Enter goes on to the Agent picker (the reference app), it does not submit
                 if (e.key === "Enter" && !e.repeat && !e.ctrlKey && !e.metaKey && !composing(e)) {
                   e.preventDefault();
                   agentSelect.current?.focus();
@@ -704,7 +704,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                   setSetDefault(false);
                 }}
                 onKeyDown={e => {
-                  // Enter on the Agent picker creates (Orca)
+                  // Enter on the Agent picker creates (the reference app)
                   if (e.key === "Enter" && !e.repeat && !e.ctrlKey && !e.metaKey && !composing(e)) {
                     e.preventDefault();
                     void submit();
