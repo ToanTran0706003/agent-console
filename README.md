@@ -84,6 +84,11 @@ Termplex starts the CLIs you already have, signed in with your own accounts. It 
 - A quieter chat: each tool call is one plain row, and a finished turn folds behind one line.
 - A model menu with the agent's real models, only the efforts each model offers, and the Fast and Ultracode switches
   where a model offers them.
+- Terminal tabs in every workspace (Ctrl+T), also in a WSL (Ubuntu) worktree, with a question before a running
+  command is stopped.
+- A new-tab menu on +: start Claude or Codex right in the open worktree, as a chat or a terminal, and pick its model
+  and effort first if you like.
+- Several agents in one worktree are one sidebar card, with a compact row for each agent's state.
 - Quicker under load: five changes reduce the work the window does when many agents stream at once.
 - A new session on this computer that cannot be saved leaves no worktree or branch behind.
 - Settings in five groups; changes save by themselves.
