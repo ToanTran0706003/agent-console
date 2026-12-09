@@ -424,7 +424,7 @@ fn is_intent_to_add(worktree: &Path, path: &str) -> Result<bool, GitError>;
 - Never `--source=HEAD`, never `--staged`. The index changes only in rule 3.
 - `discard` keeps using the existing `recycle` helper (`diff.rs:193`). No new Recycle Bin code.
 
-- [ ] **Failing tests** (unit tests in `git/diff.rs`, on `crate::testing::TestRepo`; a "moving trash" records
+- [x] **Failing tests** (unit tests in `git/diff.rs`, on `crate::testing::TestRepo`; a "moving trash" records
   `(path, bytes)` and then deletes the path, the way the Recycle Bin moves it away; all cite S-CG-1):
   - `discard_of_a_staged_new_file_keeps_the_staged_version` (AM). `new.ts` written "v1", `git add`, then written "v2".
     Expected: `new.ts` reads "v1", the trash got `("new.ts", "v2")`, and the status of `new.ts` is `A.`. RED: today the
@@ -447,9 +447,17 @@ fn is_intent_to_add(worktree: &Path, path: &str) -> Result<bool, GitError>;
   - Updated: `crates/ac-core/tests/git_changes.rs:107-127` becomes
     `discard_removes_untracked_directory_and_restores_the_index_not_head`: `a.txt` reads "index", and the staged diff
     still has `+index`. RED: today it reads "head".
-- [ ] **Step:** see each fail for its reason, then implement. In the same commit, the S-CG-1 wording (Appendix A).
-- [ ] **Verify:** `cargo test -p ac-core --all-features discard`, `cargo test -p ac-core --all-features --test git_changes`,
+- [x] **Step:** see each fail for its reason, then implement. In the same commit, the S-CG-1 wording (Appendix A).
+- [x] **Verify:** `cargo test -p ac-core --all-features discard`, `cargo test -p ac-core --all-features --test git_changes`,
   `node scripts/traceability.mjs --check`, and the full check in CI.
+
+> Done: two details beyond the rules above, each with a test that cites S-CG-1. Rule 1 checks the nearest folder that
+> exists, so a deleted file whose folder is gone too still comes back (`discard_of_a_file_in_a_deleted_folder_brings_it_back`).
+> When that nearest one is a file, Discard refuses and changes nothing, since Git would delete that file to make room for
+> the folder (`discard_refuses_when_a_file_stands_where_the_folder_was`). The restore failure after the trash has its own
+> test (`a_restore_failure_after_the_trash_says_the_copy_is_in_the_recycle_bin`).
+> CEO review: Discard on a submodule entry (a gitlink at the path or under it) refuses before any change, since its whole
+> checkout would go to the Recycle Bin (`discard_refuses_a_submodule_and_changes_nothing`).
 
 ### Task M32-T03 (R+U): Delete lists the local-only files and waits for a tick
 
