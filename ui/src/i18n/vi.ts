@@ -53,7 +53,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "accounts.codex.description": "Quản lý tài khoản Codex mà {app} dùng để lấy giới hạn sử dụng trực tiếp.",
   "accounts.codex.systemHelp": "Dùng đăng nhập Codex hiện tại trên {runtime}.",
   "accounts.codex.removeTitle": "Xoá tài khoản Codex?",
-  "accounts.codex.removeBody": "Xoá tài khoản sẽ xoá vĩnh viễn thư mục Codex được quản lý, gồm mọi lịch sử phiên Codex và đăng nhập MCP bên trong. Không thể hoàn tác. Nếu tài khoản đang được chọn, {app} trở về đăng nhập Codex mặc định của hệ thống.",
+  "accounts.codex.removeBody": "{app} xoá thư mục Codex, đăng nhập và cài đặt của tài khoản này khỏi máy. Lịch sử Codex dùng chung với Mặc định của hệ thống được giữ lại. Nếu đang chọn tài khoản này, Codex sẽ dùng Mặc định của hệ thống ở lần khởi chạy tiếp theo.",
   "accounts.codex.failed": "Không cập nhật được tài khoản Codex.",
   "accounts.codex.linkNotice": "Codex đã mở liên kết đăng nhập trong trình duyệt. Sao chép để đăng nhập ở nơi khác — cửa sổ riêng tư hoặc hồ sơ khác.",
   "accounts.codex.noLogin": "Không tìm thấy đăng nhập Codex trên {runtime}.",

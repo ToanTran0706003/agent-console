@@ -52,7 +52,7 @@ export const en = {
   "accounts.codex.description": "Manage which Codex account {app} uses for live rate limit fetching.",
   "accounts.codex.systemHelp": "Use your current {runtime} Codex login.",
   "accounts.codex.removeTitle": "Remove Codex Account?",
-  "accounts.codex.removeBody": "Removing this account permanently deletes its managed Codex home, including all Codex session history and MCP logins stored inside. This cannot be undone. If the account is currently active, {app} falls back to the system default Codex login.",
+  "accounts.codex.removeBody": "{app} deletes this account's Codex folder, its sign-in and its settings from this computer. Codex history shared with System default stays. If it is selected, the next Codex you start uses System default.",
   "accounts.codex.failed": "Codex account update failed.",
   "accounts.codex.linkNotice": "Codex opened this sign-in link in your browser. Copy it to finish signing in somewhere else — a private window, or another profile.",
   "accounts.codex.noLogin": "No Codex sign-in was found for {runtime}.",
