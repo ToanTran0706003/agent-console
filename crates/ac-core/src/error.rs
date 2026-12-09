@@ -18,6 +18,8 @@ pub enum ErrorCode {
     AccountConfigMissing,
     AccountConfigParentTraversal,
     AccountExists,
+    // a sign-in in a folder Termplex did not make (S-AC-14)
+    AccountFolderNotOwned,
     AccountLabelEmpty,
     AccountProviderMismatch,
     AccountRemoving,

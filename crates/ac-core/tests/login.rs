@@ -1,15 +1,10 @@
-// S-AC-7: signing in runs the CLI's own login command in a terminal of its own, tells when it ends, and can be cancelled.
+// S-AC-7: signing in runs the CLI's own login command hidden, only in a folder Termplex made, and can be cancelled.
 #![cfg(windows)]
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ac_core::{
-    events::{CoreEvent, RecordingSink},
-    model::Provider,
-    testing::temp_dir,
-    Core,
-};
+use ac_core::{events::RecordingSink, model::Provider, testing::temp_dir, Core};
 
 fn wait_until(what: &str, condition: impl Fn() -> bool) {
     let start = Instant::now();
@@ -20,73 +15,6 @@ fn wait_until(what: &str, condition: impl Fn() -> bool) {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-}
-
-type OnData = Box<dyn Fn(String) + Send>;
-
-fn collector() -> (Arc<Mutex<String>>, OnData) {
-    let seen = Arc::new(Mutex::new(String::new()));
-    let sink = seen.clone();
-    (
-        seen,
-        Box::new(move |data| sink.lock().unwrap().push_str(&data)),
-    )
-}
-
-fn ended(sink: &RecordingSink, id: &str) -> Option<Option<i32>> {
-    sink.events().into_iter().find_map(|e| match e {
-        CoreEvent::LoginEnded { login_id, code } if login_id == id => Some(code),
-        _ => None,
-    })
-}
-
-#[test]
-fn the_login_shows_its_output_and_reports_how_it_ended() {
-    let dir = temp_dir();
-    let sink = RecordingSink::new();
-    let core = Core::open(dir.path(), sink.clone()).unwrap();
-    let (seen, on_data) = collector();
-    let id = core
-        .login
-        .open_command(
-            "cmd.exe",
-            &["/c", "echo signed-in-ok & exit 3"],
-            vec![],
-            80,
-            24,
-            on_data,
-        )
-        .unwrap();
-    wait_until("the end of the login", || ended(&sink, &id).is_some());
-    assert_eq!(ended(&sink, &id), Some(Some(3)));
-    assert!(seen.lock().unwrap().contains("signed-in-ok"));
-    core.login.close(&id).unwrap(); // already over: nothing to do, no error
-    let error = core.login.write(&id, "late").unwrap_err();
-    assert_eq!(error.code(), ac_core::error::ErrorCode::PtyNotFound);
-}
-
-#[test]
-fn what_is_typed_reaches_the_login_and_closing_ends_it_with_what_it_started() {
-    let dir = temp_dir();
-    let sink = RecordingSink::new();
-    let core = Core::open(dir.path(), sink.clone()).unwrap();
-    let (seen, on_data) = collector();
-    let id = core
-        .login
-        .open_command("cmd.exe", &[], vec![], 80, 24, on_data)
-        .unwrap();
-    core.login.resize(&id, 100, 30).unwrap();
-    core.login.write(&id, "echo typed-by-me\r").unwrap();
-    wait_until("the typed line to be echoed", || {
-        seen.lock().unwrap().matches("typed-by-me").count() >= 2
-    });
-    assert_eq!(ended(&sink, &id), None);
-    core.login.close(&id).unwrap();
-    let error = core.login.write(&id, "late").unwrap_err();
-    assert_eq!(error.code(), ac_core::error::ErrorCode::PtyNotFound);
-    wait_until("the end of the closed login", || {
-        ended(&sink, &id).is_some()
-    });
 }
 
 #[test]
@@ -107,48 +35,6 @@ fn the_login_command_is_the_clis_own_sign_in() {
         login_command(Provider::Codex, dir.path().join("missing.exe").to_str()).unwrap_err();
     assert!(
         matches!(error, ac_core::CoreError::Io(ref io) if io.kind() == std::io::ErrorKind::NotFound)
-    );
-}
-
-// S-AC-6 S-AC-7: portable-pty needs the wrapper for a resolved batch file, even with spaces in its path.
-#[test]
-fn pty_login_starts_a_resolved_batch_file_with_fixed_arguments() {
-    let dir = temp_dir();
-    let sink = RecordingSink::new();
-    let core = Core::open(dir.path(), sink.clone()).unwrap();
-    let program = dir.path().join("claude shim.CMD");
-    std::fs::write(&program, "@echo off\r\necho fixed-args:%*\r\nexit /b 0\r\n").unwrap();
-    core.settings
-        .set(ac_core::model::SettingsPatch {
-            claude_path: Some(Some(program.to_string_lossy().into())),
-            ..Default::default()
-        })
-        .unwrap();
-    let (seen, on_data) = collector();
-    let id = core
-        .login
-        .open(Provider::Claude, None, 80, 24, on_data)
-        .unwrap();
-    wait_until("batch login exit", || ended(&sink, &id).is_some());
-    assert_eq!(ended(&sink, &id), Some(Some(0)));
-    assert!(seen
-        .lock()
-        .unwrap()
-        .contains("fixed-args:auth login --claudeai"));
-}
-
-#[test]
-fn a_login_folder_that_does_not_exist_is_refused_in_words() {
-    let dir = temp_dir();
-    let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
-    let missing = dir.path().join("nowhere");
-    let refused = core
-        .login
-        .open(Provider::Codex, missing.to_str(), 80, 24, Box::new(|_| {}))
-        .unwrap_err();
-    assert!(
-        matches!(refused, ac_core::CoreError::Invalid(_)),
-        "{refused}"
     );
 }
 
@@ -334,6 +220,154 @@ fn shutdown_cancels_hidden_login_and_waits_for_its_process() {
         .to_string()
         .contains("cancelled"));
     assert!(process_gone, "shutdown left the login process alive");
+}
+
+/// A fake CLI of `provider` that adds its arguments to `log` and, asked to sign in, leaves `signed-in` in the login folder it
+/// was given. Asked who is signed in, it answers `x@example.com`.
+fn logging_cli(dir: &std::path::Path, provider: Provider, log: &std::path::Path) -> String {
+    let (name, folder) = match provider {
+        Provider::Claude => ("claude-logging.cmd", "CLAUDE_CONFIG_DIR"),
+        Provider::Codex => ("codex-logging.cmd", "CODEX_HOME"),
+    };
+    let program = dir.join(name);
+    std::fs::write(
+        &program,
+        format!(
+            "@echo off\r\necho %*>>\"{}\"\r\nif \"%1 %2\"==\"auth status\" (echo {{\"loggedIn\":true,\"email\":\"x@example.com\"}}& exit /b 0)\r\nif \"%1 %2\"==\"login status\" (echo Logged in using ChatGPT 1>&2& exit /b 0)\r\nif \"%1\"==\"app-server\" exit /b 1\r\necho signed-in>\"%{folder}%\\signed-in\"\r\nexit /b 0\r\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    program.to_string_lossy().into_owned()
+}
+
+fn use_cli(core: &Core, provider: Provider, program: String) {
+    core.settings
+        .set(ac_core::model::SettingsPatch {
+            claude_path: (provider == Provider::Claude).then(|| Some(program.clone())),
+            codex_path: (provider == Provider::Codex).then_some(Some(program)),
+            ..Default::default()
+        })
+        .unwrap();
+}
+
+/// Every file and folder under `dir` (itself included) with its modification time.
+fn stamps(dir: &std::path::Path) -> Vec<(std::path::PathBuf, std::time::SystemTime)> {
+    let mut out = vec![(
+        dir.to_path_buf(),
+        std::fs::metadata(dir).unwrap().modified().unwrap(),
+    )];
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(stamps(&path));
+        } else {
+            out.push((
+                path.clone(),
+                std::fs::metadata(&path).unwrap().modified().unwrap(),
+            ));
+        }
+    }
+    out.sort();
+    out
+}
+
+// S-AC-14: "Sign in again" on a folder outside `<data_dir>/accounts` starts nothing and leaves the folder as it was.
+#[test]
+fn sign_in_again_refuses_a_folder_termplex_did_not_make() {
+    let dir = temp_dir();
+    let core = Core::open(&dir.path().join("data"), RecordingSink::new()).unwrap();
+    for provider in [Provider::Claude, Provider::Codex] {
+        let log = dir.path().join(format!("{provider:?}.log"));
+        use_cli(&core, provider, logging_cli(dir.path(), provider, &log));
+        let theirs = dir.path().join(format!("their-{provider:?}"));
+        std::fs::create_dir_all(&theirs).unwrap();
+        std::fs::write(theirs.join("login"), "a login stand-in").unwrap();
+        let account = core
+            .accounts
+            .add(provider, "theirs@example.com", theirs.to_str())
+            .unwrap();
+        let before = stamps(&theirs);
+        let result =
+            core.login
+                .account_login(&core.accounts, provider, Some(&account.id), "again", |_| {});
+        assert!(
+            !log.exists(),
+            "{provider:?}: the CLI was started: {}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+        assert_eq!(stamps(&theirs), before, "{provider:?}");
+        let error = result.unwrap_err();
+        assert!(
+            ac_core::error::ipc_error(&error).starts_with("[account_folder_not_owned] "),
+            "{provider:?}: {error}"
+        );
+        assert_eq!(core.accounts.get(&account.id).unwrap(), account);
+    }
+}
+
+// S-AC-13 S-AC-14: an imported account's folder belongs to the reference app; "Sign in again" never runs there.
+#[test]
+fn an_imported_account_is_not_signed_in_inside_the_other_apps_folder() {
+    let dir = temp_dir();
+    let other = dir.path().join("other-app");
+    let folder = other.join("claude");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("login"), "a login stand-in").unwrap();
+    let profile = other.join("profiles").join("local-default");
+    std::fs::create_dir_all(&profile).unwrap();
+    {
+        let db = rusqlite::Connection::open(profile.join("profile-state.db")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE profile_state_documents(domain TEXT PRIMARY KEY, payload TEXT);",
+        )
+        .unwrap();
+        let settings = serde_json::json!({
+            "claudeManagedAccounts": [{"id": "c", "email": "c@example.com", "managedAuthPath": folder, "managedAuthRuntime": "host"}],
+            "codexManagedAccounts": [],
+        });
+        db.execute(
+            "INSERT INTO profile_state_documents(domain, payload) VALUES ('settings', ?1)",
+            [settings.to_string()],
+        )
+        .unwrap();
+    }
+    let core =
+        Core::open_with_orca_root(&dir.path().join("data"), RecordingSink::new(), Some(other))
+            .unwrap();
+    let account = core
+        .accounts
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|a| a.provider == Provider::Claude)
+        .expect("the import adds the account");
+    let log = dir.path().join("claude.log");
+    use_cli(
+        &core,
+        Provider::Claude,
+        logging_cli(dir.path(), Provider::Claude, &log),
+    );
+    let before = stamps(&folder);
+    let result = core.login.account_login(
+        &core.accounts,
+        Provider::Claude,
+        Some(&account.id),
+        "imported",
+        |_| {},
+    );
+    assert!(
+        !log.exists(),
+        "the CLI was started: {}",
+        std::fs::read_to_string(&log).unwrap_or_default()
+    );
+    assert_eq!(stamps(&folder), before);
+    let error = result.unwrap_err();
+    assert!(
+        ac_core::error::ipc_error(&error).starts_with("[account_folder_not_owned] "),
+        "{error}"
+    );
+    assert_eq!(core.accounts.get(&account.id).unwrap(), account);
 }
 
 // S-AC-3 S-AC-4 S-AC-7

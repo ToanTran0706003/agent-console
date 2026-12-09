@@ -17,6 +17,7 @@ const TITLES: Record<ErrorCode, Key> = {
   account_config_missing: "error.code.account_config_missing",
   account_config_parent_traversal: "error.code.account_config_parent_traversal",
   account_exists: "error.code.account_exists",
+  account_folder_not_owned: "error.code.account_folder_not_owned",
   account_label_empty: "error.code.account_label_empty",
   account_provider_mismatch: "error.code.account_provider_mismatch",
   account_removing: "error.code.account_removing",

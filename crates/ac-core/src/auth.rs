@@ -149,7 +149,8 @@ pub fn check(provider: Provider, config_dir: Option<&str>, program: Option<&str>
         Provider::Claude => "claude",
         Provider::Codex => "codex",
     });
-    let Some(program) = proc::resolve_program(name) else {
+    // `find_cli`: a testing build takes no CLI from PATH unless the test asks for it (S-AC-14)
+    let Ok(program) = proc::find_cli(name) else {
         return AuthStatus::of(AuthState::Unknown);
     };
     match provider {

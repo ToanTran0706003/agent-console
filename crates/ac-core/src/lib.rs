@@ -440,12 +440,7 @@ impl Core {
         chat.set_team(Arc::downgrade(&team));
         terminal.set_team(Arc::downgrade(&team));
         team.set_terminal(Arc::downgrade(&terminal));
-        let login = Arc::new(LoginService::new(
-            pty.clone(),
-            settings.clone(),
-            sink.clone(),
-            data_dir.to_path_buf(),
-        ));
+        let login = Arc::new(LoginService::new(settings.clone(), data_dir.to_path_buf()));
         let ledger = Arc::new(LedgerService::new(
             db.clone(),
             Arc::clone(&projects),
@@ -592,6 +587,41 @@ impl Core {
         }
         self.accounts.remove(id)?;
         self.accounts.list()
+    }
+
+    /// Who is logged in under System default (`None`) or a listed account's folder of `provider`, asked of the CLI
+    /// (S-AC-5). Any other folder is `NotFound`: the window cannot make the CLI run in a folder it names (S-AC-14). A listed
+    /// folder that is gone is logged out, without starting the CLI, which would make it again.
+    pub fn auth_status(
+        &self,
+        provider: model::Provider,
+        config_dir: Option<&str>,
+    ) -> Result<auth::AuthStatus> {
+        if let Some(dir) = config_dir {
+            let listed = self
+                .accounts
+                .list()?
+                .iter()
+                .any(|a| a.provider == provider && a.config_dir.as_deref() == Some(dir));
+            if !listed {
+                return Err(CoreError::NotFound(format!("account folder {dir}")));
+            }
+            if !Path::new(dir).is_dir() {
+                return Ok(auth::AuthStatus {
+                    state: auth::AuthState::LoggedOut,
+                    method: None,
+                    email: None,
+                    plan: None,
+                    organization: None,
+                });
+            }
+        }
+        let settings = self.settings.get()?;
+        let program = match provider {
+            model::Provider::Claude => settings.claude_path,
+            model::Provider::Codex => settings.codex_path,
+        };
+        Ok(auth::check(provider, config_dir, program.as_deref()))
     }
 
     /// Moves a chat session to another account of its provider (S-AC-8). The agent ends now when it runs; the next message
@@ -983,6 +1013,88 @@ mod quit_tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert_eq!(core.running_work(), RunningWork::default());
+    }
+}
+
+#[cfg(test)]
+mod auth_status_tests {
+    use super::*;
+    use crate::{auth::AuthState, error::ErrorCode, model::Provider};
+
+    // S-AC-5 S-AC-14: the window asks about System default or a listed account's folder only. Any other folder starts
+    // nothing, and a listed folder that is gone is not made again by the CLI.
+    #[cfg(windows)]
+    #[test]
+    fn auth_status_refuses_a_folder_that_is_not_an_account() {
+        let data = crate::testing::temp_dir();
+        let core = Core::open(data.path(), Arc::new(events::NullSink)).unwrap();
+        let log = data.path().join("cli.log");
+        let program = data.path().join("claude-status.cmd");
+        std::fs::write(
+            &program,
+            format!(
+                "@echo off\r\necho %*>>\"{}\"\r\necho {{\"loggedIn\":true,\"email\":\"x@example.com\"}}\r\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        core.settings
+            .set(model::SettingsPatch {
+                claude_path: Some(Some(program.to_string_lossy().into())),
+                ..Default::default()
+            })
+            .unwrap();
+        let calls = || {
+            std::fs::read_to_string(&log)
+                .unwrap_or_default()
+                .lines()
+                .count()
+        };
+        let elsewhere = data.path().join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let refused = core
+            .auth_status(Provider::Claude, elsewhere.to_str())
+            .unwrap_err();
+        assert_eq!(refused.code(), ErrorCode::NotFound, "{refused}");
+        assert_eq!(
+            calls(),
+            0,
+            "the CLI was started on a folder that is no account"
+        );
+        let listed = data.path().join("listed");
+        std::fs::create_dir_all(&listed).unwrap();
+        core.accounts
+            .add(Provider::Claude, "listed", listed.to_str())
+            .unwrap();
+        // the folder of a Claude account is not a Codex account's
+        assert_eq!(
+            core.auth_status(Provider::Codex, listed.to_str())
+                .unwrap_err()
+                .code(),
+            ErrorCode::NotFound
+        );
+        assert_eq!(calls(), 0);
+        assert_eq!(
+            core.auth_status(Provider::Claude, listed.to_str())
+                .unwrap()
+                .state,
+            AuthState::LoggedIn
+        );
+        assert_eq!(
+            core.auth_status(Provider::Claude, None).unwrap().state,
+            AuthState::LoggedIn
+        );
+        assert_eq!(calls(), 2);
+        std::fs::remove_dir_all(&listed).unwrap();
+        assert_eq!(
+            core.auth_status(Provider::Claude, listed.to_str())
+                .unwrap()
+                .state,
+            AuthState::LoggedOut
+        );
+        assert_eq!(calls(), 2);
+        assert!(!listed.exists());
+        core.shutdown();
     }
 }
 
