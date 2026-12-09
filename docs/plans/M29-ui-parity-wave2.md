@@ -116,10 +116,10 @@ function Hint(props: { tone: "work" | "attention" | "fail"; children: ReactNode 
 ```
 i18n: `chat.error.details` "Chi tiết" / "Details".
 
-- [ ] The error row is left-aligned in the column: a 16 px `alert` icon, the title (`agentError`) in `--destructive-text`
+- [x] The error row is left-aligned in the column: a 16 px `alert` icon, the title (`agentError`) in `--destructive-text`
   14/20, a 1 px `--border`, radius 8, padding 12. The raw text sits behind a `<details>` "Chi tiết", in mono, with the
   existing `CopyErrorDetails`. A settled error is muted and keeps its details.
-- [ ] The hint above the box keeps its tone: fail = a bordered notice (1 px `--border`, radius 8, padding 6 10) with the
+- [x] The hint above the box keeps its tone: fail = a bordered notice (1 px `--border`, radius 8, padding 6 10) with the
   alert icon, the text in `--foreground` 12/18 and Restart as an xs outline button on the right; attention = the needs-you
   glyph; work = as today. Restart stays in this notice only (it is always in view), not in the row.
 
