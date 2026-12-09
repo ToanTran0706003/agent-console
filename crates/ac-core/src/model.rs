@@ -373,6 +373,8 @@ pub enum NotifyKind {
     Error,
     Exited,
     Bell,
+    /// S-SW-11: the turn ended on a usage limit (instead of `TurnDone`).
+    Limit,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

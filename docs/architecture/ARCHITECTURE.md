@@ -327,6 +327,10 @@ pub enum AgentEvent {
 `PermissionResolved` / `QuestionResolved` gain `#[serde(default)] app_closed: bool`. Rows are decoded with
 `AgentEvent::decode`, never `serde_json::from_str(..)?`.
 
+*M31 (T02a):* `LimitReached` (§17.3) gains `#[serde(default)] message: Option<String>`, the CLI's own words about the
+limit (Claude: the `result` text; Codex: `turn.error.message`). The runtime keeps the limit on the session
+(`sessions.limit_json`) from that event until the next turn starts, and the turn's toast is `NotifyKind::Limit`.
+
 Persistence rule: every event except `AssistantDelta` and `RateLimit` is appended to `transcript`; `RateLimit` updates `usage_snapshots`.
 
 ### 5.2 Handle
@@ -1096,7 +1100,7 @@ pub struct LimitNotice { pub hit: LimitHit, pub actions: Vec<LimitAction> /* in 
 ```
 - `Session` (`model.rs`) gains `switch: SwitchState` (`#[serde(default)]`). `near_limit` lives in memory only (set by `ChatRuntime` when a `RateLimit` of the session's own process reaches 90 %, cleared by a lower reading or a new reset time); the rest is read from the tables above.
 - `AgentEvent` (§5.1) gains two persisted variants:
-  - `LimitReached { window: Option<String>, model: Option<String>, resets_at: Option<String> }`;
+  - `LimitReached { window: Option<String>, model: Option<String>, resets_at: Option<String>, message: Option<String> }` (`message` since M31-T02a);
   - `AgentSwitched { from: AgentKind, to: AgentKind, account_changed: bool, handoff_id: Option<String>, est_tokens: Option<u32> }` (the divider of S-SW-5).
 - `StateInput::Agent(LimitReached)` changes nothing by itself; the `TurnCompleted` after it gives WaitingInput (§4.1 is unchanged).
 

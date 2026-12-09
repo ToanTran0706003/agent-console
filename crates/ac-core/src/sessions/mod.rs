@@ -1385,6 +1385,28 @@ impl SessionService {
         Ok(())
     }
 
+    /// S-SW-11: keeps the limit that stopped the current agent's turn in `sessions.limit_json` (`None`: the next turn
+    /// started), and announces the session when that changed.
+    pub(crate) fn set_limit(
+        &self,
+        id: &str,
+        limit: Option<&crate::agent_switch::model::LimitHit>,
+    ) -> Result<()> {
+        let json = limit
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| CoreError::Invalid(format!("limit: {e}")))?;
+        let session = {
+            let conn = self.db.conn();
+            if !crate::db::agent_switch::set_limit(&conn, id, json.as_deref())? {
+                return Ok(());
+            }
+            queries::get(&conn, id)?
+        };
+        self.sink.emit(CoreEvent::SessionChanged(session));
+        Ok(())
+    }
+
     pub fn agent_ref(&self, id: &str) -> Result<Option<String>> {
         use rusqlite::OptionalExtension;
         self.db

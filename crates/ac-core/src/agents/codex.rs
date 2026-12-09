@@ -215,7 +215,13 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
             mark_older(&mut models);
             return vec![Inbound::Models(models)];
         }
-        if let Some(message) = v["error"]["message"].as_str() {
+        let rate_read = st.pending_rate_read.is_some() && id.as_u64() == st.pending_rate_read;
+        if rate_read && v.get("error").is_some() {
+            // An API-key account is refused the rate-limit read at every start: that is not the session's error. It is
+            // known by its request id, not its text, which no recording has (PROTOCOLS "Usage limits").
+            st.pending_rate_read = None;
+            tracing::debug!(error = %v["error"], "rate limits not available");
+        } else if let Some(message) = v["error"]["message"].as_str() {
             out.push(AgentEvent::Error {
                 message: message.into(),
             });
@@ -228,10 +234,7 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
             });
         } else if let Some(id) = v["result"]["turn"]["id"].as_str() {
             st.active_turn = Some(id.into());
-        } else if st.pending_rate_read.is_some()
-            && id.as_u64() == st.pending_rate_read
-            && v["result"].get("rateLimits").is_some()
-        {
+        } else if rate_read && v["result"].get("rateLimits").is_some() {
             st.pending_rate_read = None;
             out.extend(snapshot(&v["result"]["rateLimits"], st));
         }
@@ -348,18 +351,26 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
                 }
             }
             // S-SW-11 (X2): a turn the usage limit stopped ends as that limit, not as an error; without a kept
-            // snapshot the limit has no window, reset or model.
+            // snapshot the limit has no window, reset or model. The CLI's own words about it are the turn's error.
             let limited = turn["status"] == "failed"
                 && turn["error"]["codexErrorInfo"] == "usageLimitExceeded";
             if limited {
-                out.push(st.limit.as_ref().map_or(
+                let mut limit = st.limit.as_ref().map_or(
                     AgentEvent::LimitReached {
                         window: None,
                         model: None,
                         resets_at: None,
+                        message: None,
                     },
                     |(_, event)| event.clone(),
-                ));
+                );
+                if let AgentEvent::LimitReached { message, .. } = &mut limit {
+                    *message = turn["error"]["message"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(Into::into);
+                }
+                out.push(limit);
             }
             out.push(AgentEvent::TurnCompleted {
                 duration_ms: turn["durationMs"].as_u64(),
@@ -682,6 +693,7 @@ fn snapshot(limits: &Value, st: &mut CodexParseState) -> Vec<AgentEvent> {
                     resets_at: window
                         .and_then(|w| w["resetsAt"].as_i64())
                         .map(ts_to_rfc3339),
+                    message: None,
                 },
             ));
         }
@@ -1376,6 +1388,33 @@ mod tests {
         );
         assert_eq!(st.pending_rate_read, None);
         assert!(parse_line(&reply.to_string(), &mut st).is_empty());
+    }
+
+    // S-SW-11: an API-key account is refused the rate-limit read at every start. The reply is known by its request id,
+    // not its text (no recording of that text exists), and it is not the session's error.
+    #[test]
+    fn a_rate_limit_read_error_is_not_a_session_error() {
+        let refusal = |id: u64| {
+            json!({"id":id,"error":{"code":-32600,"message":"not available for API key accounts"}})
+                .to_string()
+        };
+        let is_error = |out: &[Inbound]| {
+            out.iter()
+                .any(|i| matches!(i, Inbound::Event(AgentEvent::Error { .. })))
+        };
+        let mut st = CodexParseState {
+            pending_rate_read: Some(3),
+            ..Default::default()
+        };
+        assert!(!is_error(&parse_line(&refusal(3), &mut st)));
+        assert_eq!(st.pending_rate_read, None);
+        // An error on any other request stays the session's error.
+        let mut st = CodexParseState {
+            pending_rate_read: Some(3),
+            ..Default::default()
+        };
+        assert!(is_error(&parse_line(&refusal(2), &mut st)));
+        assert_eq!(st.pending_rate_read, Some(3));
     }
 
     fn replay(name: &str, st: &mut CodexParseState) -> Vec<Inbound> {
@@ -2277,6 +2316,9 @@ mod tests {
             .collect()
     }
 
+    /// The CLI's words in `codex-limit-reached.jsonl`'s failed turn.
+    const REACHED_TEXT: &str = "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 2:30 PM.";
+
     fn failed_turn(info: Value) -> String {
         json!({"method":"turn/completed","params":{"turn":{"id":"t","status":"failed",
             "error":{"message":"You've hit your usage limit.","codexErrorInfo":info},"durationMs":5}}})
@@ -2298,6 +2340,7 @@ mod tests {
                 window: Some("five_hour".into()),
                 model: None,
                 resets_at: Some("2026-11-20T07:30:00Z".into()),
+                message: Some(REACHED_TEXT.into()),
             }
         );
         assert!(matches!(
@@ -2321,7 +2364,25 @@ mod tests {
                 window: None,
                 model: None,
                 resets_at: None,
+                message: Some("You've hit your usage limit.".into()),
             }))
+        );
+    }
+
+    // S-SW-11: the limit keeps the CLI's own words, from the turn's error (the `error` notification before it stays
+    // silent).
+    #[test]
+    fn codex_limit_keeps_the_cli_text() {
+        let message = limit_events(CODEX_LIMIT_REACHED)
+            .into_iter()
+            .find_map(|e| match e {
+                AgentEvent::LimitReached { message, .. } => message,
+                _ => None,
+            })
+            .expect("the limit carries the CLI's text");
+        assert!(
+            message.starts_with("You've hit your usage limit"),
+            "{message}"
         );
     }
 
@@ -2333,6 +2394,10 @@ mod tests {
             window: Some("seven_day".into()),
             model: Some("gpt-6.1-sol".into()),
             resets_at: Some("2026-11-24T18:30:00Z".into()),
+            message: Some(
+                "You've hit your usage limit for GPT-6.1-Sol. Switch to another model now, or try again at Nov 25, 1:30 AM."
+                    .into()
+            ),
         }));
         // A per-model bucket is not the account's window: it does not reach the status bar.
         assert!(!events
@@ -2370,6 +2435,7 @@ mod tests {
                     window: window.map(Into::into),
                     model: model.map(Into::into),
                     resets_at: resets_at.map(Into::into),
+                    message: Some("You've hit your usage limit.".into()),
                 })),
                 "{snapshot}"
             );
@@ -2393,6 +2459,7 @@ mod tests {
                     window: Some("seven_day".into()),
                     model: Some("gpt-6.1-sol".into()),
                     resets_at: Some("2026-11-24T18:30:00Z".into()),
+                    message: Some("You've hit your usage limit.".into()),
                 })),
                 "{keeps}"
             );
@@ -2407,6 +2474,7 @@ mod tests {
                 window: None,
                 model: None,
                 resets_at: None,
+                message: Some("You've hit your usage limit.".into()),
             }))
         );
     }

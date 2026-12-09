@@ -204,6 +204,10 @@ pub enum AgentEvent {
         /// Only when the CLI names a model.
         model: Option<String>,
         resets_at: Option<String>,
+        /// The CLI's own words about the limit (M31-T02a): Claude's `result` text, Codex's `turn.error.message`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        message: Option<String>,
     },
     /// S-SW-5: the session went on with another agent or account (the divider row).
     AgentSwitched {

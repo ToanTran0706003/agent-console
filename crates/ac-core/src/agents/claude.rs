@@ -416,6 +416,7 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                         window: window.map(Into::into),
                         model: window.and_then(limit_model).map(Into::into),
                         resets_at: resets.map(ts_to_rfc3339),
+                        message: None,
                     },
                     resets,
                 )
@@ -433,11 +434,21 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
             .reduce(u64::saturating_add);
             // S-SW-11 (C2): a failed turn while a refusal holds ends as that limit, not as an error.
             let now = st.clock.unwrap_or_else(|| chrono::Utc::now().timestamp());
+            // The CLI's own words about it are the `result` text ("You've hit your 5-hour limit · resets …").
             let limit = st
                 .limit
                 .as_ref()
                 .filter(|(_, resets)| v["is_error"] == true && resets.is_none_or(|at| at > now))
-                .map(|(event, _)| event.clone());
+                .map(|(event, _)| {
+                    let mut event = event.clone();
+                    if let AgentEvent::LimitReached { message, .. } = &mut event {
+                        *message = v["result"]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .map(Into::into);
+                    }
+                    event
+                });
             let limited = limit.is_some();
             out.extend(limit);
             out.push(AgentEvent::TurnCompleted {
@@ -2306,6 +2317,8 @@ mod tests {
                 window: Some("five_hour".into()),
                 model: None,
                 resets_at: Some("2026-11-20T07:30:00Z".into()),
+                // the CLI's own words: the `result` text
+                message: Some("You've hit your 5-hour limit \u{b7} resets 2:30pm".into()),
             }
         );
         assert!(
@@ -2338,6 +2351,7 @@ mod tests {
             window: Some("seven_day_opus".into()),
             model: Some("opus".into()),
             resets_at: Some("2026-11-24T18:30:00Z".into()),
+            message: Some("You've hit your Opus limit \u{b7} resets Nov 25, 1:30am".into()),
         }));
         // Only the CLI's own per-model types name a model; `seven_day_sonnet` is the weekly limit on some plans.
         for (window, model) in [
@@ -2358,6 +2372,7 @@ mod tests {
                     window: Some(window.into()),
                     model: model.map(Into::into),
                     resets_at: Some("2026-11-20T07:30:00Z".into()),
+                    message: Some("You've hit your limit".into()),
                 })),
                 "{window}"
             );
