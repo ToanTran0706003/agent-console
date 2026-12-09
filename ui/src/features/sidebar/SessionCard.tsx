@@ -62,6 +62,7 @@ function SessionCardImpl(props: {
   showProject?: boolean;
   /** How many sessions are nested under this one in the list it is drawn in. */
   childCount?: number;
+  terminalCount?: number;
   /** A team lead's counts: its second line, its name and its tooltip say them. */
   teamWorkers?: number;
   teamWaiting?: number;
@@ -73,7 +74,7 @@ function SessionCardImpl(props: {
   onOpen(id: string): void;
   onContextMenu(id: string, x: number, y: number): void;
 }) {
-  const { session: s, child, depth = child ? 1 : 0, showProject, childCount = 0, layout, onOpen, onContextMenu } = props;
+  const { session: s, child, depth = child ? 1 : 0, showProject, childCount = 0, terminalCount = 0, layout, onOpen, onContextMenu } = props;
   const t = useT();
   const cacheTimer = useSettings(s => s.settings?.appearance.cache_timer ?? false) && s.agent === "claude" && s.mode === "chat";
   const language = useUi(u => u.language);
@@ -82,7 +83,8 @@ function SessionCardImpl(props: {
   const time = !Number.isFinite(updatedAt) ? null
     : today ? sessionTimes[language].format(updatedAt)
     : language === "vi" ? formatDateTime(s.updated_at).slice(0, 5) : sessionDates.format(updatedAt);
-  const timeId = useId();
+  const terminals = terminalCount > 0 ? t("sidebar.terminalCount", { n: terminalCount }) : null;
+  const detailsId = useId();
   const hosts = useHosts(x => x.hosts);
   const host = hosts.find(h => h.id === s.host_id);
   const hostLabel = s.host_id !== "local" ? host ? hosts.some(h => h.id !== host.id && h.name === host.name) ? `${host.name} · ${host.id}` : host.name : s.host_id : null;
@@ -130,7 +132,7 @@ function SessionCardImpl(props: {
       className={classes}
       data-session-id={s.id}
       aria-label={label}
-      aria-describedby={time ? timeId : undefined}
+      aria-describedby={time || terminals ? detailsId : undefined}
       aria-current={open ? "true" : undefined}
       aria-pressed={props.onToggleSelection ? Boolean(props.selected) : undefined}
       style={{ "--thread-depth": depth } as CSSProperties}
@@ -160,7 +162,9 @@ function SessionCardImpl(props: {
         if (e.key === " " && props.onToggleSelection && !composing(e)) e.preventDefault();
       }}
     >
-      {time && <span id={timeId} hidden>{t("look06.updated", { time: formatDateTime(s.updated_at) })}</span>}
+      {(time || terminals) && <span id={detailsId} hidden>
+        {time && t("look06.updated", { time: formatDateTime(s.updated_at) })}{time && terminals ? " " : null}{terminals}
+      </span>}
       {props.onToggleSelection && <span className="session-selection-check" aria-hidden="true">{props.selected && <Icon name="check" size={12} />}</span>}
       <StateGlyph visual={statusVisual(s)} />
       <span className="wtx">
@@ -176,7 +180,10 @@ function SessionCardImpl(props: {
           ) : null}
           {s.watchdog_frozen ? <span className="wfrozen">{t("ub23.frozen")}</span> : null}
           {limits.map(k => <span key={k} className="wlimit">{t(`ub23.over.${k}`)}</span>)}
-          {time && <time className="session-time" dateTime={s.updated_at}>{time}</time>}
+          {(time || terminals) && <span className="session-time">
+            {time && <time dateTime={s.updated_at}>{time}</time>}
+            {terminals && <span>{terminals}</span>}
+          </span>}
         </span>
         {layout === "detailed" ? (
           <span className="w2">

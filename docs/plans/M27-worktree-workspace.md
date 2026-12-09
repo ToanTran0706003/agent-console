@@ -293,7 +293,7 @@ termDetach(tabId: string, subscription: number): Promise<void>;
   `CHECK (shell IS NULL OR kind = 'terminal')`, the same `(kind = 'session') = (target IS NULL)` rule, every row copied
   with its id, so `open_workspaces.active_tab` still points at the same tabs, then `workspace_tabs_once` recreated.
 
-- [ ] **Failing tests** (core tests in `tabs.rs`, fake test in `ui/src/ipc/fake.tabs.test.ts`):
+- [x] **Failing tests** (core tests in `tabs.rs`, fake test in `ui/src/ipc/fake.tabs.test.ts`):
   - `terminal_tab_takes_the_lowest_free_number_of_its_workspace`: open 1, 2, 3; close 2; the next is "2". RED: no
     `Terminal` kind.
   - `terminal_numbers_count_across_the_sessions_of_a_folder_workspace`
@@ -309,9 +309,9 @@ termDetach(tabId: string, subscription: number): Promise<void>;
   - Fake: `fake_terminal_tab_numbers_like_the_core`.
   - The schema pin `opens_a_version_six_database_without_reapplying_migrations` (27 → 28), seen RED when the migration
     lands.
-- [ ] **Step:** see each fail for its reason, then implement; `export_bindings`; the commands; FakeApi (`termOpen` gives
+- [x] **Step:** see each fail for its reason, then implement; `export_bindings`; the commands; FakeApi (`termOpen` gives
   a fake shell like the fake `ptyOpen` of a Blank session, `ui/src/ipc/fake.ts:2248`).
-- [ ] **Verify:** the named tests with `cargo test -p ac-core --all-features <name>`, `export_bindings`,
+- [x] **Verify:** the named tests with `cargo test -p ac-core --all-features <name>`, `export_bindings`,
   `npm --prefix ui test -- src/ipc/fake.tabs.test.ts`, typecheck; clippy, fmt and the full check in CI.
 
 ### Task M27-T01b (R): A terminal tab tells the window when its shell ends
@@ -340,11 +340,11 @@ CoreEvent::TermEnded { tab_id: String, code: Option<i32> }   // window event "te
 - The window ignores it for a tab it no longer has, so a kill on close or delete needs no special case.
 - FakeApi: the fake shell of a terminal tab ends on `exit\r` and sends `term-ended` with code 0.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `a_terminal_tab_shell_exit_emits_term_ended_with_its_code` (core). RED: no such event.
   - `bridge_never_merges_term_ended`.
   - Fake: `fake_exit_in_a_terminal_tab_emits_term_ended`.
-- [ ] **Verify:** the named tests, `npm --prefix ui test -- src/ipc/fake.tabs.test.ts`, typecheck; full check in CI.
+- [x] **Verify:** the named tests, `npm --prefix ui test -- src/ipc/fake.tabs.test.ts`, typecheck; full check in CI.
 
 ### Task M27-T02 (U): A terminal tab in the strip and the main area
 
@@ -479,20 +479,20 @@ workspace's active tab, else its first tab, else the session's own tab. Later ta
 plan calls it `openWorkspaceOf(sessionId)`, and the merged name wins.
 
 **Part 1 (now).**
-- [ ] A card click opens its workspace at its last active tab instead of the session's own tab
+- [x] A card click opens its workspace at its last active tab instead of the session's own tab
   (`Sidebar.tsx:254-258`), as Ctrl+1–9 already does. A session without tabs opens its own tab.
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `card_click_opens_the_workspace_at_its_last_active_tab`: a file tab was active, so the file tab shows. RED: the
     session tab shows.
   - `card_click_on_a_session_without_tabs_opens_its_own_tab`
 
 **Part 2 (after T01 is on `main`).**
-- [ ] A card whose workspace has terminal tabs shows "· 1 terminal" / "· 2 terminals" (vi "· 2 terminal") after its
+- [x] A card whose workspace has terminal tabs shows "· 1 terminal" / "· 2 terminals" (vi "· 2 terminal") after its
   time. This is Termplex's own: the reference app shows no tab count. The count is a prop computed in `Sidebar.tsx`, so
   the card's memo (`SessionCard.tsx:211`) holds.
-- [ ] **Failing test:** `card_counts_the_terminal_tabs_of_its_workspace`.
+- [x] **Failing test:** `card_counts_the_terminal_tabs_of_its_workspace`.
 
-- [ ] **Verify:** the sidebar Vitest files including `Sidebar.perf.test.tsx`, typecheck, traceability; a screenshot of a
+- [x] **Verify:** the sidebar Vitest files including `Sidebar.perf.test.tsx`, typecheck, traceability; a screenshot of a
   card with two terminals.
 
 ### Task M27-T05 (R): Sessions share a worktree
@@ -520,7 +520,8 @@ pub struct CreateSessionInput {
   (through its repo) and the same host. Then it runs no `git worktree add` and no branch naming, sets `cwd` to the
   worktree's path, and `db::sessions::insert` writes no second worktree row (today it writes one whenever the session has
   a worktree, `db/sessions.rs:147-161`).
-- A joining session is never renamed by the first message: `auto_branch` stays NULL (`db/sessions.rs:174-178`, S-CW-9).
+- A joining session can still be auto-named. Joining clears `auto_branch` for every session on the worktree, so first
+  messages keep the shared branch name (S-CW-9).
 - Both sessions have the key `wt:<id>` (`tabs.rs:17`), so the strip shows both.
 - Delete removes the worktree folder (and deletes its branch when asked) only when no other session has the same
   `worktree_id` (`sessions/mod.rs:1583-1620`); `db::sessions::delete` removes the worktree row only then
@@ -528,23 +529,42 @@ pub struct CreateSessionInput {
 - The cleanup sweep (`cleanup.rs:753`, through `delete_checked`, `sessions/mod.rs:1547`) keeps a worktree another session
   still uses. Audit `ops/disk.rs:425-437`, `ops/backup.rs:578-586` and `recovery/mod.rs:382, 449, 580`, and write the
   finding for each as a NOTE under this task.
-- Team workers keep one worktree each.
+- Team workers keep one worktree each. Session creation refuses to join a checkout used by a team worker.
 - FakeApi: `sessionCreate` with `worktree_id` reuses that worktree object, and `sessionDelete` keeps it while another
   fake session uses it.
 - The deleted session's own file, diff and terminal tabs go with it (the 0029 cascade; T01 ends the shells). Handing
   them to another session of the worktree is not in this plan (see "Later").
 
-- [ ] **Failing tests:**
+> NOTE (audit):
+>
+> | Path | How it handles shared worktrees |
+> | --- | --- |
+> | Session delete, remote or local; DB delete | Recheck references under the same reservation used by create. Only the last delete can remove the folder, checkout registration, row, or optionally the branch. |
+> | Failed session create | Roll back only worktrees allocated by that create. A failed join leaves the checkout alone. |
+> | Git removal of a missing folder | Remove only the selected registration. A sibling registration also missing on disk remains intact. |
+> | Automatic and manual worktree cleanup | Skip shared checkouts when selecting candidates and recheck during deletion. |
+> | Remote disk scan and cleanup | Protect worktree directories and their ancestors. Keep shared worktree contents and recheck after acquiring the maintenance hold. |
+> | Work backups and startup backup sweep | Guard manual deletion, cancellation, and incomplete backup cleanup against overlapping local worktrees. Backup collection already deduplicates worktrees. Distro backup deletion removes archive files. |
+> | WSL restore and clone | Failed import cleanup preserves overlapping local worktrees. Registered import folders and the private export artifacts retain their existing lifetimes. |
+> | Session recovery and project removal | Recovery updates state and reattaches sessions. Project removal cascades all of that project's references and leaves the checkout on disk. |
+> | FakeApi | Join and deletion mirror core sharing. Its cleanup skips shared worktrees. |
+
+- [x] **Failing tests:**
   - `create_in_an_existing_worktree_runs_no_git_worktree_add`. RED: no `worktree_id`.
   - `deleting_one_of_two_sessions_keeps_the_worktree_folder_and_row`
   - `deleting_the_last_session_of_a_worktree_removes_it`
   - `a_joining_session_never_renames_the_branch`
+  - `joining_a_worktree_stops_the_first_session_renaming_the_shared_branch`
+  - `joining_during_first_prompt_branch_checks_cancels_the_pending_rename`
   - `create_here_refuses_a_worktree_of_another_project_or_host`
   - `team_workers_still_get_their_own_worktree`
+  - `create_here_refuses_a_team_worker_worktree`
   - `both_sessions_have_the_same_workspace_key`
   - `the_cleanup_sweep_keeps_a_shared_worktree`
+  - `the_cleanup_preview_skips_a_shared_worktree_under_the_inactive_rule`
+  - `removes_only_the_stale_registration_when_the_worktree_parent_is_missing`
   - Fake: `fake_create_in_an_existing_worktree_shares_it`.
-- [ ] **Verify:** the named tests, `export_bindings`, `npm --prefix ui test -- src/ipc/fake.sessions.test.ts`,
+- [x] **Verify:** the named tests, `export_bindings`, `npm --prefix ui test -- src/ipc/fake.sessions.test.ts`,
   typecheck, traceability; clippy, fmt and the full check in CI.
 
 ### Task M27-T06 (U): "Claude here", and one worktree's sessions together in the sidebar

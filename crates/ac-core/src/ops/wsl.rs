@@ -244,8 +244,18 @@ impl ImportFolder {
             registered: Arc::new(AtomicBool::new(false)),
         })
     }
-    fn cleanup(&self) {
+    fn cleanup(&self, sessions: &crate::sessions::SessionService) {
         if self.registered.load(Ordering::SeqCst) {
+            return;
+        }
+        let _reservation = sessions
+            .worktrees
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !matches!(
+            super::contains_local_worktree(&sessions.db, &self.path),
+            Ok(false)
+        ) {
             return;
         }
         if std::fs::symlink_metadata(&self.path).is_ok_and(|m| m.is_dir() && !is_link(&m)) {
@@ -568,6 +578,7 @@ impl OpsService {
             )?;
             let target_path = target.path.clone();
             let registered = target.registered.clone();
+            let cleanup_sessions = self.sessions.clone();
             let runner = self.runner.clone();
             let name = name.to_owned();
             Ok(self.start_job(
@@ -588,7 +599,7 @@ impl OpsService {
                 },
                 move || {
                     let _temp = cleanup_temp;
-                    target.cleanup();
+                    target.cleanup(&cleanup_sessions);
                 },
             ))
         })();
@@ -643,6 +654,7 @@ impl OpsService {
             };
             let target_path = target.path.clone();
             let registered = target.registered.clone();
+            let cleanup_sessions = self.sessions.clone();
             let cleanup_tar = CloneTar(tar.clone());
             let runner = self.runner.clone();
             let name = name.to_owned();
@@ -683,7 +695,7 @@ impl OpsService {
                 move || {
                     let _temp = cleanup_temp;
                     let _tar = cleanup_tar;
-                    target.cleanup();
+                    target.cleanup(&cleanup_sessions);
                 },
             ))
         })();
@@ -1515,6 +1527,26 @@ mod tests {
         assert_eq!(row.bytes, 8);
     }
     // S-OPS-5
+    #[test]
+    fn failed_wsl_import_cleanup_keeps_a_shared_local_worktree() {
+        let repo = crate::testing::TestRepo::new();
+        let s = setup();
+        for (name, preexisting) in [("new", false), ("empty", true)] {
+            let folder = s._dir.path().join(name);
+            if preexisting {
+                std::fs::create_dir(&folder).unwrap();
+            }
+            let target = ImportFolder::prepare(folder).unwrap();
+            let path = super::super::shared_local_worktree_in(&s.core, &repo, &target.path);
+            target.cleanup(&s.core.sessions);
+            assert!(path.join(".git").is_file());
+            s.core.sessions.delete("one", false).unwrap();
+            s.core.sessions.delete("two", true).unwrap();
+            let project = s.core.projects.list().unwrap().remove(0);
+            s.core.projects.remove(&project.id).unwrap();
+        }
+    }
+
     #[test]
     fn import_refuses_existing_name_before_running() {
         let s = setup();

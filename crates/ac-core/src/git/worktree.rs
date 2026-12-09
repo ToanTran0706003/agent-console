@@ -293,9 +293,22 @@ pub fn add_worktree(
 pub fn remove_worktree(repo: &Path, path: &Path, force: bool) -> Result<(), GitError> {
     let dir = path;
     let path = path_arg(path)?;
-    if !dir.exists() {
-        // The user deleted the folder by hand; git refuses `remove` on it, `prune` drops the stale registration.
-        return run_git(repo, &["worktree", "prune"]).map(|_| ());
+    if dir
+        .symlink_metadata()
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    {
+        // Remove just this registration. A repository-wide prune can also drop other sessions' worktrees.
+        return match run_git(repo, &["worktree", "remove", "--", path]) {
+            Err(GitError::Failed { stderr, .. })
+                if stderr.ends_with(" is not a working tree")
+                    && dir
+                        .symlink_metadata()
+                        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+            {
+                remove_stale_worktree_registration(repo, dir)
+            }
+            result => result.map(|_| ()),
+        };
     }
     // S-SE-5 / S-SE-13: `git worktree remove` follows a junction inside the worktree and deletes the junction's target,
     // with or without --force (proved 01/12/2026 with Git 2.53.0.windows.2). Every junction goes first; git runs only
@@ -316,6 +329,55 @@ pub fn remove_worktree(repo: &Path, path: &Path, force: bool) -> Result<(), GitE
         }
     }
     Ok(())
+}
+
+fn remove_stale_worktree_registration(repo: &Path, missing: &Path) -> Result<(), GitError> {
+    // Git cannot resolve a path with missing parents. Recover its registered spelling by
+    // resolving the existing prefix, then give Git the full path so it removes only that entry.
+    for ancestor in missing.ancestors().skip(1) {
+        let resolved = match ancestor.canonicalize() {
+            Ok(resolved) => resolved,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(super::io_error(&["worktree", "remove"], error)),
+        };
+        let suffix = missing
+            .strip_prefix(ancestor)
+            .expect("ancestor is a prefix");
+        let registered = resolved.join(suffix);
+        match registered.symlink_metadata() {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(super::io_error(&["worktree", "remove"], error)),
+            Ok(_) => {
+                return Err(GitError::Invalid(
+                    "Worktree path is no longer missing".into(),
+                ))
+            }
+        }
+        let path = path_arg(&registered)?;
+        #[cfg(windows)]
+        let git_path = path.replace('\\', "/");
+        #[cfg(windows)]
+        let path = git_path
+            .strip_prefix("//?/UNC/")
+            .map(|tail| format!("//{tail}"))
+            .unwrap_or_else(|| {
+                git_path
+                    .strip_prefix("//?/")
+                    .unwrap_or(&git_path)
+                    .to_owned()
+            });
+        #[cfg(windows)]
+        let path = path.as_str();
+        return match run_git(repo, &["worktree", "remove", "--", path]) {
+            Err(GitError::Failed { stderr, .. }) if stderr.ends_with(" is not a working tree") => {
+                Ok(())
+            }
+            result => result.map(|_| ()),
+        };
+    }
+    Err(GitError::Invalid(
+        "Cannot resolve missing worktree path".into(),
+    ))
 }
 
 /// Name-surrogate bit of a reparse tag (`IsReparseTagNameSurrogate`): the point stands for another path.
@@ -534,6 +596,26 @@ pub(crate) fn list_branches_with_runner(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn removes_only_the_stale_registration_when_the_worktree_parent_is_missing() {
+        let repo = crate::testing::TestRepo::new();
+        let root = repo.dir.path();
+        // A configured worktree root can be relative to the repository.
+        let missing = repo.path.join("..").join("missing").join("checkout");
+        let sibling = root.join("sibling").join("checkout");
+        super::add_worktree(&repo.path, &missing, "to-remove", "main", true).unwrap();
+        super::add_worktree(&repo.path, &sibling, "to-keep", "main", true).unwrap();
+        std::fs::rename(missing.parent().unwrap(), root.join("moved-one")).unwrap();
+        std::fs::rename(sibling.parent().unwrap(), root.join("moved-two")).unwrap();
+
+        super::remove_worktree(&repo.path, &missing, false).unwrap();
+
+        let list = super::run_git(&repo.path, &["worktree", "list", "--porcelain"]).unwrap();
+        assert!(!list.contains("branch refs/heads/to-remove"), "{list}");
+        assert!(list.contains("branch refs/heads/to-keep"), "{list}");
+        assert!(super::delete_branch(&repo.path, "to-remove").unwrap());
+    }
+
     /// A Windows link from `link` to `target`: `/J` a junction, `/D` a directory symlink. `false` when cmd refuses
     /// (a directory symlink needs Developer Mode or elevation).
     #[cfg(windows)]

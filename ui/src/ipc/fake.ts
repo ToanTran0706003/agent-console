@@ -909,6 +909,7 @@ export class FakeApi implements Api {
   calls: { name: string; args: unknown[] }[] = [];
   /** S-SH-4 (M28-T06): the saved tabs, in the core's order, and each open workspace's active tab and last visit. */
   private tabRows: TabRef[] = [];
+  private tabInput = new Map<string, string>();
   private tabSeq = 0;
   private openWorkspaces = new Map<string, { active: string | null; last_visit: string }>();
   private currentWorkspace: string | null = null;
@@ -1090,7 +1091,8 @@ export class FakeApi implements Api {
       if (!worktree) continue;
       const git = this.seed.gitStatusBySession[session.id];
       let cause: Cause | undefined;
-      if (session.pinned || rules.pinned.includes(session.id)) cause = "pinned";
+      if (this.worktreeIsShared(session)) cause = "shared_worktree";
+      else if (session.pinned || rules.pinned.includes(session.id)) cause = "pinned";
       else if (["starting", "working", "needs_permission", "waiting_input"].includes(session.state) || this.ptyInfos.has(session.id)) cause = "running";
       else if (git?.files.length) cause = "uncommitted_changes";
       else if (git && git.ahead > 0) cause = "unpushed_commits";
@@ -1545,6 +1547,19 @@ export class FakeApi implements Api {
   async sessionCreate(input: CreateSessionInput): Promise<Session> {
     this.log("sessionCreate", input);
     if (input.team && input.agent === "blank") throw new Error("[blank_terminal_cannot_lead] a blank terminal cannot lead a team");
+    const hostId = input.host_id ?? "local";
+    let worktree: Session["worktree"] = null;
+    if (input.worktree_id != null) {
+      const references = this.sessions.filter(s => s.worktree?.id === input.worktree_id);
+      const existing = references[0]?.worktree;
+      const project = this.seed.projects.find(p => p.id === input.project_id);
+      if (!existing || !project?.repos.some(r => r.id === existing.repo_id)
+        || references.some(s => s.project_id !== input.project_id || s.host_id !== hostId || s.team?.role === "worker")
+        || (input.repo_id != null && existing.repo_id !== input.repo_id)) {
+        throw new Error("[invalid] worktree of another project/repo/host, worktree not found, or worktree reserved for a team worker");
+      }
+      worktree = existing;
+    }
     const project = this.projectById(input.project_id);
     const taken = new Set(this.seed.sessions.filter(s => s.project_id === project.id).map(s => s.creature));
     let creature = "";
@@ -1553,9 +1568,8 @@ export class FakeApi implements Api {
     }
     const slug = slugify(input.name ?? "") || input.branch || creature;
     const repo = project.kind === "folder" ? undefined : (project.repos.find(r => r.id === input.repo_id) ?? project.repos[0]);
-    let cwd = project.root_path;
-    let worktree: Session["worktree"] = null;
-    if (repo) {
+    let cwd = worktree?.path ?? project.root_path;
+    if (!worktree && repo) {
       const base = input.base_ref ?? repo.default_branch;
       const existing = input.branch != null && this.branchExists(repo, input.branch);
       const branch = input.branch ?? branchName(project.config.branch_prefix, slug);
@@ -1574,7 +1588,7 @@ export class FakeApi implements Api {
       project_id: project.id,
       worktree,
       cwd,
-      host_id: input.host_id ?? "local",
+      host_id: hostId,
       account_id: input.account_id ?? null,
       parent_id: input.parent_id ?? null,
       title: input.name ?? creature,
@@ -1630,10 +1644,16 @@ export class FakeApi implements Api {
     return structuredClone(session);
   }
 
-  /** Removes the session and, like the core's `ON DELETE SET NULL`, frees its children. Says the branch went when asked to and there is one. */
+  private worktreeIsShared(session: Session): boolean {
+    const id = session.worktree?.id;
+    return id != null && this.sessions.some(s => s.id !== session.id && s.worktree?.id === id);
+  }
+
+  /** Removes the session and frees its children. The branch can go with the final reference. */
   async sessionDelete(id: string, deleteBranch: boolean): Promise<boolean> {
     this.log("sessionDelete", id, deleteBranch);
     const session = this.sessionById(id);
+    const lastWorktree = this.worktreeIsShared(session) ? null : session.worktree;
     if (session.team?.role === "worker") {
       const leadId = session.team.lead_id;
       if (this.sessions.some(s => s.id === leadId && s.team?.role === "lead")) {
@@ -1647,13 +1667,13 @@ export class FakeApi implements Api {
     this.teamBudgets.delete(id);
     this.removedWorkerTokens.delete(id);
     for (const child of this.seed.sessions) if (child.parent_id === id) child.parent_id = null;
-    if (session.worktree && !deleteBranch) this.kept.add(`${session.worktree.repo_id}:${session.worktree.branch}`);
+    if (lastWorktree && !deleteBranch) this.kept.add(`${lastWorktree.repo_id}:${lastWorktree.branch}`);
     this.emit("session-removed", { id });
     const lostCount = this.seed.lostEntries.length;
     this.seed.lostEntries = this.seed.lostEntries.filter(e => e.sessionId !== id);
     this.dismissedLost.delete(id);
     if (this.seed.lostEntries.length !== lostCount) this.emit("lost-changed", null);
-    return deleteBranch && session.worktree !== null;
+    return deleteBranch && lastWorktree !== null;
   }
 
   async sessionOpen(id: string, limit?: number): Promise<TranscriptPage> {
@@ -1844,6 +1864,7 @@ export class FakeApi implements Api {
     if (!this.ptys.has(key)) {
       const limit = this.seed.settings.terminal.max_terminals;
       if (this.ptyInfos.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
+      this.tabInput.delete(tabId);
       this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: `Terminal ${tab.target}` });
     }
     this.ptys.set(key, onData);
@@ -1857,6 +1878,15 @@ export class FakeApi implements Api {
     this.log("termWrite", tabId, data);
     const write = this.ptys.get(`tab:${tabId}`);
     if (!write) throw new Error(`[pty_not_attached] PTY not attached: tab:${tabId}`);
+    const lines = ((this.tabInput.get(tabId) ?? "") + data).split("\r");
+    const pending = lines.pop()!;
+    if (lines.includes("exit")) {
+      this.endTabShell(tabId);
+      this.emit("term-ended", { tab_id: tabId, code: 0 });
+      return;
+    }
+    // Five characters are enough to rule out an exact "exit" on this line.
+    this.tabInput.set(tabId, pending.slice(0, 5));
     write(data.replace(/\r/g, "\r\n> "));
   }
 
@@ -1876,6 +1906,7 @@ export class FakeApi implements Api {
 
   private endTabShell(tabId: string): void {
     const key = `tab:${tabId}`;
+    this.tabInput.delete(tabId);
     this.ptys.delete(key);
     this.ptyInfos.delete(key);
     this.ptySubscriptions.delete(key);

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use crate::accounts::{account_env, AccountService};
 use crate::agents::event::AgentEvent;
+use crate::events::{CoreEvent, EventSink};
 use crate::model::{
     Account, AgentKind, Host, HostKind, Provider, Session, SessionMode, SessionState, TeamRole,
 };
@@ -3453,6 +3454,7 @@ impl TerminalRuntime {
         rows: u16,
         on_data: Subscriber,
         on_lost: OnLost,
+        sink: Weak<dyn EventSink>,
     ) -> Result<PtyAttach> {
         if session.host_id != "local" || self.remote_context(session)?.is_some() {
             return Err(crate::tabs::not_on_this_computer());
@@ -3472,7 +3474,16 @@ impl TerminalRuntime {
                     rows,
                 };
                 super::hooks::spawn::tab_command_spec(&settings, shell, &mut spec)?;
-                self.pty.open(&key, spec, PtyHooks::none())?;
+                let tab_id = tab_id.to_owned();
+                let hooks = PtyHooks {
+                    on_exit: Box::new(move |code| {
+                        if let Some(sink) = sink.upgrade() {
+                            sink.emit(CoreEvent::TermEnded { tab_id, code });
+                        }
+                    }),
+                    ..PtyHooks::none()
+                };
+                self.pty.open(&key, spec, hooks)?;
             }
             self.tab_shells
                 .lock()
@@ -5336,6 +5347,90 @@ mod tests {
     use super::*;
     use crate::model::{SessionState, WorkStatus};
 
+    #[cfg(windows)]
+    #[test]
+    fn a_terminal_tab_shell_exit_emits_term_ended_with_its_code() {
+        use crate::events::{CoreEvent, RecordingSink};
+        use crate::model::{AddMode, AddProjectInput, CreateSessionInput, TabKind, TabTarget};
+        use crate::sessions::runtime::NoopRuntime;
+
+        let data = tempfile::tempdir().unwrap();
+        let sink = RecordingSink::new();
+        let core = crate::Core::open_with_runtime(data.path(), sink.clone(), Arc::new(NoopRuntime))
+            .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let session = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id,
+                ..Default::default()
+            })
+            .unwrap();
+        let tab = core
+            .tabs_open(TabTarget {
+                session_id: session.id,
+                kind: TabKind::Terminal,
+                target: None,
+                shell: Some("cmd".into()),
+            })
+            .unwrap()
+            .tabs
+            .pop()
+            .unwrap();
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        for _ in 0..2 {
+            let tx = tx.clone();
+            core.term_open(
+                &tab.id,
+                120,
+                30,
+                Box::new(move |output| tx.send(output).is_ok()),
+                Box::new(|| {}),
+            )
+            .unwrap();
+        }
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut output = String::new();
+        while !output.contains('>') {
+            output.push_str(
+                &rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .expect("the shell shows its prompt"),
+            );
+        }
+        core.term_write(&tab.id, "exit 37\r").unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let ended: Vec<_> = sink
+                .events()
+                .into_iter()
+                .filter(|event| matches!(event, CoreEvent::TermEnded { .. }))
+                .collect();
+            if let [event] = ended.as_slice() {
+                assert_eq!(event.name(), "term-ended");
+                assert_eq!(
+                    event.payload(),
+                    serde_json::json!({ "tab_id": tab.id, "code": 37 })
+                );
+                break;
+            }
+            assert!(ended.is_empty(), "multiple events for one shell: {ended:?}");
+            assert!(
+                Instant::now() < deadline,
+                "the shell's exit was not reported"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// A lead and its terminal worker (Claude), on a runtime that starts nothing.
     fn hold_worker_rig() -> (crate::testing::TestDir, crate::Core, Session) {
         use crate::model::{AddMode, AddProjectInput, CreateSessionInput, PermissionMode};
@@ -6614,7 +6709,7 @@ echo "$T_ALT $T_MODE"
         let mut session = mk_session("demo", SessionMode::Terminal);
         session.project_id = "p".into();
         session.host_id = host.id.clone();
-        crate::db::sessions::insert(&mut db.conn(), &session, None, None).unwrap();
+        crate::db::sessions::insert(&mut db.conn(), &session, None, None, false).unwrap();
         let mut health = crate::hosts::health::parse_health(include_str!(
             "../../../../fixtures/protocol/ubuntu/health-2404.txt"
         ))

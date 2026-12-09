@@ -733,6 +733,7 @@ impl Core {
             rows,
             on_data,
             on_lost,
+            Arc::downgrade(&self.sessions.event_sink()),
         )?;
         // The tab may have been closed, or its session deleted, while its shell started: that shell has no tab to keep it.
         if let Err(gone) = tabs::terminal(&self.db, tab_id) {
