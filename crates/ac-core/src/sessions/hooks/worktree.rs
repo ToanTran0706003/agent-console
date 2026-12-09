@@ -211,7 +211,7 @@ fn link_paths(workflow: &ProjectWorkflow, repo: &Path, destination: &Path) -> Re
 }
 
 #[cfg(windows)]
-fn directory_junction(source: &Path, target: &Path) -> Result<()> {
+pub(crate) fn directory_junction(source: &Path, target: &Path) -> Result<()> {
     use std::os::windows::process::CommandExt;
     let mut command = crate::proc::cmd("cmd.exe");
     command.args(["/D", "/C"]).raw_arg(format!(
@@ -232,7 +232,7 @@ fn directory_junction(source: &Path, target: &Path) -> Result<()> {
 }
 
 #[cfg(not(windows))]
-fn directory_junction(_: &Path, _: &Path) -> Result<()> {
+pub(crate) fn directory_junction(_: &Path, _: &Path) -> Result<()> {
     Err(CoreError::coded(
         ErrorCode::DirectoryJunctionRequiresWindows,
         "Directory junctions require Windows",

@@ -1,3 +1,4 @@
+pub mod account_history;
 pub mod accounts;
 pub mod admit;
 pub mod agent_switch;
@@ -338,7 +339,18 @@ impl Core {
         let root = None;
         #[cfg(not(any(test, feature = "testing")))]
         let root = orca_import::data_dir();
-        Self::open_inner(data_dir, sink, None, root)
+        Self::open_inner(data_dir, sink, None, root, &[])
+    }
+
+    /// `open` with System default's folders the test names (`AccountService::set_primary_for_test`), set before
+    /// `open` shares the accounts' history (S-AC-15).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn open_with_primaries(
+        data_dir: &Path,
+        sink: Arc<dyn EventSink>,
+        primaries: &[(model::Provider, PathBuf)],
+    ) -> Result<Core> {
+        Self::open_inner(data_dir, sink, None, None, primaries)
     }
 
     #[cfg(any(test, feature = "testing"))]
@@ -347,7 +359,7 @@ impl Core {
         sink: Arc<dyn EventSink>,
         root: Option<PathBuf>,
     ) -> Result<Core> {
-        Self::open_inner(data_dir, sink, None, root)
+        Self::open_inner(data_dir, sink, None, root, &[])
     }
 
     #[cfg(any(test, feature = "testing"))]
@@ -356,7 +368,7 @@ impl Core {
         sink: Arc<dyn EventSink>,
         runtime: Arc<dyn SessionRuntime>,
     ) -> Result<Core> {
-        Self::open_inner(data_dir, sink, Some(runtime), None)
+        Self::open_inner(data_dir, sink, Some(runtime), None, &[])
     }
 
     fn open_inner(
@@ -364,6 +376,7 @@ impl Core {
         sink: Arc<dyn EventSink>,
         runtime: Option<Arc<dyn SessionRuntime>>,
         orca_root: Option<PathBuf>,
+        primaries: &[(model::Provider, PathBuf)],
     ) -> Result<Core> {
         std::fs::create_dir_all(data_dir)?;
         // Token files of a run that did not end cleanly (S-TEAM-10); no agent of this run exists yet.
@@ -391,6 +404,17 @@ impl Core {
         let pty = PtyManager::with_settings(settings.clone());
         let terminal = TerminalRuntime::new(pty.clone(), settings.clone());
         let accounts = Arc::new(AccountService::new(db.clone()));
+        #[cfg(any(test, feature = "testing"))]
+        for (provider, dir) in primaries {
+            accounts.set_primary_for_test(*provider, dir.clone());
+        }
+        #[cfg(not(any(test, feature = "testing")))]
+        let _ = primaries;
+        // S-AC-15: account folders made before history was shared join the store, before anything can start in them. A
+        // failure leaves that history private and never stops the app.
+        if let Err(error) = account_history::share_accounts(&accounts, &data_dir.join("accounts")) {
+            tracing::warn!("could not share account history: {error}");
+        }
         terminal.set_accounts(accounts.clone());
         let router = Arc::new(
             RuntimeRouter::new(terminal.clone(), Arc::new(NoopRuntime))
@@ -573,6 +597,15 @@ impl Core {
             }
         }
         let root = self.data_dir.join("accounts");
+        // S-AC-9 S-AC-15: whether its conversations live in the shared store, asked before its links go.
+        let shared = account.source.as_deref() != Some("orca")
+            && account.config_dir.as_deref().is_some_and(|dir| {
+                self.accounts
+                    .primary_dir(account.provider)
+                    .is_ok_and(|store| {
+                        account_history::is_shared(account.provider, Path::new(dir), &store)
+                    })
+            });
         accounts::forget_folder(&account, &root);
         if account.source.as_deref() != Some("orca") && account
             .config_dir
@@ -585,8 +618,37 @@ impl Core {
                 model::Provider::Codex => "Couldn't delete this Codex account's folder. Quit any Codex running in this account, then remove it again.",
             }.into()));
         }
-        self.accounts.remove(id)?;
+        if shared {
+            self.accounts.remove_kept_history(id)?;
+        } else {
+            self.accounts.remove(id)?;
+        }
         self.accounts.list()
+    }
+
+    /// Links the history of every account folder Termplex made into System default's folder (S-AC-15). Imported folders
+    /// are never shared.
+    pub fn share_account_history(&self) -> Result<()> {
+        account_history::share_accounts(&self.accounts, &self.data_dir.join("accounts"))
+    }
+
+    /// The hidden sign-in (S-AC-7), then the history of the account it added or moved joins the store (S-AC-15): a new
+    /// account's folder, or the folder an imported account moves to on "Sign in again" (S-AC-13). Sharing that fails is
+    /// logged and never fails the sign-in.
+    pub fn account_login(
+        &self,
+        provider: model::Provider,
+        account_id: Option<&str>,
+        request_id: &str,
+        on_url: impl Fn(String) + Send + Sync + 'static,
+    ) -> Result<Vec<model::Account>> {
+        let accounts =
+            self.login
+                .account_login(&self.accounts, provider, account_id, request_id, on_url)?;
+        if let Err(error) = self.share_account_history() {
+            tracing::warn!("could not share account history after a sign-in: {error}");
+        }
+        Ok(accounts)
     }
 
     /// Who is logged in under System default (`None`) or a listed account's folder of `provider`, asked of the CLI
