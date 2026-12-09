@@ -509,7 +509,7 @@ impl Matrix {
                 let other = self.account(Provider::Claude, column.other()).unwrap();
                 self.core
                     .sessions
-                    .set_account(&session.id, &other.id)
+                    .bind_launch_account(&session.id, Some(&other.id))
                     .unwrap();
                 match row {
                     Row::FirstPrompt => {
@@ -613,7 +613,7 @@ fn the_choice_is_read_at_each_launch_not_from_the_session_row() {
     let session = m.session(false, AgentKind::Claude, SessionMode::Chat, "row on B");
     m.core
         .sessions
-        .set_account(&session.id, &m.claude[1].id)
+        .bind_launch_account(&session.id, Some(&m.claude[1].id))
         .unwrap();
     m.core
         .chat

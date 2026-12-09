@@ -392,11 +392,6 @@ export interface Api {
    * other folder rejects with `not_found` (S-AC-14). The CLI is started, so it takes up to a couple of seconds (S-AC-5).
    */
   authStatus(provider: Provider, configDir: string | null): Promise<AuthStatus>;
-  /**
-   * Moves a chat session to another account of its provider (S-AC-8): its agent ends now when it runs, and the next message
-   * starts a new conversation on the account, because neither CLI can resume one across login folders. Resolves with the session.
-   */
-  sessionSetAccount(sessionId: string, accountId: string): Promise<Session>;
   /** Subscribe to a core event; the returned function unsubscribes. */
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void;
 

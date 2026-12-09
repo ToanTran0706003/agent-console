@@ -39,23 +39,18 @@ pub(crate) fn provider(agent: AgentKind) -> Result<Provider> {
     }
 }
 
-/// The account of the session's current conversation: the stored one, else the one its agent was started under, else
-/// its provider's selected one (as `Core::switch_session_account` reads it).
+/// The account the session's agent runs on: its provider's selection, the one choice every launch reads (S-AC-2). There
+/// is no per-session account; `sessions.account_id` only records the last launch (S-AC-8).
 pub(crate) fn current_account(core: &Core, session: &Session) -> Result<Option<String>> {
-    if session.account_id.is_some() {
-        return Ok(session.account_id.clone());
-    }
-    if let Some(bound) = core.chat.launch_account(&session.id) {
-        return Ok(bound);
-    }
     Ok(core
         .accounts
-        .default_for(provider(session.agent)?)?
+        .current(provider(session.agent)?)?
         .map(|account| account.id))
 }
 
-/// The account a switch of `session` to `target` goes on under: `target.account_id`; else, for the same agent, the
-/// current one; else the one the agent's parked conversation was made under; else its provider's selected one.
+/// The account a switch of `session` to `target` goes on under: `target.account_id`, refused unless it is its provider's
+/// selection (S-AC-8); else, for the same agent, the selection; else the one the agent's parked conversation was made
+/// under; else its provider's selected one.
 pub(crate) fn destination(
     core: &Core,
     session: &Session,
@@ -65,7 +60,18 @@ pub(crate) fn destination(
     let rows = parked(&core.db.conn(), &session.id)?;
     let last = rows.iter().find(|row| row.agent == target.agent).cloned();
     let account = match &target.account_id {
-        Some(id) => Some(core.accounts.get(id)?),
+        // one choice per provider: a switch never puts one session on another account (S-AC-8)
+        Some(id) => {
+            let account = core.accounts.get(id)?;
+            if account.provider == provider
+                && core.accounts.current(provider)?.map(|a| a.id).as_deref() != Some(id.as_str())
+            {
+                return Err(CoreError::Invalid(
+                    "a session runs on its provider's selected account".into(),
+                ));
+            }
+            Some(account)
+        }
         None if target.agent == session.agent => current_account(core, session)?
             .map(|id| core.accounts.get(&id))
             .transpose()?,

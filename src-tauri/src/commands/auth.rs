@@ -1,5 +1,5 @@
 use ac_core::auth::AuthStatus;
-use ac_core::model::{Provider, Session};
+use ac_core::model::Provider;
 use tauri::AppHandle;
 
 use super::blocking;
@@ -76,16 +76,4 @@ pub async fn auth_status(
 ) -> Result<AuthStatus, String> {
     let core = state::core(&app)?;
     blocking(move || core.auth_status(provider, config_dir.as_deref())).await
-}
-
-/// Moves a chat session to another account of its provider (S-AC-8).
-#[tauri::command]
-pub async fn session_set_account(
-    app: AppHandle,
-    session_id: String,
-    account_id: String,
-) -> Result<Session, String> {
-    let core = state::core(&app)?;
-    // ending the agent waits for its process
-    blocking(move || core.switch_session_account(&session_id, &account_id)).await
 }

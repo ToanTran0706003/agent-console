@@ -48,3 +48,9 @@ test("fake_has_no_sign_in_pty_and_no_free_folder_add", () => {
   const api = new FakeApi() as unknown as Record<string, unknown>;
   for (const name of ["loginOpen", "loginWrite", "loginResize", "loginClose", "accountAdd"]) expect(api[name], name).toBeUndefined();
 });
+
+// S-AC-8: there is no per-session account, so the fake has no way to move one session to another account.
+test("fake_has_no_session_account_switch", () => {
+  const api = new FakeApi() as unknown as Record<string, unknown>;
+  expect(api.sessionSetAccount).toBeUndefined();
+});

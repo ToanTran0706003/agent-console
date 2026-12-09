@@ -195,3 +195,109 @@ fn opens_a_version_six_database_without_reapplying_migrations() {
         assert_eq!(usage, 42.0);
     }
 }
+
+// S-AC-8: a database written while sessions had an account of their own (the per-session switch put B on the row) opens
+// as it is, and the next launch follows the provider's selection, A, never the row.
+#[test]
+fn an_old_database_with_session_accounts_opens_and_follows_the_choice() {
+    let dir = ac_core::testing::temp_dir();
+    let work = ac_core::testing::temp_dir();
+    let gate = dir.path().join("gate.jsonl");
+    std::fs::write(
+        &gate,
+        r#"{"_dir":"host->cli","msg":{"type":"control_request","request":{"subtype":"interrupt"}}}"#,
+    )
+    .unwrap();
+    let env_log = dir.path().join("env.log");
+    let (session, a, b) = {
+        let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
+        let account = |name: &str| {
+            let folder = dir.path().join("accounts").join(name);
+            std::fs::create_dir_all(&folder).unwrap();
+            core.accounts
+                .add(Provider::Claude, name, Some(&folder.to_string_lossy()))
+                .unwrap()
+        };
+        let (a, b) = (account("claude-a"), account("claude-b"));
+        let mut launch = core.settings.get().unwrap().agents_launch;
+        launch.claude.env = vec![
+            (
+                "AC_FAKE_FIXTURE".into(),
+                gate.to_string_lossy().into_owned(),
+            ),
+            (
+                "AC_FAKE_ENV_LOG".into(),
+                env_log.to_string_lossy().into_owned(),
+            ),
+        ];
+        core.settings
+            .set(SettingsPatch {
+                claude_path: Some(Some(env!("CARGO_BIN_EXE_fake-agent").to_owned())),
+                agents_launch: Some(launch),
+                ..Default::default()
+            })
+            .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: work.path().to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let session = core
+            .create_session(CreateSessionInput {
+                project_id: project.id,
+                agent: AgentKind::Claude,
+                mode: SessionMode::Chat,
+                ..Default::default()
+            })
+            .unwrap();
+        // what an older Termplex left behind: the session pinned to B by its own account switch
+        core.db
+            .conn()
+            .execute(
+                "UPDATE sessions SET account_id = ?2 WHERE id = ?1",
+                [&session.id, &b.id],
+            )
+            .unwrap();
+        core.shutdown();
+        (session, a, b)
+    };
+    let core = Core::open(dir.path(), RecordingSink::new()).unwrap();
+    assert_eq!(
+        core.sessions
+            .get(&session.id)
+            .unwrap()
+            .account_id
+            .as_deref(),
+        Some(b.id.as_str()),
+        "the old row is read as it is"
+    );
+    core.accounts.select(Provider::Claude, Some(&a.id)).unwrap();
+    let _ = std::fs::remove_file(&env_log);
+    core.chat.send(&session.id, "hello", vec![], false).unwrap();
+    let start = std::time::Instant::now();
+    while std::fs::read_to_string(&env_log).map_or(true, |text| text.is_empty()) {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(20),
+            "no agent started"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(
+        std::fs::read_to_string(&env_log).unwrap(),
+        a.config_dir.clone().unwrap(),
+        "the launch follows the selection, not the session row"
+    );
+    assert_eq!(
+        core.sessions
+            .get(&session.id)
+            .unwrap()
+            .account_id
+            .as_deref(),
+        Some(a.id.as_str()),
+        "the row records the account of the last launch"
+    );
+    core.shutdown();
+}
