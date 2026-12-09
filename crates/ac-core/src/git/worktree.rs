@@ -39,6 +39,8 @@ fn add_remote_script() -> String {
 }
 
 impl super::Runner {
+    // The plan fixes this signature (S-CW-10 adds `track` after `new_branch`).
+    #[allow(clippy::too_many_arguments)]
     pub fn add_worktree_with<F>(
         &self,
         repo: &str,
