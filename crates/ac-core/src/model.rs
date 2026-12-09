@@ -627,6 +627,13 @@ pub struct CreateSessionInput {
     #[serde(default)]
     #[ts(optional)]
     pub run_setup: Option<bool>,
+    /// The model and effort the "+" menu's card chose (M27-T06c); with neither, the Settings defaults.
+    #[serde(default)]
+    #[ts(optional)]
+    pub model: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub effort: Option<String>,
 }
 
 impl Default for CreateSessionInput {
@@ -646,6 +653,8 @@ impl Default for CreateSessionInput {
             parent_id: None,
             note: None,
             run_setup: None,
+            model: None,
+            effort: None,
         }
     }
 }

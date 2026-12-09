@@ -3,7 +3,7 @@
 > **Status:** rewritten on 08/12/2026 from the owner's decisions of that day. It replaces "M27 — Sidebar grouped by
 > worktree" (approved 03/12/2026). What that plan kept, changed and dropped is listed near the end of this file.
 >
-> **Release:** 0.3.0 waits for T01–T06; the rest after 0.3.0. (The owner decided on the evening of 08/12/2026 to wait
+> **Release:** 0.3.0 waits for T01–T06c and T08b; the rest after 0.3.0. (The owner decided on the evening of 08/12/2026 to wait
 > for the new tabs before releasing. T01b, the shell-exit signal that T02 needs, is inside T01–T06.)
 >
 > **Mock gate:** only the sidebar card tasks (T13–T17: one card per worktree with agent rows, and the home card) wait
@@ -194,7 +194,8 @@ and "+" adds one more without making a branch. After this plan Termplex works th
 | T04 A card opens its workspace where you left it | U | S | part 1: —; part 2 (the terminal count): T01 (being coded on `m27/t04-card-last-tab`) | 0.3.0 |
 | T05 Sessions share a worktree | R | L | nothing in code; merges after T01 and T01b (being coded on `m27/t05-shared-worktree`) | 0.3.0 |
 | T06a "Claude here": the "+" agent rows start in this worktree | U | M | T03, T05 | 0.3.0 |
-| T06b One sidebar card per worktree with an agents pill (owner 09/12/2026: as the reference app) | U | M–L | T06a | 0.3.0 |
+| T06c The "+" agent rows are the reference app's picker (owner 09/12/2026) | R+U | M | T06a | 0.3.0 |
+| T06b One sidebar card per worktree with an agents pill (owner 09/12/2026: as the reference app) | U | M–L | T06c | 0.3.0 |
 | T08b A terminal tab in a WSL worktree (before T03, owner 09/12/2026) | R+U | M | T02 | 0.3.0 |
 | T07 The main checkout is a workspace (core) | R | M | T01, T05 | after |
 | T07b "Open main checkout" | U | S | T06, T07 | after |
@@ -718,6 +719,139 @@ write `> BLOCKED:` under this task.
 > `components/agent/launch-menu/TabAgentSurfaceChoiceRow.tsx:11`), and its "+" menu draws the agents through the picker,
 > one row per agent (R `components/tab-bar/create-menu/TabBarNewTabMenuContent.tsx:224-229` passes `pickerInventory`, so
 > R `AgentMenuItems.tsx:118-126` takes the picker branch). This task follows the plan's two groups.
+
+### Task M27-T06c (R+U): The "+" agent rows are the reference app's agent picker
+
+**Size:** M. **Depends:** T06a. **Owner decision 09/12/2026:** the "+" agent rows follow the reference app's picker in
+0.3.0, one row per agent with a "Configure" card, instead of T06a's chat rows plus "(CLI)" rows.
+**Files:** `crates/ac-core/src/{model.rs,sessions/mod.rs,sessions/terminal.rs}`, `ui/src/bindings/` (regenerated),
+`ui/src/ipc/fake.ts` if its `sessionCreate` must keep the new fields, `ui/src/features/chat/AgentControls.tsx` (export
+`ModelPicker` and `EffortRow` only, no behaviour change), `ui/src/features/tabs/{NewTabMenu.tsx,NewTabMenu.test.tsx,
+newTabMenu.css}`, `ui/src/i18n/settings/here27.{en,vi}.ts`, SPEC S-SH-6, this plan, ROADMAP.
+
+Citations: **R** = the reference app's `src/renderer/src`, **S** = its `src/shared`, **U** = `ui/src`, **C** =
+`crates/ac-core/src`. The CEO re-read the R/S lines marked ✓ on 09/12/2026; open the others again before the first
+test, and if one does not say what is written here, stop and write `> BLOCKED:` under this task.
+
+- **Which branch the reference "+" takes.** `TabBarNewTabMenuContent.tsx:224-230` always passes `pickerInventory`, so
+  R `components/agent/launch-menu/AgentMenuItems.tsx:118-126` draws `AgentLaunchPickerMenu`, not the "(CLI)" rows of
+  `AgentMenuItems.tsx:127-196` that T06a copied. The picker draws one `AgentPickerMenuRow` per agent
+  (R `components/agent/AgentLaunchPickerMenu.tsx:243-266`). Its search is hidden in "+" because the menu has its own
+  field (`TabBarNewTabMenuContent.tsx:228`); "Blank Terminal" is not passed there (`AgentMenuItems.tsx:119-126`).
+- **Rows.** One row per installed agent, with the default agent first (S `agent-launch/picker/agent-launch-picker-rows.ts:
+  33-43`; ours is `settings.default_agent`, C `model.rs:871`). The row has a 14 px icon, the plain name "Claude" /
+  "Codex" with no "(CLI)", and at its right end a chevron button ✓
+  (R `components/agent/AgentLaunchPickerMenuRow.tsx:204-229`, R `components/agent/AgentLaunchSetupSubmenu.tsx:134-175`).
+  The chevron's label is "Cấu hình {agent}" / "Configure {agent}" (R `components/agent/AgentLaunchSetupButton.tsx:107`).
+  There is no heading, mark or shortcut. Our "Worktree mới…" and "Cài đặt agent…" rows stay as they are.
+- **A click on a row** ✓ (R `AgentLaunchPickerMenuRow.tsx:174-192`) starts the agent in the open worktree, as T06a does.
+  - The surface is the one remembered for this agent and workspace, if any, else the agent's default surface.
+  - The default surface is chat when the chat can run and the "Open as" setting says chat (C `model.rs:872`, default
+    Chat at `:918`), else terminal (S `agent-launch/picker/agent-launch-picker.ts:203-214`).
+  - **Termplex's own:** the reference's default is the terminal (S `native-chat/settings/native-chat-providers.ts:16-18`);
+    chat is Termplex's default session form, so we keep our own setting and default.
+- **Remote hosts.** On WSL, SSH or a container the chat cannot run (C `sessions/mod.rs:581-587`). The agent has only the
+  terminal surface, so a click starts the terminal and the row is enabled. When "Open as" says chat, the row also shows
+  T06a's muted reason ("Không chat được trong WSL" / "No chat in WSL" and the others) ✓
+  (R `AgentLaunchPickerMenuRow.tsx:222-225`). In the card, "Chạy chat" is disabled with the reason as its description.
+- **Workspaces where the agent does not start here** (`s:`, a team worker's): the row opens Create as in T06a and has no
+  chevron. **Termplex's own**, as in T06a.
+- **The card** (the reference's setup submenu) ✓ (R `AgentLaunchSetupSubmenu.tsx`).
+  - **How it opens:**
+    - The pointer moving over the chevron opens it without taking the keyboard (`:146-151`). Hovering the name does
+      not open it.
+    - A click on the chevron opens it and puts the keyboard in its search (`:153-157`).
+    - ArrowRight on the row or on the chevron does the same (`:126-131,160-162`).
+  - **How it closes:**
+    - ArrowLeft goes back to the row (`:227-244`), except inside a text field.
+    - Esc closes only the card and gives the keyboard to the chevron (`:245-250`).
+    - An open card closes when another row's card opens.
+  - **Size and place.** 416 px wide, at most the window less 16 px, as tall as the room allows (`:185`). It sits beside
+    the row on the side with room, flipped when needed, 8 px from the window edge (`:34-55,178-184`).
+  - **It is drawn inside the menu's root**, because a press outside the root closes the whole menu
+    (U `ui/Menu.tsx:148-152`). Esc must close the card before it closes the menu (the menu's Esc is a capture handler on
+    the document, U `ui/Menu.tsx:141-146`).
+  - **Contents, top to bottom** (R `components/agent/AgentLaunchSetupPanel.tsx:248-409`):
+    - our composer model menu, reused: `ModelPicker` with its search, model list, "more models" fold and `EffortRow`
+      (U `features/chat/AgentControls.tsx:29-184`);
+    - the list from `api.agentModels(agent)` (U `ipc/api.ts:508`);
+    - the current model checked; picking a model keeps the effort only when the model supports it (the same rule as
+      `ModelChips.pickModel`, `AgentControls.tsx:230-234`);
+    - Fast and Ultracode are hidden (`EffortRow` gets `null` for both). **Termplex's own:** Fast lives with a running
+      session (C `sessions/mod.rs:68`) and Ultracode is a chat flag (C `agents/claude.rs:733-736`); both stay in the
+      composer;
+    - then a row of two buttons ✓ (R `components/agent/AgentLaunchSetupFooter.tsx:51-90,160-172`;
+      S `agent-launch/picker/agent-launch-picker.ts:179-184`):
+      - "Chạy chat" / "Launch chat" and "Chạy terminal" / "Launch terminal";
+      - the non-default one first, outline, with a Ctrl ↵ hint;
+      - the default one last, filled, with a ↵ hint.
+  - **Keys inside** ✓ (R `AgentLaunchSetupPanel.tsx:224-275`):
+    - Enter in the search starts the default surface. So does Enter on the highlighted model when it is already the
+      current one.
+    - Enter on another model only picks it.
+    - Ctrl+Enter starts the other surface.
+  - **Memory.** What the card chose (model, effort, the surface last launched) is remembered per workspace and agent for
+    the life of the window, in a module-level map, not in Settings (R `components/native-chat/drafts/
+    native-chat-launch-draft-source.ts:18-23,56-59`). A row click then uses it (R `AgentLaunchPickerMenuRow.tsx:179-188`).
+- **The search result "Chạy agent"** does what the row does.
+- **Model and effort reach the session (core).**
+  - Add optional `model` and `effort` to `CreateSessionInput` (C `model.rs:609-630`, `#[serde(default)]`,
+    `#[ts(optional)]`), and use them before the Settings defaults (C `sessions/mod.rs:876-877`).
+  - A chat session already starts with its model and effort.
+  - A terminal session does not today. `terminal_command` (C `sessions/terminal.rs:1249-1268`, called at `:4249`) gains
+    the session's model and effort, spelled as the reference spells them (S `agent-session/options/catalog-providers/
+    agent-session-option-catalog-claude-codex.ts`):
+    - Claude: `--model <m>` (`:131-139`) and `--effort <e>` (`:42-50`);
+    - Codex: `-m <m>` (`:238-247`) and `-c model_reasoning_effort=<e>` (`:185-190`);
+    - nothing for the plain shell;
+    - effort `ultracode` becomes `xhigh` (C `agents/claude.rs:733-736`);
+    - no effort without a model (S `agent-launch/choices/agent-launch-model-preferences.ts:48-50`).
+  - So a model chosen in Settings now reaches terminal sessions too, as it does chat sessions.
+
+- [x] **Failing tests (Rust):**
+  - `create_input_model_and_effort_win_over_settings`
+  - `terminal_command_passes_model_and_effort_per_agent` (Claude, Codex, plain shell, none set, effort without a
+    model, ultracode; CEO review: unsafe words dropped, `opus[1m]` and `openai/gpt-oss:20b` kept)
+  - `remote_terminal_passes_model_and_effort` (CEO review: WSL host, Claude and Codex, with and without resume)
+- [x] **Failing tests (Vitest, `NewTabMenu.test.tsx`):**
+  - `one_row_per_agent_without_cli_rows`
+  - `the_default_agent_comes_first`
+  - `a_row_click_starts_the_open_as_surface_here`
+  - `a_remote_worktree_row_starts_the_terminal_and_shows_why_no_chat`
+  - `the_chevron_opens_the_card_on_hover_click_and_arrow_right`
+  - `arrow_left_and_esc_close_only_the_card`
+  - `enter_launches_the_default_surface_and_ctrl_enter_the_other`
+  - `the_card_sends_model_and_effort_to_session_create`
+  - `the_card_choice_is_remembered_for_the_next_row_click`
+  - `a_workspace_without_a_worktree_keeps_the_create_dialog_and_no_chevron`
+- [x] **Verify:**
+  - the two Rust tests;
+  - `cargo test -p ac-core --all-features` (lib), clippy and fmt, `export_bindings`;
+  - the NewTabMenu Vitest file, the full Vitest run, typecheck and traceability;
+  - screenshots of the "+" menu with the card open in a local worktree and in a WSL one, light and dark, vi and en,
+    1536×816.
+
+> As built (m27/t06c-agent-picker):
+> - Core: when the input names a model or an effort, the effort is the input's (none: the model's own), so a model the
+>   card picked never runs with the Settings effort of another model; with neither, both Settings defaults stay.
+> - Terminal: one helper, `model_words` (C `sessions/terminal.rs`), spells the model and effort for `terminal_command`
+>   and for `remote_words`, so WSL, SSH and container terminals get them too (CEO review, round 1). They come right
+>   after the program and before the resume words (`codex -m <m> -c model_reasoning_effort=<e> resume <id>`,
+>   `claude --model <m> --effort <e> --resume <id>`). The words become CLI options and, on a remote host, shell words:
+>   a model that is empty, starts with `-` or holds anything but `A-Za-z0-9._:/[]@+-` is dropped with its effort, and
+>   an effort that is not all `a-z` (after Ultracode becomes xhigh) is dropped. Test:
+>   `remote_terminal_passes_model_and_effort`.
+> - The card starts from the remembered choice, else from Settings' default model and effort of the agent. It shows
+>   "Đang tải model…" until `agentModels` answers; a failure flashes. The reference footer's first-prompt box
+>   (R `AgentLaunchSetupFooter.tsx:141-161`) is not in this plan and was not copied.
+> - On a remote host the card keeps "Chạy chat", disabled with the reason, first; "Chạy terminal" is last and filled
+>   (the reference drops the chat button there: its surfaces have no chat, S `agent-launch-picker.ts:205-213`).
+> - A row and its chevron are two buttons side by side in `.ntm-agent` (a button cannot hold one), and the card is drawn
+>   in that wrapper, inside the menu's root. The card is `role="dialog"` because it holds form fields (U `ui/Menu.tsx:50`),
+>   so the chevron says `aria-haspopup="dialog"`. T06a's row tooltips stay and name the surface a click starts.
+> - NewTabMenu imports `features/chat/toolbar.css` for the picker's styles; `here27.cli` is gone. The T06a tests for
+>   the "(CLI)" rows were replaced by this task's; `a_workspace_without_a_worktree_or_of_a_worker_keeps_the_create_dialog`
+>   became `a_workspace_without_a_worktree_keeps_the_create_dialog_and_no_chevron`.
 
 ### Task M27-T06b (U): A worktree with several agents is one sidebar card, as the reference app
 
@@ -1312,6 +1446,8 @@ remote catalogs not authoritative; crews under their lead's row), C1–C8, and A
 - Split panes inside a tab.
 - Every menu's enter slide: 8 px in the reference app (`renderer/src/components/ui/dropdown-menu.tsx:109`,
   `slide-in-from-top-2`), 4 px here (`ui/src/ui/menu.css:10,16`); one change for all menus, with a look check.
+- The "+" agent card's optional first prompt (the reference app's `components/agent/AgentLaunchPromptComposer.tsx:105-107`),
+  its Fast and Ultracode choices, and shortcut labels on the agent rows once Termplex has per-agent "new agent" actions.
 - A WSL terminal tab's history file and shell-ready setup (the reference app's `shell-args.ts:113-116`); terminal tabs
   on SSH hosts and in containers.
 
