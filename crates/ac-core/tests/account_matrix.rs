@@ -43,6 +43,11 @@ const SPAWN_PATHS: &[(&str, &[Row])] = &[
         &[Row::FirstPrompt, Row::CommitMessage],
     ),
     ("crates/ac-core/src/ledger/draft.rs", &[Row::LedgerDraft]),
+    // `claude` / `codex` typed in a terminal: the wrapper runs the CLI this file finds (M30-T03b)
+    (
+        "crates/ac-core/src/shell_wrappers.rs",
+        &[Row::TerminalTab, Row::ChatShell],
+    ),
     // the status check of one account's folder (`auth::check`)
     ("crates/ac-core/src/auth.rs", &[]),
     // the sign-in, only in a folder Termplex made (S-AC-14)
@@ -62,7 +67,14 @@ enum Row {
     FirstPrompt,
     CommitMessage,
     LedgerDraft,
+    /// `claude` typed in a terminal tab (cmd), through the wrapper
+    TerminalTab,
+    /// `claude` typed in a chat session's shell (the default shell), through the wrapper
+    ChatShell,
 }
+
+/// The rows of `account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice`: a shell runs on, then switches.
+const SHELL_ROWS: [Row; 2] = [Row::TerminalTab, Row::ChatShell];
 
 const ROWS: [Row; 11] = [
     Row::ChatClaude,
@@ -180,14 +192,19 @@ impl Matrix {
                 },
             )
             .unwrap();
-        let folder = |name: &str| {
-            let dir = data.path().join("logins").join(name);
+        let folder = |parent: &str, name: &str| {
+            let dir = data.path().join(parent).join(name);
             std::fs::create_dir_all(&dir).unwrap();
             dir
         };
+        // where Termplex makes an account's folder, so that a terminal's wrapper can name it (M30-T03b)
         let account = |provider, name: &str| {
             core.accounts
-                .add(provider, name, Some(&folder(name).to_string_lossy()))
+                .add(
+                    provider,
+                    name,
+                    Some(&folder("accounts", name).to_string_lossy()),
+                )
                 .unwrap()
         };
         let claude = [
@@ -198,7 +215,10 @@ impl Matrix {
             account(Provider::Codex, "codex-a"),
             account(Provider::Codex, "codex-b"),
         ];
-        let system = [folder("system-claude"), folder("system-codex")];
+        let system = [
+            folder("logins", "system-claude"),
+            folder("logins", "system-codex"),
+        ];
         std::fs::write(data.path().join("gate.jsonl"), GATE).unwrap();
         let fake = env!("CARGO_BIN_EXE_fake-agent").to_owned();
         let mut source_control = core.settings.get().unwrap().source_control;
@@ -512,6 +532,9 @@ impl Matrix {
                 }
                 self.take_launch(Duration::from_secs(if overridden { 1 } else { 10 }))
             }
+            Row::TerminalTab | Row::ChatShell => {
+                unreachable!("{row:?} runs in account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice")
+            }
         }
     }
 
@@ -603,10 +626,142 @@ fn the_choice_is_read_at_each_launch_not_from_the_session_row() {
     );
 }
 
+/// How a line is typed into the shells of the shell rows.
+#[derive(Debug, Clone, Copy)]
+enum ShellKind {
+    Cmd,
+    PowerShell,
+}
+
+impl ShellKind {
+    /// Names the fake agent's report file in the shell, for what is typed after it.
+    fn set_report(self, file: &Path) -> String {
+        match self {
+            ShellKind::Cmd => format!("set \"AC_FAKE_ENV_JSON={}\"\r", file.display()),
+            ShellKind::PowerShell => format!("$env:AC_FAKE_ENV_JSON = '{}'\r", file.display()),
+        }
+    }
+
+    /// Writes where the shell finds `claude` into `probe` (written, then renamed into place).
+    fn locate(self, probe: &Path) -> String {
+        match self {
+            ShellKind::Cmd => format!(
+                "where claude > \"{0}.partial\" 2>&1 & move /y \"{0}.partial\" \"{0}\" >nul\r",
+                probe.display()
+            ),
+            ShellKind::PowerShell => format!(
+                "(Get-Command claude -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source \
+                 | Set-Content -Encoding ascii -LiteralPath '{0}.partial'; Move-Item -Force -LiteralPath '{0}.partial' \
+                 -Destination '{0}'\r",
+                probe.display()
+            ),
+        }
+    }
+}
+
+fn wait_for_file(file: &Path, what: &str) -> String {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        if let Ok(text) = std::fs::read_to_string(file) {
+            return text;
+        }
+        assert!(Instant::now() < deadline, "never: {what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+// S-AC-2 (M30-T03b): `claude` typed in a terminal tab (cmd) and in a chat session's shell (the default shell, PowerShell)
+// runs through Termplex's wrapper on the choice, read again at each run: on A, then on B after `select_account`, in the
+// same shells. Each shell must find the wrapper first before anything is typed, so no other `claude` ever starts here.
+#[test]
+fn account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice() {
+    let m = Matrix::new();
+    m.choose(Column::A, false);
+    let session = m.session(false, AgentKind::Claude, SessionMode::Chat, "shells");
+    let tab = m
+        .core
+        .tabs_open(TabTarget {
+            session_id: session.id.clone(),
+            kind: TabKind::Terminal,
+            target: None,
+            shell: Some("cmd".into()),
+        })
+        .unwrap()
+        .tabs
+        .last()
+        .unwrap()
+        .id
+        .clone();
+    m.core
+        .term_open(&tab, 200, 30, Box::new(|_| true), Box::new(|| {}))
+        .unwrap();
+    m.core.terminal.open_shell(&session, 200, 30).unwrap();
+    let chat_shell = ac_core::sessions::terminal::terminal_key(&session);
+    type Write<'a> = Box<dyn Fn(&str) + 'a>;
+    let shells: [(Row, ShellKind, Write); 2] = [
+        (
+            Row::TerminalTab,
+            ShellKind::Cmd,
+            Box::new(|line| m.core.term_write(&tab, line).unwrap()),
+        ),
+        (
+            Row::ChatShell,
+            ShellKind::PowerShell,
+            Box::new(|line| m.core.pty.write(&chat_shell, line).unwrap()),
+        ),
+    ];
+    let wrapper = m.data.path().join("shell").join("bin").join("claude.cmd");
+    // the same file, whatever spelling the shell reports it in (a temp folder may reach the test as an 8.3 short name)
+    let is_wrapper = |found: &str| {
+        let wrapper = std::fs::canonicalize(&wrapper).unwrap();
+        std::fs::canonicalize(found).is_ok_and(|found| found == wrapper)
+    };
+    for (row, kind, write) in &shells {
+        assert!(SHELL_ROWS.contains(row));
+        write(&kind.set_report(&m.env_json));
+        let probe = m.data.path().join(format!("{row:?}.where"));
+        write(&kind.locate(&probe));
+        let found = wait_for_file(&probe, &format!("{row:?}: where `claude` is"));
+        // `where` also lists the sh wrapper beside it, which cmd never runs: a name with no extension of PATHEXT
+        let first = found
+            .lines()
+            .map(str::trim)
+            .find(|line| Path::new(line).extension().is_some())
+            .unwrap_or_default();
+        assert!(
+            is_wrapper(first),
+            "{row:?}: the shell finds `claude` at {found:?}, not Termplex's wrapper {wrapper:?}"
+        );
+    }
+    let mut wrong = Vec::new();
+    for column in [Column::A, Column::B] {
+        let account = m.account(Provider::Claude, column).unwrap();
+        m.core
+            .select_account(Provider::Claude, Some(&account.id))
+            .unwrap();
+        let want = m.expected(Provider::Claude, column);
+        for (row, _, write) in &shells {
+            let _ = std::fs::remove_file(&m.env_json);
+            write("claude\r");
+            match m.launched() {
+                None => wrong.push(format!("{row:?} on {column:?}: no fake agent started")),
+                Some(env) => {
+                    let got = env["claude"].as_str().map(str::to_owned);
+                    if got.as_deref() != Some(want.as_str()) {
+                        wrong.push(format!("{row:?} on {column:?}: {got:?}, want {want:?}"));
+                    }
+                }
+            }
+        }
+    }
+    m.core.pty.kill_all();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 // S-AC-2: the list the source guard compares with names each row once.
 #[test]
 fn every_row_has_a_spawn_path() {
-    for row in ROWS {
+    for row in ROWS.into_iter().chain(SHELL_ROWS) {
         assert_eq!(
             SPAWN_PATHS
                 .iter()

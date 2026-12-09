@@ -166,21 +166,24 @@ pub(crate) fn installed_tab_shell(id: &str) -> Result<String> {
     )
 }
 
-/// The PTY of a terminal tab (M27-T01): what a chat session's shell gets (`command_spec` of a blank terminal), with the
-/// tab's own shell when it names one.
+/// The PTY of a shell on this computer: a terminal tab's (M27-T01), with the tab's own shell when it names one, or a chat
+/// session's (`None`: `command_spec` of a blank terminal, the shell of Settings › Terminal). Its environment is the launch
+/// settings', then `shell_env` (S-AC-2: the `claude` / `codex` wrappers first on PATH, and the account choice).
 pub(crate) fn tab_command_spec(
     settings: &Settings,
     shell: Option<&str>,
+    shell_env: Vec<(String, String)>,
     spec: &mut PtySpec,
 ) -> Result<()> {
     match shell {
-        None => command_spec(settings, AgentKind::Blank, spec),
+        None => command_spec(settings, AgentKind::Blank, spec)?,
         Some(id) => {
             spec.program = installed_tab_shell(id)?;
             merge_env(&mut spec.env, launch_env(settings, AgentKind::Blank));
-            Ok(())
         }
     }
+    merge_env(&mut spec.env, shell_env);
+    Ok(())
 }
 
 /// Windows CRT argument rules (no shell expansion): quotes group, and N backslashes
@@ -249,7 +252,11 @@ pub(crate) fn launch_args(settings: &Settings, agent: AgentKind, mode: SessionMo
         .unwrap_or_default()
 }
 
-fn merge_env(env: &mut Vec<(String, String)>, extras: impl IntoIterator<Item = (String, String)>) {
+/// `extras` over `env`: a name already there (in any letter case, as Windows has it) takes the new value.
+pub(crate) fn merge_env(
+    env: &mut Vec<(String, String)>,
+    extras: impl IntoIterator<Item = (String, String)>,
+) {
     for (key, value) in extras {
         env.retain(|(name, _)| !name.eq_ignore_ascii_case(&key));
         env.push((key, value));
@@ -620,13 +627,13 @@ mod tests {
             rows: 24,
         };
         let mut default = spec();
-        tab_command_spec(&settings, None, &mut default).unwrap();
+        tab_command_spec(&settings, None, vec![], &mut default).unwrap();
         assert_eq!(default.program, "default.exe");
         assert!(default
             .env
             .contains(&("HTTPS_PROXY".into(), "http://proxy:8080".into())));
         let mut unknown = spec();
-        assert!(tab_command_spec(&settings, Some("fish"), &mut unknown).is_err());
+        assert!(tab_command_spec(&settings, Some("fish"), vec![], &mut unknown).is_err());
     }
 
     // S-SE-3

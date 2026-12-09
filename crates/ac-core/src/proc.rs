@@ -475,7 +475,12 @@ pub fn app_command_check(command: &str, path: Option<&OsStr>, pathext: Option<&O
     .is_some()
 }
 
-fn resolve_in(program: &str, path: Option<&OsStr>, _pathext: Option<&OsStr>) -> Option<PathBuf> {
+/// [`resolve_program`] in the PATH given: `shell_wrappers` looks past Termplex's own wrapper folders with it.
+pub(crate) fn resolve_in(
+    program: &str,
+    path: Option<&OsStr>,
+    _pathext: Option<&OsStr>,
+) -> Option<PathBuf> {
     if program.contains(['\\', '/']) {
         // A relative path is read against the folder of the process (a checkout, for a worker), as an empty or relative
         // entry of PATH is: it names no program (the same rule as `app_command_check`).
