@@ -710,14 +710,12 @@ fn account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice() {
             Box::new(|line| m.core.pty.write(&chat_shell, line).unwrap()),
         ),
     ];
-    let wrapper = m
-        .data
-        .path()
-        .join("shell")
-        .join("bin")
-        .join("claude.cmd")
-        .to_string_lossy()
-        .into_owned();
+    let wrapper = m.data.path().join("shell").join("bin").join("claude.cmd");
+    // the same file, whatever spelling the shell reports it in (a temp folder may reach the test as an 8.3 short name)
+    let is_wrapper = |found: &str| {
+        let wrapper = std::fs::canonicalize(&wrapper).unwrap();
+        std::fs::canonicalize(found).is_ok_and(|found| found == wrapper)
+    };
     for (row, kind, write) in &shells {
         assert!(SHELL_ROWS.contains(row));
         write(&kind.set_report(&m.env_json));
@@ -731,7 +729,7 @@ fn account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice() {
             .find(|line| Path::new(line).extension().is_some())
             .unwrap_or_default();
         assert!(
-            first.eq_ignore_ascii_case(&wrapper),
+            is_wrapper(first),
             "{row:?}: the shell finds `claude` at {found:?}, not Termplex's wrapper {wrapper:?}"
         );
     }
