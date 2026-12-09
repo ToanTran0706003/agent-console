@@ -305,14 +305,6 @@ fn cli_program(program: &str) -> Option<PathBuf> {
         .and_then(|found| std::path::absolute(found).ok())
 }
 
-/// The PATH a shell's PTY starts with when nothing changes it: portable-pty's own (this process' environment and the
-/// user's and the system's from the registry), so a tool installed since Termplex started is still found.
-fn pty_path() -> Option<OsString> {
-    portable_pty::CommandBuilder::new("cmd.exe")
-        .get_env("PATH")
-        .map(OsStr::to_os_string)
-}
-
 fn lossy(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
@@ -329,7 +321,7 @@ pub(crate) fn shell_env(
     root: &Path,
 ) -> Result<Vec<(String, String)>> {
     let mut path = OsString::from(root.join("bin"));
-    if let Some(rest) = pty_path().filter(|rest| !rest.is_empty()) {
+    if let Some(rest) = crate::pty::base_path().filter(|rest| !rest.is_empty()) {
         path.push(";");
         path.push(rest);
     }
