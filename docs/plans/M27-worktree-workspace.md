@@ -193,7 +193,8 @@ and "+" adds one more without making a branch. After this plan Termplex works th
 | T03 "+" opens the new-tab menu | U | M | T02 | 0.3.0 |
 | T04 A card opens its workspace where you left it | U | S | part 1: —; part 2 (the terminal count): T01 (being coded on `m27/t04-card-last-tab`) | 0.3.0 |
 | T05 Sessions share a worktree | R | L | nothing in code; merges after T01 and T01b (being coded on `m27/t05-shared-worktree`) | 0.3.0 |
-| T06 "Claude here", and one worktree's sessions together | U | M | T03, T04, T05 | 0.3.0 |
+| T06a "Claude here": the "+" agent rows start in this worktree | U | M | T03, T05 | 0.3.0 |
+| T06b One sidebar card per worktree with an agents pill (owner 09/12/2026: as the reference app) | U | M–L | T06a | 0.3.0 |
 | T08b A terminal tab in a WSL worktree (before T03, owner 09/12/2026) | R+U | M | T02 | 0.3.0 |
 | T07 The main checkout is a workspace (core) | R | M | T01, T05 | after |
 | T07b "Open main checkout" | U | S | T06, T07 | after |
@@ -655,13 +656,64 @@ pub struct CreateSessionInput {
 - [x] **Verify:** the named tests, `export_bindings`, `npm --prefix ui test -- src/ipc/fake.sessions.test.ts`,
   typecheck, traceability; clippy, fmt and the full check in CI.
 
-### Task M27-T06 (U): "Claude here", and one worktree's sessions together in the sidebar
+### Task M27-T06a (U): "Claude here": the "+" agent rows start an agent in the open worktree
 
-**Size:** M. **Depends:** T03, T04, T05.
-**Files:** `ui/src/features/tabs/{NewTabMenu.tsx,NewTabMenu.test.tsx}`, new
-`ui/src/features/sidebar/{worktreeGroups.ts,worktreeGroups.test.ts,WorktreeHeader.tsx,WorktreeHeader.test.tsx}`,
-`ui/src/features/sidebar/{Sidebar.tsx,SessionCard.tsx,cards.css,DeleteSessionDialog.tsx}` and their tests, new
-`ui/src/i18n/settings/here27.{en,vi}.ts`, SPEC S-SH-6, S-SB-5, S-SB-6 and S-SB-7, this plan, ROADMAP.
+**Size:** M. **Depends:** T03, T05. Rewritten 09/12/2026 after a citation pass on the reference app (the old T06 is split:
+this task is its "+" half, T06b its sidebar half).
+**Files:** `ui/src/features/tabs/{NewTabMenu.tsx,NewTabMenu.test.tsx,newTabMenu.css}`, new
+`ui/src/i18n/settings/here27.{en,vi}.ts`, SPEC S-SH-6, this plan, ROADMAP.
+
+Citations: **R** = the reference app's `src/renderer/src`, **S** = its `src/shared`, **U** = `ui/src`, **C** =
+`crates/ac-core/src`. Open each R/S line again before the first test; if one does not say what is written here, stop and
+write `> BLOCKED:` under this task.
+
+- **Where the agent runs.** The reference starts the agent in the open worktree and never makes a worktree (R
+  `components/agent/launch-menu/use-tab-agent-menu-launch.ts:85,105`; R
+  `lib/agent-session/launch/new-tab/launch-agent-in-new-tab.ts:251-259`). In a `wt:` workspace the rows call
+  `api.sessionCreate({ project_id, repo_id, host_id, agent, mode, worktree_id, … })` (U `ipc/api.ts:271`, C `model.rs:615-617`,
+  M27-T05) with the open worktree; the muted "new worktree" tag goes (T03's, U `features/tabs/NewTabMenu.tsx`). In a
+  `dir:` workspace (a folder project) a plain create already lands here, so no `worktree_id`. In an `s:` workspace (its
+  worktree row is gone) and in a team worker's workspace (the core refuses to join a worker's worktree, C
+  `db/sessions.rs:205-208,219-220`) the rows keep T03's Create dialog. **Termplex's own**, as the reference has neither.
+- **Rows.** Chat rows "Claude", "Codex" (installed ones), then a separator, then "Claude (CLI)", "Codex (CLI)" (R
+  `components/agent/launch-menu/agent-menu-row-presentation.ts:78-83`; separator only before the first CLI row and only
+  with a row above it, R `components/agent/launch-menu/AgentMenuItems.tsx:131-132,166`). A chat row creates
+  `mode: "chat"`, a CLI row `mode: "terminal"` (R `use-tab-agent-menu-launch.ts:88-93`). The reference shows chat rows
+  only when its chat surface is on, and defaults to the terminal (S
+  `agent-launch/choices/structured-native-chat-launch-route.ts:58-64`, S `native-chat/settings/native-chat-providers.ts:
+  16-18`); **Termplex's own:** chat is Termplex's default session form, so its chat rows always show.
+- **Tooltips** (R `agent-menu-row-presentation.ts:66-76`, `AgentMenuItems.tsx:188`): "Bắt đầu chat với {agent}" /
+  "Start a chat with {agent}" and "Chạy {agent} trong terminal mới" / "Launch {agent} in a new terminal".
+- **Remote hosts.** A remote repo session must be a terminal session (C `sessions/mod.rs:581-587`). As the reference
+  (R `agent-menu-row-presentation.ts:21-24,30-31`, `AgentMenuItems.tsx:133-142`), the chat rows stay, disabled, with the
+  reason as their detail: "Không chat được trong WSL" / "No chat in WSL", "Không chat được qua SSH" / "No chat over SSH",
+  "Không chat được trên máy này" / "No chat on this host" (a container). The CLI rows run.
+- **After the click.** The menu closes; the new session's tab is added at the end of this workspace's strip and opens (R
+  `launch-agent-in-new-tab.ts:302-307`), and the keyboard goes to its composer (chat) or its terminal (R
+  `use-tab-agent-menu-launch.ts:138-144`). A refused create (for example `host_unreachable`) shows the core's message as a
+  flash and opens nothing.
+
+- [ ] **Failing tests:**
+  - `claude_here_adds_a_session_tab_to_the_open_strip`. RED: the row opens Create.
+  - `the_new_session_runs_in_the_same_folder`: the fake `sessionCreate` gets `worktree_id` and `mode: "chat"`.
+  - `the_cli_rows_start_terminal_sessions_in_this_worktree`
+  - `the_cli_group_has_one_separator_only_with_rows_above_it`
+  - `a_remote_worktree_shows_the_chat_rows_disabled_with_the_reason`
+  - `a_folder_project_creates_without_a_worktree_id`
+  - `a_workspace_without_a_worktree_or_of_a_worker_keeps_the_create_dialog`
+  - `the_keyboard_goes_to_the_new_composer_or_terminal`
+  - `the_rows_name_what_they_do_in_their_tooltips`
+- [ ] **Verify:** the NewTabMenu Vitest file, full Vitest, typecheck, traceability; screenshots of the "+" menu in a
+  local worktree and in a WSL one, light and dark, vi and en, 1536×816.
+
+### Task M27-T06b (U): A worktree with several agents is one sidebar card, as the reference app
+
+**Size:** M–L. **Depends:** T06a. **Owner decision 09/12/2026:** as the reference app (one card per worktree with an agents pill),
+in 0.3.0.
+**Files:** new `ui/src/features/sidebar/{worktreeGroups.ts,worktreeGroups.test.ts,WorktreeCard.tsx,WorktreeCard.test.tsx}`,
+`ui/src/features/sidebar/{Sidebar.tsx,SessionCard.tsx,cards.css,DeleteSessionDialog.tsx,status.ts}` and their tests,
+`ui/src/app/sessionKeys.ts` if the card keys need it, new `ui/src/i18n/settings/wtcard27.{en,vi}.ts`, SPEC S-SB-5, S-SB-6,
+S-SB-7, this plan, ROADMAP.
 
 **Interfaces.**
 
@@ -669,44 +721,60 @@ pub struct CreateSessionInput {
 // ui/src/features/sidebar/worktreeGroups.ts (pure; T13 grows it into buildWorktreeGroups)
 export type SidebarEntry =
   | { kind: "session"; session: Session }
-  | { kind: "worktree"; worktree: Worktree; sessions: Session[]; mark: StatusVisual };
+  | { kind: "worktree"; worktreeId: string; sessions: Session[]; mark: StatusVisual };
+/** Sessions that share a worktree become one entry, oldest session first; a worktree with one session stays a session entry. */
 export function groupSessionsByWorktree(sessions: Session[]): SidebarEntry[];
 ```
 
-**The "+" agent rows run here.**
-- In a `wt:` workspace, "Claude" and "Codex" create a chat session in this worktree:
-  `api.sessionCreate({ project_id, repo_id, host_id, agent, mode: "chat", worktree_id, … })`, with the other fields
-  null. The new session's tab joins the strip and opens. The muted "new worktree" goes.
-- Then a separator and "Claude (CLI)" / "Codex (CLI)": the same with `mode: "terminal"`. This is the reference app's
-  "(CLI)" group, and Termplex runs it as a terminal session, so it keeps its state and needs-you.
-- On a remote host only the "(CLI)" rows show: a remote repo session must be a terminal session
-  (`sessions/mod.rs:553-559`).
-- In a `dir:` workspace (a folder project) a plain create already lands in this workspace, so the rows create with no
-  `worktree_id`. In an `s:` workspace (its worktree row is gone) the rows keep T03's Create dialog.
-
-**The sidebar, kept small.** The full card redesign is T13–T17, behind the mock.
-- Under Group by Project only, when two or more sessions share a worktree, a header row shows the branch (data font)
-  and one rolled-up `StateGlyph`: attention (needs you) > fail > work > done > idle, as the reference app ranks
-  permission first. The state is also in its tooltip and accessible name. Their session cards sit indented under it.
-- The header opens the workspace at its last tab (`openWorkspaceOf`). A card under a header opens that session's own
-  tab, as the reference app's agent row does. A lone card keeps T04's rule.
-- Group by Status and Group by None keep one card per session.
-- Delete of a session whose worktree another session uses says "The worktree stays" / "Worktree vẫn được giữ lại", and
-  offers no branch delete. The window knows this before it asks (another loaded session has the same worktree id).
+- **One card per worktree.** The reference lists one card per worktree in every grouping (S `sidebar-list/row-types.ts:
+  10,55-61`). Here a worktree used by two or more loaded sessions is one card, in every grouping (project, status,
+  none); a worktree with one session keeps today's session card. Before coding, open the reference card's identity and
+  title rendering (start at R `components/sidebar/workspace-card/identity/worktree-branch-display.ts:6-8`) and write in
+  this task, with file:line, what the card's title, second line and right side show; then match it with our card's
+  sizes. Pinning stays per session: a pinned session of a shared worktree shows alone under "Đã ghim", as today.
+- **The agents pill.** With two or more agents the card shows a pill "{count} agent" (vi) / "{count} agents" (en, "1
+  agent" singular), with one state dot per agent, collapsed by default (R
+  `components/sidebar/workspace-card/activity/WorktreeCardAgents.tsx:169-208`,
+  `worktree-card-agent-keyed-summary.tsx:58-61`, `worktree-card-agents-expansion-state.ts:17-21`; compact is the default,
+  S `agent-status/presentation/agent-activity-display-mode.ts:3`). Clicking it shows or hides the agent rows; the open
+  state lives in the window only.
+- **Agent rows.** 24 px high, 4 px at each side, 11 px text, 4 px between icon and text, 2 px between rows (R
+  `.../activity/worktree-card-compact-agent-row.tsx:319-331`, `WorktreeCardAgents.tsx:173`); a 10 px state dot (R
+  `components/agent/status/AgentStateDot.tsx:104-106`) and a 13 px agent icon (R `worktree-card-compact-agent-row.tsx:
+  289`); oldest first (R `.../activity/worktree-agent-row-order.ts:17-23`). A needs-you row is bold and bright until it
+  is seen (R `worktree-card-compact-agent-row.tsx:205-207`). A row's title is the session's title.
+- **Clicks.** The card opens the worktree's workspace at its last tab (`openSessionWorkspace`, U `app/sessionKeys.ts:56-62`;
+  R `.../controller/use-worktree-card-activation-actions.ts:87-100`). An agent row opens that session's own tab and does
+  not also run the card's click (R `worktree-card-compact-agent-row.tsx:183-191`,
+  `.../activity/use-worktree-agent-activation.ts:55-67,97-108`). Not in this task: the reference's pane flash.
+- **The card's state** rolls up its agents: needs you > failed > working > done > idle (S
+  `worktree/row-display/worktree-status-rollup.ts:71-105`, which ranks permission, waiting and blocked first). Termplex's "needs you" also covers an unseen finished turn and a lost
+  host (U `features/sidebar/status.ts:20-23`): **Termplex's own**, kept. Group by Status files the card under its rolled-up
+  state.
+- **Keys and counts.** Ctrl 1–9 and the card arrows keep counting sessions once (U `app/sessionKeys.ts:12,64-68,86-108`):
+  a worktree card is one stop for the arrows, its agent rows are reached with Tab; Ctrl n opens the worktree card's
+  workspace. The project's "show 10" limit (U `features/sidebar/Sidebar.tsx:40,416-418`) counts a worktree card once.
+- **Delete.** The reference deletes whole workspaces only (R
+  `components/sidebar/workspace-actions/deletion/delete-worktree-dialog-copy.ts:103-104,177`). **Termplex's own:** a
+  session of a shared worktree is deleted from its agent row's menu; the dialog says "Worktree vẫn được giữ lại" / "The
+  worktree stays" and has no branch checkbox, also in the bulk dialog (U `features/sidebar/DeleteSessionDialog.tsx:69-121`).
+  The window decides from the sessions it has loaded; the core keeps a worktree any other session uses
+  (C `db/sessions.rs:224-235`), so a wrong guess can only say less than happens, never lose a folder.
 
 - [ ] **Failing tests:**
-  - `claude_here_adds_a_session_tab_to_the_open_strip`. RED: the row opens Create.
-  - `the_new_session_runs_in_the_same_folder`: the fake `sessionCreate` gets `worktree_id`.
-  - `the_cli_rows_start_terminal_sessions_in_this_worktree`
-  - `a_remote_worktree_offers_only_the_cli_rows`
-  - `sidebar_lists_the_sessions_of_one_worktree_together`
-  - `the_worktree_header_shows_the_most_urgent_state_needs_you_first`
-  - `a_session_card_under_a_header_opens_its_own_tab`
-  - `group_by_status_and_none_keep_one_card_per_session`
-  - `deleting_a_session_of_a_shared_worktree_says_the_worktree_stays`
-- [ ] **Verify:** the NewTabMenu and sidebar Vitest files including `Sidebar.perf.test.tsx`, typecheck, traceability;
-  screenshots of the "+" menu in a worktree and of a sidebar with two agents in one worktree, light and dark, 1536×816 and
-  960×816.
+  - `two_sessions_of_one_worktree_are_one_card` (and in Group by Status and None)
+  - `a_worktree_with_one_session_keeps_its_session_card`
+  - `the_card_shows_an_agents_pill_collapsed_with_one_dot_each`
+  - `the_pill_shows_and_hides_the_agent_rows_oldest_first`
+  - `the_card_opens_the_workspace_at_its_last_tab`
+  - `an_agent_row_opens_its_own_tab_only`
+  - `the_card_state_rolls_up_needs_you_first`
+  - `ctrl_digits_and_the_arrows_count_a_worktree_card_once`
+  - `deleting_an_agent_of_a_shared_worktree_says_the_worktree_stays` (single and bulk)
+  - `a_pinned_session_of_a_shared_worktree_shows_alone_under_pinned`
+- [ ] **Verify:** the sidebar Vitest files including `Sidebar.perf.test.tsx`, full Vitest, typecheck, traceability;
+  screenshots of a sidebar with Claude and Codex in one worktree, pill closed and open, light and dark, vi and en,
+  1536×816 and 960×816.
 
 ---
 
