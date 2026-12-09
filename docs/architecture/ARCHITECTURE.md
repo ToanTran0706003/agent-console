@@ -287,7 +287,7 @@ pub enum StateInput<'a> { Spawned, Agent(&'a AgentEvent), UserSent, UserStopped,
 | any | `Spawned` | Starting |
 | Starting / WaitingInput / Done | `UserSent` | Working |
 | Starting | `Agent(SessionStarted)` | WaitingInput |
-| Working | `Agent(PermissionRequested)` | NeedsPermission |
+| Starting / WaitingInput / Working | `Agent(PermissionRequested / QuestionAsked)` or `InteractiveWait` | NeedsPermission |
 | NeedsPermission | `Agent(PermissionResolved)` | Working |
 | Working / NeedsPermission | `Agent(TurnCompleted)` | WaitingInput |
 | Working / NeedsPermission | `UserStopped` | WaitingInput |
