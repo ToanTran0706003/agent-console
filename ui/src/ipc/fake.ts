@@ -2530,7 +2530,7 @@ export class FakeApi implements Api {
     this.log("accountLogin", provider, accountId, requestId);
     const account = accountId ? this.accountById(accountId) : null;
     // like the core: an imported account's folder is the reference app's, never signed in here (S-AC-14)
-    if (account?.source === "orca") return Promise.reject(new Error("[account_folder_not_owned] Termplex signs in only inside a folder it made."));
+    if (account?.source === "orca") return Promise.reject(new Error("[account_folder_not_owned] The app signs in only inside a folder it made."));
     const configDir = account?.config_dir ?? `C:\\fake\\accounts\\${requestId}`;
     return new Promise((resolve, reject) => {
       this.managedLogins.set(requestId, { provider, accountId, configDir, resolve, reject });
