@@ -78,6 +78,7 @@ agent-console/
     src/agents/claude.rs      Claude Code stream-json adapter (parse + encode + process)
     src/agents/codex.rs       Codex app-server adapter (JSON-RPC parse + encode + process)
     src/accounts.rs           Account (provider + config dir env)
+    src/account_history.rs    shared history: junctions into System default's folder (S-AC-15)
     src/usage.rs              UsageTracker (rate-limit snapshots per account)
     src/ledger/               ticket ledger feature (M8)
     src/meeting/              AI meeting room (M12, §14): its own types, moderator, runtime, service
@@ -593,7 +594,7 @@ An amendment, binding like §9. The agent's own commands come from the agent; th
 - **One resolver for the CLIs.** `proc::cli_argv` / `proc::cli` start a bare `claude` / `codex` the way the agent does (through `cmd.exe /D /C` on Windows); `health::detect_system`, `auth` and `login` use it. `proc::kill_tree` ends a child with what it started.
 - **Switching has two meanings.** Switching the *default* (status bar, palette, Settings) only changes which account new sessions use, and pins the sessions that followed the default (S-AC-9). Switching a *session* (`Core::switch_session_account`) ends its agent, clears its `agent_ref` and appends `notice.account_switched`; the agent starts again with the next message.
 - **First run.** `Settings.onboarding_done` (off on a new install). `Core::open` turns it on when the install already has a project or an account (S-OB-2). The welcome dialog shows while it is off, and "Run setup again" in Settings › Accounts opens the same dialog at any time.
-- **Accounts made by the app** live under `<data_dir>/accounts/<provider>-<id>`; `account_remove` deletes that folder (`accounts::forget_folder`), and only a folder directly under that root.
+- **Accounts made by the app** live under `<data_dir>/accounts/<provider>-<id>`; `account_remove` deletes that folder (`accounts::forget_folder`), and only a folder directly under that root. Its history folders are junctions into System default's folder (`account_history`, S-AC-15); `forget_folder` unlinks them before it deletes.
 
 ## 12. Agent team (S-TEAM-*, decided 2026-11-19)
 
@@ -1121,7 +1122,7 @@ The model action of S-SW-12 uses the existing `session_set_model_settings` (S-MD
 - **Never by itself.** No code path switches an agent, an account or a model, or sends a scheduled message, without a click recorded as a row (`handoffs`, `scheduled_sends`). The timer only sends rows the user created and only sets the `switch_back` offer.
 - **Turn boundary.** `session_switch_agent` and `scheduled_send` delivery re-check the state inside the runtime lock: Starting, Working, NeedsPermission or an open ask refuses (`SwitchBlock`). A scheduled send that comes due while a turn runs waits for the turn's end.
 - **Brief content.** `build_brief` reads `UserMessage`, `AssistantText`, `ToolStarted` (name only, for counts), `FileChanged` (path only), `LimitReached`, `AgentSwitched` and `TurnCompleted`. It never reads `ToolFinished.output_preview`, `Thinking`, tool inputs, attachments or anything outside the database and the worktree's git output.
-- **Accounts.** A switch never writes into a CLI's own folder (`~/.claude`, `~/.codex`, an account folder) and never copies conversation files between them. The account switch of S-SW-12 is a new conversation with a brief.
+- **Accounts.** A switch never writes a CLI's login files and never copies conversation files; history is shared by junctions (S-AC-15).
 - **Team, terminal, meeting.** `SwitchBlock::TeamMember` for any session with `Session.team`; `TerminalSession` for `mode = terminal`. `meeting/` is untouched.
 
 ### 17.6 UI

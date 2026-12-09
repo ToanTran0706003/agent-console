@@ -659,7 +659,7 @@ CEO duyệt 08/12/2026; người dùng trả lời các câu hỏi cùng tối. 
 Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi tài khoản chưa được chứng minh. Plan: `docs/plans/M30-accounts.md`. Mọi task chặn bản 0.3.0; làm theo thứ tự, mỗi task một PR. M22-T03, T04 và T05 chạy sau M30. T07b chờ bạn có tài khoản thử riêng.
 - [x] M30-T01a Chỉ đăng nhập trong thư mục do Termplex tạo: biến môi trường lúc chạy không đổi được thư mục đăng nhập, bỏ `login_open` và `account_add`, đóng hai lỗ của chốt chặn test (terminal và kiểm tra đăng nhập không lấy CLI thật từ PATH) (R+U)
 - [x] M30-T01b "Đăng nhập lại" qua thư mục tạm: chỉ thay đăng nhập khi CLI báo đúng người đó; đăng nhập người khác bị từ chối và đăng nhập đang dùng giữ nguyên; tài khoản nhập từ app tham chiếu không bao giờ ghi vào thư mục của app kia (R+U)
-- [ ] M30-T02 Lịch sử dùng chung: thư mục lịch sử của mọi tài khoản là junction vào `~/.claude` và `~/.codex`, `history.jsonl` là hard link, tệp đăng nhập giữ riêng, gộp thư mục cũ không ghi đè, Gỡ tài khoản không bao giờ đi theo liên kết (R+U)
+- [x] M30-T02 Lịch sử dùng chung: thư mục lịch sử của mọi tài khoản là junction vào `~/.claude` và `~/.codex`, `history.jsonl` là hard link, tệp đăng nhập giữ riêng, gộp thư mục cũ không ghi đè, Gỡ tài khoản không bao giờ đi theo liên kết (R+U)
 - [ ] M30-T03a Một môi trường tài khoản cho mọi agent và trình trợ giúp (tiêu đề, lời nhắn đầu, commit message, sổ ticket); cài đặt khởi chạy không được chuyển tài khoản được quản lý; ma trận CLI giả (R)
 - [ ] M30-T03b Tab terminal, phiên Terminal trống và shell của phiên chat theo lựa chọn tài khoản: môi trường và trình bọc `claude`/`codex` cho PowerShell, cmd và Git Bash, đọc lại lựa chọn mỗi lần chạy (R)
 - [ ] M30-T03c Bỏ đổi tài khoản theo từng phiên (UI, IPC, core); `sessions.account_id` chỉ ghi tài khoản của lần chạy cuối, DB cũ vẫn mở được (R+U)
@@ -674,7 +674,7 @@ Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi tài khoản chưa
 
 ### M31 — Chặn phát hành: chat, trạng thái và terminal
 Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi các chức năng chính chưa được chứng minh. Plan: `docs/plans/M31-release-blockers.md`. Mọi task chặn bản 0.3.0; mỗi task một PR, các lỗi chặn (T01 → T06) làm trước. T02b và T04 chờ M30-T04a, T03a chờ M30-T05a, T09 chờ M30-T04c. M22-T03, T04 và T05 chạy sau M30 và M31.
-- [ ] M31-T01 Số liệu hạn mức Claude đọc mọi khung trong `unifiedWindows` (5 giờ, 7 ngày); số thấp mới thay số cao cũ (R)
+- [x] M31-T01 Số liệu hạn mức Claude đọc mọi khung trong `unifiedWindows` (5 giờ, 7 ngày); số thấp mới thay số cao cũ (R)
 - [ ] M31-T02a Hết hạn mức được giữ trên phiên (`limit_json`) cùng lời của CLI; thông báo ghi "Đã hết hạn mức" thay cho "Đã xong lượt"; Codex dùng API key không còn báo lỗi mỗi lần khởi chạy (R)
 - [ ] M31-T02b Hàng đợi tạm dừng sau khi hết hạn mức hoặc lượt gặp lỗi và nói lý do, nút Gửi tiếp; dòng hết hạn mức trong chat với giờ có lại (R+U)
 - [ ] M31-T03a Lỗi kèm các dòng stderr cuối của agent (tối đa 8192 ký tự) (R+U)
