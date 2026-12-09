@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { TabTarget } from "../bindings/TabTarget";
 import { FakeApi } from "../ipc/fake";
+import { defaultSeed } from "../ipc/seed";
 import { useSessions } from "../state/sessions";
 import { useTabs } from "../state/tabs";
 import { useUi } from "../state/ui";
@@ -124,6 +125,28 @@ test("a_sidebar_pick_opens_its_workspace_and_sleeps_nothing", async () => {
   expect(selected()).toBe("s-a1");
   expect(card("s-a1")).toHaveAttribute("aria-current", "true");
   expect(card("s-run")).not.toHaveAttribute("aria-current");
+  expect(processCalls(api)).toEqual([]);
+});
+
+// S-SH-4: a folder project's sessions on one host share one workspace but keep one card each, so a session's card shows
+// that session, not the workspace's last tab when that tab is another session's (the owner, 09/12/2026: a click on a card
+// seemed to do nothing). A file tab of the same session is still where its card goes back to.
+test("a_session_card_of_a_folder_project_shows_its_own_session", async () => {
+  const seed = defaultSeed();
+  seed.projects.push({ ...structuredClone(seed.projects[1]!), id: "f", name: "Folder", kind: "folder", repos: [] });
+  for (const id of ["f-1", "f-2"]) seed.sessions.push({ ...structuredClone(seed.sessions[0]!), id, title: id, project_id: "f", host_id: "wsl:Ubuntu", worktree: null, cwd: "/home/u/f" });
+  const api = new FakeApi(seed);
+  await ready(api);
+  act(() => useUi.getState().openSession("f-1"));
+  await waitFor(() => expect(selected()).toBe("f-1"));
+  act(() => useUi.getState().openSession("f-2"));
+  await waitFor(() => expect(strip()).toEqual(["f-1", "f-2"]));
+  fireEvent.click(card("f-1")!);
+  await waitFor(() => expect(useUi.getState().currentSessionId).toBe("f-1"));
+  expect(selected()).toBe("f-1");
+  expect(card("f-1")).toHaveAttribute("aria-current", "true");
+  fireEvent.click(card("f-2")!);
+  await waitFor(() => expect(selected()).toBe("f-2"));
   expect(processCalls(api)).toEqual([]);
 });
 
