@@ -1,4 +1,4 @@
-//! Orca appearance.12 (S-SE-8): with "Thu nhỏ xuống khay khi đóng" on, closing the main window hides it and puts an
+//! The reference app's appearance.12 (S-SE-8): with "Thu nhỏ xuống khay khi đóng" on, closing the main window hides it and puts an
 //! icon in the tray, so running sessions go on. A click on the icon, its "Open" item, or launching the app again
 //! brings the window back; "Quit" quits. The icon lives only while the window is hidden.
 use crate::notify::APP_NAME;

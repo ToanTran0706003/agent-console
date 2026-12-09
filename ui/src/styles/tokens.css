@@ -27,7 +27,7 @@
   --accent: #dcdce1;
   --accent-foreground: var(--foreground);
   --hover-fill: #dcdce1;
-  --active-fill: rgb(0 0 0 / 0.08);          /* pressed / menu focus (Orca black/8) */
+  --active-fill: rgb(0 0 0 / 0.08);          /* pressed / menu focus (the reference app's black/8) */
   /* lines and rings */
   --border: #e4e4e7;
   --input: #cfd0d6;
@@ -125,7 +125,7 @@
   --accent: #36383d;
   --accent-foreground: var(--foreground);
   --hover-fill: #36383d;
-  --active-fill: rgb(255 255 255 / 0.14);                    /* Orca white/14 */
+  --active-fill: rgb(255 255 255 / 0.14);                    /* the reference app's white/14 */
   --border: #303236;
   --input: #3d3f45;
   --control-border: #818181;
@@ -210,13 +210,13 @@
   --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
   --font-data: var(--font-sans);
   --radius-bubble: 18px;
-  /* radius (Orca: --radius .625rem and calc multipliers) */
+  /* radius (the reference app: --radius .625rem and calc multipliers) */
   --radius: 10px;
   --radius-sm: 6px;   /* 0.6 x */
   --radius-md: 8px;   /* 0.8 x: buttons, inputs, rows, menu items, tabs */
   --radius-lg: 10px;  /* dialog, user message, option tile */
   --radius-xl: 14px;  /* composer, permission card; settings groups use --radius-md */
-  --radius-menu: 12px;/* Orca menu-surface */
+  --radius-menu: 12px;/* the reference app's menu-surface */
   --radius-full: 9999px;
   /* M27-T03: the "+" menu's own surface, as the reference app's (TabBarNewTabMenuContent.tsx:252): an 11 px corner and one shadow
      in both themes; 7 px on its result rows, create icons and agent rows (TabBarCreateEntryRow.tsx:136, TabBarCreateRowIcons.tsx:75) */
@@ -229,13 +229,13 @@
   /* control heights */
   --h-xs: 24px; --h-sm: 32px; --h-md: 36px; --h-field: 32px; --h-lg: 40px; --h-field-compact: 28px;
   /* layout */
-  --chat-max: 46rem;          /* 736 px, Orca --chat-content-max-width */
+  --chat-max: 46rem;          /* 736 px, the reference app's --chat-content-max-width */
   --settings-max: 49rem;      /* 784 px */
   --z-sticky: 10; --z-dialog: 50; --z-popover: 60; --z-menu: 70; --z-tooltip: 90; --z-toast: 100;
   /* motion */
   --dur-fast: 120ms;   /* hover colour, icon fade */
   --dur-base: 150ms;   /* default state transition (Tailwind default) */
-  --dur-enter: 200ms;  /* dialog, popover, menu enter (Orca duration-200) */
+  --dur-enter: 200ms;  /* dialog, popover, menu enter (the reference app's duration-200) */
   --dur-exit: 140ms;   /* about 70% of enter */
   --dur-slow: 300ms;   /* panel slide, never longer */
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);

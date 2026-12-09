@@ -84,6 +84,11 @@ hình nào.
 - Chat gọn hơn: mỗi lần gọi công cụ là một dòng mảnh, lượt đã xong gói lại sau một dòng.
 - Menu model có danh sách model thật của agent, chỉ các mức suy luận model đó hỗ trợ, cùng công tắc Nhanh và Ultracode
   khi model có.
+- Tab terminal trong mọi không gian làm việc (Ctrl+T), cả trong worktree WSL (Ubuntu), có hỏi trước khi dừng lệnh đang
+  chạy.
+- Menu tab mới ở nút +: chạy Claude hoặc Codex ngay trong worktree đang mở, dạng chat hay terminal, và chọn trước model
+  cùng mức suy luận nếu muốn.
+- Nhiều agent trong một worktree là một thẻ ở thanh bên, có dòng gọn cho trạng thái của từng agent.
 - Nhẹ hơn khi nhiều agent chạy cùng lúc: năm thay đổi giảm việc cửa sổ phải làm khi nhiều agent chạy cùng lúc.
 - Phiên mới trên máy này mà không lưu được thì không để lại worktree hay nhánh nào.
 - Cài đặt chia năm nhóm; thay đổi tự lưu.
