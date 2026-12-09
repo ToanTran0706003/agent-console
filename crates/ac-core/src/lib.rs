@@ -39,6 +39,7 @@ pub mod session_index;
 pub mod sessions;
 pub mod settings;
 pub mod settings_blocks;
+pub mod shell_wrappers;
 pub mod storage;
 pub mod tabs;
 pub mod team;
@@ -410,6 +411,13 @@ impl Core {
         }
         #[cfg(not(any(test, feature = "testing")))]
         let _ = primaries;
+        // S-AC-2: `claude` / `codex` typed in a terminal go through the wrappers, which read the choice at each run. A
+        // failure leaves those terminals without them and never stops the app.
+        let shell = shell_wrappers::shell_root(data_dir);
+        if let Err(error) = shell_wrappers::install(&shell) {
+            tracing::warn!("could not write the terminal wrappers: {error}");
+        }
+        accounts.set_shell_root(shell);
         // S-AC-15: account folders made before history was shared join the store, before anything can start in them. A
         // failure leaves that history private and never stops the app.
         if let Err(error) = account_history::share_accounts(&accounts, &data_dir.join("accounts")) {
@@ -523,6 +531,8 @@ impl Core {
         if let Err(error) = core.sync_orca_accounts() {
             tracing::warn!("could not sync Orca accounts: {error}");
         }
+        // the choice as the rows have it at this start, whatever changed them since the last run (S-AC-2)
+        core.accounts.republish_pointers();
         if let Err(error) = background::sweep(&core.data_dir, core.settings.clone()) {
             tracing::warn!("could not sweep backgrounds: {error}");
         }
@@ -625,6 +635,17 @@ impl Core {
             self.accounts.remove(id)?;
         }
         self.accounts.list()
+    }
+
+    /// The one way the window changes the selection (status bar, palette, Settings). It updates the rows and then writes
+    /// the pointer files that `claude` / `codex` typed in a terminal read (S-AC-2). The other changes of `is_default` (a
+    /// Codex account added, an import adopted, a removal) write them too, in `AccountService`.
+    pub fn select_account(
+        &self,
+        provider: model::Provider,
+        id: Option<&str>,
+    ) -> Result<Vec<model::Account>> {
+        self.accounts.select(provider, id)
     }
 
     /// Links the history of every account folder Termplex made into System default's folder (S-AC-15). Imported folders

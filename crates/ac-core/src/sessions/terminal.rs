@@ -1675,6 +1675,18 @@ impl TerminalRuntime {
         let _ = self.accounts.set(a);
     }
 
+    /// The environment of a shell this computer runs: a terminal tab's, a chat session's, a Blank terminal session's
+    /// (S-AC-2, `shell_wrappers::shell_env`). Nothing for a runtime made without the accounts and their shell folder.
+    fn shell_env(&self, settings: &crate::model::Settings) -> Result<Vec<(String, String)>> {
+        match self.accounts.get() {
+            Some(accounts) => match accounts.shell_root() {
+                Some(root) => crate::shell_wrappers::shell_env(settings, accounts, root),
+                None => Ok(Vec::new()),
+            },
+            None => Ok(Vec::new()),
+        }
+    }
+
     pub(crate) fn set_team(&self, team: Weak<TeamService>) {
         let _ = self.team.set(team);
     }
@@ -3411,7 +3423,13 @@ impl TerminalRuntime {
             cols,
             rows,
         };
-        super::hooks::spawn::command_spec(&settings, AgentKind::Blank, &mut spec)?;
+        // S-AC-2: `claude` / `codex` typed here follow the account choice
+        super::hooks::spawn::tab_command_spec(
+            &settings,
+            None,
+            self.shell_env(&settings)?,
+            &mut spec,
+        )?;
         self.pty
             .open(&terminal_key(session), spec, PtyHooks::none())
     }
@@ -3572,7 +3590,13 @@ impl TerminalRuntime {
                 match &wsl {
                     None => {
                         let settings = self.settings.get()?;
-                        super::hooks::spawn::tab_command_spec(&settings, shell, &mut spec)?;
+                        // S-AC-2: `claude` / `codex` typed here follow the account choice (a WSL tab has no wrapper)
+                        super::hooks::spawn::tab_command_spec(
+                            &settings,
+                            shell,
+                            self.shell_env(&settings)?,
+                            &mut spec,
+                        )?;
                     }
                     Some(host) => {
                         let (program, args) =
@@ -4048,6 +4072,12 @@ impl TerminalRuntime {
             } else {
                 None
             };
+            // a Blank session is a shell: `claude` / `codex` typed in it follow the account choice (S-AC-2)
+            let shell = if session.agent == AgentKind::Blank {
+                self.shell_env(&settings)?
+            } else {
+                Vec::new()
+            };
             let spec = pty_spec(
                 session,
                 &settings,
@@ -4056,6 +4086,7 @@ impl TerminalRuntime {
                 team.as_ref(),
                 // a testing build takes no CLI from PATH unless the test asks for it (S-AC-14)
                 |program: &str| crate::proc::find_cli(program).ok(),
+                shell,
             )?;
             let worker = match session.team {
                 Some(TeamRole::Worker { .. }) => {
@@ -4293,7 +4324,8 @@ fn pty_program(
         .ok_or_else(|| CoreError::coded(ErrorCode::CliMissing, CLI_MISSING))
 }
 
-/// What `start` gives the PTY of a session (a seam: the spec is built without starting anything).
+/// What `start` gives the PTY of a session (a seam: the spec is built without starting anything). `shell_env` is what a
+/// Blank session's shell gets last (`shell_wrappers::shell_env`, S-AC-2); an agent's session takes none.
 fn pty_spec(
     session: &Session,
     settings: &crate::model::Settings,
@@ -4301,6 +4333,7 @@ fn pty_spec(
     resume_ref: Option<&str>,
     team: Option<&TerminalTeamArgs>,
     resolve: impl Fn(&str) -> Option<PathBuf>,
+    shell_env: Vec<(String, String)>,
 ) -> Result<PtySpec> {
     let (program, args) = terminal_command(
         session.agent,
@@ -4340,6 +4373,8 @@ fn pty_spec(
         spec.env
             .push((crate::proc::NO_CWD_SEARCH.into(), "1".into()));
         refuse_batch_args(&spec)?;
+    } else {
+        super::hooks::spawn::merge_env(&mut spec.env, shell_env);
     }
     if let Some(team) = team {
         spec.env.extend(team.env.iter().cloned());
@@ -8457,6 +8492,7 @@ echo "$T_ALT $T_MODE"
                 None,
                 None,
                 exe,
+                vec![],
             )
             .unwrap()
             .args
@@ -8636,7 +8672,7 @@ echo "$T_ALT $T_MODE"
             args: args.iter().map(|arg| (*arg).into()).collect(),
             env: vec![("TEAM".into(), "1".into())],
         };
-        pty_spec(&session, settings, None, None, Some(&team), resolve)
+        pty_spec(&session, settings, None, None, Some(&team), resolve, vec![])
     }
 
     // S-TEAM-12 (M10-T27 review, C6 and S5): the PTY is given the program the core resolves, for the default name and for
@@ -8755,7 +8791,8 @@ echo "$T_ALT $T_MODE"
         let mut lead = mk_session("l", SessionMode::Terminal);
         lead.agent = AgentKind::Codex;
         lead.team = Some(TeamRole::Lead);
-        let refused = pty_spec(&lead, &settings, None, None, None, is_file).map(|spec| spec.args);
+        let refused =
+            pty_spec(&lead, &settings, None, None, None, is_file, vec![]).map(|spec| spec.args);
         assert_eq!(
             refused.unwrap_err().to_string(),
             "notice.launch_arg_refused"

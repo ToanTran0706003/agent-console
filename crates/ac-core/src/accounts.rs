@@ -3,7 +3,7 @@ use std::{
     collections::HashSet,
     ffi::OsString,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard},
+    sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard},
 };
 
 use rusqlite::{params, OptionalExtension};
@@ -22,6 +22,11 @@ pub struct AccountService {
     /// System default's folders a test named (Claude, Codex); a testing build knows no other.
     #[cfg(any(test, feature = "testing"))]
     primary_for_test: Mutex<[Option<PathBuf>; 2]>,
+    /// `<data_dir>/shell` (S-AC-2, M30-T03b): where the choice is written for the terminals' wrappers. `Core::open` sets
+    /// it; a service without it (a unit test's) writes nothing.
+    shell_root: OnceLock<PathBuf>,
+    /// One writer of the pointer files at a time, each writing what the rows say then.
+    pointers: Mutex<()>,
 }
 
 pub(crate) fn not_owned() -> CoreError {
@@ -224,6 +229,39 @@ impl AccountService {
             leaving: Mutex::new(HashSet::new()),
             #[cfg(any(test, feature = "testing"))]
             primary_for_test: Mutex::new([None, None]),
+            shell_root: OnceLock::new(),
+            pointers: Mutex::new(()),
+        }
+    }
+
+    /// Where the pointer files go (`shell_wrappers::shell_root`): set once, by `Core::open`.
+    pub(crate) fn set_shell_root(&self, root: PathBuf) {
+        let _ = self.shell_root.set(root);
+    }
+
+    pub(crate) fn shell_root(&self) -> Option<&Path> {
+        self.shell_root.get().map(PathBuf::as_path)
+    }
+
+    /// Writes both pointer files from the rows (S-AC-2): what `claude` / `codex` typed in a terminal runs on next. Nothing
+    /// without a shell root.
+    pub(crate) fn publish_pointers(&self) -> Result<()> {
+        let Some(root) = self.shell_root() else {
+            return Ok(());
+        };
+        let _one = self.pointers.lock().unwrap_or_else(PoisonError::into_inner);
+        for provider in [Provider::Claude, Provider::Codex] {
+            let selected = self.selected(provider)?;
+            crate::shell_wrappers::publish_pointer(root, provider, selected.as_ref())?;
+        }
+        Ok(())
+    }
+
+    /// `publish_pointers` after a change that is not a selection (an account added or removed, an import): the change
+    /// stands, and a pointer that cannot be written is logged.
+    pub(crate) fn republish_pointers(&self) {
+        if let Err(error) = self.publish_pointers() {
+            tracing::warn!("could not write the account choice for terminals: {error}");
         }
     }
 
@@ -416,6 +454,9 @@ impl AccountService {
             )?;
         }
         conn.execute("INSERT INTO accounts(id, provider, label, config_dir, is_default) VALUES (?1, ?2, ?3, ?4, ?5)", params![account.id, provider_key, account.label, account.config_dir, is_default])?;
+        drop(conn);
+        // a Codex account added is the Codex choice
+        self.republish_pointers();
         Ok(account)
     }
 
@@ -461,6 +502,9 @@ impl AccountService {
             params![id, dir.to_string_lossy(), email, organization, crate::ids::now_rfc3339()],
         )?;
         tx.commit()?;
+        drop(conn);
+        // a selected account's terminals can now name its new folder
+        self.republish_pointers();
         Ok(())
     }
 
@@ -503,9 +547,14 @@ impl AccountService {
         }
         tx.execute("INSERT INTO accounts(id,provider,label,config_dir,is_default,organization,last_authenticated_at) VALUES (?1,?2,?3,?4,?5,?6,?7)", params![account.id, provider_key, account.label, account.config_dir, account.is_default, account.organization, account.last_authenticated_at])?;
         tx.commit()?;
+        drop(conn);
+        // a Codex account added is the Codex choice
+        self.republish_pointers();
         Ok(account)
     }
 
+    /// Changes the provider's choice, then writes the pointer files (S-AC-2). A pointer that cannot be written is an error:
+    /// the terminals would go on with the old choice.
     pub fn select(&self, provider: Provider, id: Option<&str>) -> Result<Vec<Account>> {
         if let Some(id) = id {
             if self.get(id)?.provider != provider {
@@ -514,14 +563,15 @@ impl AccountService {
                     "the account belongs to another provider",
                 ));
             }
-            self.set_default(id)
+            self.set_default_row(id)?;
         } else {
             self.db.conn().execute(
                 "UPDATE accounts SET is_default = 0 WHERE provider = ?1",
                 [provider_name(provider)],
             )?;
-            self.list()
         }
+        self.publish_pointers()?;
+        self.list()
     }
 
     /// An account on a folder of its own under `root`, made here: the second login of a provider, which must not
@@ -579,26 +629,34 @@ impl AccountService {
         tx.execute("DELETE FROM accounts WHERE id = ?1", [id])?;
         tx.execute("DELETE FROM usage_snapshots WHERE account_id = ?1", [id])?;
         tx.commit()?;
+        drop(conn);
+        // a removed choice leaves System default
+        self.republish_pointers();
         Ok(())
     }
 
+    /// Selects `id` for its provider, then writes the pointer files, as `select` does.
     pub fn set_default(&self, id: &str) -> Result<Vec<Account>> {
-        {
-            let mut conn = self.db.conn();
-            let tx = conn.transaction()?;
-            let account = tx
-                .query_row(&format!("{SELECT} WHERE id = ?1"), [id], row_account)
-                .optional()?
-                .ok_or_else(|| CoreError::NotFound(id.into()))?;
-            let provider = provider_name(account.provider);
-            // Running processes retain their environment. Selection only affects future launches.
-            tx.execute(
-                "UPDATE accounts SET is_default = (id = ?1) WHERE provider = ?2",
-                params![id, provider],
-            )?;
-            tx.commit()?;
-        }
+        self.set_default_row(id)?;
+        self.publish_pointers()?;
         self.list()
+    }
+
+    fn set_default_row(&self, id: &str) -> Result<()> {
+        let mut conn = self.db.conn();
+        let tx = conn.transaction()?;
+        let account = tx
+            .query_row(&format!("{SELECT} WHERE id = ?1"), [id], row_account)
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound(id.into()))?;
+        let provider = provider_name(account.provider);
+        // Running processes retain their environment. Selection only affects future launches.
+        tx.execute(
+            "UPDATE accounts SET is_default = (id = ?1) WHERE provider = ?2",
+            params![id, provider],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// The provider's selection; the same as [`AccountService::current`].
@@ -606,10 +664,9 @@ impl AccountService {
         self.current(provider)
     }
 
-    /// The provider's choice: the selected account, or None for System default. Every launch reads it here (S-AC-2),
-    /// never from a session's row.
-    pub fn current(&self, provider: Provider) -> Result<Option<Account>> {
-        let account: Option<Account> = self
+    /// The row that is the provider's choice, whatever is happening to it.
+    fn selected(&self, provider: Provider) -> Result<Option<Account>> {
+        Ok(self
             .db
             .conn()
             .query_row(
@@ -617,7 +674,13 @@ impl AccountService {
                 [provider_name(provider)],
                 row_account,
             )
-            .optional()?;
+            .optional()?)
+    }
+
+    /// The provider's choice: the selected account, or None for System default. Every launch reads it here (S-AC-2),
+    /// never from a session's row.
+    pub fn current(&self, provider: Provider) -> Result<Option<Account>> {
+        let account = self.selected(provider)?;
         if account.as_ref().is_some_and(|account| {
             self.leaving
                 .lock()
@@ -683,7 +746,7 @@ pub fn account_env(acc: &Account) -> Vec<(String, String)> {
 }
 
 /// The variable that names a provider's login folder.
-fn folder_variable(provider: Provider) -> &'static str {
+pub(crate) fn folder_variable(provider: Provider) -> &'static str {
     match provider {
         Provider::Claude => "CLAUDE_CONFIG_DIR",
         Provider::Codex => "CODEX_HOME",

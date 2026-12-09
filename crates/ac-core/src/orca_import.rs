@@ -381,6 +381,8 @@ impl Core {
                 }
             }
         }
+        // an import can select an account (S-AC-2): the terminals' wrappers read the choice from the pointer files
+        self.accounts.republish_pointers();
         Ok(OrcaImportStatus {
             detected: snapshot.detected,
             claude: snapshot

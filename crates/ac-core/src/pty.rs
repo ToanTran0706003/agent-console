@@ -1278,6 +1278,15 @@ impl Drop for PtyManager {
     }
 }
 
+/// The PATH a PTY starts with when its spec leaves PATH alone: portable-pty's own (this process' environment, then the
+/// system's and the user's from the registry), so a tool installed since Termplex started is found. `shell_wrappers` puts
+/// the `claude` / `codex` wrappers in front of it (S-AC-2).
+pub(crate) fn base_path() -> Option<std::ffi::OsString> {
+    CommandBuilder::new("cmd.exe")
+        .get_env("PATH")
+        .map(std::ffi::OsStr::to_os_string)
+}
+
 fn size(cols: u16, rows: u16) -> PtySize {
     PtySize {
         cols,
