@@ -309,7 +309,7 @@ fn rate_limits(info: &Value) -> Vec<AgentEvent>;
   (`usage.record`, `usage.rs:20-58`, an upsert on account and window), so a later low reading replaces a high one.
 - The limit logic (`st.limit` from the top-level `status`, `claude.rs:418-430`) does not change.
 
-- [ ] **Failing tests** (all in `claude.rs`'s test module):
+- [x] **Failing tests** (all in `claude.rs`'s test module):
   - `claude_usage_reads_every_window`, cites S-ST-1.
     - Setup: line 2 of `fixtures/protocol/claude-subagent.jsonl` through `parse_line`.
     - Expected: two `RateLimit` events: `five_hour` at 14.0 (within 1e-9) with `resets_at` the RFC 3339 of
@@ -324,11 +324,11 @@ fn rate_limits(info: &Value) -> Vec<AgentEvent>;
     - Setup: a `claude-deny.jsonl` warning row, where `seven_day` is both at the top level and in the list.
     - Expected: exactly one `seven_day` event, at 84.0.
     - RED: this one passes today. It guards the new rule: write it, then check that it still passes after the change.
-- [ ] **Step:** see the first two fail for their reason, then write `rate_limits` and call it from the
+- [x] **Step:** see the first two fail for their reason, then write `rate_limits` and call it from the
   `rate_limit_event` branch.
-- [ ] **Step:** in the same commit, change PROTOCOLS `:48` to the `unifiedWindows` shape with the rule above, and add
+- [x] **Step:** in the same commit, change PROTOCOLS `:48` to the `unifiedWindows` shape with the rule above, and add
   under C4: "An `allowed` event carries its numbers in `unifiedWindows` only (recorded)."
-- [ ] **Verify:** `cargo test -p ac-core --all-features claude_usage`, the existing `claude_allowed_warning_is_not_a_limit`
+- [x] **Verify:** `cargo test -p ac-core --all-features claude_usage`, the existing `claude_allowed_warning_is_not_a_limit`
   and `claude_limit_*` tests, and the full check in CI.
 
 ### Task M31-T02a (R): A limit is kept and named; no "finished" toast
