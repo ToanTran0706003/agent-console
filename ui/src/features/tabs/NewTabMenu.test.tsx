@@ -5,6 +5,7 @@ import App from "../../app/App";
 import { TitleBar } from "../../app/TitleBar";
 import type { TabRef } from "../../bindings/TabRef";
 import { FakeApi } from "../../ipc/fake";
+import { RECORDED_CLAUDE_MODELS } from "../../ipc/recordedModels";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useTabs } from "../../state/tabs";
@@ -68,7 +69,22 @@ async function layout(menu: HTMLElement) {
 /** The first row whose text starts with `name`: the chat row once there is one, T03's single row before. */
 const firstRow = (menu: HTMLElement, name: string) => within(menu).getAllByRole("menuitem").find(item => item.textContent?.startsWith(name))!;
 const creates = (api: FakeApi) => api.calls.filter(call => call.name === "sessionCreate").map(call => call.args[0]);
-const HERE_ROWS = ["Claude", "Codex", "—", "Claude (CLI)", "Codex (CLI)"];
+const HERE_ROWS = ["Claude", "Codex"];
+/** M27-T06c: a row's chevron, and the card it opens (null while shut). */
+const chevron = (menu: HTMLElement, name: string) => within(menu).getByRole("button", { name: `Cấu hình ${name}` });
+const card = (name: string) => screen.queryByRole("dialog", { name: `Cấu hình ${name}` });
+/** Opens `name`'s card by its chevron and waits for its models, with the keyboard in its search. */
+async function configure(menu: HTMLElement, name: string) {
+  fireEvent.click(chevron(menu, name));
+  const shown = await screen.findByRole("dialog", { name: `Cấu hình ${name}` });
+  const search = within(shown).getByRole("combobox", { name: "Tìm model" });
+  await waitFor(() => expect(within(shown).getAllByRole("option").length).toBeGreaterThan(0));
+  await waitFor(() => expect(search).toHaveFocus());
+  return { shown, search };
+}
+const launchButtons = (shown: HTMLElement) => within(shown).getAllByRole("button", { name: /^Chạy (chat|terminal)$/ });
+const setOpenAs = (mode: "chat" | "terminal") => act(() => useSettings.getState().set({ ...useSettings.getState().settings!, default_mode: mode }));
+const HERE = { project_id: "a", repo_id: "a-api", worktree_id: "wt-s-a1", host_id: "local" };
 const TAIL = ["Worktree mới…Ctrl+N", "Cài đặt agent…"];
 
 // S-SH-6, S-SH-1 (M27-T03, M27-T06a): a non-modal menu under "+": the search, a separator, the create row, a separator, the agents,
@@ -388,6 +404,7 @@ test("the_new_tab_key_opens_the_menu_and_ctrl_k_still_opens_the_palette", async 
 });
 
 // ── M27-T06a: "Claude here". In a worktree's workspace the agent rows start the agent in that worktree, as one more tab of it. ──
+// ── M27-T06c: the rows are the reference app's agent picker: one row per agent, and a chevron that opens its "Configure" card. ──
 
 // S-SH-6 (M27-T06a): "Claude" starts a chat session in the open worktree: Create stays shut, its tab is added at the end of this
 // strip and opens. A refused create says the core's words and opens nothing. RED: the row opens Create.
@@ -424,53 +441,79 @@ test("the_new_session_runs_in_the_same_folder", async () => {
   await layout(menu);
   api.calls.length = 0;
   fireEvent.click(firstRow(menu, "Claude"));
-  await waitFor(() => expect(creates(api)).toEqual([
-    { project_id: "a", repo_id: "a-api", worktree_id: "wt-s-a1", host_id: "local", agent: "claude", mode: "chat" },
-  ]));
+  await waitFor(() => expect(creates(api)).toEqual([{ ...HERE, agent: "claude", mode: "chat" }]));
   const first = api.sessions.find(session => session.id === "s-a1")!;
   await waitFor(() => expect(useSessions.getState().byId[useUi.getState().currentSessionId!]).toMatchObject({ cwd: first.cwd, worktree: first.worktree }));
 });
 
-// S-SH-6 (M27-T06a): "Claude (CLI)" and "Codex (CLI)" start terminal sessions of their agent in this worktree, as tabs of it
-test("the_cli_rows_start_terminal_sessions_in_this_worktree", async () => {
-  const { api, plus } = await bar();
-  const { menu } = await open(plus);
-  expect(await layout(menu)).toEqual(expect.arrayContaining(["Claude (CLI)", "Codex (CLI)"]));
-  api.calls.length = 0;
-  fireEvent.click(within(menu).getByRole("menuitem", { name: "Codex (CLI)" }));
-  await waitFor(() => expect(creates(api)).toEqual([
-    { project_id: "a", repo_id: "a-api", worktree_id: "wt-s-a1", host_id: "local", agent: "codex", mode: "terminal" },
-  ]));
-  await waitFor(() => expect(useSessions.getState().byId[useTabs.getState().strip.at(-1)!.session_id]).toMatchObject({ agent: "codex", mode: "terminal" }));
-  expect(useUi.getState().currentSessionId).toBe(useTabs.getState().strip.at(-1)!.session_id);
-});
-
-// S-SH-6 (M27-T06a): chat rows first, then one separator and the "(CLI)" rows; the separator only with a row above it
-test("the_cli_group_has_one_separator_only_with_rows_above_it", async () => {
+// S-SH-6 (M27-T06c): one row per installed agent with its plain name and, at its end, a chevron "Cấu hình {agent}"; no "(CLI)"
+// rows, no heading. RED: T06a's "(CLI)" rows are there.
+test("one_row_per_agent_without_cli_rows", async () => {
   let shown = await bar();
-  expect(await layout((await open(shown.plus)).menu)).toEqual(["—", "row", "—", ...HERE_ROWS, ...TAIL]);
+  const { menu } = await open(shown.plus);
+  expect(await layout(menu)).toEqual(["—", "row", "—", ...HERE_ROWS, ...TAIL]);
+  for (const name of HERE_ROWS) {
+    const row = within(menu).getByRole("menuitem", { name });
+    const more = chevron(menu, name);
+    expect(more.parentElement).toBe(row.parentElement);
+    expect(follows(row, more)).toBe(true);
+    expect(more).toHaveAttribute("aria-haspopup", "dialog");
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    expect(more).toHaveAttribute("tabindex", "-1");
+  }
   shown.unmount();
   shown = await bar(api => { api.seed.appInfo.claude_version = null; });
-  expect(await layout((await open(shown.plus)).menu)).toEqual(["—", "row", "—", "Codex", "—", "Codex (CLI)", ...TAIL]);
+  expect(await layout((await open(shown.plus)).menu)).toEqual(["—", "row", "—", "Codex", ...TAIL]);
   shown.unmount();
   shown = await bar(api => { api.seed.appInfo.claude_version = null; api.seed.appInfo.codex_version = null; });
   expect(await layout((await open(shown.plus)).menu)).toEqual(["—", "row", "—", "Không tìm thấy agent nào", ...TAIL]);
 });
 
-// S-SH-6 (M27-T06a): a WSL, SSH or container worktree has no chat (a remote session is a terminal one): the chat rows stay, disabled,
-// with the reason; the "(CLI)" rows run there, and so does an agent found by the search
-test("a_remote_worktree_shows_the_chat_rows_disabled_with_the_reason", async () => {
+// S-SH-6 (M27-T06c): the agent of Settings' "Default agent" comes first (agent-launch-picker-rows.ts:33-43)
+test("the_default_agent_comes_first", async () => {
+  const { plus } = await bar(api => { api.seed.settings.default_agent = "codex"; });
+  expect(await layout((await open(plus)).menu)).toEqual(["—", "row", "—", "Codex", "Claude", ...TAIL]);
+});
+
+// S-SH-6 (M27-T06c): a row click starts what Settings' "Open as" says, here: the chat by default, the terminal when it says so;
+// with no card choice it sends no model or effort (the core takes the Settings defaults)
+test("a_row_click_starts_the_open_as_surface_here", async () => {
+  const { api, plus } = await bar();
+  let { menu } = await open(plus);
+  await layout(menu);
+  api.calls.length = 0;
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "Codex" }));
+  await waitFor(() => expect(creates(api)).toEqual([{ ...HERE, agent: "codex", mode: "chat" }]));
+  setOpenAs("terminal");
+  ({ menu } = await open(plus));
+  await layout(menu);
+  api.calls.length = 0;
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "Claude" }));
+  await waitFor(() => expect(creates(api)).toEqual([{ ...HERE, agent: "claude", mode: "terminal" }]));
+  await waitFor(() => expect(useSessions.getState().byId[useUi.getState().currentSessionId!]).toMatchObject({ agent: "claude", mode: "terminal" }));
+});
+
+// S-SH-6 (M27-T06c): on WSL, SSH or a container the chat cannot run: the row is enabled and starts the terminal, and while "Open
+// as" says chat it shows why in muted words; in the card "Chạy chat" is disabled with the reason; the search does what the row does
+test("a_remote_worktree_row_starts_the_terminal_and_shows_why_no_chat", async () => {
   const hosts = [["wsl:Ubuntu", "Không chat được trong WSL"], ["ssh:build-box", "Không chat được qua SSH"], ["docker:web", "Không chat được trên máy này"]];
   for (const [host, reason] of hosts) {
     const { api, plus, unmount } = await bar(api => { api.sessions.find(session => session.id === "s-wait")!.host_id = host!; }, "s-wait");
     let { menu, field } = await open(plus);
-    expect(await layout(menu)).toEqual(["—", "row", "—", `Claude ${reason}`, `Codex ${reason}`, "—", "Claude (CLI)", "Codex (CLI)", ...TAIL]);
-    expect(firstRow(menu, "Claude")).toBeDisabled();
-    expect(firstRow(menu, "Codex")).toBeDisabled();
-    expect(firstRow(menu, "Claude").querySelector(".ntm-reason")).toHaveTextContent(reason!);
-    expect(firstRow(menu, "Claude")).not.toHaveAttribute("title");
+    expect(await layout(menu)).toEqual(["—", "row", "—", `Claude ${reason}`, `Codex ${reason}`, ...TAIL]);
+    const row = firstRow(menu, "Claude");
+    expect(row).toBeEnabled();
+    expect(row.querySelector(".ntm-reason")).toHaveTextContent(reason!);
+    const { shown } = await configure(menu, "Claude");
+    // the terminal is the one Enter starts here: last and filled
+    const [chat, terminal] = launchButtons(shown);
+    expect(chat).toHaveAccessibleName("Chạy chat");
+    expect(terminal).toHaveClass("btn-default");
+    expect(chat).toBeDisabled();
+    expect(chat).toHaveAccessibleDescription(reason!);
+    expect(terminal).toBeEnabled();
     api.calls.length = 0;
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Claude (CLI)" }));
+    fireEvent.click(row);
     await waitFor(() => expect(creates(api)).toEqual([
       { project_id: "b", repo_id: "b-main", worktree_id: "wt-s-wait", host_id: host, agent: "claude", mode: "terminal" },
     ]));
@@ -480,10 +523,182 @@ test("a_remote_worktree_shows_the_chat_rows_disabled_with_the_reason", async () 
     api.calls.length = 0;
     key(field, "Enter");
     await waitFor(() => expect(creates(api)).toMatchObject([{ worktree_id: "wt-s-wait", host_id: host, agent: "codex", mode: "terminal" }]));
+    setOpenAs("terminal");
+    expect(await layout((await open(plus)).menu)).toEqual(["—", "row", "—", ...HERE_ROWS, ...TAIL]);
     unmount();
   }
   expect(css(".ntm-reason")).toMatch(/color: var\(--muted-foreground\)/);
   expect(css(".ntm-reason")).toMatch(/font-weight: 400/);
+});
+
+// S-SH-6 (M27-T06c): the pointer over the chevron opens the card and leaves the keyboard where it was; over the name it opens
+// nothing. A click on the chevron, or → on the row, opens it with the keyboard in its search. One card at a time, inside the
+// menu, 416 px wide, beside the row on the side with room (AgentLaunchSetupSubmenu.tsx:34-55,126-162,178-185)
+test("the_chevron_opens_the_card_on_hover_click_and_arrow_right", async () => {
+  const { plus } = await bar();
+  const { menu, field } = await open(plus);
+  await layout(menu);
+  chevron(menu, "Claude").parentElement!.getBoundingClientRect = () => new DOMRect(300, 100, 288, 36);
+  chevron(menu, "Codex").parentElement!.getBoundingClientRect = () => new DOMRect(620, 140, 288, 36);
+  fireEvent.pointerMove(within(menu).getByRole("menuitem", { name: "Claude" }), { pointerType: "mouse" });
+  expect(card("Claude")).toBeNull();
+  fireEvent.pointerMove(chevron(menu, "Claude"), { pointerType: "mouse" });
+  const claude = await screen.findByRole("dialog", { name: "Cấu hình Claude" });
+  expect(chevron(menu, "Claude")).toHaveAttribute("aria-expanded", "true");
+  expect(field).toHaveFocus();
+  expect(menu.contains(claude)).toBe(true);
+  expect([claude.style.left, claude.style.top]).toEqual(["592px", "100px"]); // 300 + 288 + 4
+  // another row's card takes its place, flipped to the left when the right has no room: 620 − 4 − 416
+  fireEvent.pointerMove(chevron(menu, "Codex"), { pointerType: "mouse" });
+  const codex = await screen.findByRole("dialog", { name: "Cấu hình Codex" });
+  expect(card("Claude")).toBeNull();
+  expect([codex.style.left, codex.style.top]).toEqual(["200px", "140px"]);
+  expect(field).toHaveFocus();
+  const { search } = await configure(menu, "Claude");
+  expect(card("Codex")).toBeNull();
+  expect(screen.getByRole("menu", { name: MENU })).toBeInTheDocument();
+  expect(search).toHaveFocus();
+  // → on a row
+  const row = within(menu).getByRole("menuitem", { name: "Codex" });
+  act(() => row.focus());
+  key(row, "ArrowRight");
+  const opened = await screen.findByRole("dialog", { name: "Cấu hình Codex" });
+  await waitFor(() => expect(within(opened).getByRole("combobox", { name: "Tìm model" })).toHaveFocus());
+  expect(card("Claude")).toBeNull();
+  expect(css(".ntm-card")).toMatch(/width: 416px/);
+  expect(css(".ntm-card")).toMatch(/max-width: calc\(100vw - 16px\)/);
+});
+
+// S-SH-6 (M27-T06c): ← goes back to the row (not while the search holds text), Esc closes only the card and gives the keyboard
+// to the chevron; the next Esc closes the menu (AgentLaunchSetupSubmenu.tsx:227-250, agent-launch-submenu-keys.ts:5-14)
+test("arrow_left_and_esc_close_only_the_card", async () => {
+  const { plus } = await bar();
+  const { menu } = await open(plus);
+  await layout(menu);
+  const row = within(menu).getByRole("menuitem", { name: "Claude" });
+  act(() => row.focus());
+  key(row, "ArrowRight");
+  let shown = await screen.findByRole("dialog", { name: "Cấu hình Claude" });
+  let search = within(shown).getByRole("combobox", { name: "Tìm model" });
+  await waitFor(() => expect(search).toHaveFocus());
+  type(search, "op");
+  key(search, "ArrowLeft");
+  expect(card("Claude")).not.toBeNull();
+  type(search, "");
+  key(search, "ArrowLeft");
+  expect(card("Claude")).toBeNull();
+  expect(row).toHaveFocus();
+  expect(screen.getByRole("menu", { name: MENU })).toBeInTheDocument();
+  key(row, "ArrowRight");
+  shown = await screen.findByRole("dialog", { name: "Cấu hình Claude" });
+  search = within(shown).getByRole("combobox", { name: "Tìm model" });
+  await waitFor(() => expect(search).toHaveFocus());
+  key(search, "Escape");
+  expect(card("Claude")).toBeNull();
+  expect(screen.getByRole("menu", { name: MENU })).toBeInTheDocument();
+  expect(chevron(menu, "Claude")).toHaveFocus();
+  key(chevron(menu, "Claude"), "Escape");
+  expect(screen.queryByRole("menu", { name: MENU })).toBeNull();
+});
+
+// S-SH-6 (M27-T06c): the card ends with "Chạy terminal" (outline, Ctrl ↵) then "Chạy chat" (filled, ↵) while "Open as" says chat.
+// Enter in its search starts the default surface, on the current model too; on another model it only picks it; Ctrl+Enter starts
+// the other surface (AgentLaunchSetupPanel.tsx:224-275, AgentLaunchSetupFooter.tsx:51-90)
+test("enter_launches_the_default_surface_and_ctrl_enter_the_other", async () => {
+  const { api, plus } = await bar();
+  let { menu } = await open(plus);
+  await layout(menu);
+  let { shown, search } = await configure(menu, "Claude");
+  expect(launchButtons(shown).map(button => [button.getAttribute("aria-keyshortcuts"), button.textContent, button.classList.contains("btn-default")]))
+    .toEqual([["Control+Enter", "Chạy terminalCtrl ↵", false], ["Enter", "Chạy chat↵", true]]);
+  key(search, "ArrowDown");
+  api.calls.length = 0;
+  key(search, "Enter");
+  expect(within(shown).getByRole("option", { name: "Sonnet" })).toHaveAttribute("aria-selected", "true");
+  expect(creates(api)).toEqual([]);
+  expect(screen.getByRole("menu", { name: MENU })).toBeInTheDocument();
+  key(search, "Enter");
+  await waitFor(() => expect(creates(api)).toEqual([{ ...HERE, agent: "claude", mode: "chat", model: "sonnet" }]));
+  expect(screen.queryByRole("menu", { name: MENU })).toBeNull();
+
+  ({ menu } = await open(plus));
+  await layout(menu);
+  ({ shown, search } = await configure(menu, "Codex"));
+  api.calls.length = 0;
+  fireEvent.keyDown(search, { key: "Enter", ctrlKey: true });
+  await waitFor(() => expect(creates(api)).toEqual([{ ...HERE, agent: "codex", mode: "terminal" }]));
+
+  setOpenAs("terminal");
+  ({ menu } = await open(plus));
+  await layout(menu);
+  ({ shown } = await configure(menu, "Codex"));
+  expect(launchButtons(shown).map(button => button.getAttribute("aria-label"))).toEqual(["Chạy chat", "Chạy terminal"]);
+});
+
+// S-SH-6 (M27-T06c): the card is the composer's model menu: the agent's models with the current one checked, the effort of the
+// model, no Fast and no Ultracode; a model that lacks the effort drops it; the launch sends both
+test("the_card_sends_model_and_effort_to_session_create", async () => {
+  const { api, plus } = await bar(api => { api.seed.modelsBySession = { "s-a1": structuredClone(RECORDED_CLAUDE_MODELS) }; });
+  let { menu } = await open(plus);
+  await layout(menu);
+  let { shown, search } = await configure(menu, "Claude");
+  expect(within(shown).getByRole("option", { name: /^Opus 5\.5/ })).toHaveAttribute("aria-selected", "true");
+  expect(within(shown).queryByRole("button", { name: "Nhanh" })).toBeNull();
+  expect(within(shown).queryByRole("button", { name: "Ultracode" })).toBeNull();
+  type(search, "sonnet 5.5");
+  key(search, "Enter");
+  expect(within(shown).getByRole("option", { name: "Sonnet 5.5" })).toHaveAttribute("aria-selected", "true");
+  fireEvent.change(within(shown).getByRole("slider", { name: "Mức suy luận" }), { target: { value: "2" } });
+  api.calls.length = 0;
+  fireEvent.click(launchButtons(shown)[1]!);
+  await waitFor(() => expect(creates(api)).toEqual([{ ...HERE, agent: "claude", mode: "chat", model: "claude-sonnet-5-5", effort: "high" }]));
+  await waitFor(() => expect(useSessions.getState().byId[useUi.getState().currentSessionId!]).toMatchObject({ model: "claude-sonnet-5-5", effort: "high" }));
+
+  ({ menu } = await open(plus));
+  await layout(menu);
+  ({ shown, search } = await configure(menu, "Claude"));
+  type(search, "haiku 4.5");
+  key(search, "Enter");
+  api.calls.length = 0;
+  fireEvent.click(launchButtons(shown)[0]!);
+  await waitFor(() => expect(creates(api)).toEqual([{ ...HERE, agent: "claude", mode: "terminal", model: "claude-haiku-4-5-20251001" }]));
+});
+
+// S-SH-6 (M27-T06c): what the card chose (model, effort, the surface launched) is kept per workspace and agent while the window
+// lives, and a row click uses it; another workspace or agent does not (native-chat-launch-draft-source.ts:22,58-59)
+test("the_card_choice_is_remembered_for_the_next_row_click", async () => {
+  const { api, plus } = await bar(api => { api.seed.modelsBySession = { "s-a1": structuredClone(RECORDED_CLAUDE_MODELS) }; });
+  let { menu } = await open(plus);
+  await layout(menu);
+  let { shown, search } = await configure(menu, "Claude");
+  type(search, "sonnet 5.5");
+  key(search, "Enter");
+  fireEvent.change(within(shown).getByRole("slider", { name: "Mức suy luận" }), { target: { value: "2" } });
+  fireEvent.keyDown(search, { key: "Enter", ctrlKey: true });
+  const chosen = { agent: "claude", mode: "terminal", model: "claude-sonnet-5-5", effort: "high" };
+  await waitFor(() => expect(creates(api)).toEqual([{ ...HERE, ...chosen }]));
+  ({ menu } = await open(plus));
+  await layout(menu);
+  api.calls.length = 0;
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "Claude" }));
+  await waitFor(() => expect(creates(api)).toEqual([{ ...HERE, ...chosen }]));
+  ({ menu } = await open(plus));
+  await layout(menu);
+  ({ shown } = await configure(menu, "Claude"));
+  expect(within(shown).getByRole("option", { name: "Sonnet 5.5" })).toHaveAttribute("aria-selected", "true");
+  key(document.activeElement!, "Escape");
+  api.calls.length = 0;
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "Codex" }));
+  await waitFor(() => expect(creates(api)).toEqual([{ ...HERE, agent: "codex", mode: "chat" }]));
+  act(() => useUi.getState().openSession("s-run"));
+  await act(tick);
+  ({ menu } = await open(plus));
+  await layout(menu);
+  api.calls.length = 0;
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "Claude" }));
+  await waitFor(() => expect(creates(api)).toEqual([
+    { project_id: "a", repo_id: "a-mobile", worktree_id: "wt-s-run", host_id: "local", agent: "claude", mode: "chat" },
+  ]));
 });
 
 // S-SH-6 (M27-T06a): in a folder project's workspace a plain create already lands in the folder: no worktree id, no new worktree
@@ -505,12 +720,14 @@ test("a_folder_project_creates_without_a_worktree_id", async () => {
   expect(useUi.getState().createDialog.open).toBe(false);
 });
 
-// S-SH-6 (M27-T06a, Termplex's own): a workspace whose worktree row is gone, or whose worktree a team worker uses (the core refuses
-// to join it), keeps T03's rows: Claude and Codex open Create with that agent, "worktree mới" at their end, and no "(CLI)" rows
-test("a_workspace_without_a_worktree_or_of_a_worker_keeps_the_create_dialog", async () => {
-  // the same session in a worktree no worker uses: its rows start here, with no "worktree mới"
+// S-SH-6 (M27-T06a, M27-T06c, Termplex's own): a workspace whose worktree row is gone, or whose worktree a team worker uses (the
+// core refuses to join it), keeps T03's rows: Claude and Codex open Create with that agent, "worktree mới" at their end, no chevron
+test("a_workspace_without_a_worktree_keeps_the_create_dialog_and_no_chevron", async () => {
+  // the same session in a worktree no worker uses: its rows start here, with a chevron and no "worktree mới"
   const joinable = await bar();
-  expect(await layout((await open(joinable.plus)).menu)).toEqual(["—", "row", "—", ...HERE_ROWS, ...TAIL]);
+  const here = (await open(joinable.plus)).menu;
+  expect(await layout(here)).toEqual(["—", "row", "—", ...HERE_ROWS, ...TAIL]);
+  expect(within(here).getAllByRole("button", { name: /^Cấu hình / })).toHaveLength(2);
   joinable.unmount();
   const cases: [string, (api: FakeApi) => void][] = [
     ["s:s-a1", api => { api.sessions.find(session => session.id === "s-a1")!.worktree = null; }],
@@ -522,6 +739,7 @@ test("a_workspace_without_a_worktree_or_of_a_worker_keeps_the_create_dialog", as
     const { menu } = await open(plus);
     expect(await layout(menu)).toEqual(["—", "row", "—", "Claude worktree mới", "Codex worktree mới", ...TAIL]);
     expect(firstRow(menu, "Claude").querySelector(".ntm-tag")).toHaveTextContent("worktree mới");
+    expect(within(menu).queryAllByRole("button", { name: /^Cấu hình / })).toEqual([]);
     api.calls.length = 0;
     fireEvent.click(firstRow(menu, "Claude"));
     expect(useUi.getState().createDialog).toMatchObject({ open: true, agent: "claude", projectId: "a" });
@@ -531,7 +749,8 @@ test("a_workspace_without_a_worktree_or_of_a_worker_keeps_the_create_dialog", as
   }
 });
 
-// S-SH-6 (M27-T06a): after the row runs, the keyboard goes to the new chat's message box, or to the new terminal session's terminal
+// S-SH-6 (M27-T06a, M27-T06c): after a launch the keyboard goes to the new chat's message box, or to the new terminal session's
+// terminal
 test("the_keyboard_goes_to_the_new_composer_or_terminal", async () => {
   const api = new FakeApi();
   await api.tabsOpen({ session_id: "s-a1", kind: "session", target: null });
@@ -550,25 +769,25 @@ test("the_keyboard_goes_to_the_new_composer_or_terminal", async () => {
   expect(plus).not.toHaveFocus();
   ({ menu } = await open(plus));
   await layout(menu);
-  fireEvent.click(within(menu).getByRole("menuitem", { name: "Claude (CLI)" }));
+  const { shown } = await configure(menu, "Claude");
+  fireEvent.click(within(shown).getByRole("button", { name: "Chạy terminal" }));
   await waitFor(() => expect(useSessions.getState().byId[useUi.getState().currentSessionId!]?.mode).toBe("terminal"));
   await waitFor(() => expect(focus.mock.contexts).toContain(open_.mock.contexts.at(-1)));
   expect(plus).not.toHaveFocus();
 });
 
-// S-SH-6 (M27-T06a): each row says what it does in its tooltip, in Vietnamese and in English; a disabled chat row has its reason instead
+// S-SH-6 (M27-T06a, M27-T06c): a row says in its tooltip what a click starts, and the card speaks English too
 test("the_rows_name_what_they_do_in_their_tooltips", async () => {
   const { plus } = await bar();
   const { menu } = await open(plus);
   await layout(menu);
   const tips = () => within(menu).getAllByRole("menuitem").filter(item => item.hasAttribute("title")).map(item => `${item.textContent} = ${item.getAttribute("title")}`);
-  expect(tips()).toEqual([
-    "Claude = Bắt đầu chat với Claude", "Codex = Bắt đầu chat với Codex",
-    "Claude (CLI) = Chạy Claude trong terminal mới", "Codex (CLI) = Chạy Codex trong terminal mới",
-  ]);
+  expect(tips()).toEqual(["Claude = Bắt đầu chat với Claude", "Codex = Bắt đầu chat với Codex"]);
   act(() => useUi.setState({ language: "en" }));
-  expect(tips()).toEqual([
-    "Claude = Start a chat with Claude", "Codex = Start a chat with Codex",
-    "Claude (CLI) = Launch Claude in a new terminal", "Codex (CLI) = Launch Codex in a new terminal",
-  ]);
+  expect(tips()).toEqual(["Claude = Start a chat with Claude", "Codex = Start a chat with Codex"]);
+  setOpenAs("terminal");
+  expect(tips()).toEqual(["Claude = Launch Claude in a new terminal", "Codex = Launch Codex in a new terminal"]);
+  fireEvent.click(within(menu).getByRole("button", { name: "Configure Claude" }));
+  const shown = await screen.findByRole("dialog", { name: "Configure Claude" });
+  expect(within(shown).getAllByRole("button", { name: /^Launch / }).map(button => button.getAttribute("aria-label"))).toEqual(["Launch chat", "Launch terminal"]);
 });

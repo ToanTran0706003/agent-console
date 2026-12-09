@@ -1249,6 +1249,8 @@ impl ActivityTracker {
 pub fn terminal_command(
     agent: AgentKind,
     resume_ref: Option<&str>,
+    model: Option<&str>,
+    effort: Option<&str>,
     team: Option<&TerminalTeamArgs>,
     which: impl Fn(&str) -> bool,
 ) -> (String, Vec<String>) {
@@ -1262,6 +1264,34 @@ pub fn terminal_command(
         AgentKind::Codex => ("codex".into(), vec![]),
         AgentKind::Blank => (super::hooks::spawn::shell(which), vec![]),
     };
+    // M27-T06c: the session's model and effort, spelled as each CLI takes them. Ultracode runs as xhigh (as the chat does,
+    // agents/claude.rs), and an effort without a model is left out (the reference app's launch rule).
+    let effort = effort.map(|e| {
+        if e == crate::agents::ULTRACODE {
+            "xhigh"
+        } else {
+            e
+        }
+    });
+    match (agent, model) {
+        (AgentKind::Claude, Some(model)) => {
+            args.extend(["--model".into(), model.into()]);
+            args.extend(
+                effort
+                    .into_iter()
+                    .flat_map(|e| ["--effort".into(), e.into()]),
+            );
+        }
+        (AgentKind::Codex, Some(model)) => {
+            args.extend(["-m".into(), model.into()]);
+            args.extend(
+                effort
+                    .into_iter()
+                    .flat_map(|e| ["-c".into(), format!("model_reasoning_effort={e}")]),
+            );
+        }
+        _ => {}
+    }
     if let Some(team) = team {
         args.extend(team.args.clone());
     }
@@ -3351,7 +3381,7 @@ impl TerminalRuntime {
         let operation = self.operation(&session.id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
         let settings = self.settings.get()?;
-        let (program, args) = terminal_command(AgentKind::Blank, None, None, on_path);
+        let (program, args) = terminal_command(AgentKind::Blank, None, None, None, None, on_path);
         let mut spec = PtySpec {
             program,
             args,
@@ -4246,7 +4276,14 @@ fn pty_spec(
     team: Option<&TerminalTeamArgs>,
     resolve: impl Fn(&str) -> Option<PathBuf>,
 ) -> Result<PtySpec> {
-    let (program, args) = terminal_command(session.agent, resume_ref, team, on_path);
+    let (program, args) = terminal_command(
+        session.agent,
+        resume_ref,
+        session.model.as_deref(),
+        session.effort.as_deref(),
+        team,
+        on_path,
+    );
     let override_path = match session.agent {
         AgentKind::Claude => settings.claude_path.clone(),
         AgentKind::Codex => settings.codex_path.clone(),
@@ -7804,7 +7841,8 @@ echo "$T_ALT $T_MODE"
             args: vec!["--settings".into(), "settings.json".into()],
             env: vec![],
         };
-        let (_, args) = terminal_command(AgentKind::Claude, None, Some(&team), |_| true);
+        let (_, args) =
+            terminal_command(AgentKind::Claude, None, None, None, Some(&team), |_| true);
         assert!(!args.iter().any(|arg| arg.contains(task)));
         startup.task = Some(task.into());
         let mut writes = Vec::new();
@@ -8176,11 +8214,13 @@ echo "$T_ALT $T_MODE"
     #[test]
     fn non_team_terminal_command_unchanged() {
         assert_eq!(
-            terminal_command(AgentKind::Claude, Some("resume"), None, |_| true),
+            terminal_command(AgentKind::Claude, Some("resume"), None, None, None, |_| {
+                true
+            }),
             ("claude".into(), vec!["--resume".into(), "resume".into()])
         );
         assert_eq!(
-            terminal_command(AgentKind::Codex, None, None, |_| true),
+            terminal_command(AgentKind::Codex, None, None, None, None, |_| true),
             ("codex".into(), vec![])
         );
     }
@@ -8372,26 +8412,72 @@ echo "$T_ALT $T_MODE"
         }
     }
 
+    // S-SH-6 (M27-T06c): a terminal session starts with its model and effort, spelled as each CLI takes them; Ultracode
+    // runs as xhigh, an effort without a model is left out, and the plain shell gets neither.
+    #[test]
+    fn terminal_command_passes_model_and_effort_per_agent() {
+        let args = |agent, model: Option<&str>, effort: Option<&str>| {
+            let mut session = mk_session("s", SessionMode::Terminal);
+            session.agent = agent;
+            session.model = model.map(Into::into);
+            session.effort = effort.map(Into::into);
+            let exe = |name: &str| Some(PathBuf::from(r"C:\bin").join(format!("{name}.exe")));
+            pty_spec(
+                &session,
+                &crate::model::Settings::default(),
+                None,
+                None,
+                None,
+                exe,
+            )
+            .unwrap()
+            .args
+        };
+        let words = |list: &[&str]| list.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        let none: Vec<String> = vec![];
+        assert_eq!(
+            args(AgentKind::Claude, Some("opus"), Some("high")),
+            words(&["--model", "opus", "--effort", "high"])
+        );
+        assert_eq!(
+            args(AgentKind::Codex, Some("gpt-5"), Some("low")),
+            words(&["-m", "gpt-5", "-c", "model_reasoning_effort=low"])
+        );
+        assert_eq!(
+            args(AgentKind::Claude, Some("opus"), Some("ultracode")),
+            words(&["--model", "opus", "--effort", "xhigh"])
+        );
+        assert_eq!(
+            args(AgentKind::Codex, Some("gpt-5"), None),
+            words(&["-m", "gpt-5"])
+        );
+        assert_eq!(args(AgentKind::Claude, None, Some("high")), none);
+        assert_eq!(args(AgentKind::Codex, None, None), none);
+        assert_eq!(args(AgentKind::Blank, Some("opus"), Some("high")), none);
+    }
+
     #[test]
     fn terminal_command_per_agent() {
         assert_eq!(
-            terminal_command(AgentKind::Claude, None, None, |_| true),
+            terminal_command(AgentKind::Claude, None, None, None, None, |_| true),
             ("claude".into(), vec![])
         );
         assert_eq!(
-            terminal_command(AgentKind::Claude, Some("abc"), None, |_| true),
+            terminal_command(AgentKind::Claude, Some("abc"), None, None, None, |_| true),
             ("claude".into(), vec!["--resume".into(), "abc".into()])
         );
         assert_eq!(
-            terminal_command(AgentKind::Codex, Some("abc"), None, |_| true),
+            terminal_command(AgentKind::Codex, Some("abc"), None, None, None, |_| true),
             ("codex".into(), vec![])
         );
         assert_eq!(
-            terminal_command(AgentKind::Blank, None, None, |p| p == "pwsh.exe").0,
+            terminal_command(AgentKind::Blank, None, None, None, None, |p| p
+                == "pwsh.exe")
+            .0,
             "pwsh.exe"
         );
         assert_eq!(
-            terminal_command(AgentKind::Blank, None, None, |_| false).0,
+            terminal_command(AgentKind::Blank, None, None, None, None, |_| false).0,
             "powershell.exe"
         );
     }

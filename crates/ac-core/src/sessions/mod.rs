@@ -842,6 +842,16 @@ impl SessionService {
                     None,
                 )
             });
+        // M27-T06c: the card's choice wins over the Settings defaults; a chosen model comes with the card's effort (none:
+        // the model's own), never the Settings one
+        let effort = match (&input.model, &input.effort) {
+            (None, None) => settings.worktree.default_effort.for_agent(input.agent),
+            _ => input.effort.clone(),
+        };
+        let model = input
+            .model
+            .clone()
+            .or_else(|| settings.worktree.default_model.for_agent(input.agent));
         let now = now_rfc3339();
         let session = Session {
             limits: Some(Default::default()),
@@ -873,8 +883,8 @@ impl SessionService {
             last_seen_seq: None,
             created_at: now.clone(),
             updated_at: now,
-            model: settings.worktree.default_model.for_agent(input.agent),
-            effort: settings.worktree.default_effort.for_agent(input.agent),
+            model,
+            effort,
             context_usage: None,
             cost_usd: None,
             // only a chat session has an agent to ask less of
@@ -2360,6 +2370,48 @@ mod shared_worktree_tests {
                 rusqlite::params![original.id, state],
             ).unwrap();
         }
+    }
+
+    // S-SH-6 (M27-T06c): the model and effort the "+" card chose win over the Settings defaults; with none, the defaults
+    // stay. A chosen model brings its own effort (none: the model's default), never the Settings one.
+    #[test]
+    fn create_input_model_and_effort_win_over_settings() {
+        let f = Fixture::new();
+        f.core
+            .settings
+            .set(
+                serde_json::from_value(serde_json::json!({"worktree":{
+                    "default_model":{"claude":"settings-model"},"default_effort":{"claude":"low"}}}))
+                .unwrap(),
+            )
+            .unwrap();
+        let create = |model: Option<&str>, effort: Option<&str>| {
+            let mut wire = serde_json::to_value(f.input()).unwrap();
+            wire["model"] = serde_json::json!(model);
+            wire["effort"] = serde_json::json!(effort);
+            f.core
+                .sessions
+                .create(serde_json::from_value(wire).unwrap())
+                .unwrap()
+        };
+        let choice = |s: &Session| (s.model.clone(), s.effort.clone());
+        let chosen = create(Some("card-model"), Some("high"));
+        assert_eq!(
+            choice(&chosen),
+            (Some("card-model".into()), Some("high".into()))
+        );
+        assert_eq!(
+            choice(&f.core.sessions.get(&chosen.id).unwrap()),
+            choice(&chosen)
+        );
+        assert_eq!(
+            choice(&create(Some("card-model"), None)),
+            (Some("card-model".into()), None)
+        );
+        assert_eq!(
+            choice(&create(None, None)),
+            (Some("settings-model".into()), Some("low".into()))
+        );
     }
 
     #[test]

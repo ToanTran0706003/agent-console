@@ -808,11 +808,11 @@ test, and if one does not say what is written here, stop and write `> BLOCKED:` 
     - no effort without a model (S `agent-launch/choices/agent-launch-model-preferences.ts:48-50`).
   - So a model chosen in Settings now reaches terminal sessions too, as it does chat sessions.
 
-- [ ] **Failing tests (Rust):**
+- [x] **Failing tests (Rust):**
   - `create_input_model_and_effort_win_over_settings`
   - `terminal_command_passes_model_and_effort_per_agent` (Claude, Codex, plain shell, none set, effort without a
     model, ultracode)
-- [ ] **Failing tests (Vitest, `NewTabMenu.test.tsx`):**
+- [x] **Failing tests (Vitest, `NewTabMenu.test.tsx`):**
   - `one_row_per_agent_without_cli_rows`
   - `the_default_agent_comes_first`
   - `a_row_click_starts_the_open_as_surface_here`
@@ -823,12 +823,30 @@ test, and if one does not say what is written here, stop and write `> BLOCKED:` 
   - `the_card_sends_model_and_effort_to_session_create`
   - `the_card_choice_is_remembered_for_the_next_row_click`
   - `a_workspace_without_a_worktree_keeps_the_create_dialog_and_no_chevron`
-- [ ] **Verify:**
+- [x] **Verify:**
   - the two Rust tests;
   - `cargo test -p ac-core --all-features` (lib), clippy and fmt, `export_bindings`;
   - the NewTabMenu Vitest file, the full Vitest run, typecheck and traceability;
   - screenshots of the "+" menu with the card open in a local worktree and in a WSL one, light and dark, vi and en,
     1536×816.
+
+> As built (m27/t06c-agent-picker):
+> - Core: when the input names a model or an effort, the effort is the input's (none: the model's own), so a model the
+>   card picked never runs with the Settings effort of another model; with neither, both Settings defaults stay.
+> - Terminal: only local terminal sessions get `--model`/`--effort` (`-m`/`-c`). A WSL, SSH or container terminal starts
+>   through `remote_words` (C `sessions/terminal.rs`), which this task does not change: there the card's model and
+>   effort are not passed yet. Noted for the CEO.
+> - The card starts from the remembered choice, else from Settings' default model and effort of the agent. It shows
+>   "Đang tải model…" until `agentModels` answers; a failure flashes. The reference footer's first-prompt box
+>   (R `AgentLaunchSetupFooter.tsx:141-161`) is not in this plan and was not copied.
+> - On a remote host the card keeps "Chạy chat", disabled with the reason, first; "Chạy terminal" is last and filled
+>   (the reference drops the chat button there: its surfaces have no chat, S `agent-launch-picker.ts:205-213`).
+> - A row and its chevron are two buttons side by side in `.ntm-agent` (a button cannot hold one), and the card is drawn
+>   in that wrapper, inside the menu's root. The card is `role="dialog"` because it holds form fields (U `ui/Menu.tsx:50`),
+>   so the chevron says `aria-haspopup="dialog"`. T06a's row tooltips stay and name the surface a click starts.
+> - NewTabMenu imports `features/chat/toolbar.css` for the picker's styles; `here27.cli` is gone. The T06a tests for
+>   the "(CLI)" rows were replaced by this task's; `a_workspace_without_a_worktree_or_of_a_worker_keeps_the_create_dialog`
+>   became `a_workspace_without_a_worktree_keeps_the_create_dialog_and_no_chevron`.
 
 ### Task M27-T06b (U): A worktree with several agents is one sidebar card, as the reference app
 

@@ -26,7 +26,7 @@ function offered(models: AgentModel[], model: string | null) {
 
 type Entry = { kind: "model"; model: AgentModel } | { kind: "more"; count: number };
 
-function ModelPicker({ models, selected, status, older, onOlder, onModel, effortRow }: {
+export function ModelPicker({ models, selected, status, older, onOlder, onModel, effortRow }: {
   models: AgentModel[];
   selected: AgentModel | undefined;
   status: string | null;
@@ -116,7 +116,7 @@ function ModelPicker({ models, selected, status, older, onOlder, onModel, effort
 }
 
 /** S-MD-1: label first in a column as wide as its longest label, the model's own stops, then Fast and Ultracode. */
-function EffortRow({ efforts, effort, nameEffort, onEffort, fast, onFast, ultracode, onUltracode }: {
+export function EffortRow({ efforts, effort, nameEffort, onEffort, fast, onFast, ultracode, onUltracode }: {
   efforts: string[];
   effort: string | null;
   nameEffort: (value: string) => string;

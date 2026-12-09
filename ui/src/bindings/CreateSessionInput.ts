@@ -2,4 +2,8 @@
 import type { AgentKind } from "./AgentKind";
 import type { SessionMode } from "./SessionMode";
 
-export type CreateSessionInput = { team?: boolean, project_id: string, repo_id: string | null, worktree_id?: string, host_id: string | null, name: string | null, base_ref: string | null, branch: string | null, agent: AgentKind, mode: SessionMode, account_id: string | null, parent_id: string | null, note: string | null, run_setup?: boolean, };
+export type CreateSessionInput = { team?: boolean, project_id: string, repo_id: string | null, worktree_id?: string, host_id: string | null, name: string | null, base_ref: string | null, branch: string | null, agent: AgentKind, mode: SessionMode, account_id: string | null, parent_id: string | null, note: string | null, run_setup?: boolean, 
+/**
+ * The model and effort the "+" menu's card chose (M27-T06c); with neither, the Settings defaults.
+ */
+model?: string, effort?: string, };
