@@ -170,6 +170,8 @@ pub struct SessionService {
     settings: Arc<SettingsService>,
     projects: Arc<ProjectService>,
     focused: Mutex<Option<String>>,
+    /// Whether the main window has the focus (S-NT-1); see `set_window_focused`.
+    window_focused: AtomicBool,
     // Reserve creature names and paths until the new row exists, including concurrent creates.
     pub(crate) worktrees: Mutex<()>,
     // Serialize joins with first-prompt branch changes without taking the deletion lock from a running turn.
@@ -329,7 +331,7 @@ impl RuntimeReporter for SessionService {
         // focus check atomic with marking unread, but emit after releasing locks.
         let result = (|| -> Result<Option<Session>> {
             let focused = self.focused.lock().unwrap_or_else(PoisonError::into_inner);
-            if focused.as_deref() == Some(session_id) {
+            if self.on_screen(focused.as_deref(), session_id) {
                 return Ok(None);
             }
             let conn = self.db.conn();
@@ -417,6 +419,7 @@ impl SessionService {
             settings,
             projects,
             focused: Mutex::new(None),
+            window_focused: AtomicBool::new(true),
             worktrees: Mutex::new(()),
             branch_names: Mutex::new(()),
             first_message_prefixes: Mutex::new(HashMap::new()),
@@ -1915,6 +1918,37 @@ impl SessionService {
         *self.focused.lock().unwrap_or_else(PoisonError::into_inner) = id;
     }
 
+    /// S-NT-1: whether the main window has the focus (true at start). The session on screen counts as seen only while
+    /// it does: in the background, minimised or in the tray, its new rows and bells turn it unread, so it toasts.
+    /// Turning it true marks that session read (as `open` does) and announces it, if it was unread. Takes `focused`
+    /// and then the database, the order `open`, `append_event` and `bell` use; it is not for the window's thread.
+    pub fn set_window_focused(&self, window_focused: bool) {
+        let result = (|| -> Result<Option<Session>> {
+            let focused = self.focused.lock().unwrap_or_else(PoisonError::into_inner);
+            self.window_focused.store(window_focused, Ordering::SeqCst);
+            let Some(id) = focused.as_deref().filter(|_| window_focused) else {
+                return Ok(None);
+            };
+            let conn = self.db.conn();
+            if !queries::get(&conn, id)?.unread {
+                return Ok(None);
+            }
+            queries::mark_read(&conn, id, false)?;
+            Ok(Some(queries::get(&conn, id)?))
+        })();
+        match result {
+            Ok(Some(session)) => self.sink.emit(CoreEvent::SessionChanged(session)),
+            Ok(None) => {}
+            Err(error) => tracing::warn!(%error, "cannot mark the open session read"),
+        }
+    }
+
+    /// The session `id` is on screen in a focused window: what is appended to it, or rung in it, is seen. `focused` is
+    /// the guard the caller holds, so the answer cannot change before its write.
+    pub(crate) fn on_screen(&self, focused: Option<&str>, id: &str) -> bool {
+        focused == Some(id) && self.window_focused.load(Ordering::SeqCst)
+    }
+
     pub fn mark_read(&self, id: &str) -> Result<()> {
         self.set_unread(id, false)
     }
@@ -2048,7 +2082,7 @@ impl SessionService {
                 at: session.updated_at.clone(),
                 event: ev,
             };
-            queries::append(&tx, &session, &item, focused.as_deref() == Some(id))?;
+            queries::append(&tx, &session, &item, self.on_screen(focused.as_deref(), id))?;
             let session = queries::get(&tx, id)?;
             tx.commit()?;
             after_commit();

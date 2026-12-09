@@ -1308,6 +1308,94 @@ fn a_terminal_ring_is_told_to_the_sink_for_every_session_and_a_bell_alone_tells_
     assert_eq!(rings().len(), 2);
 }
 
+/// The `SessionChanged` events for `id` the sink got after the first `from`.
+fn changes_of(sink: &RecordingSink, id: &str, from: usize) -> Vec<Session> {
+    sink.events()
+        .into_iter()
+        .skip(from)
+        .filter_map(|e| match e {
+            CoreEvent::SessionChanged(session) if session.id == id => Some(session),
+            _ => None,
+        })
+        .collect()
+}
+
+// S-NT-1: the window in the background, minimised or in the tray is away. The open session's finished turn is unread
+// then (so it toasts), and turns read when the window has the focus again.
+#[test]
+fn the_open_session_turns_unread_while_the_window_is_away() {
+    let (_dir, svc, sink, p, _) = folder_with(Arc::new(NoopRuntime));
+    let s = svc
+        .create(CreateSessionInput {
+            project_id: p.id,
+            ..Default::default()
+        })
+        .unwrap();
+    svc.open(&s.id, 0).unwrap();
+    svc.set_state_input(&s.id, StateInput::UserSent).unwrap();
+    svc.set_window_focused(false);
+    let done = || AgentEvent::TurnCompleted {
+        duration_ms: None,
+        input_tokens: None,
+        output_tokens: None,
+        cost_usd: None,
+    };
+    svc.append_event(&s.id, done()).unwrap();
+    let away = svc.get(&s.id).unwrap();
+    assert_eq!(away.state, SessionState::WaitingInput);
+    assert!(
+        away.unread,
+        "a turn that ended while the window was away is unread"
+    );
+
+    let before = sink.events().len();
+    svc.set_window_focused(true);
+    assert!(!svc.get(&s.id).unwrap().unread);
+    let told = changes_of(&sink, &s.id, before);
+    assert_eq!(told.len(), 1, "the session turned read is announced once");
+    assert!(!told[0].unread);
+
+    // Back on screen, the open session stays read as before, and focusing a window with nothing unread says nothing.
+    svc.set_state_input(&s.id, StateInput::UserSent).unwrap();
+    svc.append_event(&s.id, done()).unwrap();
+    assert!(!svc.get(&s.id).unwrap().unread);
+    let before = sink.events().len();
+    svc.set_window_focused(true);
+    assert!(changes_of(&sink, &s.id, before).is_empty());
+    // A session that is not open stays unread when the window comes back.
+    svc.set_focused(None);
+    svc.set_window_focused(false);
+    svc.append_event(&s.id, AgentEvent::Notice { text: "x".into() })
+        .unwrap();
+    svc.set_window_focused(true);
+    assert!(svc.get(&s.id).unwrap().unread);
+}
+
+// S-NT-1
+#[test]
+fn a_bell_in_the_open_session_counts_while_the_window_is_away() {
+    let (_dir, svc, sink, p, _) = folder_with(Arc::new(NoopRuntime));
+    let s = svc
+        .create(CreateSessionInput {
+            project_id: p.id,
+            ..Default::default()
+        })
+        .unwrap();
+    svc.open(&s.id, 0).unwrap();
+    // On screen in a focused window, a bell is seen.
+    svc.bell(&s.id);
+    assert!(!svc.get(&s.id).unwrap().unread);
+    svc.set_window_focused(false);
+    let before = sink.events().len();
+    svc.bell(&s.id);
+    assert!(svc.get(&s.id).unwrap().unread);
+    let told = changes_of(&sink, &s.id, before);
+    assert_eq!(told.len(), 1);
+    assert!(told[0].unread);
+    svc.set_window_focused(true);
+    assert!(!svc.get(&s.id).unwrap().unread);
+}
+
 #[test]
 fn update_title_clears_auto_named_and_patches() {
     let r = TestRepo::new();

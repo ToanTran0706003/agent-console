@@ -2231,7 +2231,12 @@ impl ChatRuntime {
                 at: session.updated_at.clone(),
                 event,
             };
-            crate::db::sessions::append(&tx, &session, &item, focused.as_deref() == Some(id))?;
+            crate::db::sessions::append(
+                &tx,
+                &session,
+                &item,
+                sessions.on_screen(focused.as_deref(), id),
+            )?;
             let session = crate::db::sessions::get(&tx, id)?;
             tx.commit()?;
             (value, item, session)
