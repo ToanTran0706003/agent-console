@@ -306,16 +306,432 @@ fn sign_in_again_refuses_a_folder_termplex_did_not_make() {
     }
 }
 
-// S-AC-13 S-AC-14: an imported account's folder belongs to the reference app; "Sign in again" never runs there.
+/// The login file a CLI keeps in its folder (what Termplex moves by name, never reads).
+fn login_name(provider: Provider) -> &'static str {
+    match provider {
+        Provider::Claude => ".credentials.json",
+        Provider::Codex => "auth.json",
+    }
+}
+
+/// A fake CLI of `provider` for "Sign in again". Asked to sign in, it first does what `codex login` does: it deletes the
+/// login file already in the folder it was given, and leaves a half-made file there. Then, as `dir` asks: `wait-<p>`
+/// waits until it is cancelled, `fail-<p>` fails, and otherwise it copies `as-<p>` (who signed in in the browser) into the
+/// folder as its login file. Asked who is signed in, it answers from that folder's login file, and says nobody when there
+/// is none or the folder holds a `broken` file. Each sign-in adds its folder to `folders-<p>.log`.
+fn reauth_cli(dir: &std::path::Path, provider: Provider) -> String {
+    let p = format!("{provider:?}").to_lowercase();
+    let (var, login) = match provider {
+        Provider::Claude => ("CLAUDE_CONFIG_DIR", ".credentials.json"),
+        Provider::Codex => ("CODEX_HOME", "auth.json"),
+    };
+    let status = match provider {
+        Provider::Claude => "if \"%1 %2\"==\"auth status\" goto status\r\n",
+        Provider::Codex => {
+            "if \"%1\"==\"app-server\" goto server\r\nif \"%1 %2\"==\"login status\" goto status\r\n"
+        }
+    };
+    let answers = match provider {
+        Provider::Claude => {
+            ":status\r\nif exist \"%F%\\broken\" goto out\r\nif not exist \"%F%\\@LOGIN@\" goto out\r\ntype \"%F%\\@LOGIN@\"\r\nexit /b 0\r\n:out\r\necho {\"loggedIn\":false}\r\nexit /b 1\r\n".to_owned()
+        }
+        Provider::Codex => format!(
+            ":server\r\nif exist \"%F%\\broken\" exit /b 1\r\nif not exist \"%F%\\@LOGIN@\" exit /b 1\r\nset \"AC_FAKE_FIXTURE=%F%\\@LOGIN@\"\r\n\"{}\"\r\nexit /b 0\r\n:status\r\necho Not logged in 1>&2\r\nexit /b 1\r\n",
+            env!("CARGO_BIN_EXE_fake-agent")
+        ),
+    };
+    let script = format!(
+        "@echo off\r\nset \"F=%@VAR@%\"\r\n{status}(echo %F%)>>\"@DIR@\\folders-@P@.log\"\r\nif exist \"%F%\\@LOGIN@\" del /q \"%F%\\@LOGIN@\"\r\necho half>\"%F%\\half-made\"\r\nif exist \"@DIR@\\wait-@P@\" goto wait\r\nif exist \"@DIR@\\fail-@P@\" exit /b 1\r\ncopy /y \"@DIR@\\as-@P@\" \"%F%\\@LOGIN@\" >nul\r\nexit /b 0\r\n:wait\r\necho waiting>\"@DIR@\\waiting-@P@\"\r\n:loop\r\nping -n 2 127.0.0.1 >nul\r\ngoto loop\r\n{answers}"
+    )
+    .replace("@VAR@", var)
+    .replace("@LOGIN@", login)
+    .replace("@DIR@", &dir.display().to_string())
+    .replace("@P@", &p);
+    let program = dir.join(format!("{p}-reauth.cmd"));
+    std::fs::write(&program, script).unwrap();
+    program.to_string_lossy().into_owned()
+}
+
+/// Who the next sign-in of the fake CLI is: the login file it will leave. `tag` only makes two logins of one person differ.
+fn sign_in_as(
+    dir: &std::path::Path,
+    provider: Provider,
+    email: &str,
+    organization: Option<&str>,
+    tag: &str,
+) {
+    let p = format!("{provider:?}").to_lowercase();
+    let text = match provider {
+        Provider::Claude => {
+            let mut status = serde_json::json!({"loggedIn": true, "email": email, "subscriptionType": tag});
+            if let Some(organization) = organization {
+                status["orgName"] = organization.into();
+            }
+            format!("{status}\r\n")
+        }
+        Provider::Codex => [
+            serde_json::json!({"_dir":"host->cli","msg":{"id":1,"method":"initialize"}}),
+            serde_json::json!({"_dir":"cli->host","msg":{"id":1,"result":{}}}),
+            serde_json::json!({"_dir":"host->cli","msg":{"method":"initialized"}}),
+            serde_json::json!({"_dir":"host->cli","msg":{"id":2,"method":"account/read"}}),
+            serde_json::json!({"_dir":"cli->host","msg":{"id":2,"result":{"account":{"type":"chatgpt","email":email,"workspaceName":organization,"planType":tag}}}}),
+        ]
+        .iter()
+        .map(|row| format!("{row}\n"))
+        .collect(),
+    };
+    std::fs::write(dir.join(format!("as-{p}")), text).unwrap();
+}
+
+/// The folder the fake CLI's last sign-in ran in.
+fn last_sign_in(dir: &std::path::Path, provider: Provider) -> std::path::PathBuf {
+    let p = format!("{provider:?}").to_lowercase();
+    let log = std::fs::read_to_string(dir.join(format!("folders-{p}.log"))).unwrap();
+    std::path::PathBuf::from(log.lines().last().unwrap().trim())
+}
+
+/// A file's path, size, modification time and bytes.
+type FileStamp = (std::path::PathBuf, u64, std::time::SystemTime, Vec<u8>);
+
+/// Every file under `dir`, stamped (the fake's login files are test data, read here only to prove they did not change).
+fn files(dir: &std::path::Path) -> Vec<FileStamp> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(files(&path));
+        } else {
+            let meta = std::fs::metadata(&path).unwrap();
+            out.push((
+                path.clone(),
+                meta.len(),
+                meta.modified().unwrap(),
+                std::fs::read(&path).unwrap(),
+            ));
+        }
+    }
+    out.sort();
+    out
+}
+
+fn entries(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out: Vec<_> = std::fs::read_dir(dir)
+        .map(|entries| entries.map(|entry| entry.unwrap().path()).collect())
+        .unwrap_or_default();
+    out.sort();
+    out
+}
+
+/// A Core whose System default folders are temp folders of the test, holding a stand-in login each.
+fn core_with_primaries(
+    dir: &std::path::Path,
+    data: &std::path::Path,
+    other_app: Option<std::path::PathBuf>,
+) -> Core {
+    let core = Core::open_with_orca_root(data, RecordingSink::new(), other_app).unwrap();
+    for provider in [Provider::Claude, Provider::Codex] {
+        let primary = dir.join(format!("primary-{provider:?}"));
+        std::fs::create_dir_all(&primary).unwrap();
+        std::fs::write(primary.join(login_name(provider)), "System default's login").unwrap();
+        core.accounts.set_primary_for_test(provider, primary);
+    }
+    core
+}
+
+fn primaries(dir: &std::path::Path) -> Vec<FileStamp> {
+    [Provider::Claude, Provider::Codex]
+        .into_iter()
+        .flat_map(|provider| files(&dir.join(format!("primary-{provider:?}"))))
+        .collect()
+}
+
+/// An account Termplex made, signed in as a@example.com (Work) through the fake CLI, with a few files of its own.
+struct SignedIn {
+    core: Core,
+    account: ac_core::model::Account,
+    folder: std::path::PathBuf,
+    root: std::path::PathBuf,
+    dir: ac_core::testing::TestDir,
+}
+
+fn signed_in(provider: Provider) -> SignedIn {
+    let dir = temp_dir();
+    let data = dir.path().join("data");
+    let core = core_with_primaries(dir.path(), &data, None);
+    use_cli(&core, provider, reauth_cli(dir.path(), provider));
+    sign_in_as(dir.path(), provider, "a@example.com", Some("Work"), "first");
+    let account = core
+        .login
+        .account_login(&core.accounts, provider, None, "add", |_| {})
+        .unwrap()
+        .remove(0);
+    let folder = std::path::PathBuf::from(account.config_dir.clone().unwrap());
+    std::fs::write(folder.join("settings.json"), "{\"theme\":\"dark\"}").unwrap();
+    std::fs::create_dir_all(folder.join("projects")).unwrap();
+    std::fs::write(folder.join("projects").join("chat.jsonl"), "a conversation").unwrap();
+    SignedIn {
+        core,
+        account,
+        root: data.join("accounts"),
+        folder,
+        dir,
+    }
+}
+
+impl SignedIn {
+    fn again(
+        &self,
+        provider: Provider,
+        request: &str,
+    ) -> ac_core::Result<Vec<ac_core::model::Account>> {
+        self.core.login.account_login(
+            &self.core.accounts,
+            provider,
+            Some(&self.account.id),
+            request,
+            |_| {},
+        )
+    }
+
+    /// The account's folder, its row and System default's folders are as they were, and no other folder is left under
+    /// `accounts/`.
+    fn unchanged(
+        &self,
+        before: &[FileStamp],
+        folder_time: std::time::SystemTime,
+        primary: &[FileStamp],
+        case: &str,
+    ) {
+        assert_eq!(
+            files(&self.folder),
+            before,
+            "{case}: the account's folder changed"
+        );
+        assert_eq!(
+            std::fs::metadata(&self.folder).unwrap().modified().unwrap(),
+            folder_time,
+            "{case}: the account's folder was written"
+        );
+        assert_eq!(
+            entries(&self.root),
+            std::slice::from_ref(&self.folder),
+            "{case}: a folder was left under accounts/"
+        );
+        assert_eq!(
+            self.core.accounts.get(&self.account.id).unwrap(),
+            self.account,
+            "{case}"
+        );
+        assert_eq!(
+            primaries(self.dir.path()),
+            primary,
+            "{case}: System default's folder changed"
+        );
+    }
+}
+
+// S-AC-4: "Sign in again" signs in inside a new folder under `accounts/`. Only the login file moves into the account's
+// folder; its other files keep their bytes and times, the old login file is gone, and so is the temporary folder.
 #[test]
-fn an_imported_account_is_not_signed_in_inside_the_other_apps_folder() {
+fn reauth_signs_in_a_staging_folder_and_moves_only_the_login_file() {
+    for provider in [Provider::Claude, Provider::Codex] {
+        let s = signed_in(provider);
+        let login = s.folder.join(login_name(provider));
+        let others: Vec<_> = files(&s.folder)
+            .into_iter()
+            .filter(|(path, ..)| *path != login)
+            .collect();
+        let primary = primaries(s.dir.path());
+        // the same person, an e-mail spelled with capitals, a login of their own
+        sign_in_as(
+            s.dir.path(),
+            provider,
+            "A@Example.com",
+            Some("Work"),
+            "second",
+        );
+        let list = s.again(provider, "again").unwrap();
+        let staging = last_sign_in(s.dir.path(), provider);
+        assert_ne!(
+            staging, s.folder,
+            "{provider:?}: signed in inside the account's folder"
+        );
+        assert_eq!(staging.parent(), Some(s.root.as_path()), "{provider:?}");
+        assert!(
+            !staging.exists(),
+            "{provider:?}: the temporary folder is left"
+        );
+        let p = format!("{provider:?}").to_lowercase();
+        assert_eq!(
+            std::fs::read(&login).unwrap(),
+            std::fs::read(s.dir.path().join(format!("as-{p}"))).unwrap(),
+            "{provider:?}: the new login is not in the account's folder"
+        );
+        assert!(
+            !s.folder
+                .join(format!("{}.termplex-old", login_name(provider)))
+                .exists(),
+            "{provider:?}: the old login file is left"
+        );
+        let after: Vec<_> = files(&s.folder)
+            .into_iter()
+            .filter(|(path, ..)| *path != login)
+            .collect();
+        assert_eq!(after, others, "{provider:?}: only the login file moves");
+        assert_eq!(
+            entries(&s.root),
+            std::slice::from_ref(&s.folder),
+            "{provider:?}"
+        );
+        let account = list.iter().find(|a| a.id == s.account.id).unwrap();
+        assert_eq!(account.config_dir, s.account.config_dir, "{provider:?}");
+        assert_eq!(account.label, "A@Example.com", "{provider:?}");
+        assert_eq!(
+            account.organization.as_deref(),
+            Some("Work"),
+            "{provider:?}"
+        );
+        assert!(account.last_authenticated_at.is_some(), "{provider:?}");
+        assert_eq!(primaries(s.dir.path()), primary, "{provider:?}");
+    }
+}
+
+// S-AC-4: a sign-in as another person, or the same e-mail in another organization or workspace, is refused with who
+// signed in. The temporary folder goes, and the account's working login and row stay as they were.
+#[test]
+fn reauth_as_another_person_is_refused_and_keeps_the_working_login() {
+    for provider in [Provider::Claude, Provider::Codex] {
+        let s = signed_in(provider);
+        for (email, organization, said) in [
+            (
+                "b@example.com",
+                "Work",
+                "You signed in as b@example.com. Sign in again as a@example.com.",
+            ),
+            (
+                "a@example.com",
+                "Personal",
+                "You signed in as a@example.com (Personal). Sign in again as a@example.com (Work).",
+            ),
+        ] {
+            let case = format!("{provider:?} as {email} ({organization})");
+            let before = files(&s.folder);
+            let folder_time = std::fs::metadata(&s.folder).unwrap().modified().unwrap();
+            let primary = primaries(s.dir.path());
+            sign_in_as(s.dir.path(), provider, email, Some(organization), "other");
+            let error = s.again(provider, "other").unwrap_err();
+            assert_eq!(
+                ac_core::error::ipc_error(&error),
+                format!("[reauth_other_account] {said}"),
+                "{case}"
+            );
+            assert_ne!(last_sign_in(s.dir.path(), provider), s.folder, "{case}");
+            s.unchanged(&before, folder_time, &primary, &case);
+        }
+    }
+}
+
+// S-AC-4: a cancelled "Sign in again" leaves no temporary folder, and the account's folder as it was.
+#[test]
+fn a_cancelled_reauth_leaves_no_staging_folder() {
+    for provider in [Provider::Claude, Provider::Codex] {
+        let s = signed_in(provider);
+        let before = files(&s.folder);
+        let folder_time = std::fs::metadata(&s.folder).unwrap().modified().unwrap();
+        let primary = primaries(s.dir.path());
+        let p = format!("{provider:?}").to_lowercase();
+        std::fs::write(s.dir.path().join(format!("wait-{p}")), "").unwrap();
+        let (login, accounts, id) = (
+            s.core.login.clone(),
+            s.core.accounts.clone(),
+            s.account.id.clone(),
+        );
+        let thread = std::thread::spawn(move || {
+            login.account_login(&accounts, provider, Some(&id), "cancel", |_| {})
+        });
+        let waiting = s.dir.path().join(format!("waiting-{p}"));
+        wait_until("the sign-in to wait", || waiting.exists());
+        s.core.login.cancel_account_login("cancel");
+        let error = thread.join().unwrap().unwrap_err();
+        assert!(
+            error.to_string().contains("cancelled"),
+            "{provider:?}: {error}"
+        );
+        s.unchanged(&before, folder_time, &primary, &format!("{provider:?}"));
+    }
+}
+
+// S-AC-4: a failed "Sign in again" leaves no temporary folder, and the account's folder as it was.
+#[test]
+fn a_failed_reauth_keeps_the_working_login() {
+    for provider in [Provider::Claude, Provider::Codex] {
+        let s = signed_in(provider);
+        let before = files(&s.folder);
+        let folder_time = std::fs::metadata(&s.folder).unwrap().modified().unwrap();
+        let primary = primaries(s.dir.path());
+        let p = format!("{provider:?}").to_lowercase();
+        std::fs::write(s.dir.path().join(format!("fail-{p}")), "").unwrap();
+        let error = s.again(provider, "fail").unwrap_err().to_string();
+        assert!(error.contains("sign-in failed"), "{provider:?}: {error}");
+        s.unchanged(&before, folder_time, &primary, &format!("{provider:?}"));
+    }
+}
+
+// S-AC-4: when the moved login does not work in the account's folder, both renames are undone: the account keeps its
+// own login file, byte for byte, and the temporary folder goes.
+#[test]
+fn a_login_that_does_not_work_in_the_account_folder_is_put_back() {
+    for provider in [Provider::Claude, Provider::Codex] {
+        let s = signed_in(provider);
+        // something in the account's folder that the new login cannot get past
+        std::fs::write(s.folder.join("broken"), "").unwrap();
+        let before = files(&s.folder);
+        let primary = primaries(s.dir.path());
+        sign_in_as(
+            s.dir.path(),
+            provider,
+            "a@example.com",
+            Some("Work"),
+            "second",
+        );
+        let error = s.again(provider, "broken").unwrap_err().to_string();
+        assert!(
+            error.contains("The new login did not work in the account's folder."),
+            "{provider:?}: {error}"
+        );
+        assert_eq!(
+            files(&s.folder),
+            before,
+            "{provider:?}: the account's login changed"
+        );
+        assert_eq!(
+            entries(&s.root),
+            std::slice::from_ref(&s.folder),
+            "{provider:?}"
+        );
+        assert_eq!(
+            s.core.accounts.get(&s.account.id).unwrap(),
+            s.account,
+            "{provider:?}"
+        );
+        assert_eq!(primaries(s.dir.path()), primary, "{provider:?}");
+    }
+}
+
+// S-AC-13 S-AC-14: "Sign in again" on an imported account signs in inside a new folder of Termplex's own and, for the
+// same person, moves the account there: the row stops being the import's, the next sync does not import the profile
+// again, and the reference app's folders keep their file list and times. Another person changes nothing.
+#[test]
+fn an_imported_account_moves_to_a_termplex_folder_on_reauth() {
     let dir = temp_dir();
     let other = dir.path().join("other-app");
-    let folder = other.join("claude");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("login"), "a login stand-in").unwrap();
     let profile = other.join("profiles").join("local-default");
     std::fs::create_dir_all(&profile).unwrap();
+    for provider in [Provider::Claude, Provider::Codex] {
+        let folder = other.join(format!("{provider:?}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(login_name(provider)), "the other app's login").unwrap();
+    }
     {
         let db = rusqlite::Connection::open(profile.join("profile-state.db")).unwrap();
         db.execute_batch(
@@ -323,8 +739,8 @@ fn an_imported_account_is_not_signed_in_inside_the_other_apps_folder() {
         )
         .unwrap();
         let settings = serde_json::json!({
-            "claudeManagedAccounts": [{"id": "c", "email": "c@example.com", "managedAuthPath": folder, "managedAuthRuntime": "host"}],
-            "codexManagedAccounts": [],
+            "claudeManagedAccounts": [{"id": "c", "email": "c@example.com", "managedAuthPath": other.join("Claude"), "managedAuthRuntime": "host"}],
+            "codexManagedAccounts": [{"id": "x", "email": "x@example.com", "managedHomePath": other.join("Codex"), "managedHomeRuntime": "host", "workspaceLabel": "Work"}],
         });
         db.execute(
             "INSERT INTO profile_state_documents(domain, payload) VALUES ('settings', ?1)",
@@ -332,42 +748,110 @@ fn an_imported_account_is_not_signed_in_inside_the_other_apps_folder() {
         )
         .unwrap();
     }
-    let core =
-        Core::open_with_orca_root(&dir.path().join("data"), RecordingSink::new(), Some(other))
+    let data = dir.path().join("data");
+    let core = core_with_primaries(dir.path(), &data, Some(other.clone()));
+    let root = data.join("accounts");
+    let theirs = stamps(&other);
+    let primary = primaries(dir.path());
+    for (provider, email, organization) in [
+        (Provider::Claude, "c@example.com", None),
+        (Provider::Codex, "x@example.com", Some("Work")),
+    ] {
+        let account = core
+            .accounts
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|a| a.provider == provider)
+            .expect("the import adds the account");
+        assert_eq!(account.source.as_deref(), Some("orca"));
+        use_cli(&core, provider, reauth_cli(dir.path(), provider));
+        let again = |request: &str| {
+            core.login
+                .account_login(&core.accounts, provider, Some(&account.id), request, |_| {})
+        };
+        // another person: refused, and nothing changes
+        sign_in_as(
+            dir.path(),
+            provider,
+            "someone@example.com",
+            organization,
+            "other",
+        );
+        let error = again("other").unwrap_err();
+        assert!(
+            ac_core::error::ipc_error(&error).starts_with("[reauth_other_account] "),
+            "{provider:?}: {error}"
+        );
+        assert_eq!(
+            core.accounts.get(&account.id).unwrap(),
+            account,
+            "{provider:?}"
+        );
+        let staging = last_sign_in(dir.path(), provider);
+        assert_eq!(staging.parent(), Some(root.as_path()), "{provider:?}");
+        assert!(
+            !staging.exists(),
+            "{provider:?}: the temporary folder is left"
+        );
+        // the same person: the account moves into the folder the sign-in ran in
+        sign_in_as(dir.path(), provider, email, organization, "new");
+        let list = again("same").unwrap();
+        let moved = list.iter().find(|a| a.id == account.id).unwrap();
+        let folder = std::path::PathBuf::from(moved.config_dir.clone().unwrap());
+        assert_eq!(folder, last_sign_in(dir.path(), provider), "{provider:?}");
+        assert_eq!(folder.parent(), Some(root.as_path()), "{provider:?}");
+        let p = format!("{provider:?}").to_lowercase();
+        assert!(
+            folder
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(&format!("{p}-")),
+            "{provider:?}: {}",
+            folder.display()
+        );
+        assert_eq!(
+            std::fs::read(folder.join(login_name(provider))).unwrap(),
+            std::fs::read(dir.path().join(format!("as-{p}"))).unwrap(),
+            "{provider:?}"
+        );
+        assert_eq!(
+            (moved.source.as_deref(), moved.external_id.as_deref()),
+            (None, None),
+            "{provider:?}"
+        );
+        assert_eq!(moved.label, email, "{provider:?}");
+        assert_eq!(moved.organization.as_deref(), organization, "{provider:?}");
+    }
+    assert_eq!(stamps(&other), theirs, "the other app's folders changed");
+    // the next sync does not import the profiles again
+    let moved = core.accounts.list().unwrap();
+    let synced = core.sync_orca_accounts().unwrap();
+    assert_eq!(synced.accounts, moved);
+    assert_eq!(stamps(&other), theirs, "the other app's folders changed");
+    // the new folders are Termplex's: "Sign in again" now moves the login file into them
+    for (provider, email, organization) in [
+        (Provider::Claude, "c@example.com", None),
+        (Provider::Codex, "x@example.com", Some("Work")),
+    ] {
+        let account = moved.iter().find(|a| a.provider == provider).unwrap();
+        use_cli(&core, provider, reauth_cli(dir.path(), provider));
+        sign_in_as(dir.path(), provider, email, organization, "third");
+        let list = core
+            .login
+            .account_login(&core.accounts, provider, Some(&account.id), "third", |_| {})
             .unwrap();
-    let account = core
-        .accounts
-        .list()
-        .unwrap()
-        .into_iter()
-        .find(|a| a.provider == Provider::Claude)
-        .expect("the import adds the account");
-    let log = dir.path().join("claude.log");
-    use_cli(
-        &core,
-        Provider::Claude,
-        logging_cli(dir.path(), Provider::Claude, &log),
-    );
-    let before = stamps(&folder);
-    let result = core.login.account_login(
-        &core.accounts,
-        Provider::Claude,
-        Some(&account.id),
-        "imported",
-        |_| {},
-    );
-    assert!(
-        !log.exists(),
-        "the CLI was started: {}",
-        std::fs::read_to_string(&log).unwrap_or_default()
-    );
-    assert_eq!(stamps(&folder), before);
-    let error = result.unwrap_err();
-    assert!(
-        ac_core::error::ipc_error(&error).starts_with("[account_folder_not_owned] "),
-        "{error}"
-    );
-    assert_eq!(core.accounts.get(&account.id).unwrap(), account);
+        let after = list.iter().find(|a| a.id == account.id).unwrap();
+        assert_eq!(after.config_dir, account.config_dir, "{provider:?}");
+        assert_ne!(
+            last_sign_in(dir.path(), provider).to_string_lossy(),
+            account.config_dir.as_deref().unwrap(),
+            "{provider:?}"
+        );
+    }
+    assert_eq!(entries(&root).len(), 2);
+    assert_eq!(primaries(dir.path()), primary);
 }
 
 // S-AC-3 S-AC-4 S-AC-7
@@ -391,7 +875,7 @@ fn orca_hidden_codex_login_captures_url_selects_add_and_keeps_selection_on_reaut
             .collect::<String>(),
     )
     .unwrap();
-    std::fs::write(&program, format!("@echo off\r\nif \"%1\"==\"app-server\" goto server\r\nif not exist \"%CODEX_HOME%\" exit /b 3\r\necho https://auth.openai.com/oauth/authorize?state=test 1>&2\r\nexit /b 0\r\n:server\r\nset \"AC_FAKE_FIXTURE={}\"\r\n\"{}\"\r\nexit /b 0\r\n", fixture.display(), env!("CARGO_BIN_EXE_fake-agent"))).unwrap();
+    std::fs::write(&program, format!("@echo off\r\nif \"%1\"==\"app-server\" goto server\r\nif not exist \"%CODEX_HOME%\" exit /b 3\r\necho https://auth.openai.com/oauth/authorize?state=test 1>&2\r\necho login>\"%CODEX_HOME%\\auth.json\"\r\nexit /b 0\r\n:server\r\nset \"AC_FAKE_FIXTURE={}\"\r\n\"{}\"\r\nexit /b 0\r\n", fixture.display(), env!("CARGO_BIN_EXE_fake-agent"))).unwrap();
     core.settings
         .set(ac_core::model::SettingsPatch {
             codex_path: Some(Some(program.to_string_lossy().into())),

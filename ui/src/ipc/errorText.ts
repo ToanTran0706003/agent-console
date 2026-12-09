@@ -102,6 +102,7 @@ const TITLES: Record<ErrorCode, Key> = {
   pty_not_attached: "error.code.pty_not_attached",
   pty_not_found: "error.code.pty_not_found",
   pty_start_cancelled: "error.code.pty_start_cancelled",
+  reauth_other_account: "error.code.reauth_other_account",
   recipe_agent_empty_result: "error.code.recipe_agent_empty_result",
   recipe_agent_failed: "error.code.recipe_agent_failed",
   recipe_agent_job_failed: "error.code.recipe_agent_job_failed",

@@ -102,6 +102,7 @@ export default {
   "error.code.pty_not_attached": "The terminal isn't open",
   "error.code.pty_not_found": "The terminal couldn't be found",
   "error.code.pty_start_cancelled": "Terminal startup was canceled",
+  "error.code.reauth_other_account": "That sign-in was a different account",
   "error.code.recipe_agent_empty_result": "The agent returned an empty recipe result",
   "error.code.recipe_agent_failed": "The agent couldn't run the recipe",
   "error.code.recipe_agent_job_failed": "Couldn't run the recipe",

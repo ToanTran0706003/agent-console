@@ -7,7 +7,7 @@ import type { HealthReport } from "../bindings/HealthReport";
 import type { Provider } from "../bindings/Provider";
 import { t } from "../i18n";
 import { currentApi } from "../ipc/context";
-import { describeError, withErrorTitle } from "../ipc/errorText";
+import { describeError, withErrorTitle, type DescribedError } from "../ipc/errorText";
 import { statusKey } from "../ipc/seed";
 import { flash } from "../ui/flash";
 import { resetters } from "./registry";
@@ -32,6 +32,17 @@ export function accountDisplayLabel(account: Account, accounts: Account[]): stri
   const detail = accountDetail(account, accounts);
   return account.provider === "codex" && detail ? `${account.label} (${detail})` : account.label;
 }
+/**
+ * A failed sign-in, titled for the person. "Sign in again" as another person (S-AC-4) names who signed in and who to sign
+ * in as: the core puts both in its English detail, and the message says them in the user's language.
+ */
+function loginError(e: unknown, provider: Provider): DescribedError {
+  const error = describeError(e);
+  const other = error.code === "reauth_other_account" ? /^You signed in as (.+?)\. Sign in again as (.+)\.$/.exec(error.detail) : null;
+  if (other?.[1] && other[2]) return { ...error, title: t("accounts.reauthOtherAccount", { email: other[1], account: other[2] }) };
+  return withErrorTitle(error, t(`accounts.${provider}.failed`));
+}
+
 type PendingLogin = { requestId: string; accountId: string | null; url: string | null };
 type AccountsState = {
   list: Account[];
@@ -124,10 +135,10 @@ export const useAccounts = create<AccountsState>()((set, get) => ({
       if (provider === "claude" && !accountId) flash(`${t("accounts.claude.updated")} ${t("accounts.claude.added")}`);
     } catch (e) {
       if (accountId) await get().checkAccounts(provider);
-      const error = describeError(e);
+      const error = loginError(e, provider);
       const message = error.detail.replace(/^invalid:\s*/i, "");
       if (message !== "cancelled") {
-        flash(withErrorTitle(error, t(`accounts.${provider}.failed`)));
+        flash(error);
         throw e;
       }
     } finally {
