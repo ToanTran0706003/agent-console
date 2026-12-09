@@ -570,7 +570,6 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "accounts.pick.titleDefault": "Đổi tài khoản {provider}",
   "accounts.pick.titleSession": "Đổi tài khoản của phiên này",
   "accounts.pick.helpDefault": "Phiên mới sẽ dùng tài khoản bạn chọn. Phiên đang mở giữ nguyên tài khoản của nó.",
-  "accounts.pick.helpSession": "Tin nhắn kế tiếp sẽ bắt đầu một cuộc trò chuyện mới trên tài khoản bạn chọn. Phần đã có vẫn hiện trên màn hình nhưng agent sẽ không nhớ nó: một cuộc trò chuyện không chuyển được giữa các tài khoản.",
   "accounts.pick.submit": "Chuyển",
   "accounts.pick.current": "Đang dùng",
   "accounts.pick.list": "Tài khoản",

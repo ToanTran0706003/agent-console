@@ -928,8 +928,9 @@ fn queued_messages_survive_switch() {
 }
 
 // S-SW-1, ARCHITECTURE §17.5: a switch never writes into a CLI's login folder and never changes the global selection;
-// the new agent runs under the account the switch chose. (Claude accounts: the fake agent reports `CLAUDE_CONFIG_DIR`
-// first, and a Claude account always sets it, whatever the test's own environment holds.)
+// the new agent runs under its provider's selected account, and a switch that names another account is refused (S-AC-8:
+// there is no per-session account). (Claude accounts: the fake agent reports `CLAUDE_CONFIG_DIR` first, and a Claude
+// account always sets it, whatever the test's own environment holds.)
 #[test]
 fn switch_never_writes_cli_folders() {
     let r = rig(AgentKind::Codex);
@@ -961,9 +962,23 @@ fn switch_never_writes_cli_folders() {
         .unwrap();
     r.core
         .accounts
-        .select(Provider::Claude, Some(&selected.id))
+        .select(Provider::Claude, Some(&chosen.id))
         .unwrap();
     let before = snapshot(folders.path());
+    assert!(r
+        .core
+        .switch_agent(
+            r.id(),
+            SwitchAgentInput {
+                target: SwitchTarget {
+                    agent: AgentKind::Claude,
+                    account_id: Some(selected.id.clone()),
+                },
+                brief: "Phiếu".into(),
+                remind_on_reset: false,
+            },
+        )
+        .is_err());
     let result = r.switch_to(
         SwitchTarget {
             agent: AgentKind::Claude,
@@ -987,7 +1002,7 @@ fn switch_never_writes_cli_folders() {
             .default_for(Provider::Claude)
             .unwrap()
             .map(|account| account.id),
-        Some(selected.id)
+        Some(chosen.id)
     );
     assert_eq!(snapshot(folders.path()), before);
 }

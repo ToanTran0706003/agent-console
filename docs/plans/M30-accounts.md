@@ -788,14 +788,21 @@ the next wake (audit proofs 2-4). With one choice per provider it has no meaning
 - `agent_switch::facts::current_account` (`agent_switch/facts.rs:44-55`) reads the choice. A `SwitchTarget.account_id`
   other than the choice is refused. §23 has no UI, so this only keeps the code honest.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `no_per_session_account_remains` (`source_guards.rs`, cites S-AC-8). There is no `switch_session_account`,
     `set_account(` or `session_set_account` in non-test code. RED: they exist.
   - `an_old_database_with_session_accounts_opens_and_follows_the_choice` (`crates/ac-core/tests/core_open.rs`, cites
     S-AC-8). Rows written with `account_id` = B and the choice A: the next launch is on A. Not RED, since the launch
     already reads the choice. It keeps an old database working once `set_account` is gone.
   - Fake: `fake_has_no_session_account_switch`. RED: `sessionSetAccount` is on the FakeApi.
-- [ ] **Verify:** the named tests, typecheck, vitest, and the full check in CI.
+- [x] **Verify:** the named tests, typecheck, vitest, and the full check in CI.
+  - Done as written, with these notes. `RuntimeChat::launch_account` had no caller left once `current_account` reads
+    the choice, so it went too (`sessions/runtime_chat/mod.rs`); the agent's own `launch_account` state stays.
+  - The switch-lock test in `accounts_review.rs` tested only the removed switch and went with it. `account_matrix.rs`
+    seeds the session row through `bind_launch_account`, as `source_control_g1.rs` does.
+  - `agent_switch.rs::switch_never_writes_cli_folders` switched onto an account other than the selection. It now runs on
+    the selection, and a switch that names another account is refused.
+  - PROTOCOLS `:336` still says S-AC-8 clears `agent_ref` on a switch; T04a rewrites that paragraph.
 
 ### Task M30-T04a (R): A switch keeps the conversation
 

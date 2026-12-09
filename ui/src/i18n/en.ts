@@ -585,7 +585,6 @@ export const en = {
   "accounts.pick.titleDefault": "Switch {provider} account",
   "accounts.pick.titleSession": "Switch account of this session",
   "accounts.pick.helpDefault": "New sessions use the account you pick. Sessions that are already open keep theirs.",
-  "accounts.pick.helpSession": "The next message starts a new conversation on the account you pick. The conversation so far stays on screen, but the agent will not remember it: a conversation cannot move between accounts.",
   "accounts.pick.submit": "Switch",
   "accounts.pick.current": "Current",
   "accounts.pick.list": "Accounts",

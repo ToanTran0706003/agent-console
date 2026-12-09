@@ -740,15 +740,6 @@ impl ChatRuntime {
         (read, busy)
     }
 
-    pub(crate) fn launch_account(&self, id: &str) -> Option<Option<String>> {
-        self.existing_agent(id)?
-            .state
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .launch_account
-            .clone()
-    }
-
     /// Release a deleted session's memory, never a running agent.
     pub fn forget(&self, id: &str) {
         let agent = self
