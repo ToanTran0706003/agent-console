@@ -112,8 +112,6 @@ export type EventPayload = {
   // slash commands (S-CH-10)
   /** The agent of a session reported the commands it offers: sent each time its process starts. */
   "commands-changed": { session_id: string; commands: AgentCommand[] };
-  /** A sign-in terminal ended (S-AC-7): `code` is the CLI's exit code, `null` when it was cancelled or killed. */
-  "login-ended": { login_id: string; code: number | null };
   "term-ended": { tab_id: string; code: number | null };
   "models-changed": { session_id: string; models: AgentModel[] };
 };
@@ -365,18 +363,16 @@ export interface Api {
   /** The accounts agents run under: a Claude or a Codex login, each with its own config folder or the provider's own. */
   accountsList(): Promise<Account[]>;
   syncOrcaAccounts(): Promise<OrcaImportStatus>;
-  /**
-   * Registers an account and resolves with the whole list. Claude stays unselected; Codex selects. Rejects on an empty label,
-   * a label that provider already has, or (in the core) a config folder that does not exist.
-   */
-  accountAdd(provider: Provider, label: string, configDir: string | null): Promise<Account[]>;
   /** Removes an account and resolves with the list. Removing the selection falls back to System default. */
   accountRemove(id: string): Promise<Account[]>;
   /** Makes the account its provider's default (exactly one per provider) and resolves with the list. */
   accountSetDefault(id: string): Promise<Account[]>;
   /** Global provider selection, null means the virtual System default. */
   accountSelect(provider: Provider, id: string | null): Promise<Account[]>;
-  /** Hidden CLI login. New accounts are committed only after a successful identity read. */
+  /**
+   * Hidden CLI login, the only sign-in: a new account's folder is made by the core, and "Sign in again" runs only in a folder
+   * the core made (S-AC-14). New accounts are committed only after a successful identity read.
+   */
   accountLogin(provider: Provider, accountId: string | null, requestId: string, onUrl: (url: string) => void): Promise<Account[]>;
   accountLoginCancel(requestId: string): Promise<void>;
   openLoginUrl(url: string): Promise<void>;
@@ -384,18 +380,11 @@ export interface Api {
   openDocsUrl(url: string): Promise<void>;
   /** A second login of a provider on a login folder of its own, made under the app data (S-AC-3); resolves with the list, the new account being the provider's one with this label. */
   accountAddIsolated(provider: Provider, label: string): Promise<Account[]>;
-  /** Who is logged in under this login folder (`null`: the provider's own default folder), without calling a model. The CLI is started, so it takes up to a couple of seconds (S-AC-5). */
-  authStatus(provider: Provider, configDir: string | null): Promise<AuthStatus>;
   /**
-   * Starts the CLI's own sign-in in a terminal of its own and attaches `onData` to it (the output so far, then the rest).
-   * Resolves with the sign-in's id; its end arrives as the `login-ended` event. Rejects for a folder that does not exist (S-AC-7).
+   * Who is logged in under System default (`null`) or a listed account's folder of `provider`, without calling a model. Any
+   * other folder rejects with `not_found` (S-AC-14). The CLI is started, so it takes up to a couple of seconds (S-AC-5).
    */
-  loginOpen(provider: Provider, configDir: string | null, cols: number, rows: number, onData: (data: string) => void): Promise<string>;
-  /** Keystrokes and pastes for the sign-in. Rejects when it is over. */
-  loginWrite(id: string, data: string): Promise<void>;
-  loginResize(id: string, cols: number, rows: number): Promise<void>;
-  /** Cancels a sign-in and what it started; one that is already over is not an error. */
-  loginClose(id: string): Promise<void>;
+  authStatus(provider: Provider, configDir: string | null): Promise<AuthStatus>;
   /**
    * Moves a chat session to another account of its provider (S-AC-8): its agent ends now when it runs, and the next message
    * starts a new conversation on the account, because neither CLI can resume one across login folders. Resolves with the session.

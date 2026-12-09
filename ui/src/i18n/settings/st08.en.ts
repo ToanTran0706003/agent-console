@@ -17,6 +17,7 @@ export default {
   "error.code.account_config_missing": "The account settings couldn't be found",
   "error.code.account_config_parent_traversal": "The account settings path is invalid",
   "error.code.account_exists": "This account already exists",
+  "error.code.account_folder_not_owned": "Sign-in runs only in a folder this app made",
   "error.code.account_label_empty": "Enter an account name",
   "error.code.account_provider_mismatch": "This account uses a different provider",
   "error.code.account_removing": "The account is being removed",

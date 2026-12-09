@@ -4053,7 +4053,8 @@ impl TerminalRuntime {
                 account.as_ref(),
                 resume_ref.as_deref(),
                 team.as_ref(),
-                crate::proc::resolve_program,
+                // a testing build takes no CLI from PATH unless the test asks for it (S-AC-14)
+                |program: &str| crate::proc::find_cli(program).ok(),
             )?;
             let worker = match session.team {
                 Some(TeamRole::Worker { .. }) => {
@@ -4275,7 +4276,8 @@ fn on_path(program: &str) -> bool {
 /// (found by the live team check, M10-T27); then with each extension of PATHEXT, in every entry of PATH, a relative one too
 /// (the folder of the app), and a relative path in the folders of PATH. A program found that way is one the checks of
 /// [`refuse_batch_args`] never saw, so the PTY is never given a bare name, an extensionless one or a relative path (M10-T27
-/// review round 2, S3). A shell is the PTY's to look up.
+/// review round 2, S3). A shell is the PTY's to look up. `start_locked` resolves with `proc::find_cli`, so a testing build
+/// never starts an agent CLI found on PATH unless the test asks for it (S-AC-14).
 fn pty_program(
     agent: AgentKind,
     program: String,
@@ -7290,7 +7292,7 @@ echo "$T_ALT $T_MODE"
         let core = crate::Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
         core.settings
             .set(SettingsPatch {
-                claude_path: Some(Some("cmd.exe".into())),
+                claude_path: Some(Some(r"C:\Windows\System32\cmd.exe".into())),
                 ..Default::default()
             })
             .unwrap();
@@ -8315,7 +8317,7 @@ echo "$T_ALT $T_MODE"
         let core = Core::open(data.path(), RecordingSink::new()).unwrap();
         core.settings
             .set(SettingsPatch {
-                claude_path: Some(Some("cmd.exe".into())),
+                claude_path: Some(Some(r"C:\Windows\System32\cmd.exe".into())),
                 ..Default::default()
             })
             .unwrap();

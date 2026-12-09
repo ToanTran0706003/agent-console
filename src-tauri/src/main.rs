@@ -102,7 +102,6 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::accounts::accounts_list,
             commands::accounts::sync_orca_accounts,
-            commands::accounts::account_add,
             commands::accounts::account_remove,
             commands::accounts::account_set_default,
             commands::accounts::account_select,
@@ -112,10 +111,6 @@ fn main() {
             commands::auth::auth_status,
             commands::auth::open_login_url,
             commands::auth::open_docs_url,
-            commands::auth::login_open,
-            commands::auth::login_write,
-            commands::auth::login_resize,
-            commands::auth::login_close,
             commands::auth::session_set_account,
             commands::app::app_info,
             commands::app::ui_pong,

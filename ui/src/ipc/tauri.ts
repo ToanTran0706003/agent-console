@@ -609,10 +609,6 @@ export class TauriApi implements Api {
     return invoke<OrcaImportStatus>("sync_orca_accounts");
   }
 
-  accountAdd(provider: Provider, label: string, configDir: string | null): Promise<Account[]> {
-    return invoke<Account[]>("account_add", { provider, label, configDir });
-  }
-
   accountRemove(id: string): Promise<Account[]> {
     return invoke<Account[]>("account_remove", { id });
   }
@@ -649,24 +645,6 @@ export class TauriApi implements Api {
 
   authStatus(provider: Provider, configDir: string | null): Promise<AuthStatus> {
     return invoke<AuthStatus>("auth_status", { provider, configDir });
-  }
-
-  loginOpen(provider: Provider, configDir: string | null, cols: number, rows: number, onData: (data: string) => void): Promise<string> {
-    const channel = new Channel<PtyChunk>();
-    channel.onmessage = chunk => onData(chunk.data);
-    return invoke<string>("login_open", { provider, configDir, cols, rows, onData: channel });
-  }
-
-  loginWrite(id: string, data: string): Promise<void> {
-    return invoke<void>("login_write", { id, data });
-  }
-
-  loginResize(id: string, cols: number, rows: number): Promise<void> {
-    return invoke<void>("login_resize", { id, cols, rows });
-  }
-
-  loginClose(id: string): Promise<void> {
-    return invoke<void>("login_close", { id });
   }
 
   sessionSetAccount(sessionId: string, accountId: string): Promise<Session> {

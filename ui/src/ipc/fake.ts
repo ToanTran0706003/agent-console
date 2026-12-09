@@ -955,9 +955,6 @@ export class FakeApi implements Api {
   private cleanupReview: { hash: string; ids: string[]; confirmed: boolean } | null = null;
   /** `<repo id>:<branch>` of the branches that outlived their session (deleted without the branch), as git keeps them. */
   private kept = new Set<string>();
-  /** The sign-ins that are open: where their output goes, and which login folder they are for. */
-  private logins = new Map<string, { provider: Provider; configDir: string | null; onData: (data: string) => void }>();
-  private nextLoginId = 1;
   private managedLogins = new Map<string, { provider: Provider; accountId: string | null; configDir: string; resolve: (list: Account[]) => void; reject: (error: Error) => void }>();
 
   constructor(seed: Seed = defaultSeed()) {
@@ -2490,9 +2487,8 @@ export class FakeApi implements Api {
     return structuredClone(this.seed.accounts);
   }
 
-  /** Registration without a disk: Claude stays unselected, Codex selects. */
-  async accountAdd(provider: Provider, label: string, configDir: string | null, log = true): Promise<Account[]> {
-    if (log) this.log("accountAdd", provider, label, configDir);
+  /** Registration without a disk, on a folder the app made: Claude stays unselected, Codex selects. Not a command (S-AC-14). */
+  private addAccount(provider: Provider, label: string, configDir: string): Account[] {
     const clean = label.trim();
     if (clean === "") throw new Error("[account_label_empty] account label is empty");
     if (provider === "claude" && this.seed.accounts.some(a => a.provider === provider && a.label.toLowerCase() === clean.toLowerCase())) throw new Error("[claude_account_exists] This Claude account is already added.");
@@ -2533,6 +2529,8 @@ export class FakeApi implements Api {
   accountLogin(provider: Provider, accountId: string | null, requestId: string, onUrl: (url: string) => void): Promise<Account[]> {
     this.log("accountLogin", provider, accountId, requestId);
     const account = accountId ? this.accountById(accountId) : null;
+    // like the core: an imported account's folder is the reference app's, never signed in here (S-AC-14)
+    if (account?.source === "orca") return Promise.reject(new Error("[account_folder_not_owned] The app signs in only inside a folder it made."));
     const configDir = account?.config_dir ?? `C:\\fake\\accounts\\${requestId}`;
     return new Promise((resolve, reject) => {
       this.managedLogins.set(requestId, { provider, accountId, configDir, resolve, reject });
@@ -2556,78 +2554,49 @@ export class FakeApi implements Api {
     if (url !== "https://docs.anthropic.com/en/docs/claude-code/setup" && url !== "https://github.com/openai/codex") throw new Error("this link is not allowed");
   }
 
-  /** As `accountAdd` on a folder the app made: `C:\fake\accounts\<provider>-<n>`. */
+  /** On a folder the app made: `C:\fake\accounts\<provider>-<n>`. */
   async accountAddIsolated(provider: Provider, label: string): Promise<Account[]> {
     this.log("accountAddIsolated", provider, label);
-    return this.accountAdd(provider, label, `C:\\fake\\accounts\\${provider}-${this.nextAccountId}`, false);
-  }
-
-  /** The seed's reading for the login folder; a folder it does not know has nobody logged in. */
-  async authStatus(provider: Provider, configDir: string | null): Promise<AuthStatus> {
-    this.log("authStatus", provider, configDir);
-    return structuredClone(this.seed.auth[statusKey(provider, configDir)] ?? { state: "logged_out", method: null, email: null, plan: null });
-  }
-
-  /** A sign-in that prints a link and a prompt and waits: a test ends it with `finishLogin`. */
-  async loginOpen(provider: Provider, configDir: string | null, cols: number, rows: number, onData: (data: string) => void): Promise<string> {
-    this.log("loginOpen", provider, configDir, cols, rows);
-    const id = `login-${this.nextLoginId++}`;
-    this.logins.set(id, { provider, configDir, onData });
-    onData(`fake sign-in for ${provider}\r\nOpen https://example.com/sign-in/${id} to continue\r\n> `);
-    return id;
-  }
-
-  async loginWrite(id: string, data: string): Promise<void> {
-    this.log("loginWrite", id, data);
-    const login = this.logins.get(id);
-    if (!login) throw new Error(`[pty_not_found] not found: PTY: login:${id}`);
-    login.onData(data.replace(/\r/g, "\r\n> "));
-  }
-
-  async loginResize(id: string, cols: number, rows: number): Promise<void> {
-    this.log("loginResize", id, cols, rows);
-  }
-
-  /** Like the core: closing kills the sign-in, and its end is announced (`code: null`); closing one that is over is fine. */
-  async loginClose(id: string): Promise<void> {
-    this.log("loginClose", id);
-    if (this.logins.delete(id)) this.emit("login-ended", { login_id: id, code: null });
+    return this.addAccount(provider, label, `C:\\fake\\accounts\\${provider}-${this.nextAccountId}`);
   }
 
   /**
-   * Test helper, not a command: the sign-in (the last one opened, or `id`) ends with `code`. With `as`, its login folder is
-   * from then on logged in as that person, which is what a sign-in that worked leaves behind.
+   * The seed's reading for System default (`null`) or a listed account's folder; a listed folder it does not know has nobody
+   * logged in. Like the core, any other folder is refused (S-AC-14).
+   */
+  async authStatus(provider: Provider, configDir: string | null): Promise<AuthStatus> {
+    this.log("authStatus", provider, configDir);
+    if (configDir !== null && !this.seed.accounts.some(a => a.provider === provider && a.config_dir === configDir)) throw new Error(`[not_found] not found: account folder ${configDir}`);
+    return structuredClone(this.seed.auth[statusKey(provider, configDir)] ?? { state: "logged_out", method: null, email: null, plan: null });
+  }
+
+  /**
+   * Test helper, not a command: the hidden sign-in (the last one started, or `id`) ends with `code`. With `as`, its login
+   * folder is from then on logged in as that person, which is what a sign-in that worked leaves behind.
    */
   finishLogin(options: { id?: string; code?: number; as?: AuthStatus } = {}): void {
     const requestId = options.id ?? [...this.managedLogins.keys()].at(-1);
     const pending = requestId ? this.managedLogins.get(requestId) : undefined;
-    if (pending && requestId) {
-      this.managedLogins.delete(requestId);
-      const identity = options.as;
-      if ((options.code ?? 0) !== 0 || identity?.state !== "logged_in" || !identity.email) {
-        pending.reject(new Error(`${pending.provider === "claude" ? "Claude" : "Codex"} sign-in failed. Please try again.`)); return;
-      }
-      const saved = pending.accountId ? this.accountById(pending.accountId) : null;
-      if (!saved && pending.provider === "claude" && this.seed.accounts.some(a => a.provider === "claude" && a.label.toLowerCase() === identity.email!.toLowerCase() && a.organization === identity.organization)) {
-        pending.reject(new Error("[claude_account_exists] This Claude account is already added.")); return;
-      }
-      const account: Account = saved ?? { id: `new-acc-${this.nextAccountId++}`, provider: pending.provider, config_dir: pending.configDir, label: identity.email, is_default: pending.provider === "codex" };
-      account.label = identity.email;
-      account.organization = identity.organization;
-      account.last_authenticated_at = new Date().toISOString();
-      if (!saved) {
-        if (pending.provider === "codex") for (const a of this.seed.accounts) if (a.provider === "codex") a.is_default = false;
-        this.seed.accounts.push(account);
-      }
-      this.seed.auth[statusKey(pending.provider, pending.configDir)] = identity;
-      pending.resolve(structuredClone(this.seed.accounts)); return;
+    if (!pending || !requestId) throw new Error("no sign-in is open");
+    this.managedLogins.delete(requestId);
+    const identity = options.as;
+    if ((options.code ?? 0) !== 0 || identity?.state !== "logged_in" || !identity.email) {
+      pending.reject(new Error(`${pending.provider === "claude" ? "Claude" : "Codex"} sign-in failed. Please try again.`)); return;
     }
-    const id = options.id ?? [...this.logins.keys()].at(-1);
-    const login = id === undefined ? undefined : this.logins.get(id);
-    if (id === undefined || !login) throw new Error("no sign-in is open");
-    this.logins.delete(id);
-    if (options.as) this.seed.auth[statusKey(login.provider, login.configDir)] = options.as;
-    this.emit("login-ended", { login_id: id, code: options.code ?? 0 });
+    const saved = pending.accountId ? this.accountById(pending.accountId) : null;
+    if (!saved && pending.provider === "claude" && this.seed.accounts.some(a => a.provider === "claude" && a.label.toLowerCase() === identity.email!.toLowerCase() && a.organization === identity.organization)) {
+      pending.reject(new Error("[claude_account_exists] This Claude account is already added.")); return;
+    }
+    const account: Account = saved ?? { id: `new-acc-${this.nextAccountId++}`, provider: pending.provider, config_dir: pending.configDir, label: identity.email, is_default: pending.provider === "codex" };
+    account.label = identity.email;
+    account.organization = identity.organization;
+    account.last_authenticated_at = new Date().toISOString();
+    if (!saved) {
+      if (pending.provider === "codex") for (const a of this.seed.accounts) if (a.provider === "codex") a.is_default = false;
+      this.seed.accounts.push(account);
+    }
+    this.seed.auth[statusKey(pending.provider, pending.configDir)] = identity;
+    pending.resolve(structuredClone(this.seed.accounts));
   }
 
   /**

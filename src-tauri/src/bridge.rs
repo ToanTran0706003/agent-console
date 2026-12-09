@@ -106,7 +106,6 @@ fn merge_key(ev: &CoreEvent) -> Option<(&'static str, String)> {
         | CoreEvent::SessionRemoved { .. }
         | CoreEvent::TranscriptAppended { .. }
         | CoreEvent::AssistantDelta { .. }
-        | CoreEvent::LoginEnded { .. }
         | CoreEvent::TermEnded { .. } => return None,
     };
     Some((ev.name(), key))

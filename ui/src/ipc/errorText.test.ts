@@ -21,6 +21,7 @@ const codes = {
   account_config_missing: true,
   account_config_parent_traversal: true,
   account_exists: true,
+  account_folder_not_owned: true,
   account_label_empty: true,
   account_provider_mismatch: true,
   account_removing: true,

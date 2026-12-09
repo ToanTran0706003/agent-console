@@ -513,7 +513,7 @@ fn deleting_terminal_session_forgets_its_pty() {
     t.core
         .settings
         .set(SettingsPatch {
-            claude_path: Some(Some("cmd.exe".into())),
+            claude_path: Some(Some(r"C:\Windows\System32\cmd.exe".into())),
             ..Default::default()
         })
         .unwrap();
@@ -538,7 +538,7 @@ fn notify_deleting_running_sessions_sleeps_them_before_removal() {
         t.core
             .settings
             .set(SettingsPatch {
-                claude_path: Some(Some("cmd.exe".into())),
+                claude_path: Some(Some(r"C:\Windows\System32\cmd.exe".into())),
                 ..Default::default()
             })
             .unwrap();
@@ -568,7 +568,7 @@ fn notify_killing_a_session_pty_from_settings_sleeps_it() {
     t.core
         .settings
         .set(SettingsPatch {
-            claude_path: Some(Some("cmd.exe".into())),
+            claude_path: Some(Some(r"C:\Windows\System32\cmd.exe".into())),
             ..Default::default()
         })
         .unwrap();
@@ -595,7 +595,7 @@ fn kill_all_ends_session_and_auxiliary_ptys_without_session_errors() {
     t.core
         .settings
         .set(SettingsPatch {
-            claude_path: Some(Some("cmd.exe".into())),
+            claude_path: Some(Some(r"C:\Windows\System32\cmd.exe".into())),
             terminal: Some(settings.terminal),
             ..Default::default()
         })
@@ -628,7 +628,7 @@ fn notify_shutdown_can_report_a_terminal_exit() {
     t.core
         .settings
         .set(SettingsPatch {
-            claude_path: Some(Some("cmd.exe".into())),
+            claude_path: Some(Some(r"C:\Windows\System32\cmd.exe".into())),
             ..Default::default()
         })
         .unwrap();

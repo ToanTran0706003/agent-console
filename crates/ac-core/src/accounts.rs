@@ -1,7 +1,8 @@
 use crate::error::ErrorCode;
 use std::{
     collections::HashSet,
-    path::Path,
+    ffi::OsString,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard},
 };
 
@@ -18,6 +19,108 @@ pub struct AccountService {
     db: Arc<Db>,
     launches: RwLock<()>,
     leaving: Mutex<HashSet<String>>,
+    /// System default's folders a test named (Claude, Codex); a testing build knows no other.
+    #[cfg(any(test, feature = "testing"))]
+    primary_for_test: Mutex<[Option<PathBuf>; 2]>,
+}
+
+pub(crate) fn not_owned() -> CoreError {
+    CoreError::coded(
+        ErrorCode::AccountFolderNotOwned,
+        "Termplex signs in only inside a folder it made.",
+    )
+}
+
+fn non_empty(value: Option<OsString>) -> Option<PathBuf> {
+    value.filter(|value| !value.is_empty()).map(PathBuf::from)
+}
+
+/// The user's home folder: `USERPROFILE`, else `HOME`.
+fn home_from_env(var: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    non_empty(var("USERPROFILE")).or_else(|| non_empty(var("HOME")))
+}
+
+/// System default's login folder from an environment: `CLAUDE_CONFIG_DIR` / `CODEX_HOME` when set, else `.claude` /
+/// `.codex` in the home folder.
+#[cfg_attr(any(test, feature = "testing"), allow(dead_code))]
+fn primary_from_env(
+    provider: Provider,
+    var: &impl Fn(&str) -> Option<OsString>,
+) -> Result<PathBuf> {
+    let (variable, folder) = match provider {
+        Provider::Claude => ("CLAUDE_CONFIG_DIR", ".claude"),
+        Provider::Codex => ("CODEX_HOME", ".codex"),
+    };
+    non_empty(var(variable))
+        .or_else(|| home_from_env(var).map(|home| home.join(folder)))
+        .ok_or_else(|| {
+            CoreError::Invalid(format!(
+                "System default's {} folder is unknown: neither {variable} nor the home folder is set",
+                provider_name(provider)
+            ))
+        })
+}
+
+/// Every System default path a sign-in must stay out of (S-AC-1): both providers' folders, and the usual `~/.claude`,
+/// `~/.claude.json` and `~/.codex` even when the environment moved the folders elsewhere.
+#[cfg_attr(any(test, feature = "testing"), allow(dead_code))]
+fn system_default_paths(var: &impl Fn(&str) -> Option<OsString>) -> Result<Vec<PathBuf>> {
+    let mut paths = vec![
+        primary_from_env(Provider::Claude, var)?,
+        primary_from_env(Provider::Codex, var)?,
+    ];
+    if let Some(home) = home_from_env(var) {
+        for name in [".claude", ".claude.json", ".codex"] {
+            paths.push(home.join(name));
+        }
+    }
+    paths.sort();
+    paths.dedup();
+    Ok(paths)
+}
+
+/// `path` as the file system resolves it, links followed, compared without case on Windows. A part that does not exist
+/// yet is appended as spelled. `None` when it cannot be told, such as a link whose target is gone.
+fn resolved(path: &Path) -> Option<PathBuf> {
+    let absolute = std::path::absolute(path).ok()?;
+    let mut base = absolute.as_path();
+    let mut rest = Vec::new();
+    let found = loop {
+        match base.canonicalize() {
+            Ok(found) => break found,
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound
+                    && matches!(std::fs::symlink_metadata(base), Err(error) if error.kind() == std::io::ErrorKind::NotFound) =>
+            {
+                rest.push(base.file_name()?.to_owned());
+                base = base.parent()?;
+            }
+            Err(_) => return None,
+        }
+    };
+    let full = rest.iter().rev().fold(found, |path, part| path.join(part));
+    Some(if cfg!(windows) {
+        PathBuf::from(full.to_string_lossy().to_lowercase())
+    } else {
+        full
+    })
+}
+
+/// `claude-…` or `codex-…`, then letters, digits and `-` only.
+fn owned_name(name: &str) -> bool {
+    ["claude-", "codex-"].iter().any(|prefix| {
+        name.strip_prefix(prefix).is_some_and(|rest| {
+            !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        })
+    })
+}
+
+/// Spelled with a `.` or `..` part (`components()` drops an inner `.`, so the bytes are read).
+fn dotted(path: &Path) -> bool {
+    path.as_os_str()
+        .as_encoded_bytes()
+        .split(|b| *b == b'/' || (cfg!(windows) && *b == b'\\'))
+        .any(|part| part == b"." || part == b"..")
 }
 
 /// Clears the marker on success and on every error path, without admitting a second removal.
@@ -70,7 +173,111 @@ impl AccountService {
             db,
             launches: RwLock::new(()),
             leaving: Mutex::new(HashSet::new()),
+            #[cfg(any(test, feature = "testing"))]
+            primary_for_test: Mutex::new([None, None]),
         }
+    }
+
+    /// System default's own login folder: CLAUDE_CONFIG_DIR / CODEX_HOME of Termplex's own environment when set, else
+    /// %USERPROFILE%\.claude / %USERPROFILE%\.codex (HOME when USERPROFILE is unset). A testing build answers only what
+    /// `set_primary_for_test` gave, and is an error otherwise, so no test can reach the real folders.
+    pub fn primary_dir(&self, provider: Provider) -> Result<PathBuf> {
+        #[cfg(any(test, feature = "testing"))]
+        {
+            self.primary_for_test
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)[provider as usize]
+                .clone()
+                .ok_or_else(|| {
+                    CoreError::Invalid(format!(
+                        "testing build: System default's {} folder is only what set_primary_for_test names",
+                        provider_name(provider)
+                    ))
+                })
+        }
+        #[cfg(not(any(test, feature = "testing")))]
+        primary_from_env(provider, &|name: &str| std::env::var_os(name))
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_primary_for_test(&self, provider: Provider, dir: PathBuf) {
+        self.primary_for_test
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)[provider as usize] = Some(dir);
+    }
+
+    /// The System default paths a sign-in, a write or a delete must stay out of, read at each call. A testing build knows
+    /// only the folders a test named.
+    fn system_defaults(&self) -> Result<Vec<PathBuf>> {
+        #[cfg(any(test, feature = "testing"))]
+        {
+            Ok([Provider::Claude, Provider::Codex]
+                .into_iter()
+                .filter_map(|provider| self.primary_dir(provider).ok())
+                .collect())
+        }
+        #[cfg(not(any(test, feature = "testing")))]
+        system_default_paths(&|name: &str| std::env::var_os(name))
+    }
+
+    /// Whether `dir` is, holds or is inside one of System default's folders (S-AC-14). When they cannot be told, or `dir`
+    /// cannot be resolved, it counts as one.
+    pub(crate) fn touches_system_default(&self, dir: &Path) -> bool {
+        let (Ok(defaults), Some(dir)) = (self.system_defaults(), resolved(dir)) else {
+            return true;
+        };
+        defaults.iter().any(|default| {
+            resolved(default)
+                .is_none_or(|default| dir.starts_with(&default) || default.starts_with(&dir))
+        })
+    }
+
+    /// Ok only for a folder Termplex made. All of these must hold:
+    ///  - it is a direct child of `root`, named `claude-…` or `codex-…` (letters, digits and `-`);
+    ///  - it is spelled without `.` or `..`, and is inside `root` once canonical;
+    ///  - it is neither inside nor holding either provider's primary folder (Claude's also covers %USERPROFILE%\.claude.json).
+    ///
+    /// Else AccountFolderNotOwned. A link (a junction too) is never one, wherever it points.
+    pub(crate) fn ensure_owned(&self, dir: &Path, root: &Path) -> Result<()> {
+        let named = dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(owned_name);
+        if !named || dotted(dir) || dir.parent() != Some(root) {
+            return Err(not_owned());
+        }
+        match std::fs::symlink_metadata(dir) {
+            Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => return Err(not_owned()),
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(not_owned()),
+        }
+        let (Some(found), Some(root)) = (resolved(dir), resolved(root)) else {
+            return Err(not_owned());
+        };
+        let resolved_name = found
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(owned_name);
+        if !resolved_name || found.parent() != Some(root.as_path()) {
+            return Err(not_owned());
+        }
+        if self.touches_system_default(dir) {
+            return Err(not_owned());
+        }
+        Ok(())
+    }
+
+    /// What production adds with: `ensure_owned` first, then the row.
+    pub(crate) fn add_owned(
+        &self,
+        provider: Provider,
+        label: &str,
+        dir: &Path,
+        root: &Path,
+    ) -> Result<Account> {
+        self.ensure_owned(dir, root)?;
+        self.insert(provider, label, Some(&dir.to_string_lossy()))
     }
 
     /// Keep selection, binding and spawning together so removal sees every earlier launch.
@@ -117,12 +324,18 @@ impl AccountService {
             .ok_or_else(|| CoreError::NotFound(id.into()))
     }
 
+    /// Registers any folder: tests only. Production adds with `add_owned`, on a folder Termplex made.
+    #[cfg(any(test, feature = "testing"))]
     pub fn add(
         &self,
         provider: Provider,
         label: &str,
         config_dir: Option<&str>,
     ) -> Result<Account> {
+        self.insert(provider, label, config_dir)
+    }
+
+    fn insert(&self, provider: Provider, label: &str, config_dir: Option<&str>) -> Result<Account> {
         let label = label.trim();
         if label.is_empty() {
             return Err(CoreError::coded(
@@ -260,8 +473,9 @@ impl AccountService {
             provider_name(provider),
             &id[id.len() - 12..]
         ));
+        self.ensure_owned(&dir, root)?;
         std::fs::create_dir_all(&dir)?;
-        let added = self.add(provider, label, Some(&dir.to_string_lossy()));
+        let added = self.add_owned(provider, label, &dir, root);
         if added.is_err() {
             let _ = std::fs::remove_dir(&dir);
         }
@@ -585,6 +799,147 @@ mod tests {
         std::fs::create_dir_all(nested.config_dir.as_deref().unwrap()).unwrap();
         forget_folder(&nested, &accounts_root);
         assert!(Path::new(nested.config_dir.as_deref().unwrap()).is_dir());
+    }
+
+    // S-AC-14: a testing build knows no System default folder of its own, so no test can reach the real one.
+    #[test]
+    fn primary_dir_is_an_error_in_tests_without_an_override() {
+        let s = svc();
+        for provider in [Provider::Claude, Provider::Codex] {
+            assert!(s.primary_dir(provider).is_err(), "{provider:?}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        s.set_primary_for_test(Provider::Codex, dir.path().to_path_buf());
+        assert_eq!(s.primary_dir(Provider::Codex).unwrap(), dir.path());
+        assert!(s.primary_dir(Provider::Claude).is_err());
+    }
+
+    // S-AC-1 S-AC-14: what production protects, read from Termplex's own environment.
+    #[test]
+    fn system_default_folders_follow_termplex_environment() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| std::ffi::OsString::from(value))
+            }
+        };
+        let home = env(&[("USERPROFILE", r"C:\Users\me"), ("HOME", r"D:\other")]);
+        assert_eq!(
+            primary_from_env(Provider::Claude, &home).unwrap(),
+            Path::new(r"C:\Users\me").join(".claude")
+        );
+        assert_eq!(
+            primary_from_env(Provider::Codex, &home).unwrap(),
+            Path::new(r"C:\Users\me").join(".codex")
+        );
+        let mut all = system_default_paths(&home).unwrap();
+        all.sort();
+        let mut expected = vec![
+            Path::new(r"C:\Users\me").join(".claude"),
+            Path::new(r"C:\Users\me").join(".claude.json"),
+            Path::new(r"C:\Users\me").join(".codex"),
+        ];
+        expected.sort();
+        assert_eq!(all, expected);
+        let moved = env(&[
+            ("CLAUDE_CONFIG_DIR", r"E:\claude"),
+            ("CODEX_HOME", r"E:\codex"),
+            ("HOME", r"C:\Users\me"),
+        ]);
+        assert_eq!(
+            primary_from_env(Provider::Claude, &moved).unwrap(),
+            Path::new(r"E:\claude")
+        );
+        assert_eq!(
+            primary_from_env(Provider::Codex, &moved).unwrap(),
+            Path::new(r"E:\codex")
+        );
+        // the moved folders and the usual ones are all protected
+        assert_eq!(system_default_paths(&moved).unwrap().len(), 5);
+        let empty = env(&[("CLAUDE_CONFIG_DIR", ""), ("USERPROFILE", "")]);
+        assert!(primary_from_env(Provider::Claude, &empty).is_err());
+        assert!(system_default_paths(&empty).is_err());
+    }
+
+    // S-AC-14: System default's folder, a folder inside it or holding it, an odd spelling, a grandchild of the root and a
+    // link are never a folder Termplex made; a direct child named `claude-…` / `codex-…` is.
+    #[test]
+    fn the_primary_folder_is_never_owned() {
+        let s = svc();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("data").join("accounts");
+        // System default's folders, placed where only they could be mistaken for ours
+        let claude_primary = root.join("claude-home").join(".claude");
+        let codex_primary = root.join("codex-primary");
+        std::fs::create_dir_all(&claude_primary).unwrap();
+        std::fs::create_dir_all(&codex_primary).unwrap();
+        s.set_primary_for_test(Provider::Claude, claude_primary.clone());
+        s.set_primary_for_test(Provider::Codex, codex_primary.clone());
+        let refused = |dir: &Path, root: &Path| match s.ensure_owned(dir, root) {
+            Err(error) => error.code() == ErrorCode::AccountFolderNotOwned,
+            Ok(()) => false,
+        };
+        // ours: not made yet, or made
+        assert!(s.ensure_owned(&root.join("claude-0193ab"), &root).is_ok());
+        let made = root.join("codex-1f2e-77");
+        std::fs::create_dir_all(&made).unwrap();
+        assert!(s.ensure_owned(&made, &root).is_ok());
+        // the primary folder itself, named and placed like one of ours
+        assert!(refused(&codex_primary, &root));
+        // a folder that holds the primary
+        assert!(refused(&root.join("claude-home"), &root));
+        // a folder inside the primary: a root that sits in it
+        let inside = claude_primary.join("accounts");
+        assert!(refused(&inside.join("claude-0193ab"), &inside));
+        // spelled with `.` or `..`
+        assert!(refused(
+            &root.join("..").join("accounts").join("claude-x"),
+            &root
+        ));
+        assert!(refused(&root.join(".").join("claude-x"), &root));
+        assert!(refused(
+            Path::new(&format!("{}\\claude-a\\..\\claude-b", root.display())),
+            &root
+        ));
+        // a grandchild of the root, and names that are not ours
+        assert!(refused(&root.join("claude-a").join("claude-b"), &root));
+        for name in ["notes", "claude-", "claude-a_b", "codex-a b", "Claude.x"] {
+            assert!(refused(&root.join(name), &root), "{name}");
+        }
+        // a junction under the root that points at the primary
+        #[cfg(windows)]
+        {
+            let link = root.join("claude-link");
+            let made = crate::proc::cmd("cmd.exe")
+                .args(["/D", "/C", "mklink", "/J"])
+                .arg(&link)
+                .arg(&claude_primary)
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+            assert!(refused(&link, &root));
+            // and one that points at another folder under the root
+            let other = root.join("codex-link");
+            let made = crate::proc::cmd("cmd.exe")
+                .args(["/D", "/C", "mklink", "/J"])
+                .arg(&other)
+                .arg(made_dir(&root))
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+            assert!(refused(&other, &root));
+            std::fs::remove_dir(&link).unwrap();
+            std::fs::remove_dir(&other).unwrap();
+        }
+    }
+
+    #[cfg(windows)]
+    fn made_dir(root: &Path) -> std::path::PathBuf {
+        let dir = root.join("codex-target");
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
     }
 
     #[test]
