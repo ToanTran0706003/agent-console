@@ -710,6 +710,64 @@ impl OpKind {
     }
 }
 
+/// Call with the worktree reservation held, or before session services start.
+/// The backup or import destination can overlap a user's configured worktree root.
+fn contains_local_worktree(db: &crate::db::Db, folder: &Path) -> Result<bool> {
+    let folder = match folder.canonicalize() {
+        Ok(folder) => folder,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+    let paths = {
+        let conn = db.conn();
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT w.path FROM worktrees w JOIN sessions s ON s.worktree_id=w.id
+             WHERE s.host_id='local' AND w.remote_repo_path IS NULL",
+        )?;
+        let paths = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        paths.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for path in paths {
+        match Path::new(&path).canonicalize() {
+            Ok(path) if path.starts_with(&folder) => return Ok(true),
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(test)]
+fn shared_local_worktree_in(
+    core: &crate::Core,
+    repo: &crate::testing::TestRepo,
+    folder: &std::path::Path,
+) -> std::path::PathBuf {
+    let project = core
+        .projects
+        .add(crate::model::AddProjectInput {
+            path: repo.path.to_string_lossy().into_owned(),
+            mode: crate::model::AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    let path = folder.join("checkout");
+    crate::git::worktree::add_worktree(&repo.path, &path, "shared", "main", true).unwrap();
+    let conn = core.db.conn();
+    conn.execute(
+        "INSERT INTO worktrees(id,repo_id,path,branch,base_ref,created_at) VALUES ('shared',?1,?2,'shared','main','now')",
+        rusqlite::params![project.repos[0].id, path.to_str().unwrap()],
+    ).unwrap();
+    conn.execute(
+        "INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at)
+         VALUES ('one',?1,'shared','local','One','otter','claude','chat','done','now','now'),
+                ('two',?1,'shared','local','Two','stoat','codex','chat','sleeping','now','now')",
+        [&project.id],
+    ).unwrap();
+    path
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -788,7 +846,7 @@ mod tests {
             SessionState::Sleeping,
             Some(TeamRole::Lead),
         );
-        crate::db::sessions::insert(&mut core.db.conn(), &lead, None, None).unwrap();
+        crate::db::sessions::insert(&mut core.db.conn(), &lead, None, None, false).unwrap();
         let worker = session(
             "pending-worker",
             "other",
@@ -797,7 +855,7 @@ mod tests {
                 lead_id: lead.id.clone(),
             }),
         );
-        crate::db::sessions::insert(&mut core.db.conn(), &worker, None, None).unwrap();
+        crate::db::sessions::insert(&mut core.db.conn(), &worker, None, None, false).unwrap();
         core.db.conn().execute("INSERT INTO team_pending(id,lead_id,kind,ord,payload,created_at) VALUES('queued',?1,'worker',0,'{}','')",[&lead.id]).unwrap();
         assert_eq!(
             busy(ops.guard("other", None, OpKind::Cleanup)).working,

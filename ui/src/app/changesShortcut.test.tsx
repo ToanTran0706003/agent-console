@@ -1,4 +1,4 @@
-// Ctrl Shift G opens the Details pane on its Changes tab, as Orca's Mod+Shift+G opens Source Control (user decision 17/11/2026).
+// Ctrl Shift G opens the Details pane on its Changes tab, as the reference app's Mod+Shift+G opens Source Control (user decision 17/11/2026).
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { useOverlayStore } from "../ui/overlay";

@@ -53,6 +53,8 @@ export function Menu(props: {
   returnFocusOnTab?: boolean;
   /** Component-specific surface, e.g. the status bar's usage popover. */
   className?: string;
+  /** Pixels between the anchor and the menu (M27-T03: the "+" menu's 6). */
+  gap?: number;
 }) {
   const { label } = props;
   const danger = props.items.filter(item => item.kind === "item" && item.danger);
@@ -83,13 +85,14 @@ export function Menu(props: {
       const el = root.current!;
       const rect = props.anchor?.getBoundingClientRect();
       const anchored = rect && (!props.point || rect.height > 0);
-      const below = rect ? window.innerHeight - rect.bottom - 4 - MARGIN : 0;
-      const aboveSpace = rect ? rect.top - 4 - MARGIN : 0;
+      const gap = props.gap ?? 4;
+      const below = rect ? window.innerHeight - rect.bottom - gap - MARGIN : 0;
+      const aboveSpace = rect ? rect.top - gap - MARGIN : 0;
       const desiredHeight = Math.max(el.scrollHeight, el.offsetHeight);
       const above = props.placement === "above" || (below < desiredHeight && aboveSpace > below);
       if (anchored) el.style.maxHeight = `${Math.max(0, above ? aboveSpace : below)}px`;
       const at = anchored
-        ? { x: props.align === "end" ? rect.right - el.offsetWidth : rect.left, y: above ? rect.top - el.offsetHeight - 4 : rect.bottom + 4 }
+        ? { x: props.align === "end" ? rect.right - el.offsetWidth : rect.left, y: above ? rect.top - el.offsetHeight - gap : rect.bottom + gap }
         : props.point ?? { x: MARGIN, y: MARGIN };
       el.style.left = `${Math.max(MARGIN, Math.min(at.x, window.innerWidth - el.offsetWidth - MARGIN))}px`;
       el.style.top = `${Math.max(MARGIN, Math.min(at.y, window.innerHeight - el.offsetHeight - MARGIN))}px`;

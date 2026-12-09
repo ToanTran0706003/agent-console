@@ -571,6 +571,32 @@ export class TauriApi implements Api {
     return invoke<number>("pty_kill_all");
   }
 
+  termOpen(tabId: string, cols: number, rows: number, onData: (data: string) => void): Promise<PtyAttach> {
+    const channel = new Channel<PtyChunk>();
+    channel.onmessage = chunk => onData(chunk.data);
+    return invoke<PtyAttach>("term_open", { tabId, cols, rows, onData: channel });
+  }
+
+  termWrite(tabId: string, data: string): Promise<void> {
+    return invoke<void>("term_write", { tabId, data });
+  }
+
+  termResize(tabId: string, cols: number, rows: number): Promise<void> {
+    return invoke<void>("term_resize", { tabId, cols, rows });
+  }
+
+  termAck(tabId: string, subscription: number, units: number): Promise<void> {
+    return invoke<void>("term_ack", { tabId, subscription, units });
+  }
+
+  termDetach(tabId: string, subscription: number): Promise<void> {
+    return invoke<void>("term_detach", { tabId, subscription });
+  }
+
+  termRunningWork(tabId: string): Promise<boolean> {
+    return invoke<boolean>("term_running_work", { tabId });
+  }
+
   appCommandCheck(command: string): Promise<boolean> {
     return invoke<boolean>("app_command_check", { command });
   }

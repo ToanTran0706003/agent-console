@@ -1182,6 +1182,33 @@ impl PtyManager {
             .is_some_and(|entry| entry.alive.load(Ordering::Acquire))
     }
 
+    /// Whether the live terminal `key` runs work beside its program (M27-T02): a process in its job other than the program
+    /// itself, as a command a shell runs. One that ended, or never started, runs none. One whose job cannot be read, or
+    /// whose program is in no job, cannot tell, which counts as work: a close asks first. So does a live `wsl.exe` (M27-T08b):
+    /// what runs in the distro is in no job of ours, so its job holds `wsl.exe` alone however busy the shell is (the reference
+    /// app skips the job census for WSL and asks, `terminal-host-process-inspection.ts:163-178`).
+    pub fn runs_work(&self, key: &str) -> bool {
+        let Ok(entry) = self.entry(key) else {
+            return false;
+        };
+        if !entry.alive.load(Ordering::Acquire) {
+            return false;
+        }
+        let program = entry.info.title.as_deref().map(std::path::Path::new);
+        if program
+            .and_then(std::path::Path::file_name)
+            .is_some_and(|name| name.eq_ignore_ascii_case("wsl.exe"))
+        {
+            return true;
+        }
+        let ids = entry
+            .job
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .ids();
+        ids.is_none_or(|ids| ids.iter().any(|&pid| Some(pid) != entry.info.pid))
+    }
+
     /// What each live terminal's whole process tree uses now, by terminal key (S-VM-4). A terminal that ended, or
     /// whose program is in no job, is not listed. The registry lock is held to copy the list only, never across a
     /// reading of a job.
@@ -2359,6 +2386,62 @@ mod tests {
             matches!(&answer, Ok(Err(error)) if crate::agents::is_unsent(error)),
             "{answer:?}"
         );
+    }
+
+    // S-SH-4 (M27-T08b): the job of a WSL shell holds `wsl.exe` alone however busy the distro is, so a live one always counts
+    // as running work (the reference app skips the job census for WSL and asks), and an ended one runs none. The program is
+    // a stub named `wsl.exe` (a copy of cmd.exe in a temp folder), never the real one.
+    #[cfg(windows)]
+    #[test]
+    fn a_wsl_terminal_always_runs_work_while_alive() {
+        let dir = crate::testing::temp_dir();
+        let stub = dir.path().join("wsl.exe");
+        let system = std::env::var_os("SystemRoot").expect("SystemRoot");
+        std::fs::copy(
+            PathBuf::from(system).join("System32").join("cmd.exe"),
+            &stub,
+        )
+        .unwrap();
+        let manager = PtyManager::new();
+        let (exited, ended) = mpsc::channel();
+        let (output, seen) = keeper();
+        manager
+            .open(
+                "tab:wsl",
+                PtySpec {
+                    program: stub.to_string_lossy().into_owned(),
+                    args: vec![
+                        "/D".into(),
+                        "/Q".into(),
+                        "/K".into(),
+                        "echo stub-ready".into(),
+                    ],
+                    cwd: dir.path().to_path_buf(),
+                    env: vec![],
+                    cols: 80,
+                    rows: 24,
+                },
+                PtyHooks {
+                    on_bytes: Box::new(|_| {}),
+                    on_exit: Box::new(move |_| {
+                        let _ = exited.send(());
+                    }),
+                },
+            )
+            .unwrap();
+        manager.watch("tab:wsl", seen, Box::new(|| {})).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !output.lock().unwrap().contains("stub-ready") {
+            assert!(Instant::now() < deadline, "the stub never started");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            manager.runs_work("tab:wsl"),
+            "a live WSL shell always counts as busy"
+        );
+        manager.write("tab:wsl", "exit\r\n").unwrap();
+        ended.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(!manager.runs_work("tab:wsl"), "an ended one runs nothing");
     }
 
     // S-RS-3: keys are joined only while a write is in flight; an idle key goes at once, alone.

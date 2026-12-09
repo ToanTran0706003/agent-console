@@ -1,4 +1,7 @@
-use std::{path::Path, sync::Arc};
+use std::{
+    path::Path,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 use crate::db::{sessions as queries, Db};
 use crate::events::{CoreEvent, EventSink};
@@ -171,6 +174,7 @@ fn may_rename_branch(cwd: &Path, original: &str) -> Result<bool> {
 
 pub(crate) fn rename_from_first_message(
     db: &Db,
+    branch_names: &Mutex<()>,
     sink: &dyn EventSink,
     settings: &Settings,
     id: &str,
@@ -190,17 +194,13 @@ pub(crate) fn rename_from_first_message(
         {
             return Ok(());
         }
-        conn.query_row(
-            "SELECT auto_branch FROM sessions WHERE id = ?1",
-            [id],
-            |r| r.get::<_, Option<String>>(0),
-        )?
+        queries::auto_branch(&conn, id)?
     };
-    let mut session = queries::get(&db.conn(), id)?;
+    let session = queries::get(&db.conn(), id)?;
     if settings.source_control.auto_rename_branch {
-        if let (Some(original), Some(w)) = (original, &mut session.worktree) {
+        if let (Some(original), Some(w)) = (original, &session.worktree) {
             let cwd = Path::new(&w.path);
-            let rename = (|| -> Result<Option<String>> {
+            let rename = (|| -> Result<_> {
                 if !may_rename_branch(cwd, &original)? {
                     return Ok(None);
                 }
@@ -231,13 +231,18 @@ pub(crate) fn rename_from_first_message(
                     }
                     branch = format!("{proposed}-{suffix}");
                 }
+                // A join can clear the pending rename while Git checks or the naming recipe run.
+                let reservation = branch_names.lock().unwrap_or_else(PoisonError::into_inner);
+                if queries::auto_branch(&db.conn(), id)?.as_deref() != Some(original.as_str()) {
+                    return Ok(None);
+                }
                 if branch != original {
                     worktree::rename_branch(cwd, &original, &branch)?;
                 }
-                Ok(Some(branch))
+                Ok(Some((branch, reservation)))
             })();
             match rename {
-                Ok(Some(branch)) => {
+                Ok(Some((branch, _reservation))) => {
                     db.conn().execute(
                         "UPDATE worktrees SET branch = ?2 WHERE id = ?1",
                         rusqlite::params![w.id, branch],

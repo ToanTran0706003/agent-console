@@ -1,0 +1,84 @@
+/* @scale-checked */
+/* M27-T03 (S-SH-6): the "+" menu, with the reference app's sizes (tab-bar/create-menu/TabBarNewTabMenuContent.tsx:252,
+   create-entry/TabBarCreateEntry.tsx:323,354, create-entry/TabBarCreateEntryRow.tsx:47,136, create-menu/TabBarCreateRowIcons.tsx:57,75,
+   ui/menu-item.ts:58) on Termplex's palette. */
+.new-tab-menu { width: 288px; padding: 4px; border-radius: var(--radius-new-tab-menu); box-shadow: var(--shadow-new-tab-menu); }
+.new-tab-menu > .menu-custom { padding: 0; }
+/* separators run through the 4 px padding; the one under the search has nothing above it and 6 px below */
+.new-tab-menu .menu-sep { margin: 6px -4px; }
+.new-tab-menu .ntm-sep-top { margin-top: 0; }
+
+/* the search field reaches the menu's edges: 36 px high, 12 px text, 12 px at each side */
+.ntm-search { display: flex; align-items: center; margin: -4px -4px 0; padding: 0 12px; }
+.ntm-search input { width: 100%; height: 36px; padding: 0; border: 0; background: transparent; color: var(--foreground); font: 400 12px/16px var(--font-sans); }
+/* S-GL-6: the reference app draws no ring here; Termplex keeps the palette field's underline (palette.css:6) */
+.ntm-search input:focus-visible { outline: none; box-shadow: inset 0 -2px 0 var(--ring); }
+.ntm-search input::placeholder { color: var(--muted-foreground); }
+
+/* results: 24 px rows, 11 px text, 6 px between icon and text, 4 px at each side, 2 px apart; the highlight is the keyboard's */
+.ntm-results { display: flex; flex-direction: column; gap: 2px; padding: 0 4px 4px; }
+.ntm-option {
+  display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; height: 24px; padding: 0 4px; border: 0;
+  border-radius: var(--radius-new-tab-row); background: transparent; color: var(--muted-foreground); font: 400 11px/20px var(--font-sans);
+  text-align: left; cursor: pointer;
+}
+.ntm-option .i { flex: none; }
+.ntm-option[aria-selected="true"], .ntm-option:hover { background: var(--active-fill); color: var(--foreground); }
+.ntm-label { flex: none; font-weight: 500; white-space: nowrap; }
+.ntm-dot { flex: none; opacity: .7; }
+.ntm-detail { display: flex; flex: 1; gap: 4px; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+.ntm-detail > span { min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
+.ntm-detail > span:first-child { flex: none; max-width: 100%; }
+.ntm-dir { opacity: .7; }
+.ntm-empty { display: flex; align-items: center; min-height: 24px; padding: 0 4px; color: var(--muted-foreground); font: 400 11px/20px var(--font-sans); }
+
+/* the create row: 36 × 28 px icon buttons, 2 px apart, 16 px icons; the keyboard cursor and the pointer light one.
+   The row is no Tab stop (the arrow keys reach it); its focus is the lit icon, as in the reference app. */
+.ntm-create { display: flex; gap: 2px; outline: none; }
+.ntm-icon {
+  display: grid; place-items: center; flex: none; width: 36px; height: 28px; padding: 0; border: 0;
+  border-radius: var(--radius-new-tab-row); background: transparent; color: var(--muted-foreground); cursor: pointer;
+}
+.ntm-icon:hover, .ntm-icon.on { background: var(--active-fill); color: var(--foreground); }
+.ntm-tip { display: flex; align-items: center; gap: 8px; }
+.ntm-tip-kbd { font: inherit; opacity: .7; }
+
+/* agent rows: at least 36 px, 13 px medium text, 8 px at each side, 14 px icons; "Cài đặt agent…" has a 16 px one */
+.new-tab-menu .ntm-launch { height: auto; min-height: 36px; padding: 6px 8px; border-radius: var(--radius-new-tab-row); font: 500 13px/16px var(--font-sans); }
+.new-tab-menu .ntm-launch .i { width: 14px; height: 14px; }
+.new-tab-menu .ntm-settings .i { width: 16px; height: 16px; }
+.new-tab-menu .ntm-none { color: var(--muted-foreground); font-weight: 400; }
+.ntm-tag { flex: none; color: var(--muted-foreground); font: 400 12px/16px var(--font-sans); }
+/* M27-T06a: a chat that cannot run on this host keeps its name; the reason is muted, normal (AgentMenuItems.tsx:135-140) */
+.ntm-reason { flex: none; color: var(--muted-foreground); font-weight: 400; }
+/* S-GL-9: on the highlight the muted words take --foreground */
+.ntm-launch:is(:hover, :focus-visible) .ntm-tag { color: var(--foreground); }
+
+/* M27-T06c: a row with its chevron at the end, one highlight each, and an open card keeps both lit; the chevron keeps the
+   focus ring (S-GL-6) (AgentLaunchPickerMenuRow.tsx:170-232, AgentLaunchSetupSubmenu.tsx:134-175: a 14 px chevron in a flush
+   segment as high as the row) */
+.ntm-agent { display: flex; align-items: stretch; }
+.new-tab-menu .ntm-agent > .ntm-launch { flex: 1; min-width: 0; border-radius: var(--radius-new-tab-row) 0 0 var(--radius-new-tab-row); }
+.ntm-chevron {
+  display: grid; place-items: center; flex: none; width: 28px; padding: 0; border: 0;
+  border-radius: 0 var(--radius-new-tab-row) var(--radius-new-tab-row) 0; background: transparent; color: var(--muted-foreground); cursor: pointer;
+}
+.ntm-chevron:is(:hover, :focus-visible), .ntm-agent[data-open] > :is(.ntm-launch, .ntm-chevron) { background: var(--focus-fill-menu); color: var(--foreground); }
+
+/* the card: 416 px, at most the window less 16 px, as high as the window allows (AgentLaunchSetupSubmenu.tsx:185); search,
+   models and effort as in the composer's model menu, then the launch buttons 12 px in (AgentLaunchSetupFooter.tsx:162-172) */
+.ntm-card {
+  position: fixed; display: flex; flex-direction: column; width: 416px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px);
+  overflow-y: auto; border: 1px solid var(--menu-border); border-radius: var(--radius-new-tab-menu); background: var(--popover);
+  color: var(--popover-foreground); box-shadow: var(--shadow-new-tab-menu);
+}
+.ntm-card .composer-model-search { width: calc(100% - 16px); margin: 8px 8px 4px; }
+.ntm-card .composer-model-list { max-height: 224px; padding: 0 4px; }
+.ntm-card .composer-model-empty { padding: 8px 12px; }
+.ntm-card .composer-effort { padding: 6px 10px; }
+.ntm-card-launch { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 8px; margin-top: 4px; padding: 12px; border-top: 1px solid var(--border); }
+.ntm-card-launch .btn { width: 100%; min-width: 0; justify-content: flex-start; }
+/* the menu mutes its icons; a button's icon takes the button's ink */
+.ntm-card-launch .btn .i { color: inherit; }
+.ntm-card-verb { margin-right: auto; min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
+.ntm-card-key { flex: none; opacity: .6; font-size: 11px; font-weight: 400; }

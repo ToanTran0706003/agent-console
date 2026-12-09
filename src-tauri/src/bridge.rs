@@ -88,7 +88,7 @@ const MAX_PENDING: usize = 1_000;
 /// The resync's retries after a drop, then one every second.
 const RESYNC_RETRY_MS: [u64; 5] = [50, 100, 200, 500, 1_000];
 
-/// What a newer event replaces: a snapshot of the same thing. Rows, removals, ended logins and the ledger never merge.
+/// What a newer event replaces: a snapshot of the same thing. Rows, removals, exits and the ledger never merge.
 fn merge_key(ev: &CoreEvent) -> Option<(&'static str, String)> {
     let key = match ev {
         CoreEvent::SessionChanged(session) => session.id.clone(),
@@ -106,7 +106,8 @@ fn merge_key(ev: &CoreEvent) -> Option<(&'static str, String)> {
         | CoreEvent::SessionRemoved { .. }
         | CoreEvent::TranscriptAppended { .. }
         | CoreEvent::AssistantDelta { .. }
-        | CoreEvent::LoginEnded { .. } => return None,
+        | CoreEvent::LoginEnded { .. }
+        | CoreEvent::TermEnded { .. } => return None,
     };
     Some((ev.name(), key))
 }
@@ -741,6 +742,36 @@ mod tests {
             "{sends:?}"
         );
     }
+
+    #[test]
+    fn bridge_never_merges_term_ended() {
+        let now = Instant::now();
+        let mut queue = Queue::default();
+        for code in [Some(0), None] {
+            queue.push_event(
+                CoreEvent::TermEnded {
+                    tab_id: "tab-1".into(),
+                    code,
+                },
+                now,
+            );
+        }
+        let window = TestWindow::new();
+        assert_eq!(send_all(&*window, &queue.take()), 0);
+        assert_eq!(window.sends(), ["term-ended", "term-ended"]);
+        assert_eq!(
+            window
+                .events()
+                .iter()
+                .map(CoreEvent::payload)
+                .collect::<Vec<_>>(),
+            [
+                serde_json::json!({ "tab_id": "tab-1", "code": 0 }),
+                serde_json::json!({ "tab_id": "tab-1", "code": null }),
+            ]
+        );
+    }
+
     // S-RS-11
     #[test]
     fn one_window_message_per_flush_preserves_event_order() {

@@ -6,10 +6,17 @@ import type { TabKind } from "./TabKind";
  */
 export type TabRef = { id: string, kind: TabKind, 
 /**
- * The session the tab belongs to: a file or a diff is read through it, and every tab goes with its session.
+ * The session the tab belongs to: a file or a diff is read through it, a terminal runs in its folder, and every tab
+ * goes with its session.
  */
 session_id: string, 
 /**
- * The file's path or the diff's target, as the UI wrote it; none for a session tab.
+ * The file's path or the diff's target, as the UI wrote it; a terminal tab's number ("1", "2", …), which the core
+ * gives; none for a session tab.
  */
-target: string | null, pinned: boolean, };
+target: string | null, pinned: boolean, 
+/**
+ * A terminal tab's shell (`TAB_SHELLS`: `pwsh`, `powershell`, `cmd`, `git-bash`, `wsl`); none: the default shell of
+ * Settings › Terminal. Never set on another kind.
+ */
+shell?: string, };

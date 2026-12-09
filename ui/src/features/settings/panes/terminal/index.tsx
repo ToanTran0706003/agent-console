@@ -8,6 +8,7 @@ import { formatDateTime, useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
 import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useSessions } from "../../../../state/sessions";
+import { tabById } from "../../../../state/tabs";
 import { Icon } from "../../../../ui/Icon";
 import { Modal } from "../../../../ui/Modal";
 import { Switch } from "../../../../ui/Switch";
@@ -58,8 +59,10 @@ function RunningTerminals() {
       {stopped !== null && <p role="status" className="settings-description">{t("settings.t.stopped", { n: stopped })}</p>}
       {list.length > 0 && <table aria-label={t("settings.t.running")}><thead><tr><th>{t("settings.t.title")}</th><th>{t("settings.t.pid")}</th><th>{t("settings.t.started")}</th><th>{t("settings.t.actions")}</th></tr></thead>
         <tbody>{list.map(info => {
-          const session = sessions[info.id] ?? sessions[info.id.replace(/:shell$/, "")];
-          const title = [info.title, session?.title].filter((value, index, values) => value && values.indexOf(value) === index).join(" · ") || info.id;
+          // M27-T02: a terminal tab's shell (`tab:<tab id>`) is named "Terminal n" and its session
+          const tab = info.id.startsWith("tab:") ? tabById(info.id.slice("tab:".length)) : undefined;
+          const session = sessions[tab?.session_id ?? info.id] ?? sessions[info.id.replace(/:shell$/, "")];
+          const title = [info.title, tab && t("tab.terminal", { n: tab.target ?? "" }), session?.title].filter((value, index, values) => value && values.indexOf(value) === index).join(" · ") || info.id;
           return <tr key={info.id}>
           <td><Tooltip content={title}><span className="terminal-process-title" aria-label={title}>{title}</span></Tooltip></td>
           <td>{info.pid ?? t("settings.t.unavailable")}</td><td><time dateTime={info.started_at}>{formatDateTime(info.started_at)}</time></td>

@@ -656,7 +656,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   // what kind of tab a file or diff tab is, in its tooltip and its palette row (M28-T10)
   "tabs.kind.file": "Tệp",
   "tabs.kind.diff": "Thay đổi",
-  "settings.shortcut.close-file-tab": "Đóng tab tệp hoặc diff",
+  "settings.shortcut.close-file-tab": "Đóng tab tệp, diff hoặc terminal",
   // the strip's name, its scroll buttons, the Ctrl Tab list, the tab keys, and the palette's open tabs (M28-T09)
   "tabs.stripLabel": "Tab của không gian làm việc",
   "tabs.scrollLeft": "Cuộn dải tab sang trái",

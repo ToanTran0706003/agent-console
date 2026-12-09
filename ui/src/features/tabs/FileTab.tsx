@@ -1,7 +1,7 @@
 import { memo } from "react";
 import type { TabRef } from "../../bindings/TabRef";
 import { useT } from "../../i18n";
-import { viewerOf } from "../../state/ui";
+import { tabPath, viewerOf } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { statusLetter } from "../changes/diff";
@@ -39,7 +39,7 @@ export const FileTab = memo(function FileTab({ tab, selected, tabbable, onOpen, 
   onMenu(tabId: string, anchor: HTMLButtonElement): void;
 }) {
   const t = useT();
-  const { path } = viewerOf(tab);
+  const path = tabPath(tab);
   const diff = tab.kind === "diff";
   return <Tooltip content={`${t(diff ? "tabs.kind.diff" : "tabs.kind.file")} · ${path}`}>
     <button type="button" role="tab" className={`session-tab file-tab${selected ? " selected" : ""}${tab.pinned ? " pinned" : ""}`}

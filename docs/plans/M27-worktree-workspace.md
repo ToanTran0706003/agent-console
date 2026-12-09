@@ -3,7 +3,7 @@
 > **Status:** rewritten on 08/12/2026 from the owner's decisions of that day. It replaces "M27 — Sidebar grouped by
 > worktree" (approved 03/12/2026). What that plan kept, changed and dropped is listed near the end of this file.
 >
-> **Release:** 0.3.0 waits for T01–T06; the rest after 0.3.0. (The owner decided on the evening of 08/12/2026 to wait
+> **Release:** 0.3.0 waits for T01–T06c and T08b; the rest after 0.3.0. (The owner decided on the evening of 08/12/2026 to wait
 > for the new tabs before releasing. T01b, the shell-exit signal that T02 needs, is inside T01–T06.)
 >
 > **Mock gate:** only the sidebar card tasks (T13–T17: one card per worktree with agent rows, and the home card) wait
@@ -176,7 +176,9 @@ and "+" adds one more without making a branch. After this plan Termplex works th
 
 - Migration 0030 (T01) keeps every tab id, position, pin and active tab; T07's migration keeps every session.
 - No path removes a shared worktree: delete, the cleanup sweep, disk, backup and recovery (T05).
-- Closing an agent tab still sleeps it, asking when busy; closing a terminal tab never sleeps its session.
+- Closing an agent tab still sleeps it, asking when busy; closing a terminal tab never sleeps its session. It asks first
+  when its shell runs a command or the core cannot tell, unless the Settings › Chung switch (the agent tabs' one) is off;
+  Ctrl W closes it from inside its terminal too.
 - The "+" menu's rows, order and keys match the reference app wherever Termplex has the feature. Each difference is
   named in the task with its reason.
 - Ctrl+K is unchanged. Ctrl+T can be rebound like every other action key.
@@ -191,7 +193,10 @@ and "+" adds one more without making a branch. After this plan Termplex works th
 | T03 "+" opens the new-tab menu | U | M | T02 | 0.3.0 |
 | T04 A card opens its workspace where you left it | U | S | part 1: —; part 2 (the terminal count): T01 (being coded on `m27/t04-card-last-tab`) | 0.3.0 |
 | T05 Sessions share a worktree | R | L | nothing in code; merges after T01 and T01b (being coded on `m27/t05-shared-worktree`) | 0.3.0 |
-| T06 "Claude here", and one worktree's sessions together | U | M | T03, T04, T05 | 0.3.0 |
+| T06a "Claude here": the "+" agent rows start in this worktree | U | M | T03, T05 | 0.3.0 |
+| T06c The "+" agent rows are the reference app's picker (owner 09/12/2026) | R+U | M | T06a | 0.3.0 |
+| T06b One sidebar card per worktree with an agents pill (owner 09/12/2026: as the reference app) | U | M–L | T06c | 0.3.0 |
+| T08b A terminal tab in a WSL worktree (before T03, owner 09/12/2026) | R+U | M | T02 | 0.3.0 |
 | T07 The main checkout is a workspace (core) | R | M | T01, T05 | after |
 | T07b "Open main checkout" | U | S | T06, T07 | after |
 | T08 Shell choice | R+U | S–M | T07b | after |
@@ -293,7 +298,7 @@ termDetach(tabId: string, subscription: number): Promise<void>;
   `CHECK (shell IS NULL OR kind = 'terminal')`, the same `(kind = 'session') = (target IS NULL)` rule, every row copied
   with its id, so `open_workspaces.active_tab` still points at the same tabs, then `workspace_tabs_once` recreated.
 
-- [ ] **Failing tests** (core tests in `tabs.rs`, fake test in `ui/src/ipc/fake.tabs.test.ts`):
+- [x] **Failing tests** (core tests in `tabs.rs`, fake test in `ui/src/ipc/fake.tabs.test.ts`):
   - `terminal_tab_takes_the_lowest_free_number_of_its_workspace`: open 1, 2, 3; close 2; the next is "2". RED: no
     `Terminal` kind.
   - `terminal_numbers_count_across_the_sessions_of_a_folder_workspace`
@@ -309,9 +314,9 @@ termDetach(tabId: string, subscription: number): Promise<void>;
   - Fake: `fake_terminal_tab_numbers_like_the_core`.
   - The schema pin `opens_a_version_six_database_without_reapplying_migrations` (27 → 28), seen RED when the migration
     lands.
-- [ ] **Step:** see each fail for its reason, then implement; `export_bindings`; the commands; FakeApi (`termOpen` gives
+- [x] **Step:** see each fail for its reason, then implement; `export_bindings`; the commands; FakeApi (`termOpen` gives
   a fake shell like the fake `ptyOpen` of a Blank session, `ui/src/ipc/fake.ts:2248`).
-- [ ] **Verify:** the named tests with `cargo test -p ac-core --all-features <name>`, `export_bindings`,
+- [x] **Verify:** the named tests with `cargo test -p ac-core --all-features <name>`, `export_bindings`,
   `npm --prefix ui test -- src/ipc/fake.tabs.test.ts`, typecheck; clippy, fmt and the full check in CI.
 
 ### Task M27-T01b (R): A terminal tab tells the window when its shell ends
@@ -340,11 +345,11 @@ CoreEvent::TermEnded { tab_id: String, code: Option<i32> }   // window event "te
 - The window ignores it for a tab it no longer has, so a kill on close or delete needs no special case.
 - FakeApi: the fake shell of a terminal tab ends on `exit\r` and sends `term-ended` with code 0.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `a_terminal_tab_shell_exit_emits_term_ended_with_its_code` (core). RED: no such event.
   - `bridge_never_merges_term_ended`.
   - Fake: `fake_exit_in_a_terminal_tab_emits_term_ended`.
-- [ ] **Verify:** the named tests, `npm --prefix ui test -- src/ipc/fake.tabs.test.ts`, typecheck; full check in CI.
+- [x] **Verify:** the named tests, `npm --prefix ui test -- src/ipc/fake.tabs.test.ts`, typecheck; full check in CI.
 
 ### Task M27-T02 (U): A terminal tab in the strip and the main area
 
@@ -368,7 +373,12 @@ export type Viewer = /* today's diff | file */ | { kind: "terminal"; sessionId: 
 // TerminalView gains an optional tab: with it, every api.pty* call becomes the matching api.term* with tab.id
 export function TerminalView(props: { session: Session; tab?: TabRef; hidden?: boolean }): JSX.Element;
 // TerminalStack / TerminalSlot are keyed by "session:<id>" or "tab:<id>"; KEEP_TERMINALS (3) counts both kinds
+// asked before a terminal tab closes: true while the tab's shell job holds a process beside the shell, or cannot be read;
+// false when no shell runs. Core `Core::term_running_work(tab_id: &str) -> bool`, command `term_running_work(tab_id) -> bool`
+termRunningWork(tabId: string): Promise<boolean>;
 ```
+
+> As built: T01's binding has `TabRef.shell?: string`, so `openTerminal` takes `shell?: string`.
 
 Shortcut action `new-terminal`, default **Ctrl T**, rebindable; added to `SHORTCUT_ACTIONS`, the `SHORTCUTS` table and
 the action keywords. It follows the terminal key policy like every app key (`TerminalPolicy`, `shortcuts.rs:52-71`).
@@ -379,19 +389,24 @@ Strings (`term27`), en / vi:
 - `term.exited` "Terminal exited" / "Terminal đã thoát";
 - `term.exited.body` "The shell ended with exit code {code}. Its output is kept." /
   "Shell đã kết thúc với mã {code}. Nội dung vẫn được giữ.";
-- `term.close` "Close" / "Đóng", `term.restart` "Restart" / "Khởi động lại".
+- `term.close` "Close" / "Đóng", `term.restart` "Restart" / "Khởi động lại";
+- `term.stopTitle` "Stop the running command?" / "Dừng lệnh đang chạy?", `term.dontAsk` "Don't ask again" / "Không hỏi
+  lại", `term.stopAndClose` "Stop and close" / "Dừng và đóng" (Cancel is `common.cancel`).
 
-- [ ] A terminal tab shows the terminal glyph and "Terminal n". The main area shows its terminal view, which stays
+- [x] A terminal tab shows the terminal glyph and "Terminal n". The main area shows its terminal view, which stays
   mounted across workspace switches within the stack's three views (a view that leaves the stack keeps its shell
   running and gets the backlog when it comes back).
-- [ ] × closes a terminal tab at once, with no Sleep and no question, and its shell ends (T01). Closing an agent tab is
-  unchanged (owner decision 4).
-- [ ] When the shell ends (`term-ended`), the tab closes. A shell this view started and nobody typed into stays, with
+- [x] ×, the menus, the bulk closes and Ctrl W (also from inside the terminal, the reference app's Mod+W) close a terminal
+  tab with no Sleep, and its shell ends (T01). When the shell runs a command or the core cannot tell, it asks first
+  ("Stop the running command?", "Don't ask again", Cancel, "Stop and close"; the reference app's running-terminal close
+  guard), unless the Settings › Chung switch `confirm_close_running` is off; "Don't ask again" turns it off and closes the
+  queued ones. A shell with nothing running closes at once. Closing an agent tab is unchanged (owner decision 4).
+- [x] When the shell ends (`term-ended`), the tab closes. A shell this view started and nobody typed into stays, with
   "Terminal exited", the code, Close and Restart, as the reference app keeps a failed fresh shell for diagnosis.
-- [ ] Ctrl+Shift+T brings a closed terminal tab back as a fresh shell in its workspace.
-- [ ] At launch the terminal tabs are back; a shell starts only when its tab is shown.
-- [ ] Not in this task: renaming a terminal tab (it needs a core column to survive a restart; see "Later").
-- [ ] **Failing tests:**
+- [x] Ctrl+Shift+T brings a closed terminal tab back as a fresh shell in its workspace.
+- [x] At launch the terminal tabs are back; a shell starts only when its tab is shown.
+- [x] Not in this task: renaming a terminal tab (it needs a core column to survive a restart; see "Later").
+- [x] **Failing tests:**
   - `ctrl_t_opens_terminal_2_in_the_open_workspace_and_focuses_it`. RED: Ctrl+T is unbound.
   - `a_terminal_tab_shows_its_glyph_and_terminal_n`
   - `closing_a_terminal_tab_never_sleeps_its_session`: no `sessionSleep` in the fake log.
@@ -401,17 +416,21 @@ Strings (`term27`), en / vi:
   - `a_terminal_tab_goes_when_its_session_is_deleted`
   - `typing_exit_closes_the_terminal_tab`
   - `a_shell_that_dies_before_any_key_stays_with_terminal_exited_close_and_restart`
+  - `ctrl_w_inside_a_terminal_closes_its_tab`, `a_busy_terminal_asks_before_closing_and_cancel_keeps_it`,
+    `stop_and_close_closes_a_busy_terminal`, `dont_ask_again_turns_the_switch_off_and_the_next_busy_close_does_not_ask`,
+    `with_the_switch_off_a_busy_terminal_closes_at_once`, `a_bulk_close_asks_for_each_busy_terminal_in_turn`; core
+    `a_terminal_tab_runs_work_only_while_its_shell_runs_a_command` (a real shell).
   - The core allowlist equals the UI table (`se_shortcut_actions_match_every_ui_shortcut_row`,
     `shortcuts.rs:184`), RED until both tables have `new-terminal`.
-- [ ] **Verify:** the tabs, terminal and chat Vitest files, `cargo test -p ac-core --all-features
+- [x] **Verify:** the tabs, terminal and chat Vitest files, `cargo test -p ac-core --all-features
   se_shortcut_actions_match_every_ui_shortcut_row`, typecheck, traceability; screenshots of a workspace with an agent
   tab and two terminal tabs, and of "Terminal exited".
 
 ### Task M27-T03 (U): "+" opens the reference app's new-tab menu
 
 **Size:** M. **Depends:** T02.
-**Files:** `ui/src/app/{TitleBar.tsx,newSession.ts,titlebar.css}`, `ui/src/app/TitleBar.test.tsx`, new
-`ui/src/features/tabs/{NewTabMenu.tsx,NewTabMenu.test.tsx,newTabMenu.css}`,
+**Files:** `ui/src/app/{TitleBar.tsx,newSession.ts,titlebar.css}`, `ui/src/app/TitleBar.test.tsx`, `ui/src/ui/Menu.tsx`
+(one optional `gap` prop), new `ui/src/features/tabs/{NewTabMenu.tsx,NewTabMenu.test.tsx,newTabMenu.css}`,
 `ui/src/features/palette/{Palette.tsx,search.ts}` and `Palette.tab.test.tsx`, `ui/src/state/ui.ts` (`PaletteMode` loses
 `"tab"`), new `ui/src/i18n/settings/newtab27.{en,vi}.ts`, SPEC S-SH-6 and S-SH-1, this plan, ROADMAP.
 
@@ -421,48 +440,119 @@ Strings (`term27`), en / vi:
 // ui/src/features/tabs/NewTabMenu.tsx
 export function NewTabMenu(props: { anchor: HTMLElement; onClose: () => void }): JSX.Element;
 // ui/src/app/newSession.ts: openNewTab() now opens NewTabMenu under "+" (the "new-tab" action keeps calling it)
+// ui/src/ui/Menu.tsx: new optional prop `gap?: number` (px between anchor and menu), default 4 as today (Menu.tsx:86-92)
 ```
 
-The menu is a non-modal dropdown under "+": 288 px wide, aligned to the start of "+", 6 px below it, with the overlay
-store and the menu look of `ui/src/ui/menu.css` (M28-T02's edges and motion; `Menu.tsx` itself does not change).
-"+" gets `aria-haspopup="menu"` and `aria-expanded`. Top to bottom, as in the reference app:
+Citations: **R** = the reference app's `src/renderer/src/components`, **T** = `ui/src`. Every line below was read in the
+reference source on 09/12/2026. Before writing a test, open each cited R line again; if one does not say what is written
+here, stop and write a `> BLOCKED:` line instead of guessing.
 
-1. **Search field.** Placeholder "Search open tabs, files, agents…" / "Tìm tab đang mở, tệp, agent…". Termplex has no
-   history or URL tabs, so those words go. While typing, results replace everything below the field:
-   - "Switch to tab" / "Chuyển tab": the open tabs of **this workspace only**, at most 4 (owner decision 8);
-   - "Open file" / "Mở tệp": files of the open session, through the existing file search;
-   - "Launch agent" / "Chạy agent": Claude and Codex, when installed.
-   Enter on an empty query opens a new terminal here. Other sessions are not searched: that is Ctrl+K, which is
-   unchanged.
-2. **Separator, then the create row**, left to right: "New terminal" / "Terminal mới" (terminal icon, Ctrl+T), "Open
-   file…" / "Mở tệp…" (file icon, Ctrl+P, opens the go-to-file palette). Each icon's tooltip names it and its key; ←/→
-   walk the icons. Termplex has no browser, new-markdown or emulator tab, and with two icons there is nothing to
-   customise, so there is no gear.
-3. **Separator, then the agent rows:** "Claude", "Codex", each only when installed (`AppInfo.claude_version`,
-   `codex_version`). With none, one disabled row "No agents detected" / "Không tìm thấy agent nào". Until T06 each row
-   opens the Create dialog with that agent chosen and, in a repo project, shows a muted "new worktree" / "worktree mới"
-   at its end. The
-   "(CLI)" rows come in T06, because they start a terminal session in this worktree, which needs T05.
-4. "New worktree…" / "Worktree mới…" (Ctrl+N) opens Create. This row is Termplex's own: the reference app makes
-   worktrees from its sidebar, Termplex from the Create dialog.
-5. "Agent settings…" / "Cài đặt agent…" opens Settings › Agents.
+**Surface.** A non-modal dropdown under "+" (R `tab-bar/strip/tab-bar-surface.tsx:219-224`, `modal={false}`; today T
+`app/newSession.ts:10-12` opens the modal palette). 288 px wide, at most the window width minus 16 px; aligned to the
+start of "+"; 6 px below it (R `tab-bar/create-menu/TabBarNewTabMenuContent.tsx:250-252`: `align="start"`,
+`sideOffset={6}`, `w-72 max-w-[calc(100vw-1rem)]`). T `ui/Menu.tsx:86-92` hard-codes 4 px: the new `gap` prop gives 6.
+Padding 4 px, radius 11 px, shadow `0 16px 36px rgb(0 0 0 / 0.24)` for this menu only (same R line 252; the shared
+menu's 6 px / 12 px stay, T `ui/primitives.css:222`). Built on T `ui/Menu.tsx` (overlay store, Esc, outside press,
+edge flip, the enter motion of `ui/menu.css`). It also closes when the window loses focus (R
+`tab-bar/create-menu/use-tab-bar-create-menu-shell.ts:111-118`). "+" gets `aria-haspopup="menu"` and `aria-expanded`
+(today `aria-haspopup="dialog"`, T `app/TitleBar.tsx:33`); its tooltip stays as it is.
 
-Keys: ↓ from the field goes to the create row, then the rows; ↑/↓ move through the rows; Enter runs; Esc closes and
-returns focus to "+". The palette's `"tab"` mode and its create rows (`Palette.tsx:95, 166-176`, `search.ts:60-84`) go.
+Top to bottom (R `TabBarNewTabMenuContent.tsx:163-232`):
 
-- [ ] **Failing tests:**
+1. **Search field**, focused when the menu opens (R `tab-bar/create-entry/use-tab-entry-menu-return-focus.ts:40-46`;
+   T `ui/Menu.tsx:120-123` would focus the first item, so NewTabMenu focuses the field). 36 px high, 12 px text, 12 px
+   at each side, reaching the menu's edges (R `tab-bar/create-entry/TabBarCreateEntry.tsx:323,354`); a combobox whose
+   results are a listbox of options with `aria-activedescendant` (R `TabBarCreateEntry.tsx:341-349,374`). Placeholder
+   and accessible name "Search open tabs, files, agents…" / "Tìm tab đang mở, tệp, agent…" (R
+   `tab-bar/create-entry/tab-create-entry-copy.ts:6-7` also says history and URLs; Termplex has neither, so those words
+   go). While the query is not empty, the rows below the field are hidden (R `TabBarNewTabMenuContent.tsx:188,201,218`
+   with `use-tab-bar-create-menu-controller.ts:231`) and results show instead, in this order (R
+   `TabBarCreateEntry.tsx:164-178`):
+   - "Switch to tab" / "Chuyển tab": open tabs of **this workspace only** (owner decision 8; R
+     `tab-bar/create-entry/open-tab-search-entries.ts:173-184`), the active tab left out (R `TabBarCreateEntry.tsx:92`),
+     at most 4 (R `tab-bar/create-entry/open-tab-search.ts:38`; T `features/palette/search.ts:56` uses 8 today);
+   - create actions whose name matches, e.g. "term" → "New terminal" (R `TabBarCreateEntry.tsx:119-123`,
+     `tab-bar/create-menu/tab-create-menu-options.ts:215-237`);
+   - "Launch agent" / "Chạy agent": Claude and Codex, installed only (R `TabBarCreateEntryRow.tsx:351`);
+   - "Open file" / "Mở tệp": files of the open session through the existing file search (T
+     `features/palette/Palette.tsx:150-165`), **at most 4** (R `tab-create-entry-classifier.ts:146`, called with 4 at
+     `TabBarCreateEntry.tsx:126`; T uses 50, `Palette.tsx:28`), a file already open as a tab of this workspace left out
+     (R `TabBarCreateEntry.tsx:125-133`); its tooltip is the full path (R `TabBarCreateEntryRow.tsx:233-237`).
+   Result rows: 24 px high, 11 px text, 6 px between icon and text, 4 px at each side, radius 7 px, 14 px icons (R
+   `TabBarCreateEntryRow.tsx:136,254`). The first result is highlighted, so Enter runs it (R
+   `tab-bar/create-entry/tab-create-entry-network-selection.ts:69-73`); ↑/↓ move the highlight and wrap (R
+   `TabBarCreateEntry.tsx:290-304`); the highlight uses `--active-fill` (R `TabBarCreateEntryRow.tsx:148` black/8 and
+   white/14, already T `styles/tokens.css:30,128`); the pointer only hovers (R `:147-151`). A query with no result
+   shows one muted 24 px row with the placeholder text (R `TabBarCreateEntry.tsx:191-195,370-403`). **Enter on an empty
+   query opens a new terminal here** (R `TabBarCreateEntry.tsx:202-207`). With no results, ↓ goes to the first row
+   below and ↑ to the last (R `TabBarCreateEntry.tsx:306-315`); ↑ on the first row returns to the field (R
+   `use-tab-entry-menu-return-focus.ts:17-29`). Other sessions are not searched: that is Ctrl+K, unchanged.
+2. **Separator** (R `TabBarNewTabMenuContent.tsx:188`, `my-0 mb-1.5`: none above, 6 px below), **then the create row**
+   of icon buttons (R `tab-bar/create-menu/tab-bar-static-create-menu.tsx:190-196`): "New terminal" / "Terminal mới"
+   (Ctrl+T, R `:93` and `src/shared/keybindings/definitions-core-2.ts:69-75`), then "Open file…" / "Mở tệp…" (Ctrl+P,
+   opens Go to file). **Termplex's own:** the reference's second slot is "Open Markdown..." with Ctrl+Shift+O (R
+   `tab-bar-static-create-menu.tsx:147`, `definitions-core-2.ts:132-138`); Termplex has no markdown, browser or emulator
+   tab, and Ctrl+P is its Go to file key. Buttons 28 × 36 px, radius 7 px, 2 px apart, 16 px icons (R
+   `tab-bar/create-menu/TabBarCreateRowIcons.tsx:57,75`; `tab-bar-static-create-menu.tsx:22`). Each has a tooltip with
+   its name and key, below, 6 px away, after 600 ms (300 ms once one was shown) (R `TabBarCreateRowIcons.tsx:63-65,
+   87-94`; `use-create-row-hover-tooltip.ts:4-5`); the keyboard cursor shows it at once (R `TabBarCreateRow.tsx:186`).
+   ←/→ walk the icons and stop at the ends; Enter or Space runs one (R `TabBarCreateRow.tsx:168-179`); Tab skips them
+   (R `TabBarCreateRowIcons.tsx:71`). With two icons there is nothing to customise, so no gear (R
+   `TabBarCreateRow.tsx:201-218` has one).
+3. **Separator, then the agent rows** (R `TabBarNewTabMenuContent.tsx:218-232`): "Claude", "Codex", each only when
+   installed (`AppInfo.claude_version`, `codex_version`). Rows at least 36 px high, 13 px medium text, 8 px at each
+   side, radius 7 px, 14 px agent icon (R `ui/menu-item.ts:58` `variant=launch`; `agent/launch-menu/AgentMenuItems.tsx:
+   149,180`). With none, one disabled row of the same size in muted normal text, "No agents detected" / "Không tìm thấy
+   agent nào" (R `AgentMenuItems.tsx:99-117`). **Until T06** a row opens the Create dialog with that agent chosen and, in
+   a repo project, a muted "new worktree" / "worktree mới" at its end: the reference starts the agent in this worktree
+   (R `agent/launch-menu/use-tab-agent-menu-launch.ts:85-105`, with the open worktree's id), which T06 brings. The "(CLI)" rows (R
+   `agent/launch-menu/agent-menu-row-presentation.ts:78-83`) come in T06 too.
+4. "New worktree…" / "Worktree mới…" (Ctrl+N) opens Create. **Termplex's own:** the reference makes worktrees from its
+   sidebar, Termplex from the Create dialog.
+5. "Agent settings…" / "Cài đặt agent…" with a 16 px settings icon, last, opens Settings › Agents (R
+   `agent/AgentSettingsMenuItem.tsx:17-20`; `agent/launch-menu/OpenAgentSettingsMenuItem.tsx:15-16`).
+
+**Focus.** After a row runs, focus goes to what it opened, e.g. the new terminal (R `TabBarNewTabMenuContent.tsx:
+253-258` with `use-tab-bar-create-menu-shell.ts:43-96`). **Termplex's own:** Esc returns focus to "+" (T
+`ui/Menu.tsx:131-142` already does; the WAI-ARIA menu button pattern). The reference leaves focus nowhere on a plain Esc:
+it blocks the return only so that an action's new terminal keeps focus (R `:254`), which Termplex keeps.
+
+The palette's `"tab"` mode and its create rows (T `features/palette/Palette.tsx:95,100,129,141,166-176,179`,
+`search.ts:60-84`, `state/ui.ts:24,300`) go.
+
+Not in this task: the per-agent model/effort submenu and the default-agent key (R `agent/AgentLaunchPickerMenuRow.tsx:
+190-236`, `AgentMenuItems.tsx:144-160`); the 12-row agent cap (R `tab-bar/menu-fit/new-tab-menu-fit-plan.ts:10-11`),
+needless with two agents; the shared menus' 8 px enter slide (R `ui/dropdown-menu.tsx:109`, T `ui/menu.css:10,16` uses
+4 px), which changes every menu (see "Later").
+
+- [x] **Failing tests:**
   - `plus_opens_a_menu_with_search_create_row_agents_in_this_order`. RED: "+" opens the palette.
+  - `the_menu_is_288_wide_6_below_plus_and_focuses_the_search_field`
   - `enter_on_an_empty_search_opens_a_new_terminal_here`
-  - `typing_a_file_name_opens_a_file_tab_of_this_workspace`
-  - `an_open_tab_match_switches_to_it_and_other_workspaces_are_not_listed`
   - `typing_hides_the_create_row_and_the_agent_rows`
+  - `results_come_as_tabs_then_create_actions_then_agents_then_files`
+  - `an_open_tab_match_switches_to_it_and_other_workspaces_are_not_listed` (also: the active tab is not listed, at
+    most 4)
+  - `typing_a_file_name_opens_a_file_tab_of_this_workspace` (also: at most 4 files)
+  - `the_first_result_is_highlighted_and_enter_runs_it`
+  - `a_query_with_no_match_shows_one_muted_row`
   - `the_claude_row_opens_create_with_claude_preselected`
-  - `an_agent_that_is_not_installed_has_no_row`
+  - `an_agent_that_is_not_installed_has_no_row` (also: none installed → the disabled row)
   - `rows_show_their_keys`
+  - `left_and_right_walk_the_create_icons_and_stop_at_the_ends`
   - `escape_returns_focus_to_plus`
+  - `a_new_terminal_from_the_menu_gets_the_keyboard`
+  - `the_menu_closes_when_the_window_loses_focus`
   - `the_new_tab_key_opens_the_menu_and_ctrl_k_still_opens_the_palette`
-- [ ] **Verify:** the NewTabMenu, TitleBar and palette Vitest files, typecheck, traceability; screenshots of the menu
-  closed, open and with a query, light and dark.
+- [x] **Verify:** the NewTabMenu, TitleBar, Menu and palette Vitest files, typecheck, traceability; screenshots at
+  1536×816 DPR 1.25 of the menu open, with a query, with no result, and with no agent, light and dark, vi and en.
+
+> As built (m27/t03-new-tab-menu): the menu runs its action after it has closed (`useNewTabMenu.after` in
+> `app/newSession.ts`, run by TitleBar), because the palette does not open over another overlay. The off-scale radii
+> (11, 7 px) and the shadow are tokens in `styles/tokens.css` (`--radius-new-tab-menu`, `--radius-new-tab-row`,
+> `--shadow-new-tab-menu`). `newTerminalHere` is exported from `features/tabs/tabKeys.ts` for the menu. The search
+> field keeps the palette field's focus underline (S-GL-6); the create row is no Tab stop and joins the S-GL-6 list in
+> `spec.test.tsx`. The omnibox's 5,000-session speed test in `search.test.ts` went with `buildTabResults`.
 
 ### Task M27-T04 (U): A sidebar card opens its workspace where you left it
 
@@ -479,20 +569,20 @@ workspace's active tab, else its first tab, else the session's own tab. Later ta
 plan calls it `openWorkspaceOf(sessionId)`, and the merged name wins.
 
 **Part 1 (now).**
-- [ ] A card click opens its workspace at its last active tab instead of the session's own tab
+- [x] A card click opens its workspace at its last active tab instead of the session's own tab
   (`Sidebar.tsx:254-258`), as Ctrl+1–9 already does. A session without tabs opens its own tab.
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `card_click_opens_the_workspace_at_its_last_active_tab`: a file tab was active, so the file tab shows. RED: the
     session tab shows.
   - `card_click_on_a_session_without_tabs_opens_its_own_tab`
 
 **Part 2 (after T01 is on `main`).**
-- [ ] A card whose workspace has terminal tabs shows "· 1 terminal" / "· 2 terminals" (vi "· 2 terminal") after its
+- [x] A card whose workspace has terminal tabs shows "· 1 terminal" / "· 2 terminals" (vi "· 2 terminal") after its
   time. This is Termplex's own: the reference app shows no tab count. The count is a prop computed in `Sidebar.tsx`, so
   the card's memo (`SessionCard.tsx:211`) holds.
-- [ ] **Failing test:** `card_counts_the_terminal_tabs_of_its_workspace`.
+- [x] **Failing test:** `card_counts_the_terminal_tabs_of_its_workspace`.
 
-- [ ] **Verify:** the sidebar Vitest files including `Sidebar.perf.test.tsx`, typecheck, traceability; a screenshot of a
+- [x] **Verify:** the sidebar Vitest files including `Sidebar.perf.test.tsx`, typecheck, traceability; a screenshot of a
   card with two terminals.
 
 ### Task M27-T05 (R): Sessions share a worktree
@@ -520,7 +610,8 @@ pub struct CreateSessionInput {
   (through its repo) and the same host. Then it runs no `git worktree add` and no branch naming, sets `cwd` to the
   worktree's path, and `db::sessions::insert` writes no second worktree row (today it writes one whenever the session has
   a worktree, `db/sessions.rs:147-161`).
-- A joining session is never renamed by the first message: `auto_branch` stays NULL (`db/sessions.rs:174-178`, S-CW-9).
+- A joining session can still be auto-named. Joining clears `auto_branch` for every session on the worktree, so first
+  messages keep the shared branch name (S-CW-9).
 - Both sessions have the key `wt:<id>` (`tabs.rs:17`), so the strip shows both.
 - Delete removes the worktree folder (and deletes its branch when asked) only when no other session has the same
   `worktree_id` (`sessions/mod.rs:1583-1620`); `db::sessions::delete` removes the worktree row only then
@@ -528,32 +619,248 @@ pub struct CreateSessionInput {
 - The cleanup sweep (`cleanup.rs:753`, through `delete_checked`, `sessions/mod.rs:1547`) keeps a worktree another session
   still uses. Audit `ops/disk.rs:425-437`, `ops/backup.rs:578-586` and `recovery/mod.rs:382, 449, 580`, and write the
   finding for each as a NOTE under this task.
-- Team workers keep one worktree each.
+- Team workers keep one worktree each. Session creation refuses to join a checkout used by a team worker.
 - FakeApi: `sessionCreate` with `worktree_id` reuses that worktree object, and `sessionDelete` keeps it while another
   fake session uses it.
 - The deleted session's own file, diff and terminal tabs go with it (the 0029 cascade; T01 ends the shells). Handing
   them to another session of the worktree is not in this plan (see "Later").
 
-- [ ] **Failing tests:**
+> NOTE (audit):
+>
+> | Path | How it handles shared worktrees |
+> | --- | --- |
+> | Session delete, remote or local; DB delete | Recheck references under the same reservation used by create. Only the last delete can remove the folder, checkout registration, row, or optionally the branch. |
+> | Failed session create | Roll back only worktrees allocated by that create. A failed join leaves the checkout alone. |
+> | Git removal of a missing folder | Remove only the selected registration. A sibling registration also missing on disk remains intact. |
+> | Automatic and manual worktree cleanup | Skip shared checkouts when selecting candidates and recheck during deletion. |
+> | Remote disk scan and cleanup | Protect worktree directories and their ancestors. Keep shared worktree contents and recheck after acquiring the maintenance hold. |
+> | Work backups and startup backup sweep | Guard manual deletion, cancellation, and incomplete backup cleanup against overlapping local worktrees. Backup collection already deduplicates worktrees. Distro backup deletion removes archive files. |
+> | WSL restore and clone | Failed import cleanup preserves overlapping local worktrees. Registered import folders and the private export artifacts retain their existing lifetimes. |
+> | Session recovery and project removal | Recovery updates state and reattaches sessions. Project removal cascades all of that project's references and leaves the checkout on disk. |
+> | FakeApi | Join and deletion mirror core sharing. Its cleanup skips shared worktrees. |
+
+- [x] **Failing tests:**
   - `create_in_an_existing_worktree_runs_no_git_worktree_add`. RED: no `worktree_id`.
   - `deleting_one_of_two_sessions_keeps_the_worktree_folder_and_row`
   - `deleting_the_last_session_of_a_worktree_removes_it`
   - `a_joining_session_never_renames_the_branch`
+  - `joining_a_worktree_stops_the_first_session_renaming_the_shared_branch`
+  - `joining_during_first_prompt_branch_checks_cancels_the_pending_rename`
   - `create_here_refuses_a_worktree_of_another_project_or_host`
   - `team_workers_still_get_their_own_worktree`
+  - `create_here_refuses_a_team_worker_worktree`
   - `both_sessions_have_the_same_workspace_key`
   - `the_cleanup_sweep_keeps_a_shared_worktree`
+  - `the_cleanup_preview_skips_a_shared_worktree_under_the_inactive_rule`
+  - `removes_only_the_stale_registration_when_the_worktree_parent_is_missing`
   - Fake: `fake_create_in_an_existing_worktree_shares_it`.
-- [ ] **Verify:** the named tests, `export_bindings`, `npm --prefix ui test -- src/ipc/fake.sessions.test.ts`,
+- [x] **Verify:** the named tests, `export_bindings`, `npm --prefix ui test -- src/ipc/fake.sessions.test.ts`,
   typecheck, traceability; clippy, fmt and the full check in CI.
 
-### Task M27-T06 (U): "Claude here", and one worktree's sessions together in the sidebar
+### Task M27-T06a (U): "Claude here": the "+" agent rows start an agent in the open worktree
 
-**Size:** M. **Depends:** T03, T04, T05.
-**Files:** `ui/src/features/tabs/{NewTabMenu.tsx,NewTabMenu.test.tsx}`, new
-`ui/src/features/sidebar/{worktreeGroups.ts,worktreeGroups.test.ts,WorktreeHeader.tsx,WorktreeHeader.test.tsx}`,
-`ui/src/features/sidebar/{Sidebar.tsx,SessionCard.tsx,cards.css,DeleteSessionDialog.tsx}` and their tests, new
-`ui/src/i18n/settings/here27.{en,vi}.ts`, SPEC S-SH-6, S-SB-5, S-SB-6 and S-SB-7, this plan, ROADMAP.
+**Size:** M. **Depends:** T03, T05. Rewritten 09/12/2026 after a citation pass on the reference app (the old T06 is split:
+this task is its "+" half, T06b its sidebar half).
+**Files:** `ui/src/features/tabs/{NewTabMenu.tsx,NewTabMenu.test.tsx,newTabMenu.css}`, new
+`ui/src/i18n/settings/here27.{en,vi}.ts`, SPEC S-SH-6, this plan, ROADMAP.
+
+Citations: **R** = the reference app's `src/renderer/src`, **S** = its `src/shared`, **U** = `ui/src`, **C** =
+`crates/ac-core/src`. Open each R/S line again before the first test; if one does not say what is written here, stop and
+write `> BLOCKED:` under this task.
+
+- **Where the agent runs.** The reference starts the agent in the open worktree and never makes a worktree (R
+  `components/agent/launch-menu/use-tab-agent-menu-launch.ts:85,105`; R
+  `lib/agent-session/launch/new-tab/launch-agent-in-new-tab.ts:251-259`). In a `wt:` workspace the rows call
+  `api.sessionCreate({ project_id, repo_id, host_id, agent, mode, worktree_id, … })` (U `ipc/api.ts:271`, C `model.rs:615-617`,
+  M27-T05) with the open worktree; the muted "new worktree" tag goes (T03's, U `features/tabs/NewTabMenu.tsx`). In a
+  `dir:` workspace (a folder project) a plain create already lands here, so no `worktree_id`. In an `s:` workspace (its
+  worktree row is gone) and in a team worker's workspace (the core refuses to join a worker's worktree, C
+  `db/sessions.rs:205-208,219-220`) the rows keep T03's Create dialog. **Termplex's own**, as the reference has neither.
+- **Rows.** Chat rows "Claude", "Codex" (installed ones), then a separator, then "Claude (CLI)", "Codex (CLI)" (R
+  `components/agent/launch-menu/agent-menu-row-presentation.ts:78-83`; separator only before the first CLI row and only
+  with a row above it, R `components/agent/launch-menu/AgentMenuItems.tsx:131-132,166`). A chat row creates
+  `mode: "chat"`, a CLI row `mode: "terminal"` (R `use-tab-agent-menu-launch.ts:88-93`). The reference shows chat rows
+  only when its chat surface is on, and defaults to the terminal (S
+  `agent-launch/choices/structured-native-chat-launch-route.ts:58-64`, S `native-chat/settings/native-chat-providers.ts:
+  16-18`); **Termplex's own:** chat is Termplex's default session form, so its chat rows always show.
+- **Tooltips** (R `agent-menu-row-presentation.ts:66-76`, `AgentMenuItems.tsx:188`): "Bắt đầu chat với {agent}" /
+  "Start a chat with {agent}" and "Chạy {agent} trong terminal mới" / "Launch {agent} in a new terminal".
+- **Remote hosts.** A remote repo session must be a terminal session (C `sessions/mod.rs:581-587`). As the reference
+  (R `agent-menu-row-presentation.ts:21-24,30-31`, `AgentMenuItems.tsx:133-142`), the chat rows stay, disabled, with the
+  reason as their detail: "Không chat được trong WSL" / "No chat in WSL", "Không chat được qua SSH" / "No chat over SSH",
+  "Không chat được trên máy này" / "No chat on this host" (a container). The CLI rows run.
+- **After the click.** The menu closes; the new session's tab is added at the end of this workspace's strip and opens (R
+  `launch-agent-in-new-tab.ts:302-307`), and the keyboard goes to its composer (chat) or its terminal (R
+  `use-tab-agent-menu-launch.ts:138-144`). A refused create (for example `host_unreachable`) shows the core's message as a
+  flash and opens nothing.
+
+- [x] **Failing tests:**
+  - `claude_here_adds_a_session_tab_to_the_open_strip`. RED: the row opens Create.
+  - `the_new_session_runs_in_the_same_folder`: the fake `sessionCreate` gets `worktree_id` and `mode: "chat"`.
+  - `the_cli_rows_start_terminal_sessions_in_this_worktree`
+  - `the_cli_group_has_one_separator_only_with_rows_above_it`
+  - `a_remote_worktree_shows_the_chat_rows_disabled_with_the_reason`
+  - `a_folder_project_creates_without_a_worktree_id`
+  - `a_workspace_without_a_worktree_or_of_a_worker_keeps_the_create_dialog`
+  - `the_keyboard_goes_to_the_new_composer_or_terminal`
+  - `the_rows_name_what_they_do_in_their_tooltips`
+- [x] **Verify:** the NewTabMenu Vitest file, full Vitest, typecheck, traceability; screenshots of the "+" menu in a
+  local worktree and in a WSL one, light and dark, vi and en, 1536×816.
+
+> As built (m27/t06a-agents-here): the workspace is told apart by its key (`wt:`, `dir:`, else Create); a worktree is a
+> worker's when any loaded session on it is one. The "Chạy agent" search result does what the agent's first row that runs
+> does: the chat here, on another host its "(CLI)" row (R `components/agent/AgentLaunchPickerMenuRow.tsx:179-188` runs an
+> entry's default surface; R `components/tab-bar/create-entry/tab-agent-launch-options.ts:103-119` builds results from the
+> rows), else Create. A disabled chat row keeps its name in medium text and has no tooltip, its reason muted and normal (R
+> `AgentMenuItems.tsx:133-142`); T03's muted style moved to the "no agents" row's own class `ntm-none`. The T03 test
+> `the_claude_row_opens_create_with_claude_preselected` went into `a_workspace_without_a_worktree_or_of_a_worker_keeps_the_create_dialog`.
+> Noted for the CEO: in the reference app an agent whose chat row shows gets no "(CLI)" row of its own (S
+> `agent-launch/picker/agent-launch-picker-rows.ts:164-171`; its CLI is a button at the chat row's end, R
+> `components/agent/launch-menu/TabAgentSurfaceChoiceRow.tsx:11`), and its "+" menu draws the agents through the picker,
+> one row per agent (R `components/tab-bar/create-menu/TabBarNewTabMenuContent.tsx:224-229` passes `pickerInventory`, so
+> R `AgentMenuItems.tsx:118-126` takes the picker branch). This task follows the plan's two groups.
+
+### Task M27-T06c (R+U): The "+" agent rows are the reference app's agent picker
+
+**Size:** M. **Depends:** T06a. **Owner decision 09/12/2026:** the "+" agent rows follow the reference app's picker in
+0.3.0, one row per agent with a "Configure" card, instead of T06a's chat rows plus "(CLI)" rows.
+**Files:** `crates/ac-core/src/{model.rs,sessions/mod.rs,sessions/terminal.rs}`, `ui/src/bindings/` (regenerated),
+`ui/src/ipc/fake.ts` if its `sessionCreate` must keep the new fields, `ui/src/features/chat/AgentControls.tsx` (export
+`ModelPicker` and `EffortRow` only, no behaviour change), `ui/src/features/tabs/{NewTabMenu.tsx,NewTabMenu.test.tsx,
+newTabMenu.css}`, `ui/src/i18n/settings/here27.{en,vi}.ts`, SPEC S-SH-6, this plan, ROADMAP.
+
+Citations: **R** = the reference app's `src/renderer/src`, **S** = its `src/shared`, **U** = `ui/src`, **C** =
+`crates/ac-core/src`. The CEO re-read the R/S lines marked ✓ on 09/12/2026; open the others again before the first
+test, and if one does not say what is written here, stop and write `> BLOCKED:` under this task.
+
+- **Which branch the reference "+" takes.** `TabBarNewTabMenuContent.tsx:224-230` always passes `pickerInventory`, so
+  R `components/agent/launch-menu/AgentMenuItems.tsx:118-126` draws `AgentLaunchPickerMenu`, not the "(CLI)" rows of
+  `AgentMenuItems.tsx:127-196` that T06a copied. The picker draws one `AgentPickerMenuRow` per agent
+  (R `components/agent/AgentLaunchPickerMenu.tsx:243-266`). Its search is hidden in "+" because the menu has its own
+  field (`TabBarNewTabMenuContent.tsx:228`); "Blank Terminal" is not passed there (`AgentMenuItems.tsx:119-126`).
+- **Rows.** One row per installed agent, with the default agent first (S `agent-launch/picker/agent-launch-picker-rows.ts:
+  33-43`; ours is `settings.default_agent`, C `model.rs:871`). The row has a 14 px icon, the plain name "Claude" /
+  "Codex" with no "(CLI)", and at its right end a chevron button ✓
+  (R `components/agent/AgentLaunchPickerMenuRow.tsx:204-229`, R `components/agent/AgentLaunchSetupSubmenu.tsx:134-175`).
+  The chevron's label is "Cấu hình {agent}" / "Configure {agent}" (R `components/agent/AgentLaunchSetupButton.tsx:107`).
+  There is no heading, mark or shortcut. Our "Worktree mới…" and "Cài đặt agent…" rows stay as they are.
+- **A click on a row** ✓ (R `AgentLaunchPickerMenuRow.tsx:174-192`) starts the agent in the open worktree, as T06a does.
+  - The surface is the one remembered for this agent and workspace, if any, else the agent's default surface.
+  - The default surface is chat when the chat can run and the "Open as" setting says chat (C `model.rs:872`, default
+    Chat at `:918`), else terminal (S `agent-launch/picker/agent-launch-picker.ts:203-214`).
+  - **Termplex's own:** the reference's default is the terminal (S `native-chat/settings/native-chat-providers.ts:16-18`);
+    chat is Termplex's default session form, so we keep our own setting and default.
+- **Remote hosts.** On WSL, SSH or a container the chat cannot run (C `sessions/mod.rs:581-587`). The agent has only the
+  terminal surface, so a click starts the terminal and the row is enabled. When "Open as" says chat, the row also shows
+  T06a's muted reason ("Không chat được trong WSL" / "No chat in WSL" and the others) ✓
+  (R `AgentLaunchPickerMenuRow.tsx:222-225`). In the card, "Chạy chat" is disabled with the reason as its description.
+- **Workspaces where the agent does not start here** (`s:`, a team worker's): the row opens Create as in T06a and has no
+  chevron. **Termplex's own**, as in T06a.
+- **The card** (the reference's setup submenu) ✓ (R `AgentLaunchSetupSubmenu.tsx`).
+  - **How it opens:**
+    - The pointer moving over the chevron opens it without taking the keyboard (`:146-151`). Hovering the name does
+      not open it.
+    - A click on the chevron opens it and puts the keyboard in its search (`:153-157`).
+    - ArrowRight on the row or on the chevron does the same (`:126-131,160-162`).
+  - **How it closes:**
+    - ArrowLeft goes back to the row (`:227-244`), except inside a text field.
+    - Esc closes only the card and gives the keyboard to the chevron (`:245-250`).
+    - An open card closes when another row's card opens.
+  - **Size and place.** 416 px wide, at most the window less 16 px, as tall as the room allows (`:185`). It sits beside
+    the row on the side with room, flipped when needed, 8 px from the window edge (`:34-55,178-184`).
+  - **It is drawn inside the menu's root**, because a press outside the root closes the whole menu
+    (U `ui/Menu.tsx:148-152`). Esc must close the card before it closes the menu (the menu's Esc is a capture handler on
+    the document, U `ui/Menu.tsx:141-146`).
+  - **Contents, top to bottom** (R `components/agent/AgentLaunchSetupPanel.tsx:248-409`):
+    - our composer model menu, reused: `ModelPicker` with its search, model list, "more models" fold and `EffortRow`
+      (U `features/chat/AgentControls.tsx:29-184`);
+    - the list from `api.agentModels(agent)` (U `ipc/api.ts:508`);
+    - the current model checked; picking a model keeps the effort only when the model supports it (the same rule as
+      `ModelChips.pickModel`, `AgentControls.tsx:230-234`);
+    - Fast and Ultracode are hidden (`EffortRow` gets `null` for both). **Termplex's own:** Fast lives with a running
+      session (C `sessions/mod.rs:68`) and Ultracode is a chat flag (C `agents/claude.rs:733-736`); both stay in the
+      composer;
+    - then a row of two buttons ✓ (R `components/agent/AgentLaunchSetupFooter.tsx:51-90,160-172`;
+      S `agent-launch/picker/agent-launch-picker.ts:179-184`):
+      - "Chạy chat" / "Launch chat" and "Chạy terminal" / "Launch terminal";
+      - the non-default one first, outline, with a Ctrl ↵ hint;
+      - the default one last, filled, with a ↵ hint.
+  - **Keys inside** ✓ (R `AgentLaunchSetupPanel.tsx:224-275`):
+    - Enter in the search starts the default surface. So does Enter on the highlighted model when it is already the
+      current one.
+    - Enter on another model only picks it.
+    - Ctrl+Enter starts the other surface.
+  - **Memory.** What the card chose (model, effort, the surface last launched) is remembered per workspace and agent for
+    the life of the window, in a module-level map, not in Settings (R `components/native-chat/drafts/
+    native-chat-launch-draft-source.ts:18-23,56-59`). A row click then uses it (R `AgentLaunchPickerMenuRow.tsx:179-188`).
+- **The search result "Chạy agent"** does what the row does.
+- **Model and effort reach the session (core).**
+  - Add optional `model` and `effort` to `CreateSessionInput` (C `model.rs:609-630`, `#[serde(default)]`,
+    `#[ts(optional)]`), and use them before the Settings defaults (C `sessions/mod.rs:876-877`).
+  - A chat session already starts with its model and effort.
+  - A terminal session does not today. `terminal_command` (C `sessions/terminal.rs:1249-1268`, called at `:4249`) gains
+    the session's model and effort, spelled as the reference spells them (S `agent-session/options/catalog-providers/
+    agent-session-option-catalog-claude-codex.ts`):
+    - Claude: `--model <m>` (`:131-139`) and `--effort <e>` (`:42-50`);
+    - Codex: `-m <m>` (`:238-247`) and `-c model_reasoning_effort=<e>` (`:185-190`);
+    - nothing for the plain shell;
+    - effort `ultracode` becomes `xhigh` (C `agents/claude.rs:733-736`);
+    - no effort without a model (S `agent-launch/choices/agent-launch-model-preferences.ts:48-50`).
+  - So a model chosen in Settings now reaches terminal sessions too, as it does chat sessions.
+
+- [x] **Failing tests (Rust):**
+  - `create_input_model_and_effort_win_over_settings`
+  - `terminal_command_passes_model_and_effort_per_agent` (Claude, Codex, plain shell, none set, effort without a
+    model, ultracode; CEO review: unsafe words dropped, `opus[1m]` and `openai/gpt-oss:20b` kept)
+  - `remote_terminal_passes_model_and_effort` (CEO review: WSL host, Claude and Codex, with and without resume)
+- [x] **Failing tests (Vitest, `NewTabMenu.test.tsx`):**
+  - `one_row_per_agent_without_cli_rows`
+  - `the_default_agent_comes_first`
+  - `a_row_click_starts_the_open_as_surface_here`
+  - `a_remote_worktree_row_starts_the_terminal_and_shows_why_no_chat`
+  - `the_chevron_opens_the_card_on_hover_click_and_arrow_right`
+  - `arrow_left_and_esc_close_only_the_card`
+  - `enter_launches_the_default_surface_and_ctrl_enter_the_other`
+  - `the_card_sends_model_and_effort_to_session_create`
+  - `the_card_choice_is_remembered_for_the_next_row_click`
+  - `a_workspace_without_a_worktree_keeps_the_create_dialog_and_no_chevron`
+- [x] **Verify:**
+  - the two Rust tests;
+  - `cargo test -p ac-core --all-features` (lib), clippy and fmt, `export_bindings`;
+  - the NewTabMenu Vitest file, the full Vitest run, typecheck and traceability;
+  - screenshots of the "+" menu with the card open in a local worktree and in a WSL one, light and dark, vi and en,
+    1536×816.
+
+> As built (m27/t06c-agent-picker):
+> - Core: when the input names a model or an effort, the effort is the input's (none: the model's own), so a model the
+>   card picked never runs with the Settings effort of another model; with neither, both Settings defaults stay.
+> - Terminal: one helper, `model_words` (C `sessions/terminal.rs`), spells the model and effort for `terminal_command`
+>   and for `remote_words`, so WSL, SSH and container terminals get them too (CEO review, round 1). They come right
+>   after the program and before the resume words (`codex -m <m> -c model_reasoning_effort=<e> resume <id>`,
+>   `claude --model <m> --effort <e> --resume <id>`). The words become CLI options and, on a remote host, shell words:
+>   a model that is empty, starts with `-` or holds anything but `A-Za-z0-9._:/[]@+-` is dropped with its effort, and
+>   an effort that is not all `a-z` (after Ultracode becomes xhigh) is dropped. Test:
+>   `remote_terminal_passes_model_and_effort`.
+> - The card starts from the remembered choice, else from Settings' default model and effort of the agent. It shows
+>   "Đang tải model…" until `agentModels` answers; a failure flashes. The reference footer's first-prompt box
+>   (R `AgentLaunchSetupFooter.tsx:141-161`) is not in this plan and was not copied.
+> - On a remote host the card keeps "Chạy chat", disabled with the reason, first; "Chạy terminal" is last and filled
+>   (the reference drops the chat button there: its surfaces have no chat, S `agent-launch-picker.ts:205-213`).
+> - A row and its chevron are two buttons side by side in `.ntm-agent` (a button cannot hold one), and the card is drawn
+>   in that wrapper, inside the menu's root. The card is `role="dialog"` because it holds form fields (U `ui/Menu.tsx:50`),
+>   so the chevron says `aria-haspopup="dialog"`. T06a's row tooltips stay and name the surface a click starts.
+> - NewTabMenu imports `features/chat/toolbar.css` for the picker's styles; `here27.cli` is gone. The T06a tests for
+>   the "(CLI)" rows were replaced by this task's; `a_workspace_without_a_worktree_or_of_a_worker_keeps_the_create_dialog`
+>   became `a_workspace_without_a_worktree_keeps_the_create_dialog_and_no_chevron`.
+
+### Task M27-T06b (U): A worktree with several agents is one sidebar card, as the reference app
+
+**Size:** M–L. **Depends:** T06a. **Owner decision 09/12/2026:** as the reference app (one card per worktree with an agents pill),
+in 0.3.0.
+**Files:** new `ui/src/features/sidebar/{worktreeGroups.ts,worktreeGroups.test.ts,WorktreeCard.tsx,WorktreeCard.test.tsx}`,
+`ui/src/features/sidebar/{Sidebar.tsx,SessionCard.tsx,cards.css,DeleteSessionDialog.tsx,status.ts}` and their tests,
+`ui/src/app/sessionKeys.ts` if the card keys need it, new `ui/src/i18n/settings/wtcard27.{en,vi}.ts`, SPEC S-SB-5, S-SB-6,
+S-SB-7, this plan, ROADMAP.
 
 **Interfaces.**
 
@@ -561,46 +868,223 @@ pub struct CreateSessionInput {
 // ui/src/features/sidebar/worktreeGroups.ts (pure; T13 grows it into buildWorktreeGroups)
 export type SidebarEntry =
   | { kind: "session"; session: Session }
-  | { kind: "worktree"; worktree: Worktree; sessions: Session[]; mark: StatusVisual };
+  | { kind: "worktree"; worktreeId: string; sessions: Session[]; mark: StatusVisual };
+/** Sessions that share a worktree become one entry, oldest session first; a worktree with one session stays a session entry. */
 export function groupSessionsByWorktree(sessions: Session[]): SidebarEntry[];
 ```
 
-**The "+" agent rows run here.**
-- In a `wt:` workspace, "Claude" and "Codex" create a chat session in this worktree:
-  `api.sessionCreate({ project_id, repo_id, host_id, agent, mode: "chat", worktree_id, … })`, with the other fields
-  null. The new session's tab joins the strip and opens. The muted "new worktree" goes.
-- Then a separator and "Claude (CLI)" / "Codex (CLI)": the same with `mode: "terminal"`. This is the reference app's
-  "(CLI)" group, and Termplex runs it as a terminal session, so it keeps its state and needs-you.
-- On a remote host only the "(CLI)" rows show: a remote repo session must be a terminal session
-  (`sessions/mod.rs:553-559`).
-- In a `dir:` workspace (a folder project) a plain create already lands in this workspace, so the rows create with no
-  `worktree_id`. In an `s:` workspace (its worktree row is gone) the rows keep T03's Create dialog.
+- **One card per worktree.** The reference lists one card per worktree in every grouping (S `sidebar-list/row-types.ts:
+  10,55-61`). Here a worktree used by two or more loaded sessions is one card, in every grouping (project, status,
+  none); a worktree with one session keeps today's session card. Before coding, open the reference card's identity and
+  title rendering (start at R `components/sidebar/workspace-card/identity/worktree-branch-display.ts:6-8`) and write in
+  this task, with file:line, what the card's title, second line and right side show; then match it with our card's
+  sizes. Pinning stays per session: a pinned session of a shared worktree shows alone under "Đã ghim", as today.
+  - **Read on 09/12/2026 (T06b).** The classic card is drawn from R `components/sidebar/workspace-card/template/
+    default-workspace-card.json`. Left: the status lane (`:276-280`). **Title** (first line): the workspace's name, a name
+    the user set first, else a linked issue or review title, else the stored name (R `.../identity/
+    worktree-card-title-display.ts:41-75`), 13 px on a 20 px line (R `.../template/card-identity-parts.tsx:83`), bold while
+    anything the card speaks for is unread (`card-identity-parts.tsx:74-75`). **Second line**: the branch with `refs/heads/`
+    dropped (R `.../identity/worktree-branch-display.ts:6-8`, `.../review/worktree-card-pr-derivation.ts:29`), on the classic
+    card only (`default-workspace-card.json:19,218-222`), 11 px muted, one line with an ellipsis (R
+    `components/ui/truncated-sidebar-label.tsx:28`). **Right side**: no time; the classic card puts its linked-item and port
+    icons at the right end of the second line (`default-workspace-card.json:33,231-254`); the first line's right end holds
+    only the compact layout's star and the delete quick action (`:164-179`). The agents pill comes after both lines
+    (`:304-308`).
+  - **Ours** is the card of the worktree's first session (U `features/sidebar/SessionCard.tsx:180-208`): a worktree has no
+    name here, so the title is that session's, 13 px on 18 px (U `features/sidebar/cards.css:35`); the second line is the
+    branch's last part, 11 px muted monospace (`cards.css:37-38`), hidden while it repeats the title (Termplex's own,
+    `SessionCard.tsx:115`); the right side keeps our time (S-UX-14), the newest of the agents, 11 px (`cards.css:25`). The
+    card is 28 px, 44 px with a second line (`cards.css:9,30`). (CEO re-read 09/12/2026). The reference has three card styles, classic, v1 and v2 (R
+  `store/appearance/worktree-card-style.ts:4-48`). The pill below belongs to its classic and v1 cards: only v2 passes
+  `newCardStyle` (R `components/sidebar/workspace-card/template/card-activity-parts.tsx:63-70`), and the pill needs it off
+  (R `components/sidebar/workspace-card/activity/WorktreeCardAgents.tsx:169`). A new profile starts on v2 "Minimal"
+  (S `settings/default-experimental-settings.ts:11-12`), which folds the agents behind a row of agent icons on its second
+  line instead (R `.../activity/WorktreeCardAgentMarkStack.tsx:346-408`). Termplex's card has the classic shape, a state
+  glyph at the left (U `features/sidebar/SessionCard.tsx:169-187`), so this task copies the classic pill; the v2 card is
+  under "Later".
+- **The agents pill** (R `.../activity/worktree-card-compact-agents.tsx`, `CompactAgentSummaryButton`; through
+  `.../activity/worktree-card-agent-keyed-summary.tsx:53-65`). It shows with two or more agents
+  (`WorktreeCardAgents.tsx:169`), in the default compact display (S `agent-status/presentation/agent-activity-display-mode.ts:3`).
+  - One button under the card's title row: 24 px high, 4 px side padding, 4 px gaps, 11 px muted text, a small radius.
+    Collapsed, it has a 1 px border and a faint fill and sits 2 px lower (`translate-y-0.5`).
+  - **Collapsed**, it shows up to 3 groups, one per state. Each group is the state's mark, the group's agent icons and
+    "+N" for icons over the cap. The icons are 13 px and overlap by 2 px (R `components/IconStack.tsx`). Then comes "+N"
+    for the agents in groups past 3, then a chevron pointing right.
+  - **Expanded**, it shows "{count} agent" (vi) / "{count} agents" (en, "1 agent" singular)
+    (`worktree-card-agent-keyed-summary.tsx:58-61`), and the chevron points down.
+  - Its label is "Mở rộng …" / "Expand …" followed by the agents and their states, or "Thu gọn …" / "Collapse …".
+  - A click, Enter or Space toggles it and never opens the card (it stops the event).
+  - The rows open with a 180 ms height grid and a fade (R `assets/main.css:3362-3370,3487-3505`), with no motion under
+    reduced motion (`:3591-3599`). Use our motion tokens.
+  - The open state is window memory, kept per worktree and reset on reload
+    (`.../activity/worktree-card-agents-expansion-state.ts:23-25,53-67`).
+  - **Termplex's own:** a group's mark is our `StateGlyph` (a shape, never colour alone, S-GL-7), not a coloured dot.
+  - Our card is one `<button>` today (U `SessionCard.tsx:111`). The pill must not sit inside it, so the worktree card is a
+    container holding the card button and the pill side by side in the tree.
+- **Agent rows.** 24 px high, 4 px at each side, 11 px text, 4 px between icon and text, 2 px between rows (R
+  `.../activity/worktree-card-compact-agent-row.tsx:319-331`, `WorktreeCardAgents.tsx:173`); a 10 px state dot (R
+  `components/agent/status/AgentStateDot.tsx:104-106`) and a 13 px agent icon (R `worktree-card-compact-agent-row.tsx:
+  289`); oldest first (R `.../activity/worktree-agent-row-order.ts:17-23`). A needs-you row is bold and bright until it
+  is seen (R `worktree-card-compact-agent-row.tsx:205-207`). A row shows the session's title, then a muted " - " and its
+  state word, and the time at its right end (R `worktree-card-compact-agent-row.tsx:193-235`).
+- **Clicks.** The card opens the worktree's workspace at its last tab (`openSessionWorkspace`, U `app/sessionKeys.ts:56-62`;
+  R `.../controller/use-worktree-card-activation-actions.ts:87-100`). An agent row opens that session's own tab and does
+  not also run the card's click (R `worktree-card-compact-agent-row.tsx:183-191`,
+  `.../activity/use-worktree-agent-activation.ts:55-67,97-108`). Not in this task: the reference's pane flash.
+- **The card's state** rolls up its agents: needs you > failed > working > done > idle (S
+  `worktree/row-display/worktree-status-rollup.ts:71-105`, which ranks permission, waiting and blocked first). Termplex's "needs you" also covers an unseen finished turn and a lost
+  host (U `features/sidebar/status.ts:20-23`): **Termplex's own**, kept. Group by Status files the card under its rolled-up
+  state.
+- **Keys and counts.** Ctrl 1–9 and the card arrows keep counting sessions once (U `app/sessionKeys.ts:12,64-68,86-108`):
+  a worktree card is one stop for the arrows, its agent rows are reached with Tab; Ctrl n opens the worktree card's
+  workspace. The project's "show 10" limit (U `features/sidebar/Sidebar.tsx:40,416-418`) counts a worktree card once.
+- **Delete.** The reference deletes whole workspaces only (R
+  `components/sidebar/workspace-actions/deletion/delete-worktree-dialog-copy.ts:103-104,177`). **Termplex's own:** a
+  session of a shared worktree is deleted from its agent row's menu; the dialog says "Worktree vẫn được giữ lại" / "The
+  worktree stays" and has no branch checkbox, also in the bulk dialog (U `features/sidebar/DeleteSessionDialog.tsx:69-121`).
+  The window decides from the sessions it has loaded; the core keeps a worktree any other session uses
+  (C `db/sessions.rs:224-235`), so a wrong guess can only say less than happens, never lose a folder.
 
-**The sidebar, kept small.** The full card redesign is T13–T17, behind the mock.
-- Under Group by Project only, when two or more sessions share a worktree, a header row shows the branch (data font)
-  and one rolled-up `StateGlyph`: attention (needs you) > fail > work > done > idle, as the reference app ranks
-  permission first. The state is also in its tooltip and accessible name. Their session cards sit indented under it.
-- The header opens the workspace at its last tab (`openWorkspaceOf`). A card under a header opens that session's own
-  tab, as the reference app's agent row does. A lone card keeps T04's rule.
-- Group by Status and Group by None keep one card per session.
-- Delete of a session whose worktree another session uses says "The worktree stays" / "Worktree vẫn được giữ lại", and
-  offers no branch delete. The window knows this before it asks (another loaded session has the same worktree id).
+- [x] **Failing tests:**
+  - `two_sessions_of_one_worktree_are_one_card` (and in Group by Status and None)
+  - `a_worktree_with_one_session_keeps_its_session_card`
+  - `the_card_shows_an_agents_pill_collapsed_with_one_dot_each`
+  - `the_pill_shows_and_hides_the_agent_rows_oldest_first`
+  - `the_card_opens_the_workspace_at_its_last_tab`
+  - `an_agent_row_opens_its_own_tab_only`
+  - `the_card_state_rolls_up_needs_you_first`
+  - `ctrl_digits_and_the_arrows_count_a_worktree_card_once`
+  - `deleting_an_agent_of_a_shared_worktree_says_the_worktree_stays` (single and bulk)
+  - `a_pinned_session_of_a_shared_worktree_shows_alone_under_pinned`
+- [x] **Verify:** the sidebar Vitest files including `Sidebar.perf.test.tsx`, full Vitest, typecheck, traceability;
+  screenshots of a sidebar with Claude and Codex in one worktree, pill closed and open, light and dark, vi and en,
+  1536×816 and 960×816.
 
-- [ ] **Failing tests:**
-  - `claude_here_adds_a_session_tab_to_the_open_strip`. RED: the row opens Create.
-  - `the_new_session_runs_in_the_same_folder`: the fake `sessionCreate` gets `worktree_id`.
-  - `the_cli_rows_start_terminal_sessions_in_this_worktree`
-  - `a_remote_worktree_offers_only_the_cli_rows`
-  - `sidebar_lists_the_sessions_of_one_worktree_together`
-  - `the_worktree_header_shows_the_most_urgent_state_needs_you_first`
-  - `a_session_card_under_a_header_opens_its_own_tab`
-  - `group_by_status_and_none_keep_one_card_per_session`
-  - `deleting_a_session_of_a_shared_worktree_says_the_worktree_stays`
-- [ ] **Verify:** the NewTabMenu and sidebar Vitest files including `Sidebar.perf.test.tsx`, typecheck, traceability;
-  screenshots of the "+" menu in a worktree and of a sidebar with two agents in one worktree, light and dark, 1536×816 and
-  960×816.
+> **As built (09/12/2026).** The tests are in `worktreeGroups.test.ts` (the pure grouping and rollup) and
+> `WorktreeCard.test.tsx` (the sidebar). The worktree card is `WorktreeCard.tsx`: the first session's `SessionCard` with a
+> `rollup` prop (`SessionCard.tsx:38,82`), then the pill and the rows; the open state is a small store,
+> `useAgentLists` (`WorktreeCard.tsx:18-30`). Differences from the text above, each with its reason:
+> - **Group by Status** groups by the work status, which is per session and set by the user, not by the agent state, so
+>   "its rolled-up state" has no heading to go under. The card goes under its first session's work status, the session
+>   whose title and menu it shows (`Sidebar.tsx:346-353`).
+> - **The card's button is its first session's**: its right-click menu, Ctrl-click selection, F2 and Delete act on that
+>   session; the other agents are reached from their rows. Worktree menus are T16's.
+> - **Agent icons are 12 px**, not 13: `Icon` has no 13 px size (U `ui/Icon.tsx:76`). The open pill's "N agents" is regular
+>   weight, not 500: the chrome never uses 500 (U `app/P3Shell.test.tsx:84-87`).
+> - **Motion**: `--dur-enter` (200 ms) and `--ease-out`, not 180 ms on the reference's curve; reduced motion is the global
+>   rule (U `styles/base.css:110-115`). The group chip and icon circle fills are `--sidebar` at 70 %, which keeps them off
+>   the wallpaper's surface list (U `features/background/background.surfaces.test.ts:17-27`).
+> - **Added:** Ctrl Shift ↑/↓ from an agent drawn only as a row goes on from its card (`app/sessionKeys.ts:41-45`), and
+>   "Show in sidebar" on such an agent opens the card's rows and focuses its row (`Sidebar.tsx:255-283`, as the
+>   reference's `expandWorktreeAgentList`, R `.../activity/worktree-card-agents-expansion-state.ts:71-80`).
+> - **Tests outside the list** whose fixtures cloned one session into several, all in one worktree, now give each clone a
+>   worktree of its own, as the core does (`Sidebar.team.test.tsx`, `team/StopLeadDialog.test.tsx`); the tabs tests that put
+>   every session in one worktree find the session's row (`tabs/TabMenu.test.tsx`, `app/App.tabs.test.tsx`).
+> - **Preview:** `?scenario=worktree-card` adds a Codex session to the worktree of "Tối ưu truy vấn" (`ipc/preview.ts`).
 
 ---
+
+### Task M27-T08b (R+U): A terminal tab in a WSL worktree
+
+**Size:** M. **Depends:** T02. **Release:** 0.3.0 (owner decision 09/12/2026: WSL first; it goes before T03).
+**Files:** `crates/ac-core/src/hosts/exec.rs`, `crates/ac-core/src/sessions/terminal.rs` (`attach_tab`),
+`crates/ac-core/src/tabs.rs` (`open` refusal), `crates/ac-core/src/pty.rs` (`runs_work`), `crates/ac-core/src/lib.rs`
+(only if `term_running_work` needs the program), `ui/src/features/terminal/TerminalView.tsx` or the terminal tab view
+(the stopped-distro panel), `ui/src/ipc/fake.ts`, new `ui/src/i18n/settings/wsl27.{en,vi}.ts`, the tests beside them,
+SPEC S-SH-4 and S-TM-2, this plan, ROADMAP.
+
+**Interfaces.**
+
+```rust
+// crates/ac-core/src/hosts/exec.rs: the argv of an interactive login shell in a WSL folder, built like host_argv
+// (no user text in any script; `cwd` is only `$1` of the constant CWD_GUARD, exec.rs:30). Refuses a host that is not WSL.
+pub fn wsl_terminal_argv(host: &Host, cwd: &str) -> Result<(PathBuf, Vec<OsString>)>;
+```
+
+No new IPC command: `term_open`, `term_write`, `term_resize`, `term_running_work` and the existing `wslStart`
+(`ui/src/ipc/api.ts:133`, core `ops/wsl.rs:794`) are enough.
+
+Citations: **R** = the reference app's `src`, **C** = `crates/ac-core/src`, **U** = `ui/src`. Open each R line again before
+the first test; if one does not say what is written here, stop and write `> BLOCKED:` under this task.
+
+- **What changes.** Today a terminal tab of a session on any other host is refused, before a row is written (C
+  `tabs.rs:222-226`) and at attach (C `sessions/terminal.rs:3459-3461`), with "Chỉ thực hiện được thao tác này trên máy
+  hiện tại" (`error.code.local_host_required`). After: a session on a **WSL** host (`host_id` `wsl:<distro>`, C
+  `model.rs:262-280`) gets terminal tabs like a local one. SSH and Docker stay refused with the same text.
+- **The shell, as the reference app.** A worktree in WSL runs its terminal through `wsl.exe` (R
+  `main/providers/local-pty/local-pty-launch-plan.ts:116,228`) with `-d <distro> --exec sh -c <setup>` (R
+  `shared/shell/wsl/wsl-login-shell-command.ts:8-19`; `--exec` keeps the guest argv as it is). The setup changes to the
+  worktree folder and then runs the user's **login shell**: the shell from `getent passwd`, else `$SHELL`, else `/bin/sh`,
+  started with `-l` (R `wsl-login-shell-command.ts:55-64,110`; R `main/providers/shell-launch/windows/shell-args.ts:
+  110-121`). Termplex builds it with its own guard instead of the reference's quoted `cd`: `wsl.exe -d <distro> --exec sh -c
+  <CWD_GUARD> sh <cwd> sh -c <LOGIN_SHELL>`, both scripts constants (C `hosts/exec.rs:25-30,100-131`). The session's
+  `cwd` is already a Linux path, `<work_root>/ac-wt-<id>` (C `sessions/terminal.rs:680`). The PTY's own folder is the
+  Windows temp folder, as the session terminals do (C `sessions/terminal.rs:2846-2858`). A missing folder ends with exit
+  code 97 and the tab shows the existing "Terminal exited" state with that code. Not in this task: the reference's
+  history file, shell-ready wrappers and `PATH` addition (R `shell-args.ts:113-116`), and tmux: the reference runs a plain
+  login shell, and so does this.
+- **A stopped distro.** Termplex never starts a stopped distro by itself (C `recovery/mod.rs:655-664`, `wsl_ready`).
+  So when the distro is not running, `term_open` refuses before spawning (`ErrorCode::RemoteTerminalRefused`) and the
+  tab's view shows a panel instead of a terminal: "Distro <name> đang tắt, nên Termplex chưa mở terminal này." /
+  "The WSL distro <name> is stopped, so Termplex didn't start this terminal." with a button "Khởi động distro" / "Start
+  distro" that calls `wslStart(<name>)` and then attaches again. The reference words the same hold (R
+  `shared/remote-runtime/wsl-hosts/wsl-distro-stopped-hold.ts:7-45`) for restores only and boots the distro when the user
+  opens a terminal; **Termplex's own:** it asks for one click in both cases, because the app never boots a distro
+  unasked (C `recovery/mod.rs:655`).
+- **Closing.** The Windows job cannot see work inside the distro, so the reference never calls a WSL terminal idle:
+  it skips the job census for WSL (R `main/daemon/terminal-host/terminal-host-process-inspection.ts:163-178`) and asks
+  unless the shell has exited (R `renderer/src/components/terminal-pane/layout/close/use-terminal-pane-close-actions.ts:
+  181-220`). Same here: `runs_work` is true for a live PTY whose program is `wsl.exe`, so closing a live WSL terminal
+  tab always asks "Dừng lệnh đang chạy?" unless the Settings › Chung switch is off (T02).
+- **Look.** The tab is "Terminal n" with the terminal glyph, like a local one; the reference has no distro badge (R
+  `renderer/src/store/terminals/tabs/creation/terminal-tab-draft.ts:70`). The tab's tooltip adds the host: "Terminal n ·
+  Ubuntu" (the host's name, as the sidebar card shows it). Ctrl+T in a WSL workspace opens one, in the session's
+  folder.
+- **FakeApi.** `wsl:*` sessions get terminal tabs; `ssh:*` and `docker:*` are still refused (U `ipc/fake.ts:1820,1862`).
+  A fake distro can be marked stopped so the panel and its button can be tested and shot.
+- **Never** run `wsl.exe` against a real distro in a test: the machine's distros belong to its owner. Spawn tests use
+  a stub program in place of `wsl.exe` (as `tmux_capture_refuses_a_stopped_distro` does with `cmd.exe /C echo`, C
+  `sessions/terminal.rs:6575,6638-6651`) or check the argv only.
+
+- [x] **Failing tests:**
+  - `wsl_terminal_argv_runs_the_login_shell_in_the_folder` (exact argv; `-d`, `--exec`, the two constant scripts,
+    `$1` = the folder)
+  - `wsl_terminal_argv_keeps_odd_folders_as_one_word` (a space, a `'`, a `$`, a `;` in the folder: still one argv word,
+    never inside a script)
+  - `wsl_terminal_argv_refuses_a_relative_folder_a_dash_and_other_hosts`
+  - `a_terminal_tab_of_a_wsl_session_opens` (replaces the WSL case of `a_terminal_tab_of_a_remote_session_is_refused`,
+    C `tabs.rs:857-865`, whose SSH and Docker cases stay)
+  - `a_stopped_distro_starts_no_shell` (a pretend `read_running`; nothing spawns)
+  - `a_wsl_terminal_always_runs_work_while_alive` (`runs_work` with a stub program named `wsl.exe`)
+  - UI: `ctrl_t_in_a_wsl_workspace_opens_a_terminal_tab`, `a_stopped_distro_shows_the_start_panel_and_start_attaches`,
+    `closing_a_live_wsl_terminal_asks`, `a_terminal_tab_of_an_ssh_session_is_still_refused`,
+    `the_tooltip_names_the_host`
+- [x] **Verify:** the named tests, `cargo test -p ac-core --all-features` (the hosts, tabs and terminal tests), clippy,
+  fmt, typecheck, full Vitest, traceability; screenshots at 1536×816 DPR 1.25 on the fake API: a WSL terminal tab, the
+  stopped-distro panel, light and dark, vi and en. The owner checks a real Ubuntu terminal tab in the smoke test (M22-T04).
+
+> As built (m27/t08b-wsl-terminal-tabs):
+> - The login shell falls back as the reference app's does (R `wsl-login-shell-command.ts:59-64`): the passwd entry's
+>   shell, else `${SHELL:-/bin/bash}`, else `/bin/sh`, so bash stands between `$SHELL` and sh. One line, `;`-joined, in
+>   `LOGIN_SHELL` (`hosts/exec.rs`). The argv for the folder `/home/demo/work/ac-wt-0190a2b4` on Ubuntu is
+>   `wsl.exe -d Ubuntu --exec sh -c <CWD_GUARD> sh /home/demo/work/ac-wt-0190a2b4 sh -c <LOGIN_SHELL>`; the PTY starts
+>   `wsl.exe` by its full path (`proc::resolve_program`), in the Windows temp folder, with no extra environment.
+> - A WSL session's tab ignores the tab's own `shell`, as the reference app does for a WSL worktree (R
+>   `local-pty-launch-plan.ts:116`). A WSL host that is turned off in Settings › Máy is refused at attach like SSH
+>   (`local_host_required`), as a session terminal refuses a disabled host.
+> - The distro check (`wsl_ready`, the `wsl.exe -l -q --running` read) runs only when a shell has to start, after the argv
+>   is built; an attach to a running shell reads nothing. `TerminalRuntime::attach_tab_on` takes the reader, for the test. The start
+>   holds the host's maintenance permit (S-UB-8), so no shell starts in a distro that a stop or a reboot holds.
+> - The stopped-distro panel is the "Terminal exited" card (`term-exit`, no new CSS) with `role="status"`, shown instead of
+>   the open-failed line and with no toast; Start calls `wslStart`, then attaches again, whatever the start answered (a
+>   failed start is a toast, and a distro still stopped brings the panel back).
+> - The tooltip names the host by `Host.name` (the sidebar card adds the id only when two hosts share a name).
+> - `a_terminal_tab_of_an_ssh_session_is_still_refused` is a guard of behaviour that does not change: it passes before and
+>   after. `a_terminal_tab_of_a_remote_session_is_refused` (core) had only the WSL case; it now holds an SSH and a Docker one.
+> - Outside the file list: `ui/src/i18n/i18n.test.ts` (the vi rule for "khởi động" allows `wsl27.start`: a distro boots, as
+>   the other distro-start strings), `ui/src/ipc/fake.tabs.test.ts` (it asserted the WSL refusal),
+>   `docs/product/TRACEABILITY.md` (regenerated) and `docs/architecture/ARCHITECTURE.md` (§23 said every other host was
+>   refused).
 
 ## Tasks — after 0.3.0
 
@@ -1019,6 +1503,15 @@ remote catalogs not authoritative; crews under their lead's row), C1–C8, and A
 - Shells that survive an app restart (the reference app keeps them in a background process; that needs a new
   architecture element).
 - Split panes inside a tab.
+- Every menu's enter slide: 8 px in the reference app (`renderer/src/components/ui/dropdown-menu.tsx:109`,
+  `slide-in-from-top-2`), 4 px here (`ui/src/ui/menu.css:10,16`); one change for all menus, with a look check.
+- The reference app's v2 "Minimal" worktree card (its default for new profiles): agent icons on the second line in place of
+  the pill, and the state as a pill in the title row (`components/sidebar/workspace-card/activity/WorktreeCardAgentMarkStack.tsx`,
+  `.../slots/WorktreeCardSlot.tsx:79-105`).
+- The "+" agent card's optional first prompt (the reference app's `components/agent/AgentLaunchPromptComposer.tsx:105-107`),
+  its Fast and Ultracode choices, and shortcut labels on the agent rows once Termplex has per-agent "new agent" actions.
+- A WSL terminal tab's history file and shell-ready setup (the reference app's `shell-args.ts:113-116`); terminal tabs
+  on SSH hosts and in containers.
 
 ## Risks
 

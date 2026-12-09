@@ -59,7 +59,9 @@ kết quả. Cho agent đọc cơ sở dữ liệu thì chưa có.
 
 **Và thêm:**
 
-- Phiên terminal trên WSL và máy SSH, giữ sống trong tmux và tự nối lại khi rớt mạng.
+- Phiên terminal trên WSL, máy SSH và Docker, giữ sống trong tmux; phiên trên WSL và SSH tự nối lại khi rớt mạng.
+  **Thử nghiệm trong 0.3.0:** các phiên này đã qua test tự động nhưng chưa được chạy trên máy thật. Gặp lỗi, hãy báo
+  trong mục Issues của repo.
 - CPU, RAM và ổ đĩa của từng máy, cùng hạn mức Claude và Codex của bạn, ngay trên thanh trạng thái.
 - Bảng lệnh (Ctrl K) để tìm tab đang mở, phiên, dự án và cài đặt.
 - Tiếng Việt và tiếng Anh, giao diện tối và sáng, dùng được mọi phông đã cài. Phông đủ dấu tiếng Việt được xếp lên đầu.
@@ -82,6 +84,11 @@ hình nào.
 - Chat gọn hơn: mỗi lần gọi công cụ là một dòng mảnh, lượt đã xong gói lại sau một dòng.
 - Menu model có danh sách model thật của agent, chỉ các mức suy luận model đó hỗ trợ, cùng công tắc Nhanh và Ultracode
   khi model có.
+- Tab terminal trong mọi không gian làm việc (Ctrl+T), cả trong worktree WSL (Ubuntu), có hỏi trước khi dừng lệnh đang
+  chạy.
+- Menu tab mới ở nút +: chạy Claude hoặc Codex ngay trong worktree đang mở, dạng chat hay terminal, và chọn trước model
+  cùng mức suy luận nếu muốn.
+- Nhiều agent trong một worktree là một thẻ ở thanh bên, có dòng gọn cho trạng thái của từng agent.
 - Nhẹ hơn khi nhiều agent chạy cùng lúc: năm thay đổi giảm việc cửa sổ phải làm khi nhiều agent chạy cùng lúc.
 - Phiên mới trên máy này mà không lưu được thì không để lại worktree hay nhánh nào.
 - Cài đặt chia năm nhóm; thay đổi tự lưu.

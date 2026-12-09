@@ -52,7 +52,9 @@ const plainOf = (like: Session, id: string, partial: Partial<Session> = {}): Ses
 function teamApi(crew: Crew[], extra: (lead: Session) => Session[] = () => []) {
   const api = new FakeApi();
   const lead: Session = { ...api.sessions.find(s => s.id === "s-run")!, team: { role: "lead" }, updated_at: minute(30) };
-  api.sessions.splice(0, api.sessions.length, lead, ...crew.map((c, i) => workerOf(lead, i + 1, c)), ...extra(lead));
+  // the clones get a worktree of their own, as the core makes them: sessions that share one are one card (M27-T06b)
+  const own = (s: Session): Session => ({ ...s, worktree: s.worktree && { ...s.worktree, id: `wt-${s.id}` } });
+  api.sessions.splice(0, api.sessions.length, lead, ...crew.map((c, i) => workerOf(lead, i + 1, c)), ...extra(lead).map(own));
   return { api, lead };
 }
 

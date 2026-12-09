@@ -210,7 +210,7 @@ export const pane = {
   entries: [
     { id: "general.language", titleKey: "settings.language", descKey: "settings.languageDescription", keywords: ["language", "ngôn ngữ", "English", "Tiếng Việt", "system", "hệ thống"] },
     { id: "general.timeout", titleKey: "settings.timeout", descKey: "settings.e.timeoutDescription", keywords: ["permission", "timeout", "cấp quyền", "thời gian chờ"] },
-    { id: "general.confirm_close_running", titleKey: "settings.e.closeRunning", descKey: "settings.e.closeRunningDescription", keywords: ["confirm", "stop", "sleep", "xác nhận", "dừng", "cho ngủ"] },
+    { id: "general.confirm_close_running", titleKey: "settings.e.closeRunning", descKey: "settings.e.closeRunningDescription", keywords: ["confirm", "stop", "sleep", "terminal", "command", "xác nhận", "dừng", "cho ngủ", "lệnh"] },
     { id: "general.confirm_delete_worktree", titleKey: "settings.e.deleteWorktree", descKey: "settings.e.deleteWorktreeDescription", keywords: ["confirm", "delete", "xác nhận", "xoá"] },
     { id: "general.open_in", titleKey: "settings.e.openIn", descKey: "settings.e.openInDescription", keywords: ["open in", "editor", "vs code", "cursor", "zed", "mở trong", "trình soạn thảo"] },
     { id: "appearance.tray", titleKey: "settings.u.tray", descKey: "settings.u.trayDescription", keywords: ["tray", "khay", "close", "đóng", "minimize", "thu nhỏ", "background", "chạy nền"] },

@@ -361,6 +361,9 @@ fn sweep_incomplete_with(
                 _ => {}
             }
         } else if let Ok(path) = work_path(&data_dir.join("backups"), path) {
+            if !matches!(super::contains_local_worktree(db, &path), Ok(false)) {
+                continue;
+            }
             match std::fs::symlink_metadata(&path) {
                 Ok(_) if remove(&path).is_err() => continue,
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => continue,
@@ -636,6 +639,7 @@ impl OpsService {
         let runner = self.runner.clone();
         let context = self.backup_context.clone();
         let cleanup_db = db.clone();
+        let cleanup_sessions = self.sessions.clone();
         let cleanup_id = id.clone();
         let cleanup_folder = folder.clone();
         let job_id = id.clone();
@@ -682,9 +686,17 @@ impl OpsService {
                 Ok(())
             },
             move || {
+                let _reservation = cleanup_sessions
+                    .worktrees
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if !cleanup_folder.exists()
-                    || work_path(&root, &cleanup_folder)
-                        .is_ok_and(|path| std::fs::remove_dir_all(path).is_ok())
+                    || work_path(&root, &cleanup_folder).is_ok_and(|path| {
+                        matches!(
+                            super::contains_local_worktree(&cleanup_db, &path),
+                            Ok(false)
+                        ) && std::fs::remove_dir_all(path).is_ok()
+                    })
                 {
                     let _ = cleanup_db
                         .conn()
@@ -743,7 +755,15 @@ impl OpsService {
             let path = Path::new(&backup.path);
             match backup.kind {
                 BackupKind::Work => {
+                    let _reservation = self
+                        .sessions
+                        .worktrees
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     let path = work_path(&self.data_dir.join("backups"), path)?;
+                    if super::contains_local_worktree(&self.sessions.db, &path)? {
+                        return Err(refused());
+                    }
                     match std::fs::symlink_metadata(&path) {
                         Ok(metadata) if metadata.is_dir() => std::fs::remove_dir_all(path)?,
                         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -899,6 +919,32 @@ mod tests {
 
     // S-OPS-6
     #[test]
+    fn startup_backup_sweep_keeps_a_shared_worktree_inside_a_backup_folder() {
+        let repo = crate::testing::TestRepo::new();
+        let (dir, core, _runner, _ops, _host) = setup();
+        let backup = dir.path().join("backups/host/incomplete");
+        std::fs::create_dir_all(&backup).unwrap();
+        let path = super::super::shared_local_worktree_in(&core, &repo, &backup);
+        insert(&core, "incomplete", &backup, false, SystemTime::now());
+        sweep_incomplete(&core.db, dir.path()).unwrap();
+        assert!(path.join(".git").is_file());
+        assert_eq!(count(&core), 1);
+    }
+
+    #[test]
+    fn backup_delete_keeps_a_shared_worktree_inside_a_backup_folder() {
+        let repo = crate::testing::TestRepo::new();
+        let (dir, core, _runner, ops, _host) = setup();
+        let backup = dir.path().join("backups/host/complete");
+        std::fs::create_dir_all(&backup).unwrap();
+        let path = super::super::shared_local_worktree_in(&core, &repo, &backup);
+        insert(&core, "complete", &backup, true, SystemTime::now());
+        assert!(ops.backup_delete("complete").is_err());
+        assert!(path.join(".git").is_file());
+        assert_eq!(count(&core), 1);
+    }
+
+    #[test]
     fn startup_sweep_removal_failure_keeps_row_and_opens() {
         let (dir, core, _runner, _ops, _host) = setup();
         let locked = dir.path().join("backups/host/locked");
@@ -954,6 +1000,16 @@ mod tests {
     // S-OPS-6
     #[test]
     fn cancel_before_commit_leaves_nothing() {
+        cancel_backup_before_commit(false);
+    }
+
+    #[test]
+    fn cancelled_backup_keeps_a_shared_worktree_inside_its_folder() {
+        cancel_backup_before_commit(true);
+    }
+
+    fn cancel_backup_before_commit(with_worktree: bool) {
+        let repo = with_worktree.then(crate::testing::TestRepo::new);
         let (_dir, core, runner, ops, host) = setup();
         worktree(&core, "a", "/work/a");
         status(&runner, "@@uncommitted 1\n@@ahead 1\n@@end\n");
@@ -995,11 +1051,19 @@ mod tests {
         let folder = ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(folder.exists());
         assert!(!ops.backup_list().unwrap()[0].complete);
+        let worktree = repo
+            .as_ref()
+            .map(|repo| super::super::shared_local_worktree_in(&core, repo, &folder));
         ops.ops_job_cancel(&job.id);
         release_tx.send(()).unwrap();
         assert_eq!(finished(&ops, &job.id).phase, JobPhase::Cancelled);
-        assert_eq!(count(&core), 0);
-        assert!(!folder.exists());
+        if let Some(path) = worktree {
+            assert!(path.join(".git").is_file());
+            assert_eq!(count(&core), 1);
+        } else {
+            assert_eq!(count(&core), 0);
+            assert!(!folder.exists());
+        }
     }
 
     // S-OPS-6

@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import { FakeApi } from "./fake";
-import { defaultProjectWorkflow, defaultSeed } from "./seed";
+import { defaultProjectWorkflow, defaultSeed, teamSeed } from "./seed";
 
 test("create rejects a blank team lead without adding a session or emitting events", async () => {
   const api = new FakeApi();
@@ -34,6 +34,42 @@ test("FakeApi create → list → delete round trip and failNext", async () => {
   api.failNext("sessionCreate", "branch already exists");
   await expect(api.sessionCreate({ project_id: "a" } as CreateSessionInput)).rejects.toThrow("branch already exists");
   expect(await api.sessionDelete(s.id, true)).toBe(true);
+});
+
+test("fake_create_in_an_existing_worktree_shares_it", async () => {
+  const api = new FakeApi();
+  const initial: CreateSessionInput = {
+    project_id: "a", repo_id: "a-mobile", agent: "claude", mode: "chat", host_id: null,
+    name: null, base_ref: null, branch: null, account_id: null, parent_id: null, note: null,
+  };
+  const first = await api.sessionCreate(initial);
+  const input: CreateSessionInput = { ...initial, repo_id: null, agent: "codex", worktree_id: first.worktree!.id };
+  const joining = await api.sessionCreate(input);
+  expect(joining.id).not.toBe(first.id);
+  expect(joining.cwd).toBe(first.cwd);
+  expect(joining.worktree).toEqual(first.worktree);
+  for (const mismatch of [{ project_id: "b" }, { repo_id: "a-api" }, { host_id: "wsl:Ubuntu" }]) {
+    await expect(api.sessionCreate({ ...input, ...mismatch })).rejects.toThrow("worktree of another project/repo/host");
+  }
+  const preview = await api.cleanupPreview();
+  expect(preview.kept).toEqual(expect.arrayContaining([first.id, joining.id].map(session_id =>
+    expect.objectContaining({ session_id, cause: "shared_worktree" }),
+  )));
+  expect(await api.sessionDelete(first.id, true)).toBe(false);
+  expect((await api.sessionsList()).find(s => s.id === joining.id)?.worktree).toEqual(first.worktree);
+  expect(await api.sessionDelete(joining.id, true)).toBe(true);
+});
+
+test("FakeApi refuses to join a team worker's worktree", async () => {
+  const api = new FakeApi(teamSeed());
+  const worker = api.sessions.find(s => s.id === "team-w1")!;
+  const count = api.sessions.length;
+  const input = {
+    project_id: worker.project_id, host_id: worker.host_id, worktree_id: worker.worktree!.id,
+    agent: "codex", mode: "chat",
+  } as CreateSessionInput;
+  await expect(api.sessionCreate(input)).rejects.toThrow("team worker");
+  expect(api.sessions).toHaveLength(count);
 });
 
 // The seed ids and states below are what later milestones' tests rely on (M2-T05).

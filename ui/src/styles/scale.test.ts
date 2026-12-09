@@ -39,7 +39,7 @@ export function violation(prop: string, value: string): string | null {
   if (/^(margin|padding|gap|row-gap|column-gap)(-|$)/.test(prop)) {
     for (const px of v.match(/-?\d+(\.\d+)?px/g) ?? []) {
       const n = Math.abs(parseFloat(px));
-      if (n > 3 && n % 2 !== 0) return `spacing ${px} off the 2 px grid (Orca's Tailwind half steps)`;
+      if (n > 3 && n % 2 !== 0) return `spacing ${px} off the 2 px grid (the reference app's Tailwind half steps)`;
     }
   }
   return null;

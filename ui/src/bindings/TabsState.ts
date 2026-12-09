@@ -3,7 +3,8 @@ import type { WorkspaceTabs } from "./WorkspaceTabs";
 
 /**
  * Every workspace that has tabs, and the one that is open. The core keeps them for the next launch; the UI changes them one
- * tab at a time (`tabs_open`, `tabs_activate`, `tabs_close`, `tabs_pin`, `tabs_move`).
+ * tab at a time (`tabs_open`, `tabs_activate`, `tabs_close`, `tabs_pin`, `tabs_move`). A terminal tab's shell is not kept
+ * across a restart: it starts again in the same folder when its view first asks (`term_open`).
  */
 export type TabsState = { workspaces: Array<WorkspaceTabs>, 
 /**

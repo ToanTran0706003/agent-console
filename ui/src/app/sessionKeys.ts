@@ -38,7 +38,11 @@ function cycleSession(direction: -1 | 1) {
   const ui = useUi.getState();
   const ids = [...sessionCards(document.querySelector(SIDEBAR)).keys()];
   if (!ids.length) return;
-  const index = ids.findIndex(id => id === ui.currentSessionId);
+  // an agent drawn only as a row of a worktree card (M27-T06b) goes on from that card
+  const { byId } = useSessions.getState();
+  const worktree = ui.currentSessionId ? byId[ui.currentSessionId]?.worktree?.id : undefined;
+  const at = ids.indexOf(ui.currentSessionId ?? "");
+  const index = at >= 0 || !worktree ? at : ids.findIndex(id => byId[id]?.worktree?.id === worktree);
   const next = index < 0 ? (direction === 1 ? 0 : ids.length - 1) : (index + direction + ids.length) % ids.length;
   showSession(ids[next]!);
 }
@@ -52,12 +56,21 @@ function sharedWorkspaceKey(id: string): string | undefined {
   if (project?.kind === "folder") return `dir:${project.id}@${session.host_id}`;
 }
 
-/** Open a session's workspace at the tab it showed last, falling back to the session's own tab. */
+/**
+ * Open a session's workspace at the tab it showed last, falling back to the session's own tab. A worktree that several
+ * sessions share is one card (M27-T06b), so its last tab is the card's whatever session it belongs to; a folder project's
+ * sessions on one host share a workspace but keep one card each, so a card goes to the last tab only when it is its own.
+ */
 export function openSessionWorkspace(id: string) {
   const key = sharedWorkspaceKey(id);
   const workspace = workspaceOf(id) ?? useTabs.getState().workspaces.find(workspace => workspace.key === key);
   const tab = workspace?.tabs.find(other => other.id === workspace.active) ?? workspace?.tabs[0];
-  if (tab) showTab(tab);
+  const { byId } = useSessions.getState();
+  const worktree = byId[id]?.worktree?.id;
+  // ponytail: "several sessions" counts every loaded one, not only the listed ones the sidebar groups; a filter hiding the
+  // other agent leaves a one-session card that still opens the worktree's last tab
+  const oneCard = worktree !== undefined && Object.values(byId).some(other => other.id !== id && other.worktree?.id === worktree);
+  if (tab && (tab.session_id === id || oneCard)) showTab(tab);
   else showSession(id);
 }
 
