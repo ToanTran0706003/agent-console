@@ -11,6 +11,7 @@ import { useHosts } from "../../state/hosts";
 import { useProjects } from "../../state/projects";
 import { needsYouCount, sessionsListReady, useSessions, visibleSessions } from "../../state/sessions";
 import { DEFAULT_SIDEBAR, useSettings } from "../../state/settings";
+import { useTabs } from "../../state/tabs";
 import { useTeam } from "../../state/team";
 import { sidebarIsCollapsed, useUi } from "../../state/ui";
 import { SidebarLoadError } from "../../ui/ErrorState";
@@ -98,6 +99,16 @@ export function Sidebar() {
   const openSettings = useUi(s => s.openSettings);
   const setCollapsed = useUi(s => s.setSidebarCollapsed);
   const projects = useProjects(s => s.projects);
+  const folderProjectIds = useMemo(() => new Set(projects.filter(p => p.kind === "folder").map(p => p.id)), [projects]);
+  const workspaces = useTabs(s => s.workspaces);
+  const terminalCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { key, tabs } of workspaces) {
+      const count = tabs.filter(tab => tab.kind === "terminal").length;
+      if (count) counts.set(key, count);
+    }
+    return counts;
+  }, [workspaces]);
   const projectsError = useProjects(s => s.error);
   const projectsLoading = useProjects(s => s.loading);
   const host = useHosts(s => s.hosts).find(h => h.id === hostFilter);
@@ -336,6 +347,9 @@ export function Sidebar() {
     return rows.flatMap((row, i) => {
       const { session, child, depth, lead } = row;
       const team = session.team?.role === "lead" ? teams.get(session.id) : undefined;
+      // Use the core's key even when the session itself has no tab in the shared workspace.
+      const workspaceKey = session.worktree ? `wt:${session.worktree.id}`
+        : folderProjectIds.has(session.project_id) ? `dir:${session.project_id}@${session.host_id}` : `s:${session.id}`;
       const open = lead !== undefined && unfolded.has(lead);
       const worker = under[i];
       const out: ReactNode[] = !open && worker && foldable(worker) ? [] : [(
@@ -346,6 +360,7 @@ export function Sidebar() {
           depth={depth}
           showProject={showProject}
           childCount={childCounts.get(session.id) ?? 0}
+          terminalCount={terminalCounts.get(workspaceKey) ?? 0}
           teamWorkers={team?.n}
           teamWaiting={team?.m}
           layout={prefs.layout}
