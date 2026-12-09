@@ -176,7 +176,9 @@ and "+" adds one more without making a branch. After this plan Termplex works th
 
 - Migration 0030 (T01) keeps every tab id, position, pin and active tab; T07's migration keeps every session.
 - No path removes a shared worktree: delete, the cleanup sweep, disk, backup and recovery (T05).
-- Closing an agent tab still sleeps it, asking when busy; closing a terminal tab never sleeps its session.
+- Closing an agent tab still sleeps it, asking when busy; closing a terminal tab never sleeps its session. It asks first
+  when its shell runs a command or the core cannot tell, unless the Settings › Chung switch (the agent tabs' one) is off;
+  Ctrl W closes it from inside its terminal too.
 - The "+" menu's rows, order and keys match the reference app wherever Termplex has the feature. Each difference is
   named in the task with its reason.
 - Ctrl+K is unchanged. Ctrl+T can be rebound like every other action key.
@@ -368,7 +370,12 @@ export type Viewer = /* today's diff | file */ | { kind: "terminal"; sessionId: 
 // TerminalView gains an optional tab: with it, every api.pty* call becomes the matching api.term* with tab.id
 export function TerminalView(props: { session: Session; tab?: TabRef; hidden?: boolean }): JSX.Element;
 // TerminalStack / TerminalSlot are keyed by "session:<id>" or "tab:<id>"; KEEP_TERMINALS (3) counts both kinds
+// asked before a terminal tab closes: true while the tab's shell job holds a process beside the shell, or cannot be read;
+// false when no shell runs. Core `Core::term_running_work(tab_id: &str) -> bool`, command `term_running_work(tab_id) -> bool`
+termRunningWork(tabId: string): Promise<boolean>;
 ```
+
+> As built: T01's binding has `TabRef.shell?: string`, so `openTerminal` takes `shell?: string`.
 
 Shortcut action `new-terminal`, default **Ctrl T**, rebindable; added to `SHORTCUT_ACTIONS`, the `SHORTCUTS` table and
 the action keywords. It follows the terminal key policy like every app key (`TerminalPolicy`, `shortcuts.rs:52-71`).
@@ -379,19 +386,24 @@ Strings (`term27`), en / vi:
 - `term.exited` "Terminal exited" / "Terminal đã thoát";
 - `term.exited.body` "The shell ended with exit code {code}. Its output is kept." /
   "Shell đã kết thúc với mã {code}. Nội dung vẫn được giữ.";
-- `term.close` "Close" / "Đóng", `term.restart` "Restart" / "Khởi động lại".
+- `term.close` "Close" / "Đóng", `term.restart` "Restart" / "Khởi động lại";
+- `term.stopTitle` "Stop the running command?" / "Dừng lệnh đang chạy?", `term.dontAsk` "Don't ask again" / "Không hỏi
+  lại", `term.stopAndClose` "Stop and close" / "Dừng và đóng" (Cancel is `common.cancel`).
 
-- [ ] A terminal tab shows the terminal glyph and "Terminal n". The main area shows its terminal view, which stays
+- [x] A terminal tab shows the terminal glyph and "Terminal n". The main area shows its terminal view, which stays
   mounted across workspace switches within the stack's three views (a view that leaves the stack keeps its shell
   running and gets the backlog when it comes back).
-- [ ] × closes a terminal tab at once, with no Sleep and no question, and its shell ends (T01). Closing an agent tab is
-  unchanged (owner decision 4).
-- [ ] When the shell ends (`term-ended`), the tab closes. A shell this view started and nobody typed into stays, with
+- [x] ×, the menus, the bulk closes and Ctrl W (also from inside the terminal, the reference app's Mod+W) close a terminal
+  tab with no Sleep, and its shell ends (T01). When the shell runs a command or the core cannot tell, it asks first
+  ("Stop the running command?", "Don't ask again", Cancel, "Stop and close"; the reference app's running-terminal close
+  guard), unless the Settings › Chung switch `confirm_close_running` is off; "Don't ask again" turns it off and closes the
+  queued ones. A shell with nothing running closes at once. Closing an agent tab is unchanged (owner decision 4).
+- [x] When the shell ends (`term-ended`), the tab closes. A shell this view started and nobody typed into stays, with
   "Terminal exited", the code, Close and Restart, as the reference app keeps a failed fresh shell for diagnosis.
-- [ ] Ctrl+Shift+T brings a closed terminal tab back as a fresh shell in its workspace.
-- [ ] At launch the terminal tabs are back; a shell starts only when its tab is shown.
-- [ ] Not in this task: renaming a terminal tab (it needs a core column to survive a restart; see "Later").
-- [ ] **Failing tests:**
+- [x] Ctrl+Shift+T brings a closed terminal tab back as a fresh shell in its workspace.
+- [x] At launch the terminal tabs are back; a shell starts only when its tab is shown.
+- [x] Not in this task: renaming a terminal tab (it needs a core column to survive a restart; see "Later").
+- [x] **Failing tests:**
   - `ctrl_t_opens_terminal_2_in_the_open_workspace_and_focuses_it`. RED: Ctrl+T is unbound.
   - `a_terminal_tab_shows_its_glyph_and_terminal_n`
   - `closing_a_terminal_tab_never_sleeps_its_session`: no `sessionSleep` in the fake log.
@@ -401,9 +413,13 @@ Strings (`term27`), en / vi:
   - `a_terminal_tab_goes_when_its_session_is_deleted`
   - `typing_exit_closes_the_terminal_tab`
   - `a_shell_that_dies_before_any_key_stays_with_terminal_exited_close_and_restart`
+  - `ctrl_w_inside_a_terminal_closes_its_tab`, `a_busy_terminal_asks_before_closing_and_cancel_keeps_it`,
+    `stop_and_close_closes_a_busy_terminal`, `dont_ask_again_turns_the_switch_off_and_the_next_busy_close_does_not_ask`,
+    `with_the_switch_off_a_busy_terminal_closes_at_once`, `a_bulk_close_asks_for_each_busy_terminal_in_turn`; core
+    `a_terminal_tab_runs_work_only_while_its_shell_runs_a_command` (a real shell).
   - The core allowlist equals the UI table (`se_shortcut_actions_match_every_ui_shortcut_row`,
     `shortcuts.rs:184`), RED until both tables have `new-terminal`.
-- [ ] **Verify:** the tabs, terminal and chat Vitest files, `cargo test -p ac-core --all-features
+- [x] **Verify:** the tabs, terminal and chat Vitest files, `cargo test -p ac-core --all-features
   se_shortcut_actions_match_every_ui_shortcut_row`, typecheck, traceability; screenshots of a workspace with an agent
   tab and two terminal tabs, and of "Terminal exited".
 

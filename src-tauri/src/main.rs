@@ -270,6 +270,7 @@ fn main() {
             commands::pty::term_resize,
             commands::pty::term_ack,
             commands::pty::term_detach,
+            commands::pty::term_running_work,
             commands::system::open_in_editor,
             commands::system::open_in_editor_at,
             commands::system::open_in,

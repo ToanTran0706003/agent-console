@@ -585,7 +585,7 @@ Người dùng duyệt 08/12/2026. Plan: `docs/plans/M28-ui-parity.md`.
 Viết lại 08/12/2026 theo quyết định của người dùng (thay plan thanh bên theo worktree duyệt 03/12/2026). Plan: `docs/plans/M27-worktree-workspace.md`. Bản 0.3.0 chờ T01–T06; phần còn lại làm sau 0.3.0. Chỉ các task thẻ thanh bên (T13–T17) chờ người dùng duyệt bản mẫu ở T09.
 - [x] M27-T01 Tab terminal trong core: số nhỏ nhất còn trống, shell trong thư mục của phiên, migration 0030 (R)
 - [x] M27-T01b Báo cho cửa sổ khi shell của tab terminal kết thúc (R)
-- [ ] M27-T02 Tab terminal trên thanh tab và vùng chính, Ctrl+T (U)
+- [x] M27-T02 Tab terminal trên thanh tab và vùng chính, Ctrl+T (U)
 - [ ] M27-T03 Nút "+" mở menu tab mới như app tham chiếu (U)
 - [x] M27-T04 Bấm thẻ ở thanh bên mở không gian ở tab dùng lần cuối, thẻ đếm số terminal (U)
 - [x] M27-T05 Nhiều phiên dùng chung một worktree (R)

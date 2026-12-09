@@ -23,7 +23,8 @@ export function wireStores(api: Api): () => void {
   const removeTabs = (ids: string[]) => {
     const current = useUi.getState().currentSessionId;
     for (const id of ids) if (id !== current) useTabs.getState().remove(id);
-    if (current !== null && ids.includes(current)) useUi.getState().closeTab(current);
+    // M27-T02: every tab of it goes, a file, diff or terminal tab on screen too
+    if (current !== null && ids.includes(current)) useUi.getState().closeTabs([current], true);
   };
   const deltas = new Map<string, { id: string; chunks: string[] }>();
   let scheduled: (() => void) | undefined;

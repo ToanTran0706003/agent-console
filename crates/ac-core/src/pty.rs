@@ -1182,6 +1182,24 @@ impl PtyManager {
             .is_some_and(|entry| entry.alive.load(Ordering::Acquire))
     }
 
+    /// Whether the live terminal `key` runs work beside its program (M27-T02): a process in its job other than the program
+    /// itself, as a command a shell runs. One that ended, or never started, runs none. One whose job cannot be read, or
+    /// whose program is in no job, cannot tell, which counts as work: a close asks first.
+    pub fn runs_work(&self, key: &str) -> bool {
+        let Ok(entry) = self.entry(key) else {
+            return false;
+        };
+        if !entry.alive.load(Ordering::Acquire) {
+            return false;
+        }
+        let ids = entry
+            .job
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .ids();
+        ids.is_none_or(|ids| ids.iter().any(|&pid| Some(pid) != entry.info.pid))
+    }
+
     /// What each live terminal's whole process tree uses now, by terminal key (S-VM-4). A terminal that ended, or
     /// whose program is in no job, is not listed. The registry lock is held to copy the list only, never across a
     /// reading of a job.

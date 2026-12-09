@@ -407,6 +407,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `term_open` | `tab_id, cols, rows, on_data: Channel<PtyChunk>` | `PtyAttach` (a terminal tab's view attaches to its shell, PTY key `tab:<tab id>`, started in the session's folder when none runs; `pty-lost` as for `pty_open`) | M27-T01 |
 | `term_write` / `term_resize` | `tab_id, data: String` / `tab_id, cols, rows` | `()` (through the input route `term_open` recorded, no database) | M27-T01 |
 | `term_ack` / `term_detach` | `tab_id, subscription: u32, units: u32` / `tab_id, subscription: u32` | `()` (as `pty_ack` / `pty_detach`; the shell runs on until its tab is closed) | M27-T01 |
+| `term_running_work` | `tab_id` | `bool` (asked before the tab closes: its shell's job holds a process beside the shell, or cannot be read; `false` when no shell runs) | M27-T02 |
 | `session_send` | `id, text, attachments: Vec<String>, steer: bool` | `SendOutcome` (`Sent` \| `Queued { queued: QueuedMessage }`) | M4 |
 | `session_queue_list` / `session_queue_remove` / `session_queue_send_now` / `session_queue_clear` | `id`, `queued_id` | `Vec<QueuedMessage>` | M4 |
 | `session_stop` | `id` | `()` | M4 |
@@ -1412,9 +1413,10 @@ core). No new dependency, plugin or capability.
   workspace's tabs within the places they already hold. There is no event: the UI is the one writer.
 - **IPC.** The six commands run through `blocking`, like `session_focus`. `Api.tabsGet()`, `tabsOpen`, `tabsActivate`,
   `tabsClose`, `tabsPin` and `tabsMove` have a `FakeApi` that computes the same keys from its seed. `term_open` runs
-  through `blocking` (it may start a shell); `term_write`, `term_resize`, `term_ack` and `term_detach` do not (no
-  database). `Api.termOpen`, `termWrite`, `termResize`, `termAck` and `termDetach` have a `FakeApi` whose terminal tabs
-  number like the core's and whose shells (PTY `tab:<id>` in `ptyList`) end with their tab or session.
+  through `blocking` (it may start a shell); `term_write`, `term_resize`, `term_ack`, `term_detach` and `term_running_work` (M27-T02) do not (no
+  database). `Api.termOpen`, `termWrite`, `termResize`, `termAck`, `termDetach` and `termRunningWork` have a `FakeApi` whose
+  terminal tabs number like the core's and whose shells (PTY `tab:<id>` in `ptyList`) end with their tab or session; a
+  `ping ` line keeps a fake shell busy until Ctrl C.
 - **UI** (M28-T07). `ui/src/state/tabs.ts` (`useTabs`) holds `workspaces` (each with its tabs, active tab and order of use,
   `recent`, which only this run knows) and `current`, the open workspace; `tabs`, `pinned` and `recent` are the open
   workspace's session tabs for the strip, with stable references. Each action (`open`, `closeMany`, `pin`, `move`) changes

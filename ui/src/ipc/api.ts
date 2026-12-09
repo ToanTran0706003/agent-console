@@ -356,6 +356,11 @@ export interface Api {
   termAck(tabId: string, subscription: number, units: number): Promise<void>;
   /** S-RS-4, as `ptyDetach`: the view went; the shell runs on until its tab is closed. */
   termDetach(tabId: string, subscription: number): Promise<void>;
+  /**
+   * M27-T02: whether the tab's shell runs a command now (a process in its job beside the shell), asked before the tab closes.
+   * False when no shell runs; true when the core cannot tell.
+   */
+  termRunningWork(tabId: string): Promise<boolean>;
   appCommandCheck(command: string): Promise<boolean>;
   /** The accounts agents run under: a Claude or a Codex login, each with its own config folder or the provider's own. */
   accountsList(): Promise<Account[]>;

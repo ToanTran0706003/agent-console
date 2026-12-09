@@ -593,6 +593,10 @@ export class TauriApi implements Api {
     return invoke<void>("term_detach", { tabId, subscription });
   }
 
+  termRunningWork(tabId: string): Promise<boolean> {
+    return invoke<boolean>("term_running_work", { tabId });
+  }
+
   appCommandCheck(command: string): Promise<boolean> {
     return invoke<boolean>("app_command_check", { command });
   }

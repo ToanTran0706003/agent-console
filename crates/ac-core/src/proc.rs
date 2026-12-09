@@ -155,6 +155,18 @@ impl JobGuard {
         None
     }
 
+    /// The ids of the processes the job holds now (M27-T02). `None`: the program is in no job, or the job cannot be read.
+    pub(crate) fn ids(&self) -> Option<Vec<u32>> {
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            let ids = job_query::ids(self.handle.as_ref()?.as_raw_handle());
+            (!ids.is_empty()).then_some(ids)
+        }
+        #[cfg(not(windows))]
+        None
+    }
+
     #[cfg(all(windows, test))]
     pub(crate) fn usage_with_ram(
         &self,
