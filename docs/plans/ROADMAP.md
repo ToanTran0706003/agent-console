@@ -674,7 +674,7 @@ Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi tài khoản chưa
 
 ### M31 — Chặn phát hành: chat, trạng thái và terminal
 Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi các chức năng chính chưa được chứng minh. Plan: `docs/plans/M31-release-blockers.md`. Mọi task chặn bản 0.3.0; mỗi task một PR, các lỗi chặn (T01 → T06) làm trước. T02b và T04 chờ M30-T04a, T03a chờ M30-T05a, T09 chờ M30-T04c. M22-T03, T04 và T05 chạy sau M30 và M31.
-- [ ] M31-T01 Số liệu hạn mức Claude đọc mọi khung trong `unifiedWindows` (5 giờ, 7 ngày); số thấp mới thay số cao cũ (R)
+- [x] M31-T01 Số liệu hạn mức Claude đọc mọi khung trong `unifiedWindows` (5 giờ, 7 ngày); số thấp mới thay số cao cũ (R)
 - [ ] M31-T02a Hết hạn mức được giữ trên phiên (`limit_json`) cùng lời của CLI; thông báo ghi "Đã hết hạn mức" thay cho "Đã xong lượt"; Codex dùng API key không còn báo lỗi mỗi lần khởi chạy (R)
 - [ ] M31-T02b Hàng đợi tạm dừng sau khi hết hạn mức hoặc lượt gặp lỗi và nói lý do, nút Gửi tiếp; dòng hết hạn mức trong chat với giờ có lại (R+U)
 - [ ] M31-T03a Lỗi kèm các dòng stderr cuối của agent (tối đa 8192 ký tự) (R+U)
@@ -691,7 +691,7 @@ Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi các chức năng 
 
 ### M32 — An toàn worktree trước 0.3.0
 CEO chốt 09/12/2026 sau đợt kiểm tra backend: ba cách làm mất việc phải sửa trước khi phát hành, thêm hai lỗi rẻ cùng chỗ. Plan: `docs/plans/M32-worktree-safety.md`. Mọi task chặn bản 0.3.0; làm theo thứ tự, mỗi task một PR; T02 không chung tệp mã với task nào nên chạy song song được. Không task nào sửa cùng hàm với task M30.
-- [ ] M32-T01 Nhánh chỉ có trên remote (`origin/x`) thành nhánh cục bộ `x` theo dõi nó, không bao giờ là HEAD tách rời; thư mục mang tên nhánh cục bộ; xoá bị từ chối khi worktree có commit không thuộc nhánh nào; không báo "Giữ lại nhánh" cho nhánh không có ở máy (R+U)
+- [x] M32-T01 Nhánh chỉ có trên remote (`origin/x`) thành nhánh cục bộ `x` theo dõi nó, không bao giờ là HEAD tách rời; thư mục mang tên nhánh cục bộ; xoá bị từ chối khi worktree có commit không thuộc nhánh nào; không báo "Giữ lại nhánh" cho nhánh không có ở máy (R+U)
 - [ ] M32-T02 Bỏ thay đổi khôi phục từ index, không từ HEAD: tệp đã stage rồi sửa (AM) và tệp stage một phần (MM) giữ bản đã stage, không xoá tệp nào đang nằm trong index, phần bị bỏ vào Thùng rác trước (R)
 - [ ] M32-T03 Hộp xoá phiên liệt kê tệp chỉ có trong worktree (Git bỏ qua, không phải thư mục build lại được, không phải bản sao y hệt thư mục chính; `.env` lên đầu), nút Xoá chờ bạn đánh dấu "Xoá luôn các tệp này"; core từ chối xoá khi chưa được xác nhận; dọn dẹp giữ quy tắc riêng (R+U)
 - [ ] M32-T04 Worktree hỏng (repo bị chuyển hoặc đổi tên, mục quản trị bị gỡ, mất tệp `.git`) vẫn xoá được phiên; thư mục được giữ nguyên trên đĩa và hộp xoá nói rõ điều đó (R+U)

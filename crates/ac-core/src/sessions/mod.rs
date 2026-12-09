@@ -18,7 +18,7 @@ use crate::agents::cap::ipc_item;
 use crate::agents::event::AgentEvent;
 use crate::db::{sessions as queries, Db};
 use crate::events::{CoreEvent, EventSink};
-use crate::git::{self, worktree};
+use crate::git::{self, worktree, worktree::PickedBranch};
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
     AgentKind, BranchPlan, CreateSessionInput, PermissionMode, Project, ProjectKind, Repo, Session,
@@ -742,12 +742,31 @@ impl SessionService {
                 creature = pick_creature(&taken, seed);
             }
         }
-        // The folder is named after the name; without one, after the branch; without either, after the creature.
+        // S-CW-10: what the asked branch stands for, read from refs (on the host for a remote one) before the folder is
+        // named after it. A remote-only `origin/x` works on the local branch `x`.
+        let picked = match (&existing, repo, &input.branch) {
+            (None, Some(repo), Some(branch)) => Some(match &remote {
+                Some((runner, remote_repo)) => {
+                    worktree::pick_branch_with_runner(runner, Path::new(remote_repo), branch)?
+                }
+                None => worktree::pick_branch(Path::new(&repo.path), branch)?,
+            }),
+            _ => None,
+        };
+        let picked_local = match &picked {
+            Some(PickedBranch::Track { local, .. } | PickedBranch::LocalAtRemote { local }) => {
+                Some(local.clone())
+            }
+            _ => None,
+        };
+        // The folder is named after the name; without one, after the branch (the local one of a remote pick); without
+        // either, after the creature.
         let slug = input
             .name
             .as_deref()
             .map(slugify)
             .filter(|s| !s.is_empty())
+            .or_else(|| picked_local.clone())
             .or_else(|| input.branch.clone())
             .unwrap_or_else(|| creature.clone());
         let mut cwd = project.root_path.clone();
@@ -759,26 +778,38 @@ impl SessionService {
         } else if let (Some((runner, remote_repo)), Some(repo)) = (&remote, repo) {
             let (base_ref, commit) =
                 prepared_base.expect("repository base was resolved before locking");
-            let branches = worktree::list_branches_with_runner(runner, Path::new(remote_repo))?;
             let user = runner
                 .run_git(Path::new(remote_repo), &["config", "user.name"])
                 .ok();
-            let branch = input.branch.clone().unwrap_or_else(|| {
+            let asked = input.branch.clone().unwrap_or_else(|| {
                 branch_name(
                     &project.config.branch_prefix,
                     user.as_deref().map(str::trim),
                     &slug,
                 )
             });
-            let existing = branches.contains(&branch);
+            // A generated name is read from refs too: one that exists is checked out, as before.
+            let picked = match picked {
+                Some(picked) => picked,
+                None => worktree::pick_branch_with_runner(runner, Path::new(remote_repo), &asked)?,
+            };
+            let (branch, base, new_branch, track) = match picked {
+                PickedBranch::Local => (asked, commit.clone(), false, false),
+                PickedBranch::Track {
+                    local, remote_ref, ..
+                } => (local, remote_ref, true, true),
+                PickedBranch::LocalAtRemote { local } => (local, commit.clone(), false, false),
+                PickedBranch::New => (asked, commit.clone(), true, false),
+            };
             let id = new_id();
             cwd = runner
                 .add_worktree_with(
                     remote_repo,
                     &format!("ac-wt-{id}"),
                     &branch,
-                    &commit,
-                    !existing,
+                    &base,
+                    new_branch,
+                    track,
                     &mut |program, argv| runner.capture(program, argv),
                 )
                 .inspect_err(|_| {
@@ -797,27 +828,49 @@ impl SessionService {
             let repo_path = Path::new(&repo.path);
             let (base_ref, commit) =
                 prepared_base.expect("repository base was resolved before locking");
-            let existing = match &input.branch {
-                Some(branch) => worktree::list_branches(repo_path)?.contains(branch),
-                None => false,
+            let picked = picked.unwrap_or(PickedBranch::New);
+            let branch = match &picked {
+                PickedBranch::Track { local, .. } | PickedBranch::LocalAtRemote { local } => {
+                    local.clone()
+                }
+                PickedBranch::Local | PickedBranch::New => {
+                    input.branch.clone().unwrap_or_else(|| {
+                        branch_name(
+                            &project.config.branch_prefix,
+                            git::user_name(repo_path).as_deref(),
+                            &slug,
+                        )
+                    })
+                }
             };
-            let branch = input.branch.clone().unwrap_or_else(|| {
-                branch_name(
-                    &project.config.branch_prefix,
-                    git::user_name(repo_path).as_deref(),
-                    &slug,
-                )
-            });
             let root = hooks::worktree::root(&settings, &project, repo_path)?;
             let path = unique_worktree_path(&root, "", &slug);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            worktree::add_worktree(repo_path, &path, &branch, &commit, !existing)?;
+            // The branch this create made, for a failed insert to remove while it is still where it was made.
+            let new_branch = match &picked {
+                PickedBranch::Track {
+                    local,
+                    remote_ref,
+                    commit: at,
+                } => {
+                    worktree::add_tracking_worktree(repo_path, &path, local, remote_ref)?;
+                    Some((local.clone(), at.clone()))
+                }
+                PickedBranch::New => {
+                    worktree::add_worktree(repo_path, &path, &branch, &commit, true)?;
+                    Some((branch.clone(), commit.clone()))
+                }
+                PickedBranch::Local | PickedBranch::LocalAtRemote { .. } => {
+                    worktree::add_worktree(repo_path, &path, &branch, &commit, false)?;
+                    None
+                }
+            };
             local_undo = Some(LocalUndo {
                 repo: repo_path.to_path_buf(),
                 path: path.clone(),
-                new_branch: (!existing).then(|| (branch.clone(), commit.clone())),
+                new_branch,
             });
             base_commit = Some(commit);
             cwd = path.to_string_lossy().into_owned();
@@ -1035,6 +1088,41 @@ impl SessionService {
             ),
             _ => return Ok(None),
         };
+        // A remote-only branch: Create works on its local branch, and New branch takes a name that is neither local nor
+        // on a remote. LocalBranchDiffers comes back as the error.
+        if let PickedBranch::Track { local, .. } | PickedBranch::LocalAtRemote { local } =
+            worktree::pick_branch_with_runner(runner, repo_path, &branch)?
+        {
+            let refs = runner.run_git(
+                repo_path,
+                &[
+                    "for-each-ref",
+                    "--format=%(refname)",
+                    "refs/heads",
+                    "refs/remotes",
+                ],
+            )?;
+            let taken = |name: &str| {
+                refs.lines().any(|reference| {
+                    reference.strip_prefix("refs/heads/") == Some(name)
+                        || reference
+                            .strip_prefix("refs/remotes/")
+                            .and_then(|rest| rest.split_once('/'))
+                            .is_some_and(|(_, rest)| rest == name)
+                })
+            };
+            let free_name = (2u64..)
+                .map(|n| format!("{local}-{n}"))
+                .find(|name| !taken(name))
+                .expect("an unbounded range has a free name");
+            return Ok(Some(BranchPlan {
+                exists: true,
+                checked_out_at: worktree::checked_out_at_with_runner(runner, repo_path, &local)?,
+                branch,
+                free_name,
+                local_branch: Some(local),
+            }));
+        }
         let branches = worktree::list_branches_with_runner(runner, repo_path)?;
         let mut free_name = branch.clone();
         for n in 2u64.. {
@@ -1048,6 +1136,7 @@ impl SessionService {
             checked_out_at: worktree::checked_out_at_with_runner(runner, repo_path, &branch)?,
             branch,
             free_name,
+            local_branch: None,
         }))
     }
 
@@ -1676,15 +1765,44 @@ impl SessionService {
                     }
                 } else {
                     let path = Path::new(&w.path);
-                    if path.exists() && !crate::git::status::status(path)?.files.is_empty() {
-                        return Err(CoreError::coded(
-                            ErrorCode::WorktreeDirty, "git: Worktree has modified or untracked files",
-                        ));
+                    if path.exists() {
+                        let status = crate::git::status::status(path)?;
+                        if !status.files.is_empty() {
+                            return Err(CoreError::coded(
+                                ErrorCode::WorktreeDirty, "git: Worktree has modified or untracked files",
+                            ));
+                        }
+                        // S-SB-7: a detached HEAD may hold commits that no branch, remote branch or tag reaches;
+                        // removing the worktree would lose them (a session from before S-CW-10, or `git switch --detach`).
+                        if status.branch == "(detached)" {
+                            let count = git::run_git(
+                                path,
+                                &["rev-list", "--count", "HEAD", "--not", "--branches", "--remotes", "--tags"],
+                            )?;
+                            let count: u64 = count.trim().parse().map_err(|_| {
+                                CoreError::Git(format!("unexpected rev-list count: {}", count.trim()))
+                            })?;
+                            if count > 0 {
+                                return Err(CoreError::coded(
+                                    ErrorCode::WorktreeCommitsOnNoBranch,
+                                    format!("{count} commits on no branch"),
+                                ));
+                            }
+                        }
                     }
                     hooks::worktree::before_remove(&project, Path::new(&repo.path), &session)?;
                     worktree::remove_worktree(Path::new(&repo.path), path, false)?;
                     if delete_branch {
-                        branch_deleted = match worktree::delete_branch(Path::new(&repo.path), &w.branch) {
+                        // A branch that does not exist locally (a row from before S-CW-10 names `origin/x`) is not kept:
+                        // there is nothing to keep, so the window does not say "Branch kept".
+                        branch_deleted = match worktree::local_branch_exists(Path::new(&repo.path), &w.branch)
+                            .and_then(|exists| {
+                                if exists {
+                                    worktree::delete_branch(Path::new(&repo.path), &w.branch)
+                                } else {
+                                    Ok(true)
+                                }
+                            }) {
                             Ok(deleted) => deleted,
                             Err(error) => {
                                 tracing::warn!(id = %session.id, branch = %w.branch, %error, "worktree removed; branch deletion failed");

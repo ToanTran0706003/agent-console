@@ -76,6 +76,8 @@ pub enum ErrorCode {
     LinkedDestinationOutsideWorktree,
     LinkedPathContainsWorktree,
     LinkedSourceOutsideRepo,
+    // a local branch of a remote-only branch's name at another commit (S-CW-10)
+    LocalBranchDiffers,
     LocalHostAlwaysOn,
     LocalHostHasNoWorkFolder,
     LocalHostRequired,
@@ -150,6 +152,8 @@ pub enum ErrorCode {
     VsCodeOpenFailed,
     VsCodeRemoteOpenFailed,
     WorkerBypassRefused,
+    // a delete that would drop commits on no branch (S-SB-7)
+    WorktreeCommitsOnNoBranch,
     WorktreeDirty,
     WorktreeRootNotAbsolute,
     WorktreeScriptFailed,

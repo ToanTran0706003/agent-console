@@ -779,6 +779,7 @@ fn branch_plan_of_a_new_name_is_free_and_is_the_branch_create_makes() {
             exists: false,
             checked_out_at: None,
             free_name: "test-user/sua-tong-tien".into(),
+            local_branch: None,
         }
     );
     let s = svc
@@ -815,6 +816,7 @@ fn branch_plan_of_a_name_whose_branch_was_left_behind_offers_a_free_name() {
             exists: true,
             checked_out_at: None,
             free_name: "test-user/same-2".into(),
+            local_branch: None,
         })
     );
 }
@@ -958,6 +960,166 @@ fn create_with_a_name_and_a_branch_puts_the_worktree_in_the_names_folder() {
         })
         .unwrap();
     assert!(std::path::Path::new(&b.cwd).ends_with("feat/x-2"));
+}
+
+/// `origin` is a bare repository in the same TempDir, and `origin/feature` exists only as a remote-tracking branch at
+/// `main`'s commit: no local `feature`. Nothing is fetched.
+fn with_remote_feature(r: &TestRepo) {
+    let remote = r.dir.path().join("remote.git");
+    run_git(r.dir.path(), &["init", "--bare", remote.to_str().unwrap()]).unwrap();
+    run_git(
+        &r.path,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    )
+    .unwrap();
+    run_git(
+        &r.path,
+        &["update-ref", "refs/remotes/origin/feature", "main"],
+    )
+    .unwrap();
+}
+
+/// A session created on `branch` only, in the project of `p`.
+fn create_on(svc: &SessionService, p: &Project, branch: &str) -> Session {
+    svc.create(CreateSessionInput {
+        project_id: p.id.clone(),
+        branch: Some(branch.into()),
+        ..Default::default()
+    })
+    .unwrap()
+}
+
+// S-CW-10: picking `origin/feature` makes the local branch `feature` that tracks it, never a detached HEAD, and the
+// folder is named after `feature`, not nested under the remote's name
+#[test]
+fn create_on_a_remote_only_branch_makes_a_local_branch_that_tracks_it() {
+    let r = TestRepo::new();
+    with_remote_feature(&r);
+    let (svc, _, p) = core_with(&r);
+    let s = create_on(&svc, &p, "origin/feature");
+    let dir = Path::new(&s.cwd);
+    let git = |args: &[&str]| run_git(dir, args).unwrap().trim().to_owned();
+    assert_eq!(git(&["rev-parse", "--abbrev-ref", "HEAD"]), "feature");
+    assert_eq!(dir.parent().unwrap().file_name().unwrap(), "repo");
+    assert_eq!(dir.file_name().unwrap(), "feature");
+    assert_eq!(
+        git(&["rev-parse", "--abbrev-ref", "feature@{upstream}"]),
+        "origin/feature"
+    );
+    assert_eq!(s.worktree.as_ref().unwrap().branch, "feature");
+}
+
+// S-CW-10: the agent's commits on a remote pick are on the local branch, so they survive the delete
+#[test]
+fn commits_on_a_remote_pick_survive_delete() {
+    let r = TestRepo::new();
+    with_remote_feature(&r);
+    let (svc, _, p) = core_with(&r);
+    let s = create_on(&svc, &p, "origin/feature");
+    let dir = Path::new(&s.cwd);
+    std::fs::write(dir.join("work.txt"), "agent work").unwrap();
+    run_git(dir, &["add", "work.txt"]).unwrap();
+    run_git(dir, &["commit", "-m", "agent work"]).unwrap();
+    let commit = run_git(dir, &["rev-parse", "HEAD"]).unwrap();
+    // not merged into its upstream: the branch is kept
+    assert!(!svc.delete(&s.id, true).unwrap());
+    assert_eq!(
+        run_git(&r.path, &["rev-parse", "--verify", "refs/heads/feature"]).ok(),
+        Some(commit)
+    );
+}
+
+// S-CW-10: the plan of a remote-only branch names the local branch Create works on; New branch takes a name that is
+// neither local nor on a remote
+#[test]
+fn branch_plan_of_a_remote_only_branch_names_its_local_branch() {
+    let r = TestRepo::new();
+    with_remote_feature(&r);
+    let (svc, _, p) = core_with(&r);
+    assert_eq!(
+        plan(&svc, &p, None, Some("origin/feature")),
+        Some(BranchPlan {
+            branch: "origin/feature".into(),
+            exists: true,
+            checked_out_at: None,
+            free_name: "feature-2".into(),
+            local_branch: Some("feature".into()),
+        })
+    );
+    run_git(
+        &r.path,
+        &["update-ref", "refs/remotes/origin/feature-2", "main"],
+    )
+    .unwrap();
+    assert_eq!(
+        plan(&svc, &p, None, Some("origin/feature"))
+            .unwrap()
+            .free_name,
+        "feature-3"
+    );
+}
+
+// S-SB-7: a delete never drops commits that are on no branch
+#[test]
+fn delete_refuses_commits_that_are_on_no_branch() {
+    let r = TestRepo::new();
+    let (svc, _, p) = core_with(&r);
+    let s = svc
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            ..Default::default()
+        })
+        .unwrap();
+    let dir = Path::new(&s.cwd);
+    run_git(dir, &["switch", "--detach"]).unwrap();
+    std::fs::write(dir.join("loose.txt"), "on no branch").unwrap();
+    run_git(dir, &["add", "loose.txt"]).unwrap();
+    run_git(dir, &["commit", "-m", "on no branch"]).unwrap();
+    let error = svc.delete(&s.id, false).unwrap_err();
+    assert_eq!(
+        error.code(),
+        ErrorCode::WorktreeCommitsOnNoBranch,
+        "{error}"
+    );
+    assert!(dir.join("loose.txt").exists());
+    assert!(svc.get(&s.id).is_ok());
+    // once the commits are on a branch the delete goes ahead
+    run_git(dir, &["switch", "-c", "keep-it"]).unwrap();
+    svc.delete(&s.id, false).unwrap();
+    assert!(!dir.exists());
+    assert!(run_git(&r.path, &["rev-parse", "--verify", "refs/heads/keep-it"]).is_ok());
+}
+
+// S-SB-7: a row written before remote picks made local branches names `origin/feature`; its delete never says the
+// branch was kept, since there is no local branch to keep
+#[test]
+fn a_branch_that_is_not_local_is_never_reported_as_kept() {
+    let r = TestRepo::new();
+    with_remote_feature(&r);
+    let (svc, _, projects, db) = services(Arc::new(NoopRuntime));
+    let p = projects
+        .add(AddProjectInput {
+            path: r.path.to_string_lossy().into_owned(),
+            mode: AddMode::Repo,
+        })
+        .unwrap()
+        .remove(0);
+    let s = svc
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            ..Default::default()
+        })
+        .unwrap();
+    let dir = Path::new(&s.cwd);
+    run_git(dir, &["switch", "--detach", "origin/feature"]).unwrap();
+    db.conn()
+        .execute(
+            "UPDATE worktrees SET branch='origin/feature' WHERE id=?1",
+            [&s.worktree.as_ref().unwrap().id],
+        )
+        .unwrap();
+    assert!(svc.delete(&s.id, true).unwrap());
+    assert!(!dir.exists());
 }
 
 // S-CW-10: git refuses a second worktree on a branch that is checked out: its reason comes back, nothing is created

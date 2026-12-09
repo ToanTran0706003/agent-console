@@ -244,17 +244,18 @@ test("failNext fails only the next call of that method, still logs it, and leave
 test("branch plan: a free name is free, a taken one offers the next free name, a checked-out branch says where", async () => {
   const api = new FakeApi();
   const plan = (input: Partial<CreateSessionInput>) => api.sessionBranchPlan({ project_id: "a", agent: "claude", mode: "chat", ...input } as CreateSessionInput);
-  expect(await plan({ name: "Sửa tổng tiền" })).toEqual({ branch: "demo/sua-tong-tien", exists: false, checked_out_at: null, free_name: "demo/sua-tong-tien" });
+  expect(await plan({ name: "Sửa tổng tiền" })).toEqual({ branch: "demo/sua-tong-tien", exists: false, checked_out_at: null, free_name: "demo/sua-tong-tien", local_branch: null });
   // s-a1 works on demo/sua-loi-don-hang in its worktree
   expect(await plan({ name: "Sửa lỗi đơn hàng" })).toEqual({
     branch: "demo/sua-loi-don-hang",
     exists: true,
     checked_out_at: "C:\\code\\project-a\\.worktrees\\api\\sua-loi-don-hang",
     free_name: "demo/sua-loi-don-hang-2",
+    local_branch: null,
   });
   // the repo's own checkout has its default branch; feat/login exists and is checked out nowhere
   expect(await plan({ branch: "main" })).toMatchObject({ exists: true, checked_out_at: "C:\\code\\project-a\\api" });
-  expect(await plan({ branch: "feat/login" })).toEqual({ branch: "feat/login", exists: true, checked_out_at: null, free_name: "feat/login-2" });
+  expect(await plan({ branch: "feat/login" })).toEqual({ branch: "feat/login", exists: true, checked_out_at: null, free_name: "feat/login-2", local_branch: null });
   // nothing to decide: no name and no branch, a name with no letters, a folder project
   expect(await plan({})).toBeNull();
   expect(await plan({ name: "🙂" })).toBeNull();
@@ -270,7 +271,7 @@ test("create: a name on the branch a deleted session left behind, and on the fre
   expect(await api.sessionBranchPlan({ project_id: "a", name: "same" } as CreateSessionInput)).toMatchObject({ exists: true, checked_out_at: first.cwd, free_name: "demo/same-2" });
   await api.sessionDelete(first.id, false); // the branch stays, checked out nowhere
   const plan = (await api.sessionBranchPlan({ project_id: "a", name: "same" } as CreateSessionInput))!;
-  expect(plan).toEqual({ branch: "demo/same", exists: true, checked_out_at: null, free_name: "demo/same-2" });
+  expect(plan).toEqual({ branch: "demo/same", exists: true, checked_out_at: null, free_name: "demo/same-2", local_branch: null });
   const again = await api.sessionCreate({ project_id: "a", name: "same", branch: plan.branch } as CreateSessionInput);
   expect(again).toMatchObject({ title: "same", auto_named: false });
   expect(again.worktree?.branch).toBe("demo/same");
@@ -278,6 +279,27 @@ test("create: a name on the branch a deleted session left behind, and on the fre
   const beside = await api.sessionCreate({ project_id: "a", name: "same", branch: "demo/same-2" } as CreateSessionInput);
   expect(beside.worktree?.branch).toBe("demo/same-2");
   expect((await api.sessionBranchPlan({ project_id: "a", name: "same" } as CreateSessionInput))?.free_name).toBe("demo/same-3");
+});
+
+// S-CW-10: the fake mirrors the core: `origin/<name>` with no local `<name>` works on the local branch `<name>`
+test("create: a remote-only branch works on a local branch of the same name", async () => {
+  const api = new FakeApi();
+  const branches = await api.repoBranches("a-api");
+  expect(branches).toContain("origin/feature");
+  expect(branches).not.toContain("feature");
+  const plan = (input: Partial<CreateSessionInput>) => api.sessionBranchPlan({ project_id: "a", agent: "claude", mode: "chat", ...input } as CreateSessionInput);
+  expect(await plan({ branch: "origin/feature" })).toEqual({
+    branch: "origin/feature",
+    exists: true,
+    checked_out_at: null,
+    free_name: "feature-2",
+    local_branch: "feature",
+  });
+  const s = await api.sessionCreate({ project_id: "a", branch: "origin/feature" } as CreateSessionInput);
+  expect(s.worktree?.branch).toBe("feature");
+  expect(s.cwd.endsWith("\\.worktrees\\api\\feature")).toBe(true); // named after the local branch, not nested under the remote
+  // the local branch is now checked out in that worktree
+  expect(await plan({ branch: "origin/feature" })).toMatchObject({ local_branch: "feature", checked_out_at: s.cwd });
 });
 
 // S-CW-10

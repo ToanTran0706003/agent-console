@@ -644,7 +644,10 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                     {t("create.branchExisting")}
                   </label>
                   <div className="cw-opt-d" id={`${uid}-bf-ex-d`}>
-                    {t("create.branchExistingHelp")}
+                    {/* S-CW-10: a remote-only branch is never detached; the core makes the local branch that tracks it */}
+                    {taken.local_branch
+                      ? t("m32t01.tracks", { local: taken.local_branch, branch: taken.branch })
+                      : t("create.branchExistingHelp")}
                   </div>
                   {busyAt !== null ? (
                     <div className="modal-error" id={`${uid}-bf-ex-bad`} role="status">
