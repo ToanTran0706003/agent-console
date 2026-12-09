@@ -454,6 +454,13 @@ fn remote_words(
                 ]
                 .map(String::from),
             );
+            // M27-T06c: the model's words right after the tool, before the resume words (Codex's options before its
+            // `resume` subcommand)
+            words.extend(model_words(
+                session.agent,
+                session.model.as_deref(),
+                session.effort.as_deref(),
+            ));
             if let Some(id) = resume {
                 words.extend([
                     if session.agent == AgentKind::Claude {
@@ -1246,6 +1253,46 @@ impl ActivityTracker {
     }
 }
 
+/// M27-T06c: the session's model and effort, spelled as each CLI takes them, for a local and a remote terminal alike.
+/// Ultracode runs as xhigh (as the chat does, agents/claude.rs), and an effort without a model is left out (the reference
+/// app's launch rule). The words become CLI options, and shell words on a remote host, so a model that could read as an
+/// option or holds anything but `A-Za-z0-9._:/[]@+-` is dropped with its effort, and an effort that is not all a-z is
+/// dropped.
+fn model_words(agent: AgentKind, model: Option<&str>, effort: Option<&str>) -> Vec<String> {
+    let Some(model) = model.filter(|m| {
+        !m.is_empty()
+            && !m.starts_with('-')
+            && m.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._:/[]@+-".contains(c))
+    }) else {
+        return vec![];
+    };
+    let effort = effort
+        .map(|e| {
+            if e == crate::agents::ULTRACODE {
+                "xhigh"
+            } else {
+                e
+            }
+        })
+        .filter(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_lowercase()));
+    match agent {
+        AgentKind::Claude => [
+            vec!["--model".into(), model.into()],
+            effort.map_or(vec![], |e| vec!["--effort".into(), e.into()]),
+        ]
+        .concat(),
+        AgentKind::Codex => [
+            vec!["-m".into(), model.into()],
+            effort.map_or(vec![], |e| {
+                vec!["-c".into(), format!("model_reasoning_effort={e}")]
+            }),
+        ]
+        .concat(),
+        AgentKind::Blank => vec![],
+    }
+}
+
 pub fn terminal_command(
     agent: AgentKind,
     resume_ref: Option<&str>,
@@ -1254,44 +1301,20 @@ pub fn terminal_command(
     team: Option<&TerminalTeamArgs>,
     which: impl Fn(&str) -> bool,
 ) -> (String, Vec<String>) {
-    let (program, mut args) = match agent {
-        AgentKind::Claude => (
-            "claude".into(),
-            resume_ref
-                .map(|r| vec!["--resume".into(), r.into()])
-                .unwrap_or_default(),
-        ),
-        AgentKind::Codex => ("codex".into(), vec![]),
-        AgentKind::Blank => (super::hooks::spawn::shell(which), vec![]),
+    // the model's words first, then the resume words (as on a remote host)
+    let mut args = model_words(agent, model, effort);
+    let program = match agent {
+        AgentKind::Claude => {
+            args.extend(
+                resume_ref
+                    .into_iter()
+                    .flat_map(|r| ["--resume".into(), r.into()]),
+            );
+            "claude".into()
+        }
+        AgentKind::Codex => "codex".into(),
+        AgentKind::Blank => super::hooks::spawn::shell(which),
     };
-    // M27-T06c: the session's model and effort, spelled as each CLI takes them. Ultracode runs as xhigh (as the chat does,
-    // agents/claude.rs), and an effort without a model is left out (the reference app's launch rule).
-    let effort = effort.map(|e| {
-        if e == crate::agents::ULTRACODE {
-            "xhigh"
-        } else {
-            e
-        }
-    });
-    match (agent, model) {
-        (AgentKind::Claude, Some(model)) => {
-            args.extend(["--model".into(), model.into()]);
-            args.extend(
-                effort
-                    .into_iter()
-                    .flat_map(|e| ["--effort".into(), e.into()]),
-            );
-        }
-        (AgentKind::Codex, Some(model)) => {
-            args.extend(["-m".into(), model.into()]);
-            args.extend(
-                effort
-                    .into_iter()
-                    .flat_map(|e| ["-c".into(), format!("model_reasoning_effort={e}")]),
-            );
-        }
-        _ => {}
-    }
     if let Some(team) = team {
         args.extend(team.args.clone());
     }
@@ -8454,6 +8477,81 @@ echo "$T_ALT $T_MODE"
         assert_eq!(args(AgentKind::Claude, None, Some("high")), none);
         assert_eq!(args(AgentKind::Codex, None, None), none);
         assert_eq!(args(AgentKind::Blank, Some("opus"), Some("high")), none);
+        // the words become CLI options (and shell words on a remote host): an unsafe model goes, and its effort with it; an
+        // effort that is not all a-z goes; model names with brackets, slashes, colons stay
+        assert_eq!(
+            args(
+                AgentKind::Claude,
+                Some("--dangerously-skip-permissions"),
+                Some("high")
+            ),
+            none
+        );
+        assert_eq!(args(AgentKind::Codex, Some(""), Some("low")), none);
+        assert_eq!(args(AgentKind::Claude, Some("op us"), None), none);
+        assert_eq!(
+            args(AgentKind::Claude, Some("opus"), Some("high;rm")),
+            words(&["--model", "opus"])
+        );
+        assert_eq!(
+            args(AgentKind::Codex, Some("gpt-5"), Some("HIGH")),
+            words(&["-m", "gpt-5"])
+        );
+        assert_eq!(
+            args(AgentKind::Claude, Some("opus[1m]"), Some("max")),
+            words(&["--model", "opus[1m]", "--effort", "max"])
+        );
+        assert_eq!(
+            args(AgentKind::Codex, Some("openai/gpt-oss:20b"), Some("low")),
+            words(&[
+                "-m",
+                "openai/gpt-oss:20b",
+                "-c",
+                "model_reasoning_effort=low"
+            ])
+        );
+    }
+
+    // S-SH-6 (M27-T06c): a WSL, SSH or container terminal starts with the session's model and effort too: right after the
+    // tool and before its resume words, so Codex has its top-level options before the `resume` subcommand
+    #[test]
+    fn remote_terminal_passes_model_and_effort() {
+        let (host, mut session) = resume_fixture();
+        let id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        let tail = |session: &Session, resume: Option<&str>| {
+            let words = remote_words(&host, session, RemoteTerminalAction::New, resume).unwrap();
+            let script = words.iter().position(|w| w == NATIVE_EXEC).unwrap();
+            assert_eq!(words[script + 1], "sh");
+            words[script + 2..].to_vec()
+        };
+        for (agent, model, effort, plain, resumed) in [
+            (
+                AgentKind::Claude,
+                "opus",
+                "ultracode",
+                vec!["claude", "--model", "opus", "--effort", "xhigh"],
+                vec!["--resume", id],
+            ),
+            (
+                AgentKind::Codex,
+                "gpt-5",
+                "low",
+                vec!["codex", "-m", "gpt-5", "-c", "model_reasoning_effort=low"],
+                vec!["resume", id],
+            ),
+        ] {
+            session.agent = agent;
+            session.model = Some(model.into());
+            session.effort = Some(effort.into());
+            assert_eq!(tail(&session, None), plain);
+            assert_eq!(tail(&session, Some(id)), [plain.clone(), resumed].concat());
+            // an unsafe model is not passed, nor its effort
+            session.model = Some("a;b".into());
+            assert_eq!(tail(&session, None), plain[..1]);
+        }
+        session.agent = AgentKind::Blank;
+        session.model = Some("opus".into());
+        assert_eq!(tail(&session, None), ["shell"]);
     }
 
     #[test]

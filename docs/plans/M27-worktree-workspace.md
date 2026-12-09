@@ -811,7 +811,8 @@ test, and if one does not say what is written here, stop and write `> BLOCKED:` 
 - [x] **Failing tests (Rust):**
   - `create_input_model_and_effort_win_over_settings`
   - `terminal_command_passes_model_and_effort_per_agent` (Claude, Codex, plain shell, none set, effort without a
-    model, ultracode)
+    model, ultracode; CEO review: unsafe words dropped, `opus[1m]` and `openai/gpt-oss:20b` kept)
+  - `remote_terminal_passes_model_and_effort` (CEO review: WSL host, Claude and Codex, with and without resume)
 - [x] **Failing tests (Vitest, `NewTabMenu.test.tsx`):**
   - `one_row_per_agent_without_cli_rows`
   - `the_default_agent_comes_first`
@@ -833,9 +834,13 @@ test, and if one does not say what is written here, stop and write `> BLOCKED:` 
 > As built (m27/t06c-agent-picker):
 > - Core: when the input names a model or an effort, the effort is the input's (none: the model's own), so a model the
 >   card picked never runs with the Settings effort of another model; with neither, both Settings defaults stay.
-> - Terminal: only local terminal sessions get `--model`/`--effort` (`-m`/`-c`). A WSL, SSH or container terminal starts
->   through `remote_words` (C `sessions/terminal.rs`), which this task does not change: there the card's model and
->   effort are not passed yet. Noted for the CEO.
+> - Terminal: one helper, `model_words` (C `sessions/terminal.rs`), spells the model and effort for `terminal_command`
+>   and for `remote_words`, so WSL, SSH and container terminals get them too (CEO review, round 1). They come right
+>   after the program and before the resume words (`codex -m <m> -c model_reasoning_effort=<e> resume <id>`,
+>   `claude --model <m> --effort <e> --resume <id>`). The words become CLI options and, on a remote host, shell words:
+>   a model that is empty, starts with `-` or holds anything but `A-Za-z0-9._:/[]@+-` is dropped with its effort, and
+>   an effort that is not all `a-z` (after Ultracode becomes xhigh) is dropped. Test:
+>   `remote_terminal_passes_model_and_effort`.
 > - The card starts from the remembered choice, else from Settings' default model and effort of the agent. It shows
 >   "Đang tải model…" until `agentModels` answers; a failure flashes. The reference footer's first-prompt box
 >   (R `AgentLaunchSetupFooter.tsx:141-161`) is not in this plan and was not copied.
