@@ -981,7 +981,7 @@ code is today"). A user who pressed Stop wanted the agent to stop, not to start 
 - Remote sessions keep their Disconnected rule (`terminal.rs:2287-2293`).
 - Without an exit row, the terminal view shows "Exited" with no code (T09).
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `a_normal_quit_leaves_a_local_terminal_exited_not_failed` (`terminal_runtime.rs`, cites S-NT-2). It replaces
     `notify_shutdown_can_report_a_terminal_exit` (`:626-646`).
     - Setup: as that test (`claude_path` "cmd.exe", a Claude terminal session). Then `core.shutdown()`, and wait until
@@ -989,8 +989,8 @@ code is today"). A user who pressed Stop wanted the agent to stop, not to start 
     - Expected: no `SessionChanged` for the session with state Error after the shutdown began, and no `exited` row.
       After the Core is dropped and `Core::open` runs on the same folder, the state is Exited.
     - RED: today it becomes Error with code 1.
-- [ ] **Step:** see it fail, then implement. Put the S-NT-2 sentence (Appendix A).
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test terminal_runtime`, `--test recovery`, and the full check in
+- [x] **Step:** see it fail, then implement. Put the S-NT-2 sentence (Appendix A).
+- [x] **Verify:** `cargo test -p ac-core --all-features --test terminal_runtime`, `--test recovery`, and the full check in
   CI.
 
 ### Task M31-T09 (R+U): Viewing a terminal session starts nothing
