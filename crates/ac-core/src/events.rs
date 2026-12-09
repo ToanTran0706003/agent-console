@@ -53,11 +53,6 @@ pub enum CoreEvent {
         session_id: String,
         commands: Vec<AgentCommand>,
     },
-    /// A sign-in terminal (S-AC-7) ended: `code` is the exit code of the CLI, `None` when it was killed.
-    LoginEnded {
-        login_id: String,
-        code: Option<i32>,
-    },
     /// A terminal tab's shell ended (M27-T01b).
     TermEnded {
         tab_id: String,
@@ -88,7 +83,6 @@ impl CoreEvent {
             CoreEvent::AssistantDelta { .. } => "assistant-delta",
             CoreEvent::QueueChanged { .. } => "queue-changed",
             CoreEvent::CommandsChanged { .. } => "commands-changed",
-            CoreEvent::LoginEnded { .. } => "login-ended",
             CoreEvent::TermEnded { .. } => "term-ended",
             CoreEvent::ModelsChanged { .. } => "models-changed",
             CoreEvent::TeamChanged(_) => "team-changed",
@@ -126,9 +120,6 @@ impl CoreEvent {
                 session_id,
                 commands,
             } => serde_json::json!({ "session_id": session_id, "commands": commands }),
-            CoreEvent::LoginEnded { login_id, code } => {
-                serde_json::json!({ "login_id": login_id, "code": code })
-            }
             CoreEvent::TermEnded { tab_id, code } => {
                 serde_json::json!({ "tab_id": tab_id, "code": code })
             }
@@ -189,20 +180,6 @@ impl EventSink for RecordingSink {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    // S-AC-7
-    #[test]
-    fn login_ended_has_the_name_and_the_payload_the_ui_listens_to() {
-        let event = CoreEvent::LoginEnded {
-            login_id: "l".into(),
-            code: Some(0),
-        };
-        assert_eq!(event.name(), "login-ended");
-        assert_eq!(
-            event.payload(),
-            serde_json::json!({ "login_id": "l", "code": 0 })
-        );
-    }
 
     // S-CH-10
     #[test]

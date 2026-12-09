@@ -399,46 +399,6 @@ fn first_import_does_not_override_a_manually_selected_account() {
 }
 
 // S-AC-13
-#[cfg(windows)]
-#[test]
-fn reauthentication_runs_the_cli_in_the_linked_orca_folder() {
-    let f = Fixture::new();
-    f.legacy("local-default", &f.settings());
-    let result = f.core.sync_orca_accounts().unwrap();
-    let account = result
-        .accounts
-        .iter()
-        .find(|a| a.provider == Provider::Claude)
-        .unwrap();
-    let program = f.temp.path().join("login.cmd");
-    fs::write(&program, "@echo off\r\nif \"%1 %2\"==\"auth status\" (echo {\"loggedIn\":true,\"email\":\"reauth@example.com\"}& exit /b 0)\r\nif not \"%3\"==\"--claudeai\" exit /b 2\r\necho ok>\"%CLAUDE_CONFIG_DIR%\\signed-in\"\r\nexit /b 0\r\n").unwrap();
-    f.core
-        .settings
-        .set(SettingsPatch {
-            claude_path: Some(Some(program.to_string_lossy().into())),
-            ..Default::default()
-        })
-        .unwrap();
-    let result = f
-        .core
-        .login
-        .account_login(
-            &f.core.accounts,
-            Provider::Claude,
-            Some(&account.id),
-            "linked-reauth",
-            |_| {},
-        )
-        .unwrap();
-    let updated = result.iter().find(|a| a.id == account.id).unwrap();
-    assert_eq!(updated.config_dir, account.config_dir);
-    assert_eq!(updated.label, "reauth@example.com");
-    assert_eq!(updated.source.as_deref(), Some("orca"));
-    assert!(f.root.join("claude/signed-in").exists());
-    assert_eq!(result.len(), 2);
-}
-
-// S-AC-13
 #[test]
 fn reauthentication_never_recreates_a_disappeared_orca_folder() {
     let f = Fixture::new();
@@ -476,4 +436,53 @@ fn reauthentication_never_recreates_a_disappeared_orca_folder() {
         )
         .is_err());
     assert!(!f.root.join("claude").exists());
+}
+
+// S-AC-13 S-AC-14: a profile on System default's folder, inside it or holding it would be System default under another
+// name. It is skipped, not counted, and not an error: an earlier link to it goes, as for a profile that disappeared.
+#[test]
+fn import_skips_a_profile_on_a_primary_folder() {
+    let f = Fixture::new();
+    let home = f.temp.path().join("home");
+    let claude_primary = home.join(".claude");
+    let codex_primary = f.temp.path().join("codex-home");
+    for dir in [&claude_primary.join("sub"), &codex_primary] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    let mut data = f.settings();
+    for (id, path) in [
+        ("is", &claude_primary),
+        ("inside", &claude_primary.join("sub")),
+        ("holds", &home),
+    ] {
+        data["claudeManagedAccounts"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id": id, "email": format!("{id}@example.com"), "managedAuthPath": path, "managedAuthRuntime": "host"}));
+    }
+    data["codexManagedAccounts"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "codex-is", "email": "codex-is@example.com", "managedHomePath": codex_primary}));
+    f.legacy("local-default", &data);
+    // before the folders are known as System default's, every profile is linked
+    assert_eq!(f.core.sync_orca_accounts().unwrap().accounts.len(), 6);
+    f.core
+        .accounts
+        .set_primary_for_test(Provider::Claude, claude_primary.clone());
+    f.core
+        .accounts
+        .set_primary_for_test(Provider::Codex, codex_primary.clone());
+    let result = f.core.sync_orca_accounts().unwrap();
+    assert_eq!((result.claude, result.codex), (1, 1));
+    let mut ids: Vec<_> = result
+        .accounts
+        .iter()
+        .map(|a| a.external_id.clone().unwrap())
+        .collect();
+    ids.sort();
+    assert_eq!(ids, ["c", "x"]);
+    for dir in [&claude_primary.join("sub"), &codex_primary] {
+        assert!(dir.is_dir());
+    }
 }

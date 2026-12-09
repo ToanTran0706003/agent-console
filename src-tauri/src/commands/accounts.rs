@@ -16,25 +16,9 @@ pub async fn accounts_list(app: AppHandle) -> Result<Vec<Account>, String> {
     blocking(move || core.accounts.list()).await
 }
 
-/// The config folder is checked on disk (a network share can be slow): off the async workers. Every account command
-/// answers with the whole list, so the UI never has to merge one.
-#[tauri::command]
-pub async fn account_add(
-    app: AppHandle,
-    provider: Provider,
-    label: String,
-    config_dir: Option<String>,
-) -> Result<Vec<Account>, String> {
-    let core = state::core(&app)?;
-    blocking(move || {
-        core.accounts.add(provider, &label, config_dir.as_deref())?;
-        core.accounts.list()
-    })
-    .await
-}
-
-/// A second login of a provider on a folder of its own, made under the app data. Answers with the whole list: the
-/// new account is the one with this provider and label.
+/// A second login of a provider on a folder of its own, made under the app data. Every account command answers with the
+/// whole list, so the UI never has to merge one: the new account is the one with this provider and label. No command
+/// registers a folder the caller names (S-AC-14).
 #[tauri::command]
 pub async fn account_add_isolated(
     app: AppHandle,

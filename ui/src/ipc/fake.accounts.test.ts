@@ -42,3 +42,9 @@ test("Remove of the selection falls back to System default, never another accoun
   await api.accountRemove(list.find(a => a.is_default)!.id);
   expect((await api.accountsList()).every(a => !a.is_default)).toBe(true);
 });
+
+// S-AC-14: the fake offers no sign-in terminal on a folder the caller names, and no add of a folder it did not make.
+test("fake_has_no_sign_in_pty_and_no_free_folder_add", () => {
+  const api = new FakeApi() as unknown as Record<string, unknown>;
+  for (const name of ["loginOpen", "loginWrite", "loginResize", "loginClose", "accountAdd"]) expect(api[name], name).toBeUndefined();
+});
