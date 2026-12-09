@@ -208,3 +208,19 @@ test("English: the group, both choices, their help and the name field", async ()
   await user.click(within(box).getByRole("radio", { name: "Existing branch" }));
   expect(box).toHaveTextContent(/Branch .* is checked out/);
 });
+
+// S-CW-10
+test("a remote-only branch says it works on a local branch that tracks it", async () => {
+  setLanguage("en");
+  const { api, user } = await openDialog();
+  await tab(user, "Branch");
+  await user.type(nameInput(), "origin/feature");
+  const box = await screen.findByRole("group", { name: "Branch for this session" });
+  const existing = within(box).getByRole("radio", { name: "Existing branch" });
+  expect(existing).toBeChecked();
+  expect(box).toHaveTextContent("Works on the local branch feature, which tracks origin/feature.");
+  expect(box).not.toHaveTextContent("New commits go on this branch.");
+  expect(existing).toHaveAccessibleDescription("Works on the local branch feature, which tracks origin/feature.");
+  await submit(user);
+  expect(lastCreate(api)).toMatchObject({ branch: "origin/feature" });
+});
