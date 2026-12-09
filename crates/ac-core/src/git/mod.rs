@@ -1,4 +1,5 @@
 pub mod diff;
+pub mod local_files;
 pub mod status;
 pub mod worktree;
 

@@ -45,6 +45,12 @@
 .session-bulk-actions .session-bulk-danger { color: var(--destructive-text); }
 .session-bulk-danger > .i { color: var(--destructive); }
 .session-delete-list { margin: 0; padding-inline-start: var(--space-5); overflow-wrap: anywhere; }
+/* S-SB-7: the local-only files the delete dialog lists, in one bordered block that scrolls past 160px */
+.session-delete-files {
+  max-height: 160px; overflow-y: auto; margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); list-style: none;
+  border: 1px solid var(--border); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: 12px; line-height: 18px;
+  overflow-wrap: anywhere;
+}
 .sidebar .tooltip-trigger { min-width: 0; }
 .side-scroll > .tooltip-trigger, .side-bottom > .tooltip-trigger, .ngrp > .tooltip-trigger { display: flex; width: 100%; }
 .nv {

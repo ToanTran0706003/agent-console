@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { LocalOnlyFiles } from "../../bindings/LocalOnlyFiles";
 import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
@@ -20,11 +21,21 @@ function useWorktreeStays(deleting: Session[]): (session: Session) => boolean {
   return session => session.worktree !== null && others.some(s => s.worktree?.id === session.worktree!.id);
 }
 
+/** How many of Git's ignored entries the core looks at before it says "maybe more" (`LIMITS.entries`, crates/ac-core/src/git/local_files.rs). */
+const LOCAL_FILES_CHECKED = 5000;
+
+/** A list the user has to see and tick before the worktree goes (S-SB-7): something found, or a look that stopped early. */
+const hasLocalFiles = (files: LocalOnlyFiles | null): files is LocalOnlyFiles => files !== null && (files.total > 0 || !files.complete);
+
 /**
  * The second step of deleting a session: the worktree folder that goes, and a box to delete its branch too (git only
  * does that when the branch is merged). When git refuses (the worktree has changes) the message is flashed and the
- * dialog stays, so nothing is lost. A session without a worktree (a folder project) is only taken out of the app, and one
- * whose worktree another agent uses keeps it (M27-T06b): the dialog says so and has no branch box.
+ * dialog stays. A session without a worktree (a folder project) is only taken out of the app, and one whose worktree
+ * another agent uses keeps it (M27-T06b): the dialog says so and has no branch box.
+ *
+ * S-SB-7: git deletes the files it ignores with the worktree. The dialog lists the local-only ones (an edited `.env`, a
+ * local database) and Delete waits for "Delete these files too"; the core refuses a list that changed since, and the
+ * dialog then shows the new one.
  */
 export function DeleteSessionDialog(props: { session: Session; onClose(): void; onDeleted?(): void }) {
   const { session, onClose, onDeleted } = props;
@@ -34,18 +45,46 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
   const [busy, setBusy] = useState(false);
   const worktree = session.worktree;
   const stays = useWorktreeStays([session])(session);
+  const goes = worktree !== null && !stays;
+  // the core's last answer; it stays on screen while the list is asked again
+  const [files, setFiles] = useState<LocalOnlyFiles | null>(null);
+  const [checking, setChecking] = useState(goes);
+  const [checkError, setCheckError] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
+  const [tick, setTick] = useState(false);
+  const [changed, setChanged] = useState(false);
+
+  useEffect(() => {
+    if (!goes) return;
+    let live = true;
+    setChecking(true);
+    api.sessionDeletePreview(session.id).then(
+      preview => { if (live) { setFiles(preview.local_files); setCheckError(null); setChecking(false); } },
+      e => { if (live) { setFiles(null); setCheckError(describeError(e).title); setChecking(false); } },
+    );
+    return () => { live = false; };
+  }, [api, session.id, goes, round]);
+
+  const listed = goes && hasLocalFiles(files) ? files : null;
 
   async function remove() {
     if (busy) return;
     setBusy(true);
     try {
       const wantBranch = worktree !== null && alsoBranch;
-      const branchDeleted = await api.sessionDelete(session.id, wantBranch);
+      const branchDeleted = await (listed ? api.sessionDelete(session.id, wantBranch, listed) : api.sessionDelete(session.id, wantBranch));
       flash(wantBranch && !branchDeleted ? `${t("session.deleted")}. ${t("session.branchKept")}` : t("session.deleted"));
       onDeleted?.();
       onClose();
     } catch (e) {
-      flash(describeError(e), { kind: "error", persistent: true });
+      if (describeError(e).code === "worktree_has_local_files") {
+        // the files changed after the dialog asked (an agent wrote one): ask again and wait for a new tick
+        setTick(false);
+        setChanged(true);
+        setRound(n => n + 1);
+      } else {
+        flash(describeError(e), { kind: "error", persistent: true });
+      }
     } finally {
       setBusy(false);
     }
@@ -65,13 +104,30 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
           <button type="button" className="btn btn-outline" autoFocus disabled={busy} onClick={onClose}>
             {t("common.cancel")}
           </button>
-          <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy} onClick={() => void remove()}>
+          <button type="button" className="btn btn-destructive" disabled={busy || checking || (listed !== null && !tick)} aria-busy={busy} onClick={() => void remove()}>
             <Icon name="trash" />
             {t(worktree ? "look13.deleteSession" : "look13.removeSession")}
           </button>
         </>
       }
     >
+      {goes && checking && files === null ? <p className="modal-description">{t("m32t03.checking")}</p> : null}
+      {goes && !checking && checkError !== null ? <p className="modal-error">{t("m32t03.checkFailed", { error: checkError })}</p> : null}
+      {listed ? (
+        <>
+          {changed ? <p className="modal-error" role="status">{t("m32t03.changed")}</p> : null}
+          <p className="modal-description">{t("m32t03.title", { count: listed.total })}</p>
+          <ul className="session-delete-files">
+            {listed.paths.map(path => <li key={path}>{path}</li>)}
+          </ul>
+          {listed.total > listed.paths.length ? <p className="modal-description">{t("m32t03.more", { count: listed.total - listed.paths.length })}</p> : null}
+          {!listed.complete ? <p className="modal-description">{t("m32t03.moreUnknown", { count: LOCAL_FILES_CHECKED })}</p> : null}
+          <label className="modal-check">
+            <input type="checkbox" className="checkbox" checked={tick} disabled={busy || checking} onChange={e => setTick(e.target.checked)} />
+            {t("m32t03.confirm")}
+          </label>
+        </>
+      ) : null}
       {worktree && !stays ? (
         <label className="modal-check">
           <input type="checkbox" className="checkbox" checked={alsoBranch} disabled={busy} onChange={e => setAlsoBranch(e.target.checked)} />

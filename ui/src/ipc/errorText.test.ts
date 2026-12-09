@@ -152,6 +152,7 @@ const codes = {
   worker_bypass_refused: true,
   worktree_commits_on_no_branch: true,
   worktree_dirty: true,
+  worktree_has_local_files: true,
   worktree_root_not_absolute: true,
   worktree_script_failed: true,
   worktree_script_unavailable: true,

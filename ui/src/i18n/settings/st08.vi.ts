@@ -148,6 +148,7 @@ export default {
   "error.code.worker_bypass_refused": "Thành viên nhóm không thể tắt kiểm tra quyền",
   "error.code.worktree_commits_on_no_branch": "Worktree có commit không thuộc nhánh nào. Hãy tạo nhánh cho chúng trong terminal (git switch -c <tên>) trước khi xoá",
   "error.code.worktree_dirty": "Worktree còn thay đổi chưa commit",
+  "error.code.worktree_has_local_files": "Worktree có tệp không nằm trong Git. Hãy xoá riêng phiên này để xem các tệp đó",
   "error.code.worktree_root_not_absolute": "Thư mục gốc của worktree cần đường dẫn đầy đủ",
   "error.code.worktree_script_failed": "Không chạy được lệnh thiết lập worktree",
   "error.code.worktree_script_unavailable": "Không tìm thấy lệnh thiết lập worktree",

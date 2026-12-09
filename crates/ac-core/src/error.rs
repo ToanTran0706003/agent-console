@@ -153,6 +153,8 @@ pub enum ErrorCode {
     // a delete that would drop commits on no branch (S-SB-7)
     WorktreeCommitsOnNoBranch,
     WorktreeDirty,
+    // a delete that would lose files Git ignores and the user has not seen (S-SB-7)
+    WorktreeHasLocalFiles,
     WorktreeRootNotAbsolute,
     WorktreeScriptFailed,
     WorktreeScriptUnavailable,

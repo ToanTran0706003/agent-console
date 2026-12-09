@@ -1794,6 +1794,186 @@ fn r8_delete_and_cleanup_preserve_linked_source() {
     }
 }
 
+/// Writes `text` to `file` (a `/` path) under `root`, with the folders above it.
+fn write_in(root: &Path, file: &str, text: &str) {
+    let path = root.join(file.split('/').collect::<std::path::PathBuf>());
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// S-SB-7 fixture: the repo ignores `.env*`, `*.db`, `node_modules/` and `target/`; the main checkout's `.env` is "A"
+/// and a linked path, so a new worktree gets a copy of it.
+fn with_local_files(r: &TestRepo) -> (Core, Project) {
+    r.commit_file(".gitignore", ".env*\n*.db\nnode_modules/\ntarget/\n");
+    std::fs::write(r.path.join(".env"), "A").unwrap();
+    let (core, p) = g2_core(r);
+    g2_workflow(&core, &p, serde_json::json!({"linked_paths":[".env"]}));
+    (core, p)
+}
+
+/// A new session of `p` with the `.env` copy edited, a local database, and rebuild output in its worktree.
+fn with_edited_env(core: &Core, p: &Project) -> Session {
+    let s = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            ..Default::default()
+        })
+        .unwrap();
+    let cwd = Path::new(&s.cwd);
+    assert_eq!(std::fs::read_to_string(cwd.join(".env")).unwrap(), "A");
+    std::fs::write(cwd.join(".env"), "B").unwrap();
+    write_in(cwd, "local.db", "rows");
+    write_in(cwd, "node_modules/x/index.js", "rebuilt");
+    write_in(cwd, "target/debug/a", "rebuilt");
+    s
+}
+
+// S-SB-7: the dialog's list holds the edited `.env` copy and the local database, never rebuild output; a delete without
+// the tick is refused and touches nothing
+#[test]
+fn delete_lists_local_only_files_and_refuses_without_the_tick() {
+    let r = TestRepo::new();
+    let (core, p) = with_local_files(&r);
+    let s = with_edited_env(&core, &p);
+    let cwd = Path::new(&s.cwd);
+    assert_eq!(
+        core.sessions.delete_preview(&s.id).unwrap().local_files,
+        LocalOnlyFiles {
+            paths: vec![".env".into(), "local.db".into()],
+            total: 2,
+            complete: true,
+        }
+    );
+    let error = core.sessions.delete(&s.id, false).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::WorktreeHasLocalFiles, "{error}");
+    assert!(core.sessions.get(&s.id).is_ok());
+    assert_eq!(std::fs::read_to_string(cwd.join(".env")).unwrap(), "B");
+    assert!(cwd.join("local.db").exists());
+}
+
+// S-SB-7: the delete goes on only with the list the user saw, read again once the agent stopped
+#[test]
+fn a_confirmed_delete_removes_them_and_a_changed_list_is_refused() {
+    let r = TestRepo::new();
+    let (core, p) = with_local_files(&r);
+    let s = with_edited_env(&core, &p);
+    let cwd = Path::new(&s.cwd);
+    let shown = core.sessions.delete_preview(&s.id).unwrap().local_files;
+    write_in(cwd, "other.db", "more rows");
+    let error = core
+        .sessions
+        .delete_with_local_files(&s.id, false, &shown)
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::WorktreeHasLocalFiles, "{error}");
+    assert!(core.sessions.get(&s.id).is_ok());
+    for file in [".env", "local.db", "other.db"] {
+        assert!(cwd.join(file).exists(), "{file}");
+    }
+    let fresh = core.sessions.delete_preview(&s.id).unwrap().local_files;
+    assert_eq!(fresh.total, 3);
+    core.sessions
+        .delete_with_local_files(&s.id, false, &fresh)
+        .unwrap();
+    assert!(core.sessions.get(&s.id).is_err());
+    assert!(!cwd.exists());
+    assert_eq!(std::fs::read_to_string(r.path.join(".env")).unwrap(), "A");
+}
+
+// S-SB-7: an unedited linked copy is the main checkout's bytes and rebuild output comes back with a build: neither is
+// listed, and the delete needs no tick
+#[test]
+fn an_unedited_linked_copy_and_rebuild_output_are_not_listed() {
+    let r = TestRepo::new();
+    let (core, p) = with_local_files(&r);
+    let s = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            ..Default::default()
+        })
+        .unwrap();
+    let cwd = Path::new(&s.cwd);
+    write_in(cwd, "node_modules/x/index.js", "rebuilt");
+    write_in(cwd, "target/debug/a", "rebuilt");
+    assert_eq!(
+        core.sessions.delete_preview(&s.id).unwrap().local_files,
+        LocalOnlyFiles {
+            paths: vec![],
+            total: 0,
+            complete: true,
+        }
+    );
+    core.sessions.delete(&s.id, false).unwrap();
+    assert!(!cwd.exists());
+}
+
+// S-SB-7: a linked folder is a junction; removal only unlinks it, so it is never listed
+#[cfg(windows)]
+#[test]
+fn a_linked_folder_is_never_listed() {
+    let r = TestRepo::new();
+    r.commit_file(".gitignore", "shared\n");
+    let (core, p) = g2_core(&r);
+    write_in(&r.path, "shared/value", "keep");
+    g2_workflow(&core, &p, serde_json::json!({"linked_paths":["shared"]}));
+    let s = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            ..Default::default()
+        })
+        .unwrap();
+    let link = Path::new(&s.cwd).join("shared");
+    assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+    assert_eq!(
+        core.sessions
+            .delete_preview(&s.id)
+            .unwrap()
+            .local_files
+            .total,
+        0
+    );
+    core.sessions.delete(&s.id, false).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(r.path.join("shared/value")).unwrap(),
+        "keep"
+    );
+}
+
+// S-SE-13: cleanup keeps its own rule; keeping only uncommitted work still removes a worktree with local-only files
+#[test]
+fn cleanup_keeping_only_uncommitted_still_removes_ignored_files() {
+    let r = TestRepo::new();
+    let (core, p) = with_local_files(&r);
+    core.settings
+        .set(
+            serde_json::from_value(
+                serde_json::json!({"cleanup":{"unchanged":true,"keep_when":"uncommitted"}}),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let s = with_edited_env(&core, &p);
+    // `unchanged` waits a day after the last activity (S-SE-13)
+    core.db
+        .conn()
+        .execute(
+            "UPDATE sessions SET state='sleeping', updated_at='2000-01-01T00:00:00Z' WHERE id=?1",
+            [&s.id],
+        )
+        .unwrap();
+    let run = ac_core::cleanup::run(
+        &core,
+        ac_core::cleanup::Trigger::Manual,
+        Some(vec![s.id.clone()]),
+    )
+    .unwrap();
+    assert!(run.errors.is_empty(), "{:?}", run.errors);
+    assert_eq!(run.removed.len(), 1);
+    assert!(!Path::new(&s.cwd).exists());
+}
+
 // S-SE-5
 #[test]
 fn g2_root_base_defaults_and_overrides() {
@@ -2211,7 +2391,13 @@ fn g2_linked_paths_and_archive_before_remove() {
         std::fs::read_to_string(cwd.join(".env")).unwrap(),
         "original"
     );
-    core.sessions.delete(&s.id, false).unwrap();
+    // S-SB-7: the `.env` copy ("original") differs from the main checkout's ("new"), so it is a local-only file the
+    // user confirms; the linked folder is a junction and never listed
+    let shown = core.sessions.delete_preview(&s.id).unwrap().local_files;
+    assert_eq!(shown.paths, [".env"]);
+    core.sessions
+        .delete_with_local_files(&s.id, false, &shown)
+        .unwrap();
     assert_eq!(
         std::fs::read_to_string(r.path.join("archived")).unwrap(),
         "linked"

@@ -393,7 +393,8 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `sessions_list` | – | `Vec<Session>` | M2 |
 | `session_create` | `input: CreateSessionInput` | `Session` | M2 |
 | `session_update` | `id, patch: SessionPatch` | `Session` | M2 |
-| `session_delete` | `id, delete_branch: bool` | `bool` (whether the branch was deleted) | M2 |
+| `session_delete` | `id, delete_branch: bool, local_files: Option<LocalOnlyFiles>` | `bool` (whether the branch was deleted). `local_files` is the list the user saw and ticked; without it, or when the list changed, a worktree with local-only files is refused (`worktree_has_local_files`, S-SB-7) | M2, M32 |
+| `session_delete_preview` | `id` | `DeletePreview { local_files }` (what the delete dialog shows: the worktree's `LocalOnlyFiles { paths, total, complete }`, empty when the worktree stays, is remote or is gone; S-SB-7) | M32 |
 | `session_open` | `id` | `Vec<TranscriptItem>` (marks seen, focuses) | M2 |
 | `session_mark_read` / `session_mark_unread` | `id` | `()` | M2 |
 | `session_focus` | `id: Option<String>` | `()` (the session on screen; events for it stay read) | M2 |
@@ -483,7 +484,7 @@ Before merge, a security reviewer must sign the method/current-name checks, head
 ## 8. Rules that cut across everything
 
 1. Never write to a user's repository except through an explicit user action: create worktree, delete worktree, stage/unstage/discard/commit. No automatic commits, ever.
-2. Removing a project or session from the app never deletes folders, except `session_delete`, which runs `git worktree remove` (and `git branch -d` only when `delete_branch` is true and the branch is fully merged; otherwise it keeps the branch and says so). A branch that does not exist locally is not reported as kept.
+2. Removing a project or session from the app never deletes folders, except `session_delete`, which runs `git worktree remove` only after the user saw what Git would not keep (local-only files, S-SB-7), and `git branch -d` only when `delete_branch` is true and the branch is fully merged; otherwise it keeps the branch and says so. A branch that does not exist locally is not reported as kept.
 3. Every spawned process gets `cwd` = the session's worktree path and the account env (`CLAUDE_CONFIG_DIR` for Claude, `CODEX_HOME` for Codex) when the account has a `config_dir`.
 4. On Windows spawn with `CREATE_NO_WINDOW` (no console flashes).
 5. On app exit, shut down every agent handle and PTY (kill the process tree).
@@ -529,6 +530,7 @@ These are binding and override anything above that disagrees. They came from wri
 | `session_mark_read(id)` | M2 |
 | `session_focus(id)` | M2 |
 | `session_delete` → `bool` (whether the branch was deleted) | M2 |
+| `session_delete(id, delete_branch, local_files: Option<LocalOnlyFiles>)`, `session_delete_preview(id)` → `DeletePreview` | M32 |
 | `open_in_editor` | M2-T08 (moved from M7) |
 | `session_stop` stops the **running turn** (interrupt) and keeps the process | M4 |
 | `session_sleep` / `session_wake` | M4 |

@@ -1,7 +1,8 @@
 use ac_core::agents::event::PermissionDecision;
 use ac_core::model::{
-    AgentCommand, AgentKind, AgentModel, BranchPlan, CreateSessionInput, PermissionMode,
-    QueuedMessage, SendOutcome, Session, SessionPatch, SessionPeek, TranscriptItem, TranscriptPage,
+    AgentCommand, AgentKind, AgentModel, BranchPlan, CreateSessionInput, DeletePreview,
+    LocalOnlyFiles, PermissionMode, QueuedMessage, SendOutcome, Session, SessionPatch, SessionPeek,
+    TranscriptItem, TranscriptPage,
 };
 use tauri::AppHandle;
 
@@ -79,15 +80,30 @@ pub async fn session_update(
     blocking(move || core.sessions.update(&id, patch)).await
 }
 
-/// `true` when the branch was deleted too (only when `delete_branch` and the branch is merged).
+/// `true` when the branch was deleted too (only when `delete_branch` and the branch is merged). `local_files` is the
+/// list the user saw and ticked (S-SB-7); without it a worktree with local-only files is refused.
 #[tauri::command]
 pub async fn session_delete(
     app: AppHandle,
     id: String,
     delete_branch: bool,
+    local_files: Option<LocalOnlyFiles>,
 ) -> Result<bool, String> {
     let core = state::core(&app)?;
-    blocking(move || core.sessions.delete(&id, delete_branch)).await
+    blocking(move || match local_files {
+        Some(shown) => core
+            .sessions
+            .delete_with_local_files(&id, delete_branch, &shown),
+        None => core.sessions.delete(&id, delete_branch),
+    })
+    .await
+}
+
+/// S-SB-7: what the delete dialog shows before the user confirms. Reads git and files: off the async workers.
+#[tauri::command]
+pub async fn session_delete_preview(app: AppHandle, id: String) -> Result<DeletePreview, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.sessions.delete_preview(&id)).await
 }
 
 #[tauri::command]
