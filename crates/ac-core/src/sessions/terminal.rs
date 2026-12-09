@@ -7292,7 +7292,7 @@ echo "$T_ALT $T_MODE"
         let core = crate::Core::open(data.path(), crate::events::RecordingSink::new()).unwrap();
         core.settings
             .set(SettingsPatch {
-                claude_path: Some(Some("cmd.exe".into())),
+                claude_path: Some(Some(r"C:\Windows\System32\cmd.exe".into())),
                 ..Default::default()
             })
             .unwrap();
@@ -8317,7 +8317,7 @@ echo "$T_ALT $T_MODE"
         let core = Core::open(data.path(), RecordingSink::new()).unwrap();
         core.settings
             .set(SettingsPatch {
-                claude_path: Some(Some("cmd.exe".into())),
+                claude_path: Some(Some(r"C:\Windows\System32\cmd.exe".into())),
                 ..Default::default()
             })
             .unwrap();

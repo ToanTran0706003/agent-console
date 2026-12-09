@@ -371,7 +371,7 @@ async fn remove_project_stops_agents_emits_removals_and_keeps_worktrees() {
         t.core
             .settings
             .set(ac_core::model::SettingsPatch {
-                claude_path: Some(Some("cmd.exe".into())),
+                claude_path: Some(Some(r"C:\Windows\System32\cmd.exe".into())),
                 ..Default::default()
             })
             .unwrap();
