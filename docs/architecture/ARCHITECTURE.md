@@ -443,6 +443,7 @@ and the table below lists each name and payload. The UI listens once and dispatc
 | `usage-changed` | `UsageSnapshot` | new rate-limit info |
 | `projects-changed` | `Vec<Project>` | project list changed |
 | `login-ended` | `{ login_id, code: Option<i32> }` | a sign-in terminal ended (`code` is `None` when it was cancelled) |
+| `term-ended` | `{ tab_id, code: Option<i32> }` | a terminal tab's shell ended, once per shell. The bridge preserves each exit and the window ignores exits for tabs it no longer has. |
 | `pty-lost` | `{ subscription: u32 }` | a chunk of a terminal's output did not reach the view (its channel send failed): that subscription ended, once; the view opens again (S-RS-4) |
 | `window-visible` | `bool` | Main window visibility changes: false on minimise or successful tray hide, true on restore or tray show (including a second launch); deduplicated across resize, focus and tray hooks (S-BG-8). |
 

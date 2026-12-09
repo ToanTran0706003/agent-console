@@ -114,6 +114,7 @@ export type EventPayload = {
   "commands-changed": { session_id: string; commands: AgentCommand[] };
   /** A sign-in terminal ended (S-AC-7): `code` is the CLI's exit code, `null` when it was cancelled or killed. */
   "login-ended": { login_id: string; code: number | null };
+  "term-ended": { tab_id: string; code: number | null };
   "models-changed": { session_id: string; models: AgentModel[] };
 };
 export type EventName = keyof EventPayload;
