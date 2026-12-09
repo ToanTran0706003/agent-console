@@ -778,7 +778,7 @@ pub uncommitted_total: u32,
   worktree:" / "{count} uncommitted change. Commit or discard it in Changes before you delete the worktree:"; vi (both
   keys): "Còn {count} thay đổi chưa commit. Hãy commit hoặc bỏ chúng trong Thay đổi trước khi xoá worktree:"
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `delete_preview_and_the_dirty_refusal_name_the_files` (`tests/sessions.rs`, cites S-SB-7). 25 untracked files
     `f00.txt`…`f24.txt` and an edited tracked file. Expected: `uncommitted.len() == 20`, `uncommitted_total == 26`;
     `delete(id, false)` answers `WorktreeDirty` and its text holds `f00.txt` and `(+21)`. RED: there are no fields, and
@@ -786,10 +786,10 @@ pub uncommitted_total: u32,
   - UI: `lists_uncommitted_changes_and_a_refusal_reloads_them_without_a_flash` (`DeleteSessionDialog.dirty.test.tsx`,
     cites S-SB-7). RED: no list.
   - Kept green: `delete_dirty_worktree_keeps_session` (`tests/sessions.rs:986`).
-- [ ] **Step:** see each fail for its reason, then implement. Run `export_bindings`. In the same commit, the SPEC
+- [x] **Step:** see each fail for its reason, then implement. Run `export_bindings`. In the same commit, the SPEC
   wording (Appendix A: S-SB-7 part 4).
-- [ ] **Step:** screenshot of the dialog with 26 uncommitted changes, light and dark, at 1536×816.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test sessions`, `npm --prefix ui test -- src/features/sidebar`,
+- [x] **Step:** screenshot of the dialog with 26 uncommitted changes, light and dark, at 1536×816.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test sessions`, `npm --prefix ui test -- src/features/sidebar`,
   typecheck, `node scripts/traceability.mjs --check`, and the full check in CI.
 
 ---

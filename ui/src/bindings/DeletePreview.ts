@@ -8,4 +8,12 @@ export type DeletePreview = { local_files: LocalOnlyFiles,
 /**
  * Git can no longer read the worktree: Delete removes the session and leaves the folder on disk.
  */
-broken: boolean, };
+broken: boolean, 
+/**
+ * The worktree's uncommitted changes (every `git status` row: staged, changed, untracked): the first 20 paths.
+ */
+uncommitted: Array<string>, 
+/**
+ * How many uncommitted changes there are (more than `uncommitted.len()` when the list was cut).
+ */
+uncommitted_total: number, };

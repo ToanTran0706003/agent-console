@@ -36,7 +36,9 @@ const hasLocalFiles = (files: LocalOnlyFiles | null): files is LocalOnlyFiles =>
  * S-SB-7: git deletes the files it ignores with the worktree. The dialog lists the local-only ones (an edited `.env`, a
  * local database) and Delete waits for "Delete these files too"; the core refuses a list that changed since, and the
  * dialog then shows the new one. A worktree Git can no longer read (the repo moved, its Git link gone) is not touched:
- * the dialog says its folder stays, has no branch box, and the session alone goes.
+ * the dialog says its folder stays, has no branch box, and the session alone goes. A worktree with uncommitted changes
+ * lists them (the first 20, with the total); Delete stays enabled, since the agent may commit meanwhile and Git decides,
+ * and Git's refusal shows the list as it is then instead of a flash.
  */
 export function DeleteSessionDialog(props: { session: Session; onClose(): void; onDeleted?(): void }) {
   const { session, onClose, onDeleted } = props;
@@ -50,6 +52,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
   // the core's last answer; it stays on screen while the list is asked again
   const [files, setFiles] = useState<LocalOnlyFiles | null>(null);
   const [broken, setBroken] = useState(false);
+  const [uncommitted, setUncommitted] = useState<{ paths: string[]; total: number }>({ paths: [], total: 0 });
   const [checking, setChecking] = useState(goes);
   const [checkError, setCheckError] = useState<string | null>(null);
   const [round, setRound] = useState(0);
@@ -61,13 +64,21 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
     let live = true;
     setChecking(true);
     api.sessionDeletePreview(session.id).then(
-      preview => { if (live) { setFiles(preview.local_files); setBroken(preview.broken); setCheckError(null); setChecking(false); } },
-      e => { if (live) { setFiles(null); setBroken(false); setCheckError(describeError(e).title); setChecking(false); } },
+      preview => {
+        if (!live) return;
+        setFiles(preview.local_files);
+        setBroken(preview.broken);
+        setUncommitted({ paths: preview.uncommitted, total: preview.uncommitted_total });
+        setCheckError(null);
+        setChecking(false);
+      },
+      e => { if (live) { setFiles(null); setBroken(false); setUncommitted({ paths: [], total: 0 }); setCheckError(describeError(e).title); setChecking(false); } },
     );
     return () => { live = false; };
   }, [api, session.id, goes, round]);
 
   const listed = goes && !broken && hasLocalFiles(files) ? files : null;
+  const changes = goes && !broken && uncommitted.total > 0 ? uncommitted : null;
   // the folder that stays when Git can no longer read the worktree
   const keptFolder = goes && broken ? worktree.path : null;
 
@@ -82,10 +93,14 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
       onDeleted?.();
       onClose();
     } catch (e) {
-      if (describeError(e).code === "worktree_has_local_files") {
+      const code = describeError(e).code;
+      if (code === "worktree_has_local_files") {
         // the files changed after the dialog asked (an agent wrote one): ask again and wait for a new tick
         setTick(false);
         setChanged(true);
+        setRound(n => n + 1);
+      } else if (code === "worktree_dirty" && goes) {
+        // Git refused for uncommitted changes: show them as they are now instead of a flash
         setRound(n => n + 1);
       } else {
         flash(describeError(e), { kind: "error", persistent: true });
@@ -119,6 +134,15 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
     >
       {goes && checking && files === null ? <p className="modal-description">{t("m32t03.checking")}</p> : null}
       {goes && !checking && checkError !== null ? <p className="modal-error">{t("m32t03.checkFailed", { error: checkError })}</p> : null}
+      {changes ? (
+        <>
+          <p className="modal-description">{t("m32t05.uncommitted", { count: changes.total })}</p>
+          <ul className="session-delete-files">
+            {changes.paths.map(path => <li key={path}>{path}</li>)}
+          </ul>
+          {changes.total > changes.paths.length ? <p className="modal-description">{t("m32t03.more", { count: changes.total - changes.paths.length })}</p> : null}
+        </>
+      ) : null}
       {listed ? (
         <>
           {changed ? <p className="modal-error" role="status">{t("m32t03.changed")}</p> : null}

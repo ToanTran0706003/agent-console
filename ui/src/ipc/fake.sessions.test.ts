@@ -315,10 +315,10 @@ test("create: a branch checked out elsewhere is refused with git's reason, and a
 // S-SB-7
 test("delete: local-only files are refused until the same list is confirmed", async () => {
   const api = new FakeApi();
-  expect(await api.sessionDeletePreview("s-a3")).toEqual({ local_files: { paths: [], total: 0, complete: true }, broken: false });
+  expect(await api.sessionDeletePreview("s-a3")).toEqual({ local_files: { paths: [], total: 0, complete: true }, broken: false, uncommitted: [], uncommitted_total: 0 });
   const two = { paths: [".env", "local.db"], total: 2, complete: true };
   api.setDeletePreview("s-a3", { local_files: two });
-  expect(await api.sessionDeletePreview("s-a3")).toEqual({ local_files: two, broken: false });
+  expect(await api.sessionDeletePreview("s-a3")).toEqual({ local_files: two, broken: false, uncommitted: [], uncommitted_total: 0 });
   await expect(api.sessionDelete("s-a3", false)).rejects.toThrow("[worktree_has_local_files]");
   await expect(api.sessionDelete("s-a3", false, { paths: [".env"], total: 1, complete: true })).rejects.toThrow("[worktree_has_local_files]");
   expect(api.sessions.some(s => s.id === "s-a3")).toBe(true);
@@ -337,7 +337,7 @@ test("delete: a broken worktree's session goes and its branch stays", async () =
   const api = new FakeApi();
   const branch = api.sessions.find(s => s.id === "s-a3")!.worktree!.branch;
   api.setDeletePreview("s-a3", { broken: true });
-  expect(await api.sessionDeletePreview("s-a3")).toEqual({ local_files: { paths: [], total: 0, complete: true }, broken: true });
+  expect(await api.sessionDeletePreview("s-a3")).toEqual({ local_files: { paths: [], total: 0, complete: true }, broken: true, uncommitted: [], uncommitted_total: 0 });
   expect(await api.sessionDelete("s-a3", true)).toBe(false);
   expect(api.sessions.some(s => s.id === "s-a3")).toBe(false);
   // the branch outlived the session: Create sees it as an existing branch checked out nowhere
