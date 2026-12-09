@@ -611,7 +611,7 @@ Viết lại 08/12/2026 theo quyết định của người dùng (thay plan tha
 
 ### M29 — Giao diện ngang app tham chiếu, đợt 2
 CEO duyệt 08/12/2026; người dùng trả lời các câu hỏi cùng tối. Plan: `docs/plans/M29-ui-parity-wave2.md`. Phát hành sau 0.3.0: chỉ gộp vào main sau khi ghi lại commit gắn thẻ 0.3.0. T15 chờ các task thẻ thanh bên M27-T13…T17.
-- [ ] M29-T01 Lỗi trong chat trông như lỗi: dòng lỗi có biểu tượng, chi tiết gập lại, thông báo trên ô soạn tin có tông (U)
+- [x] M29-T01 Lỗi trong chat trông như lỗi: dòng lỗi có biểu tượng, chi tiết gập lại, thông báo trên ô soạn tin có tông (U)
 - [ ] M29-T02 Toast nằm trên thanh trạng thái, có nút đóng, dừng giờ khi trỏ chuột; thanh trạng thái bỏ ô viền, có menu chuột phải (U)
 - [ ] M29-T03 Cài đặt: một lối ra, hàng vừa nội dung, tiêu đề nhóm 15/21 (U)
 - [ ] M29-T04 Tin nhắn: sao chép, giờ, lên đầu tin, gập lời nhắn dài (U)

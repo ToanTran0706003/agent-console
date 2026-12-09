@@ -12,7 +12,8 @@ import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { Icon } from "../../ui/Icon";
 import { ErrorState } from "../../ui/ErrorState";
 import { Tooltip } from "../../ui/Tooltip";
-import { agentError, foldSubagentRuns, foldTurns, groupIncremental, noticeText, type Block, type GroupCache, type TaskBlock } from "./group";
+import { foldSubagentRuns, foldTurns, groupIncremental, noticeText, type Block, type GroupCache, type TaskBlock } from "./group";
+import { ErrorRow, settledErrors } from "./ErrorRow";
 import { MessageBubble } from "./MessageBubble";
 import { PendingSend } from "./PendingSend";
 import { PermissionCard } from "./PermissionCard";
@@ -48,18 +49,13 @@ function Thinking(props: { summary: string | null }) {
   );
 }
 
-/** One system line: a notice, an exit, or (`bad`) an error. */
-function Line(props: { text: string; bad?: boolean; detail?: string | null }) {
-  return (
-    <div className={`tr-sys${props.bad ? " err" : ""}`}>
-      <span>{props.text}</span>
-      {props.detail ? <div className="raw-detail" translate="no">{props.detail}</div> : null}
-    </div>
-  );
+/** A notice or process exit. */
+function Line({ text }: { text: string }) {
+  return <div className="tr-sys"><span>{text}</span></div>;
 }
 
 // memo: a streamed token re-renders the transcript; an unchanged block must not parse its markdown again
-const BlockView = memo(function BlockView(props: { sessionId: string; block: Block; first: boolean; last: boolean; listRef: RefObject<HTMLDivElement | null>; onToggleTurn: (seq: number) => void }) {
+const BlockView = memo(function BlockView(props: { sessionId: string; block: Block; first: boolean; last: boolean; settled: boolean; listRef: RefObject<HTMLDivElement | null>; onToggleTurn: (seq: number) => void }) {
   const t = useT();
   const { sessionId, block, first, last, listRef } = props;
   const hadToolFocus = useRef(false);
@@ -88,11 +84,8 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
       if (e.type === "notice") return <Line text={noticeText(e.text, t)} />;
       return e.type === "exited" ? <Line text={e.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: String(e.code) })} /> : null;
     }
-    case "error": {
-      if (block.item.event.type !== "error") return null;
-      const { title, detail } = agentError(block.item.event.message, t);
-      return <Line text={title} bad detail={detail} />;
-    }
+    case "error":
+      return block.item.event.type === "error" ? <ErrorRow message={block.item.event.message} settled={props.settled} /> : null;
     case "unknown":
       return block.item.event.type === "unknown" ? <UnknownRow raw={block.item.event.raw} /> : null;
     case "tools":
@@ -188,6 +181,8 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
   const [opened, setOpened] = useState<{ sessionId: string; seqs: ReadonlySet<number> }>({ sessionId: props.sessionId, seqs: NO_TURNS });
   const openTurns = opened.sessionId === props.sessionId ? opened.seqs : NO_TURNS;
   const blocks = useMemo(() => foldTurns(foldSubagentRuns(group.blocks), openTurns), [group.blocks, openTurns]);
+  // Use chronological blocks: folding moves receipts ahead of their turn's work.
+  const settled = useMemo(() => new Set(Array.from(settledErrors(group.blocks), index => group.blocks[index]!)), [group.blocks]);
   const firstUnseen = useMemo(() => boundary !== null
     ? blocks.findIndex(block => (block.kind === "task-group" ? Math.max(...block.tasks.map(task => task.latestSeq)) : block.kind === "task" ? block.latestSeq : keyOf(block)) > boundary) : -1, [blocks, boundary]);
   const firstPending = useMemo(() => blocks.findIndex(block =>
@@ -431,7 +426,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
               {i === firstUnseen ? <div className="tr-new" role="separator" aria-label={t("chat.new")}><span>{t("chat.new")}</span></div> : null}
               <div className="tr-anchor" data-transcript-row={anchorKey(block)} tabIndex={-1}>
                 <ErrorBoundary fallback="row">
-                  <BlockView sessionId={props.sessionId} block={block} listRef={listRef} onToggleTurn={toggleTurn} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
+                  <BlockView sessionId={props.sessionId} block={block} settled={settled.has(block)} listRef={listRef} onToggleTurn={toggleTurn} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
                 </ErrorBoundary>
               </div>
             </Fragment>

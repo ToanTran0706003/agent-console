@@ -834,6 +834,7 @@ export const en = {
 
   // --- C5 errors ---
   "error.agent": "The agent hit an error",
+  "chat.error.details": "Details",
   "notice.agent_error": "The agent hit an error",
 
   // --- UI_AUDIT_3 ---
