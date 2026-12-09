@@ -728,7 +728,7 @@ Codex is the same with `CODEX_HOME`.
 - A WSL tab gets no wrapper. Accounts in WSL are Later (0.3.1).
 - `open_shell`, the local tab spawn and a Blank terminal session's `pty_spec` take `shell_env` instead of `env: vec![]`.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice` (`account_matrix.rs`, cites S-AC-2).
     - Setup: a tab (cmd) and the chat shell. Each runs `claude` through the wrapper with the fake CLI as
       `TERMPLEX_CLAUDE_EXE` and `AC_FAKE_ENV_JSON` from the Blank launch settings.
@@ -741,7 +741,22 @@ Codex is the same with `CODEX_HOME`.
   - `wrapper_sh_reads_the_pointer_at_each_run`, run with Git Bash's `bash.exe` when it is installed. Otherwise the test
     prints that it was skipped. RED: as above.
   - `a_blank_terminal_session_gets_the_shell_env`. RED: `terminal_env` gives nothing for Blank.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test shell_wrappers`, the matrix, and the full check in CI.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test shell_wrappers`, the matrix, and the full check in CI.
+  - Done as written, with these notes. An account on a folder that is not under `<data_dir>/accounts` (an imported
+    account, an older row) cannot be named by a pointer, so its pointer is `:outside` and the wrapper refuses with "Sign
+    in to it again in Termplex" (S-AC-13 then moves it). A missing pointer file is refused too.
+  - The sh wrapper ends with 127 when no CLI was found: an exit code above 255 does not reach a POSIX shell.
+  - A batch-file CLI (an npm shim) runs without `call`, so its arguments are not expanded twice, and its end closes the
+    wrapper's `setlocal`, which keeps the shell's own variables. `TERMPLEX_*_EXE` never names a Termplex `bin` folder.
+  - PATH is `bin/` followed by the PATH the PTY would have had (portable-pty's own, from the registry), so a tool installed
+    since Termplex started is still found.
+  - `AccountService` writes the pointers after every change of `is_default` (select, set default, an add, adoption, a
+    removal) and `sync_orca_accounts` after an import (`orca_import.rs`, one line). `select` and `set_default` fail when a
+    pointer cannot be written; the others log it. `proc::resolve_in` became `pub(crate)` to look past wrapper folders.
+  - There is no Blank launch setting, so the matrix test types `AC_FAKE_ENV_JSON` into each shell. Each shell must find
+    Termplex's wrapper first before `claude` is typed (cmd: `where`; the chat shell is PowerShell: `Get-Command`), so no
+    other CLI can start. The matrix's account folders moved under `<data>/accounts`, where a pointer can name them.
+  - `account_select` keeps its Claude sign-in check in the command until T05a moves it into `select_account`.
 
 ### Task M30-T03c (R+U): No per-session account
 

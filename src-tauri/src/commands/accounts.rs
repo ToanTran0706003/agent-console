@@ -58,7 +58,7 @@ pub async fn account_select(
                 }
             }
         }
-        core.accounts.select(provider, id.as_deref())
+        core.select_account(provider, id.as_deref())
     })
     .await
 }

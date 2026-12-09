@@ -79,6 +79,7 @@ agent-console/
     src/agents/codex.rs       Codex app-server adapter (JSON-RPC parse + encode + process)
     src/accounts.rs           Account (provider + config dir env)
     src/account_history.rs    shared history: junctions into System default's folder (S-AC-15)
+    src/shell_wrappers.rs     `claude` / `codex` wrappers and the choice's pointer files for terminals (S-AC-2)
     src/usage.rs              UsageTracker (rate-limit snapshots per account)
     src/ledger/               ticket ledger feature (M8)
     src/meeting/              AI meeting room (M12, §14): its own types, moderator, runtime, service
@@ -487,7 +488,7 @@ Before merge, a security reviewer must sign the method/current-name checks, head
 
 1. Never write to a user's repository except through an explicit user action: create worktree, delete worktree, stage/unstage/discard/commit. No automatic commits, ever.
 2. Removing a project or session from the app never deletes folders, except `session_delete`, which runs `git worktree remove` only after the user saw what Git would not keep (local-only files, S-SB-7), and `git branch -d` only when `delete_branch` is true and the branch is fully merged; otherwise it keeps the branch and says so. A branch that does not exist locally is not reported as kept.
-3. Every spawned agent or helper process gets `cwd` = the session's worktree path and the environment of `accounts::agent_env`: the launch settings, then the selected account's `CLAUDE_CONFIG_DIR` / `CODEX_HOME` last (S-AC-2).
+3. Every spawned agent or helper process gets `cwd` = the session's worktree path and the environment of `accounts::agent_env`: the launch settings, then the selected account's `CLAUDE_CONFIG_DIR` / `CODEX_HOME` last (S-AC-2). Shells get `shell_wrappers::shell_env` and the `claude` / `codex` wrappers.
 4. On Windows spawn with `CREATE_NO_WINDOW` (no console flashes).
 5. On app exit, shut down every agent handle and PTY (kill the process tree).
 6. Paths cross IPC as absolute OS strings. The UI never builds paths.
@@ -596,6 +597,7 @@ An amendment, binding like §9. The agent's own commands come from the agent; th
 - **Switching has two meanings.** Switching the *default* (status bar, palette, Settings) only changes which account new sessions use, and pins the sessions that followed the default (S-AC-9). Switching a *session* (`Core::switch_session_account`) ends its agent, clears its `agent_ref` and appends `notice.account_switched`; the agent starts again with the next message.
 - **First run.** `Settings.onboarding_done` (off on a new install). `Core::open` turns it on when the install already has a project or an account (S-OB-2). The welcome dialog shows while it is off, and "Run setup again" in Settings › Accounts opens the same dialog at any time.
 - **Accounts made by the app** live under `<data_dir>/accounts/<provider>-<id>`; `account_remove` deletes that folder (`accounts::forget_folder`), and only a folder directly under that root. Its history folders are junctions into System default's folder (`account_history`, S-AC-15); `forget_folder` unlinks them before it deletes.
+- **Terminals follow the choice** (S-AC-2): `<data_dir>/shell` holds `current-claude` / `current-codex` (the selected folder's name under `accounts/`, empty for System default) and `bin/` with the `claude` / `codex` wrappers for cmd, PowerShell and Git Bash. A local shell gets `bin/` first on PATH and the `TERMPLEX_*` variables (`shell_wrappers::shell_env`); the wrapper reads the pointer at each run, and a folder the user set in the shell wins. Every change of `is_default` rewrites the pointers.
 
 ## 12. Agent team (S-TEAM-*, decided 2026-11-19)
 
