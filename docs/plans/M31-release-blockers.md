@@ -40,6 +40,31 @@ After this plan, the main chat, status and terminal paths say what happened and 
    - A permission or question that arrives while the session waits or starts shows "Needs you".
    - A crash leaves a trace that the next start points to.
 
+## The CEO decided (09/12/2026)
+
+1. **Codex terminal resume is not in 0.3.0.** M31-T04 stays Claude-only.
+   - No fixture proves `codex resume <id>`, or where a local Codex writes its rollouts. `CODEX_ROLLOUT_LAYOUT`
+     (`hosts/conversation.rs`) is marked as an assumption, and `fixtures/protocol/ubuntu/conversation-codex-2404.json`
+     is synthetic.
+   - M30-T06's release text says it: a Codex terminal session starts a new conversation after it restarts, and a
+     Codex chat keeps its conversation. T04 hands that sentence to M30-T06.
+   - T10's question tells the user that Codex may not continue.
+   - Codex terminal resume comes in 0.3.1, after a live run proves `codex resume <id>` (Later).
+2. **Both forms of "No conversation found".** In stream-json mode Claude may print the line on stderr or put it in a
+   startup `result`'s `errors`. T03b detects both, as the reference app does. Its live check records which one
+   happens. If neither does, the check fails and T03b stops with `> BLOCKED:`.
+3. **Either outcome of `--resume` on the Claude session id is acceptable.** The app does not pass `--fork-session`, and
+   the runtime already records whatever `init` reports (`SessionStarted` sets `agent_ref`). T06's live test prints both
+   ids. If they differ, its `agent_ref` assertion is dropped and the codeword assertion stays.
+4. **The Codex rate-limit error is recognised by request id.** The text an API-key account gets from
+   `account/rateLimits/read` is not recorded, so T02a matches the reply by its request id, not by its text.
+5. **A live test never points anything at the real login folder.** If M30-T05a's launch guard refuses the live tests
+   in a testing build, T06 stops with `> BLOCKED:`, and the guard's testing rule is settled with M30.
+6. **A queue held by a usage limit does not resume by itself.** The user presses Resume, as in the reference app. The
+   transcript's limit row says when the limit resets.
+
+No new dependency is needed.
+
 ## What the code is today (read on `main` 91a3a92e, 09/12/2026)
 
 **1. Claude usage reads a field the CLI does not send.**
@@ -95,7 +120,7 @@ After this plan, the main chat, status and terminal paths say what happened and 
   - M30-T04c adds `find_thread` and `codex resume <id>`, but only after `restart_on_choice`.
   - No fixture proves `codex resume <id>` or the local rollout layout: `hosts/conversation.rs` calls
     `CODEX_ROLLOUT_LAYOUT` an assumption, and `fixtures/protocol/ubuntu/conversation-codex-2404.json` is synthetic.
-  - See Open question 1.
+  - Codex terminal resume is not in 0.3.0 (CEO decision 1).
 
 **5. The core never hears that the window lost focus.**
 - `SessionService.focused` (`sessions/mod.rs:172`) is set when a chat opens (`open`, `:1779-1790`) and when the window
@@ -716,8 +741,8 @@ pub fn new_conversation(&self, id: &str) -> Result<Session>;
   - **Live probes** (`live_agents.rs`, `#[ignore]`, `AC_LIVE=1`). Neither calls a model: both CLIs refuse before the
     first request.
     - `live_claude_resume_of_a_missing_conversation_is_named`: `spawn_agent` Claude with `resume_ref` a random UUID.
-      Expected: `ConversationMissing` with that id within 60 s. It prints which of the two Claude paths fired (Open
-      question 2).
+      Expected: `ConversationMissing` with that id within 60 s. It prints which of the two Claude paths fired (CEO
+      decision 2).
     - `live_codex_resume_of_a_missing_thread_is_named`: Codex with `resume_ref` a random UUID. Expected:
       `ConversationMissing`.
 - [ ] **Step:** see each offline test fail, then implement. Run `export_bindings`.
@@ -750,7 +775,9 @@ merges `main` in before review.
   M30-T04a's `claude_transcript_exists`.
 - `lifecycle.rs:297` becomes "Terminal sessions are left out: they have no reliable idle signal." The idle sleep still
   leaves them out.
-- Codex terminal sessions are not changed here (Open question 1).
+- Codex terminal sessions are not changed here (CEO decision 1).
+- **Release text, handed to M30-T06:** "A Codex terminal session starts a new conversation after it restarts; a Codex
+  chat keeps its conversation."
 
 - [ ] **Failing tests** (`terminal_resume.rs`, each cites S-TM-7). Setup for each:
   - a test Core with `claude_path` set to the fake agent and `AC_FAKE_ARGS_LOG`;
@@ -878,7 +905,7 @@ fixture. It plays a tiny agent that remembers each conversation in `<dir>/<id>.t
     2. Wait for WaitingInput (`TURN_TIMEOUT`).
     3. `core.shutdown()`, drop the Core, and `Core::open` on the same folder.
     4. Send "What is the codeword? Reply with the codeword only."
-    5. Assert the reply contains the codeword. Print `agent_ref` before and after (Open question 3).
+    5. Assert the reply contains the codeword. Print `agent_ref` before and after (CEO decision 3).
   - The tests run on the machine's existing login, read-only. They set no `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, and run
     no sign-in and no logout. The CLI writes its conversation into its own history, as the other live tests do.
 - [ ] **Step:** run the live tests once on the machine that runs live tests:
@@ -1170,40 +1197,12 @@ pub fn end_run(data_dir: &Path);
 
 ---
 
-## Open questions (the plan could not settle them)
-
-1. **Codex terminal sessions and their conversation.** No fixture proves `codex resume <id>`, or where a local Codex
-   writes its rollouts. `CODEX_ROLLOUT_LAYOUT` (`hosts/conversation.rs`) is marked as an assumption, and
-   `fixtures/protocol/ubuntu/conversation-codex-2404.json` is synthetic.
-   - So M31 plans the Claude part only (T04). A Codex terminal resumes only after M30-T04c's `restart_on_choice`
-     recorded its thread.
-   - Proposed follow-up, after M30-T07b proves `codex resume <id>` live: record the thread with M30-T04c's
-     `find_thread` whenever a local Codex terminal's process ends (sleep, exit, quit) and at restart recovery. Every
-     later start then resumes.
-   - Until then, T10's question tells the user that Codex may not continue.
-2. **Where Claude says "No conversation found".** In stream-json mode the line may come on stderr or in a startup
-   `result`'s `errors`. T03b detects both, as the reference app does. Its live probe prints which one fired. If neither
-   fires, the probe fails and T03b stops with `> BLOCKED:`.
-3. **`--resume` and the session id.** It is unproven whether a resumed Claude chat keeps its session id or gets a new
-   one: the app does not pass `--fork-session`.
-   - The runtime already records whatever `init` reports (`SessionStarted` sets `agent_ref`), so either way works.
-   - T06's live test prints both ids. If they differ, its `agent_ref` assertion is dropped and the codeword assertion
-     stays.
-4. **The API-key refusal of `account/rateLimits/read`.** Its text is not recorded, so T02a matches by request id. A
-   live check with an API-key account would add a fixture. There is no such account for tests now.
-5. **M30-T05a's launch guard in a testing build.** If the guard refuses System default without a primary folder even
-   with `AC_LIVE=1`, T06's live test cannot run as written. It must not point the guard at the real folder. In that
-   case T06 stops with `> BLOCKED:` and the guard's testing rule is settled with M30.
-6. **A limit-held queue at its reset time.** Should the queue resume by itself? Proposed: no, as in the reference app.
-   The user presses Resume. The transcript row says when.
-
-No new dependency is needed.
-
 ## Later (not planned)
 
+- **Codex terminal resume (0.3.1),** after a live run proves `codex resume <id>` (CEO decision 1). The proposed design
+  records the thread with M30-T04c's `find_thread` whenever a local Codex terminal's process ends (sleep, exit, quit)
+  and at restart recovery, so every later start resumes.
 - The session card's "hạn mức" badge and S-SW-12's limit actions (§23 stays dropped).
-- A queue held by a limit that resumes at the reset time (Open question 6).
-- Codex terminal resume on every path (Open question 1).
 - Following `/clear` in a Claude terminal (M30's Risks).
 - Claude terminal state from its own hooks on the local machine, as on remote hosts (S-TM-6).
 - Terminal scrollback kept across an app restart, and a terminal host process that outlives the app.
