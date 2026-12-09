@@ -37,7 +37,7 @@ it.each(settingsRegistry.panes.map(p => p.id))("%s: row and heading actions are 
   const bare = [...root.querySelectorAll("[data-settings-row]")]
     .filter(row => row.querySelector(":scope > .settings-label") && !row.querySelector(":scope > .settings-label .settings-description"))
     .map(row => row.getAttribute("data-row"))
-    .filter(row => !row?.startsWith("terminal.color.")); // colour cells are named swatches, as Orca's ColorField
+    .filter(row => !row?.startsWith("terminal.color.")); // colour cells are named swatches, as the reference app's ColorField
   expect(bare).toEqual([]);
 });
 

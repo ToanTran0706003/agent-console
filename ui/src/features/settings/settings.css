@@ -87,7 +87,7 @@
 /* no fade under reduced motion: the target keeps a still fill until the class goes (SETTINGS_TARGET_HIGHLIGHT_MS) */
 @media (prefers-reduced-motion: reduce) { .settings-target-highlight { background-color: var(--accent); } }
 .settings-number { width: 96px; font-variant-numeric: tabular-nums; }
-.settings-control > .input.settings-color { width: 40px; flex: none; padding: 4px; } /* Orca: w-10 p-1 */
+.settings-control > .input.settings-color { width: 40px; flex: none; padding: 4px; } /* the reference app: w-10 p-1 */
 .settings-control > .input.settings-color + .input.settings-color-hex { width: 96px; flex: none; }
 .settings-searchable-select { display: flex; flex-direction: column; gap: 8px; }
 .settings-disclosure { border-top: 1px solid var(--border); }
