@@ -53,34 +53,14 @@ export function fold(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gi, "d").toLowerCase();
 }
 
-const TAB_SEARCH_LIMIT = 8;
 const branch = (s: SearchSession) => "branch" in s ? s.branch : s.worktree?.branch;
 
-/** S-SH-6: search titles locally and show open tabs in strip order, ahead of unopened sessions. */
-export function buildTabResults(query: string, sessions: readonly SearchSession[], tabs: readonly string[], t: TFn): Group[] {
-  const q = fold(query.trim());
-  const openIds = new Set(tabs);
-  const row = (s: SearchSession): PaletteItem => ({
-    id: s.id, title: s.title, sub: branch(s), badge: t(stateKey(s.state)), status: s.state,
-    run: () => useUi.getState().openSession(s.id),
-  });
-  if (!q) {
-    const recent = sessions.filter(s => !openIds.has(s.id)).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-    return recent.length ? [{ id: "recent", label: t("omnibox.recent"), items: recent.slice(0, 3).map(row) }] : [];
-  }
-  const openMatches = new Map<string, SearchSession>();
-  const closedMatches: SearchSession[] = [];
-  for (const session of sessions) {
-    const open = openIds.has(session.id);
-    if ((!open && closedMatches.length === TAB_SEARCH_LIMIT) || !fold(session.title).includes(q)) continue;
-    if (open) openMatches.set(session.id, session);
-    else closedMatches.push(session);
-  }
-  const openItems = tabs.filter(id => openMatches.has(id)).slice(0, TAB_SEARCH_LIMIT).map(id => row(openMatches.get(id)!));
-  return [
-    { id: "open-tabs", label: t("tabs.label"), items: openItems },
-    { id: "sessions", label: t("palette.sessions"), items: closedMatches.map(row) },
-  ].filter(group => group.items.length > 0);
+/** A tab's title: its session's for a session tab, "Terminal n" for a terminal tab (M27-T02), else its file's name. */
+export function tabTitle(tab: TabRef, session: Pick<Session, "title">, t: TFn): string {
+  if (tab.kind === "session") return session.title;
+  if (tab.kind === "terminal") return t("tab.terminal", { n: tab.target ?? "" });
+  const path = tabPath(tab);
+  return path.slice(path.lastIndexOf("/") + 1);
 }
 
 /** S-UX-7 (M28-T09): how long ago a tab was shown, short: now, minutes, hours up to two days, then days. */
@@ -112,7 +92,7 @@ export function buildOpenTabs(query: string, tabs: OpenTabs, sessions: ReadonlyM
       if (!session) return [];
       const path = tabPath(tab);
       // M27-T02: a terminal tab is "Terminal n", with the terminal glyph
-      const title = tab.kind === "session" ? session.title : tab.kind === "terminal" ? t("tab.terminal", { n: tab.target ?? "" }) : path.slice(path.lastIndexOf("/") + 1);
+      const title = tabTitle(tab, session, t);
       const sub = [projects.find(project => project.id === session.project_id)?.name, branch(session)].filter(Boolean).join(" · ");
       if (q && ![title, sub, path].some(value => fold(value).includes(q))) return [];
       const seen = tabs.seen[tab.id];

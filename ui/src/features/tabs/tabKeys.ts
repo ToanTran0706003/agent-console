@@ -89,8 +89,11 @@ function reopen() {
   }
 }
 
-/** Ctrl T (M27-T02, the reference app's Mod+T): a new terminal tab in the open workspace, for the session of its active tab. */
-function newTerminalHere() {
+/**
+ * Ctrl T (M27-T02, the reference app's Mod+T), and the "+" menu's New terminal (M27-T03): a new terminal tab in the open workspace,
+ * for the session of its active tab.
+ */
+export function newTerminalHere() {
   const { workspaces, current } = useTabs.getState();
   const open = workspaces.find(w => w.key === current);
   const active = open?.tabs.find(tab => tab.id === open.active) ?? open?.tabs[0];

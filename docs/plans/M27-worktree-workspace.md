@@ -427,8 +427,8 @@ Strings (`term27`), en / vi:
 ### Task M27-T03 (U): "+" opens the reference app's new-tab menu
 
 **Size:** M. **Depends:** T02.
-**Files:** `ui/src/app/{TitleBar.tsx,newSession.ts,titlebar.css}`, `ui/src/app/TitleBar.test.tsx`, new
-`ui/src/features/tabs/{NewTabMenu.tsx,NewTabMenu.test.tsx,newTabMenu.css}`,
+**Files:** `ui/src/app/{TitleBar.tsx,newSession.ts,titlebar.css}`, `ui/src/app/TitleBar.test.tsx`, `ui/src/ui/Menu.tsx`
+(one optional `gap` prop), new `ui/src/features/tabs/{NewTabMenu.tsx,NewTabMenu.test.tsx,newTabMenu.css}`,
 `ui/src/features/palette/{Palette.tsx,search.ts}` and `Palette.tab.test.tsx`, `ui/src/state/ui.ts` (`PaletteMode` loses
 `"tab"`), new `ui/src/i18n/settings/newtab27.{en,vi}.ts`, SPEC S-SH-6 and S-SH-1, this plan, ROADMAP.
 
@@ -438,48 +438,119 @@ Strings (`term27`), en / vi:
 // ui/src/features/tabs/NewTabMenu.tsx
 export function NewTabMenu(props: { anchor: HTMLElement; onClose: () => void }): JSX.Element;
 // ui/src/app/newSession.ts: openNewTab() now opens NewTabMenu under "+" (the "new-tab" action keeps calling it)
+// ui/src/ui/Menu.tsx: new optional prop `gap?: number` (px between anchor and menu), default 4 as today (Menu.tsx:86-92)
 ```
 
-The menu is a non-modal dropdown under "+": 288 px wide, aligned to the start of "+", 6 px below it, with the overlay
-store and the menu look of `ui/src/ui/menu.css` (M28-T02's edges and motion; `Menu.tsx` itself does not change).
-"+" gets `aria-haspopup="menu"` and `aria-expanded`. Top to bottom, as in the reference app:
+Citations: **R** = the reference app's `src/renderer/src/components`, **T** = `ui/src`. Every line below was read in the
+reference source on 09/12/2026. Before writing a test, open each cited R line again; if one does not say what is written
+here, stop and write a `> BLOCKED:` line instead of guessing.
 
-1. **Search field.** Placeholder "Search open tabs, files, agents…" / "Tìm tab đang mở, tệp, agent…". Termplex has no
-   history or URL tabs, so those words go. While typing, results replace everything below the field:
-   - "Switch to tab" / "Chuyển tab": the open tabs of **this workspace only**, at most 4 (owner decision 8);
-   - "Open file" / "Mở tệp": files of the open session, through the existing file search;
-   - "Launch agent" / "Chạy agent": Claude and Codex, when installed.
-   Enter on an empty query opens a new terminal here. Other sessions are not searched: that is Ctrl+K, which is
-   unchanged.
-2. **Separator, then the create row**, left to right: "New terminal" / "Terminal mới" (terminal icon, Ctrl+T), "Open
-   file…" / "Mở tệp…" (file icon, Ctrl+P, opens the go-to-file palette). Each icon's tooltip names it and its key; ←/→
-   walk the icons. Termplex has no browser, new-markdown or emulator tab, and with two icons there is nothing to
-   customise, so there is no gear.
-3. **Separator, then the agent rows:** "Claude", "Codex", each only when installed (`AppInfo.claude_version`,
-   `codex_version`). With none, one disabled row "No agents detected" / "Không tìm thấy agent nào". Until T06 each row
-   opens the Create dialog with that agent chosen and, in a repo project, shows a muted "new worktree" / "worktree mới"
-   at its end. The
-   "(CLI)" rows come in T06, because they start a terminal session in this worktree, which needs T05.
-4. "New worktree…" / "Worktree mới…" (Ctrl+N) opens Create. This row is Termplex's own: the reference app makes
-   worktrees from its sidebar, Termplex from the Create dialog.
-5. "Agent settings…" / "Cài đặt agent…" opens Settings › Agents.
+**Surface.** A non-modal dropdown under "+" (R `tab-bar/strip/tab-bar-surface.tsx:219-224`, `modal={false}`; today T
+`app/newSession.ts:10-12` opens the modal palette). 288 px wide, at most the window width minus 16 px; aligned to the
+start of "+"; 6 px below it (R `tab-bar/create-menu/TabBarNewTabMenuContent.tsx:250-252`: `align="start"`,
+`sideOffset={6}`, `w-72 max-w-[calc(100vw-1rem)]`). T `ui/Menu.tsx:86-92` hard-codes 4 px: the new `gap` prop gives 6.
+Padding 4 px, radius 11 px, shadow `0 16px 36px rgb(0 0 0 / 0.24)` for this menu only (same R line 252; the shared
+menu's 6 px / 12 px stay, T `ui/primitives.css:222`). Built on T `ui/Menu.tsx` (overlay store, Esc, outside press,
+edge flip, the enter motion of `ui/menu.css`). It also closes when the window loses focus (R
+`tab-bar/create-menu/use-tab-bar-create-menu-shell.ts:111-118`). "+" gets `aria-haspopup="menu"` and `aria-expanded`
+(today `aria-haspopup="dialog"`, T `app/TitleBar.tsx:33`); its tooltip stays as it is.
 
-Keys: ↓ from the field goes to the create row, then the rows; ↑/↓ move through the rows; Enter runs; Esc closes and
-returns focus to "+". The palette's `"tab"` mode and its create rows (`Palette.tsx:95, 166-176`, `search.ts:60-84`) go.
+Top to bottom (R `TabBarNewTabMenuContent.tsx:163-232`):
 
-- [ ] **Failing tests:**
+1. **Search field**, focused when the menu opens (R `tab-bar/create-entry/use-tab-entry-menu-return-focus.ts:40-46`;
+   T `ui/Menu.tsx:120-123` would focus the first item, so NewTabMenu focuses the field). 36 px high, 12 px text, 12 px
+   at each side, reaching the menu's edges (R `tab-bar/create-entry/TabBarCreateEntry.tsx:323,354`); a combobox whose
+   results are a listbox of options with `aria-activedescendant` (R `TabBarCreateEntry.tsx:341-349,374`). Placeholder
+   and accessible name "Search open tabs, files, agents…" / "Tìm tab đang mở, tệp, agent…" (R
+   `tab-bar/create-entry/tab-create-entry-copy.ts:6-7` also says history and URLs; Termplex has neither, so those words
+   go). While the query is not empty, the rows below the field are hidden (R `TabBarNewTabMenuContent.tsx:188,201,218`
+   with `use-tab-bar-create-menu-controller.ts:231`) and results show instead, in this order (R
+   `TabBarCreateEntry.tsx:164-178`):
+   - "Switch to tab" / "Chuyển tab": open tabs of **this workspace only** (owner decision 8; R
+     `tab-bar/create-entry/open-tab-search-entries.ts:173-184`), the active tab left out (R `TabBarCreateEntry.tsx:92`),
+     at most 4 (R `tab-bar/create-entry/open-tab-search.ts:38`; T `features/palette/search.ts:56` uses 8 today);
+   - create actions whose name matches, e.g. "term" → "New terminal" (R `TabBarCreateEntry.tsx:119-123`,
+     `tab-bar/create-menu/tab-create-menu-options.ts:215-237`);
+   - "Launch agent" / "Chạy agent": Claude and Codex, installed only (R `TabBarCreateEntryRow.tsx:351`);
+   - "Open file" / "Mở tệp": files of the open session through the existing file search (T
+     `features/palette/Palette.tsx:150-165`), **at most 4** (R `tab-create-entry-classifier.ts:146`, called with 4 at
+     `TabBarCreateEntry.tsx:126`; T uses 50, `Palette.tsx:28`), a file already open as a tab of this workspace left out
+     (R `TabBarCreateEntry.tsx:125-133`); its tooltip is the full path (R `TabBarCreateEntryRow.tsx:233-237`).
+   Result rows: 24 px high, 11 px text, 6 px between icon and text, 4 px at each side, radius 7 px, 14 px icons (R
+   `TabBarCreateEntryRow.tsx:136,254`). The first result is highlighted, so Enter runs it (R
+   `tab-bar/create-entry/tab-create-entry-network-selection.ts:69-73`); ↑/↓ move the highlight and wrap (R
+   `TabBarCreateEntry.tsx:290-304`); the highlight uses `--active-fill` (R `TabBarCreateEntryRow.tsx:148` black/8 and
+   white/14, already T `styles/tokens.css:30,128`); the pointer only hovers (R `:147-151`). A query with no result
+   shows one muted 24 px row with the placeholder text (R `TabBarCreateEntry.tsx:191-195,370-403`). **Enter on an empty
+   query opens a new terminal here** (R `TabBarCreateEntry.tsx:202-207`). With no results, ↓ goes to the first row
+   below and ↑ to the last (R `TabBarCreateEntry.tsx:306-315`); ↑ on the first row returns to the field (R
+   `use-tab-entry-menu-return-focus.ts:17-29`). Other sessions are not searched: that is Ctrl+K, unchanged.
+2. **Separator** (R `TabBarNewTabMenuContent.tsx:188`, `my-0 mb-1.5`: none above, 6 px below), **then the create row**
+   of icon buttons (R `tab-bar/create-menu/tab-bar-static-create-menu.tsx:190-196`): "New terminal" / "Terminal mới"
+   (Ctrl+T, R `:93` and `src/shared/keybindings/definitions-core-2.ts:69-75`), then "Open file…" / "Mở tệp…" (Ctrl+P,
+   opens Go to file). **Termplex's own:** the reference's second slot is "Open Markdown..." with Ctrl+Shift+O (R
+   `tab-bar-static-create-menu.tsx:147`, `definitions-core-2.ts:132-138`); Termplex has no markdown, browser or emulator
+   tab, and Ctrl+P is its Go to file key. Buttons 28 × 36 px, radius 7 px, 2 px apart, 16 px icons (R
+   `tab-bar/create-menu/TabBarCreateRowIcons.tsx:57,75`; `tab-bar-static-create-menu.tsx:22`). Each has a tooltip with
+   its name and key, below, 6 px away, after 600 ms (300 ms once one was shown) (R `TabBarCreateRowIcons.tsx:63-65,
+   87-94`; `use-create-row-hover-tooltip.ts:4-5`); the keyboard cursor shows it at once (R `TabBarCreateRow.tsx:186`).
+   ←/→ walk the icons and stop at the ends; Enter or Space runs one (R `TabBarCreateRow.tsx:168-179`); Tab skips them
+   (R `TabBarCreateRowIcons.tsx:71`). With two icons there is nothing to customise, so no gear (R
+   `TabBarCreateRow.tsx:201-218` has one).
+3. **Separator, then the agent rows** (R `TabBarNewTabMenuContent.tsx:218-232`): "Claude", "Codex", each only when
+   installed (`AppInfo.claude_version`, `codex_version`). Rows at least 36 px high, 13 px medium text, 8 px at each
+   side, radius 7 px, 14 px agent icon (R `ui/menu-item.ts:58` `variant=launch`; `agent/launch-menu/AgentMenuItems.tsx:
+   149,180`). With none, one disabled row of the same size in muted normal text, "No agents detected" / "Không tìm thấy
+   agent nào" (R `AgentMenuItems.tsx:99-117`). **Until T06** a row opens the Create dialog with that agent chosen and, in
+   a repo project, a muted "new worktree" / "worktree mới" at its end: the reference starts the agent in this worktree
+   (R `agent/launch-menu/use-tab-agent-menu-launch.ts:85-105`, with the open worktree's id), which T06 brings. The "(CLI)" rows (R
+   `agent/launch-menu/agent-menu-row-presentation.ts:78-83`) come in T06 too.
+4. "New worktree…" / "Worktree mới…" (Ctrl+N) opens Create. **Termplex's own:** the reference makes worktrees from its
+   sidebar, Termplex from the Create dialog.
+5. "Agent settings…" / "Cài đặt agent…" with a 16 px settings icon, last, opens Settings › Agents (R
+   `agent/AgentSettingsMenuItem.tsx:17-20`; `agent/launch-menu/OpenAgentSettingsMenuItem.tsx:15-16`).
+
+**Focus.** After a row runs, focus goes to what it opened, e.g. the new terminal (R `TabBarNewTabMenuContent.tsx:
+253-258` with `use-tab-bar-create-menu-shell.ts:43-96`). **Termplex's own:** Esc returns focus to "+" (T
+`ui/Menu.tsx:131-142` already does; the WAI-ARIA menu button pattern). The reference leaves focus nowhere on a plain Esc:
+it blocks the return only so that an action's new terminal keeps focus (R `:254`), which Termplex keeps.
+
+The palette's `"tab"` mode and its create rows (T `features/palette/Palette.tsx:95,100,129,141,166-176,179`,
+`search.ts:60-84`, `state/ui.ts:24,300`) go.
+
+Not in this task: the per-agent model/effort submenu and the default-agent key (R `agent/AgentLaunchPickerMenuRow.tsx:
+190-236`, `AgentMenuItems.tsx:144-160`); the 12-row agent cap (R `tab-bar/menu-fit/new-tab-menu-fit-plan.ts:10-11`),
+needless with two agents; the shared menus' 8 px enter slide (R `ui/dropdown-menu.tsx:109`, T `ui/menu.css:10,16` uses
+4 px), which changes every menu (see "Later").
+
+- [x] **Failing tests:**
   - `plus_opens_a_menu_with_search_create_row_agents_in_this_order`. RED: "+" opens the palette.
+  - `the_menu_is_288_wide_6_below_plus_and_focuses_the_search_field`
   - `enter_on_an_empty_search_opens_a_new_terminal_here`
-  - `typing_a_file_name_opens_a_file_tab_of_this_workspace`
-  - `an_open_tab_match_switches_to_it_and_other_workspaces_are_not_listed`
   - `typing_hides_the_create_row_and_the_agent_rows`
+  - `results_come_as_tabs_then_create_actions_then_agents_then_files`
+  - `an_open_tab_match_switches_to_it_and_other_workspaces_are_not_listed` (also: the active tab is not listed, at
+    most 4)
+  - `typing_a_file_name_opens_a_file_tab_of_this_workspace` (also: at most 4 files)
+  - `the_first_result_is_highlighted_and_enter_runs_it`
+  - `a_query_with_no_match_shows_one_muted_row`
   - `the_claude_row_opens_create_with_claude_preselected`
-  - `an_agent_that_is_not_installed_has_no_row`
+  - `an_agent_that_is_not_installed_has_no_row` (also: none installed → the disabled row)
   - `rows_show_their_keys`
+  - `left_and_right_walk_the_create_icons_and_stop_at_the_ends`
   - `escape_returns_focus_to_plus`
+  - `a_new_terminal_from_the_menu_gets_the_keyboard`
+  - `the_menu_closes_when_the_window_loses_focus`
   - `the_new_tab_key_opens_the_menu_and_ctrl_k_still_opens_the_palette`
-- [ ] **Verify:** the NewTabMenu, TitleBar and palette Vitest files, typecheck, traceability; screenshots of the menu
-  closed, open and with a query, light and dark.
+- [x] **Verify:** the NewTabMenu, TitleBar, Menu and palette Vitest files, typecheck, traceability; screenshots at
+  1536×816 DPR 1.25 of the menu open, with a query, with no result, and with no agent, light and dark, vi and en.
+
+> As built (m27/t03-new-tab-menu): the menu runs its action after it has closed (`useNewTabMenu.after` in
+> `app/newSession.ts`, run by TitleBar), because the palette does not open over another overlay. The off-scale radii
+> (11, 7 px) and the shadow are tokens in `styles/tokens.css` (`--radius-new-tab-menu`, `--radius-new-tab-row`,
+> `--shadow-new-tab-menu`). `newTerminalHere` is exported from `features/tabs/tabKeys.ts` for the menu. The search
+> field keeps the palette field's focus underline (S-GL-6); the create row is no Tab stop and joins the S-GL-6 list in
+> `spec.test.tsx`. The omnibox's 5,000-session speed test in `search.test.ts` went with `buildTabResults`.
 
 ### Task M27-T04 (U): A sidebar card opens its workspace where you left it
 
@@ -1158,6 +1229,10 @@ remote catalogs not authoritative; crews under their lead's row), C1–C8, and A
 - Shells that survive an app restart (the reference app keeps them in a background process; that needs a new
   architecture element).
 - Split panes inside a tab.
+- Every menu's enter slide: 8 px in the reference app (`renderer/src/components/ui/dropdown-menu.tsx:109`,
+  `slide-in-from-top-2`), 4 px here (`ui/src/ui/menu.css:10,16`); one change for all menus, with a look check.
+- A WSL terminal tab's history file and shell-ready setup (the reference app's `shell-args.ts:113-116`); terminal tabs
+  on SSH hosts and in containers.
 
 ## Risks
 

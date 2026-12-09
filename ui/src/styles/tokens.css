@@ -218,6 +218,11 @@
   --radius-xl: 14px;  /* composer, permission card; settings groups use --radius-md */
   --radius-menu: 12px;/* Orca menu-surface */
   --radius-full: 9999px;
+  /* M27-T03: the "+" menu's own surface, as the reference app's (TabBarNewTabMenuContent.tsx:252): an 11 px corner and one shadow
+     in both themes; 7 px on its result rows, create icons and agent rows (TabBarCreateEntryRow.tsx:136, TabBarCreateRowIcons.tsx:75) */
+  --radius-new-tab-menu: 11px;
+  --radius-new-tab-row: 7px;
+  --shadow-new-tab-menu: 0 16px 36px rgb(0 0 0 / 0.24);
   /* spacing, 4 px base */
   --space-0: 0; --space-1: 4px; --space-1h: 6px; --space-2: 8px; --space-2h: 10px; --space-3: 12px;
   --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
