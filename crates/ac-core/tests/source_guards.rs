@@ -284,6 +284,39 @@ fn no_command_signs_in_a_folder_the_caller_names() {
     );
 }
 
+// S-AC-2: every shipped file that starts a `claude` or `codex` process is in the account matrix
+// (`crates/ac-core/tests/account_matrix.rs`, `SPAWN_PATHS`), so a new spawn path cannot skip the one account environment.
+#[test]
+fn every_cli_spawn_is_in_the_account_matrix() {
+    let spawning: BTreeSet<String> = shipped_lines()
+        .into_iter()
+        .filter(|(_, _, line)| {
+            let code = line.split("//").next().unwrap_or("");
+            ["find_cli(", "pty_program(", "LineProcess::spawn("]
+                .iter()
+                .any(|p| code.contains(p))
+                && !code.contains("fn find_cli(")
+        })
+        .map(|(file, _, _)| file)
+        .collect();
+    let matrix = fs::read_to_string(repo().join("crates/ac-core/tests/account_matrix.rs"))
+        .expect("the account matrix (crates/ac-core/tests/account_matrix.rs)");
+    let block = &matrix[matrix
+        .find("const SPAWN_PATHS")
+        .expect("the matrix's list of spawn paths, `SPAWN_PATHS`")..];
+    let block = &block[..block.find("\n];").expect("the end of `SPAWN_PATHS`")];
+    let listed: BTreeSet<String> = regex::Regex::new(r#""(crates/[^"]+\.rs)""#)
+        .unwrap()
+        .captures_iter(block)
+        .map(|found| found[1].to_owned())
+        .collect();
+    assert_eq!(
+        spawning, listed,
+        "the files that start a CLI (left) and the account matrix's spawn paths (right) differ: add the new path to the \
+         matrix, with the rows that start it"
+    );
+}
+
 // S-VI-8
 #[test]
 fn notice_keys_are_translated() {

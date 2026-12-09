@@ -25,13 +25,12 @@ fn fake(name: &str, log: &Path) -> SpawnOptions {
     SpawnOptions {
         session_id: "test".into(),
         cwd: std::env::temp_dir(),
-        account: None,
         resume_ref: None,
         model: None,
         effort: None,
         fast: None,
         program: Some(env!("CARGO_BIN_EXE_fake-agent").into()),
-        extra_env: vec![
+        env: vec![
             (
                 "AC_FAKE_FIXTURE".into(),
                 fixture_path(name).to_string_lossy().into_owned(),
@@ -104,7 +103,7 @@ fn fake_agent_in_loop_mode_answers_every_message() {
     let (tx, rx) = channel();
     let log = NamedTempFile::new().unwrap();
     let mut options = fake("claude-partial.jsonl", log.path());
-    options.extra_env.push(("AC_FAKE_LOOP".into(), "1".into()));
+    options.env.push(("AC_FAKE_LOOP".into(), "1".into()));
     let mut h = ClaudeHandle::spawn(
         options,
         Arc::new(move |i| {
@@ -140,8 +139,7 @@ fn crash_reports_exit_code() {
     let (tx, rx) = channel();
     let log = NamedTempFile::new().unwrap();
     let mut opts = fake("claude-stream-json-permission.jsonl", log.path());
-    opts.extra_env
-        .push(("AC_FAKE_CRASH_AFTER".into(), "2".into()));
+    opts.env.push(("AC_FAKE_CRASH_AFTER".into(), "2".into()));
     let mut h = ClaudeHandle::spawn(
         opts,
         Arc::new(move |i| {
@@ -298,7 +296,7 @@ fn nonreading_agent_does_not_block_write_line_or_kill_tree() {
     let dir = ac_core::testing::temp_dir();
     let gate = dir.path().join("stdin.gate");
     let mut opts = fake("claude-steer.jsonl", &dir.path().join("stdin.jsonl"));
-    opts.extra_env.push((
+    opts.env.push((
         "AC_FAKE_STDIN_GATE".into(),
         gate.to_string_lossy().into_owned(),
     ));
@@ -306,7 +304,7 @@ fn nonreading_agent_does_not_block_write_line_or_kill_tree() {
         opts.program.as_deref().unwrap(),
         &[],
         &opts.cwd,
-        &opts.extra_env,
+        &opts.env,
         Box::new(|_| {}),
         Box::new(|_| {}),
     )
@@ -350,7 +348,7 @@ fn write_line_preserves_call_order() {
         opts.program.as_deref().unwrap(),
         &[],
         &opts.cwd,
-        &opts.extra_env,
+        &opts.env,
         Box::new(|_| {}),
         Box::new(move |_| {
             let _ = exit_tx.send(());
@@ -428,7 +426,7 @@ fn spawn_options_and_interrupt_reach_the_process() {
     let mut opts = fake("claude-interrupt.jsonl", log.path());
     opts.model = Some("haiku".into());
     opts.resume_ref = Some("previous".into());
-    opts.extra_env.push((
+    opts.env.push((
         "AC_FAKE_ARGS_LOG".into(),
         args_log.path().to_string_lossy().into_owned(),
     ));

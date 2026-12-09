@@ -428,6 +428,7 @@ impl Core {
             Arc::clone(&projects),
         );
         terminal.set_reporter(sessions.clone());
+        sessions.set_accounts(accounts.clone());
         let rt = Arc::new(
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)

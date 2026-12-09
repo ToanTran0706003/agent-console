@@ -204,7 +204,7 @@ impl ChatRuntime {
     /// looks for in the environment): where a Codex lead's own `config.toml` is, for the team's check of its server name.
     pub(crate) fn default_config_dir(&self, provider: Provider) -> Option<String> {
         self.accounts
-            .default_for(provider)
+            .current(provider)
             .ok()
             .flatten()
             .and_then(|account| account.config_dir)
@@ -1685,10 +1685,13 @@ impl ChatRuntime {
                 AgentKind::Codex => Provider::Codex,
                 AgentKind::Blank => unreachable!(),
             };
+            // the provider's choice, read at each launch (S-AC-2); an agent switch names its own account
             let account = match launch {
                 Some(account) => account,
-                None => self.accounts.default_for(provider)?,
+                None => self.accounts.current(provider)?,
             };
+            // Before anything records the launch: a refused one keeps the session's account and conversation.
+            let env = crate::accounts::agent_env(&settings, session.agent, account.as_ref())?;
             let usage_account = account.as_ref().map(|a| a.id.clone()).unwrap_or_else(|| {
                 format!(
                     "system:{}",
@@ -1707,7 +1710,6 @@ impl ChatRuntime {
             let opts = SpawnOptions {
                 session_id: session.id.clone(),
                 cwd: PathBuf::from(&session.cwd),
-                account,
                 resume_ref: sessions.agent_ref(&session.id)?,
                 model: session.model.clone(),
                 effort: session.effort.clone(),
@@ -1720,7 +1722,7 @@ impl ChatRuntime {
                     AgentKind::Blank => None,
                 }
                 .map(PathBuf::from),
-                extra_env: super::hooks::spawn::launch_env(&settings, session.agent),
+                env,
             };
             #[cfg(any(test, feature = "testing"))]
             let opts = {
@@ -1733,7 +1735,12 @@ impl ChatRuntime {
                     .find(|entry| entry.kind == session.agent)
                 {
                     opts.program = Some(program.program.clone());
-                    opts.extra_env = program.extra_env.clone();
+                    // the test's environment stands in for the launch settings; the account's folder still goes last
+                    opts.env = crate::accounts::with_account(
+                        program.extra_env.clone(),
+                        session.agent,
+                        account.as_ref(),
+                    )?;
                 }
                 opts
             };

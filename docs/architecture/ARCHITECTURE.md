@@ -342,8 +342,9 @@ pub trait AgentHandle: Send {
 }
 pub type InboundFn = Arc<dyn Fn(Inbound) + Send + Sync>;
 pub fn spawn_agent(kind: AgentKind, opts: SpawnOptions, on_inbound: InboundFn) -> Result<Box<dyn AgentHandle>>;
-pub struct SpawnOptions { session_id: String, cwd: PathBuf, account: Option<Account>, resume_ref: Option<String>, model: Option<String>,
-  program: Option<PathBuf> /* override the CLI path (settings, tests' fake agent) */, extra_env: Vec<(String, String)> }
+pub struct SpawnOptions { session_id: String, cwd: PathBuf, resume_ref: Option<String>, model: Option<String>,
+  program: Option<PathBuf> /* override the CLI path (settings, tests' fake agent) */,
+  env: Vec<(String, String)> /* accounts::agent_env: the launch settings, then the account's folder last (S-AC-2) */ }
 ```
 
 Each adapter is split into **pure** functions (unit-tested against `fixtures/protocol/*.jsonl`) and a thin process wrapper:
@@ -485,7 +486,7 @@ Before merge, a security reviewer must sign the method/current-name checks, head
 
 1. Never write to a user's repository except through an explicit user action: create worktree, delete worktree, stage/unstage/discard/commit. No automatic commits, ever.
 2. Removing a project or session from the app never deletes folders, except `session_delete`, which runs `git worktree remove` (and `git branch -d` only when `delete_branch` is true and the branch is fully merged; otherwise it keeps the branch and says so).
-3. Every spawned process gets `cwd` = the session's worktree path and the account env (`CLAUDE_CONFIG_DIR` for Claude, `CODEX_HOME` for Codex) when the account has a `config_dir`.
+3. Every spawned agent or helper process gets `cwd` = the session's worktree path and the environment of `accounts::agent_env`: the launch settings, then the selected account's `CLAUDE_CONFIG_DIR` / `CODEX_HOME` last (S-AC-2).
 4. On Windows spawn with `CREATE_NO_WINDOW` (no console flashes).
 5. On app exit, shut down every agent handle and PTY (kill the process tree).
 6. Paths cross IPC as absolute OS strings. The UI never builds paths.

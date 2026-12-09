@@ -378,7 +378,8 @@ impl LedgerService {
                     }
                 }
                 let prompt = transcript.prompt(&diff, &template);
-                let account = accounts.default_for(Provider::Claude)?;
+                // the Claude choice, read now (S-AC-2)
+                let account = accounts.current(Provider::Claude)?;
                 let settings = settings.get()?;
                 let config = config.clone();
                 Ok((session, project, config, fields, prompt, account, settings))

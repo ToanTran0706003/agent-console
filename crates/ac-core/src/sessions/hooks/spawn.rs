@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use crate::agents::{
     claude::ClaudeHandle, codex::CodexHandle, AgentHandle, InboundFn, SpawnOptions,
 };
-use crate::model::{AgentKind, SessionMode, Settings};
+use crate::model::{Account, AgentKind, SessionMode, Settings};
 use crate::pty::PtySpec;
 use crate::settings_blocks::{
     agents_launch::LaunchExtras,
@@ -262,11 +262,12 @@ pub(crate) fn with_team_env(
     mut opts: SpawnOptions,
     team_env: Vec<(String, String)>,
 ) -> SpawnOptions {
-    merge_env(&mut opts.extra_env, team_env);
+    merge_env(&mut opts.env, team_env);
     opts
 }
 
-/// Inherited process env < account env < agent extras < configured proxy env.
+/// Inherited process env < agent extras < configured proxy env. `accounts::agent_env` puts the account's login folder
+/// after all of these (S-AC-2).
 pub(crate) fn launch_env(settings: &Settings, agent: AgentKind) -> Vec<(String, String)> {
     let mut env = Vec::new();
     if let Some(extras) = extras(settings, agent) {
@@ -292,17 +293,21 @@ pub(crate) fn launch_env(settings: &Settings, agent: AgentKind) -> Vec<(String, 
     env
 }
 
+/// A PTY on System default (a shell, or an agent started without an account).
 pub(crate) fn command_spec(
     settings: &Settings,
     agent: AgentKind,
     spec: &mut PtySpec,
 ) -> Result<()> {
-    worker_command_spec(settings, agent, spec, false)
+    worker_command_spec(settings, agent, None, spec, false)
 }
 
+/// The program of a blank terminal, the launch arguments, and the environment of `accounts::agent_env`: the launch
+/// settings, then the account's login folder last (S-AC-2).
 pub(crate) fn worker_command_spec(
     settings: &Settings,
     agent: AgentKind,
+    account: Option<&Account>,
     spec: &mut PtySpec,
     worker: bool,
 ) -> Result<()> {
@@ -320,7 +325,10 @@ pub(crate) fn worker_command_spec(
         spec.args
             .extend(launch_args(settings, agent, SessionMode::Terminal));
     }
-    merge_env(&mut spec.env, launch_env(settings, agent));
+    merge_env(
+        &mut spec.env,
+        crate::accounts::agent_env(settings, agent, account)?,
+    );
     Ok(())
 }
 
@@ -379,7 +387,7 @@ mod tests {
                 cols: 80,
                 rows: 24,
             };
-            worker_command_spec(&settings, agent, &mut spec, true).unwrap();
+            worker_command_spec(&settings, agent, None, &mut spec, true).unwrap();
             assert_eq!(spec.env.len(), 1);
             assert_eq!(spec.env[0].0, "KEPT");
             assert_eq!(
@@ -723,13 +731,12 @@ mod tests {
         let opts = || SpawnOptions {
             session_id: "lead".into(),
             cwd: PathBuf::from("C:/work"),
-            account: None,
             resume_ref: Some("ref".into()),
             model: None,
             effort: None,
             fast: None,
             program: Some(PathBuf::from("codex.exe")),
-            extra_env: vec![
+            env: vec![
                 ("HTTP_PROXY".into(), "http://proxy:8080".into()),
                 // the same variable in another case (Windows names are not case-sensitive): the lead's value wins
                 ("ac_team_token".into(), "left-over".into()),
@@ -739,7 +746,7 @@ mod tests {
         let env = crate::team::launch::codex_lead_env("lead-token");
         let merged = with_team_env(opts(), env);
         assert_eq!(
-            merged.extra_env,
+            merged.env,
             [
                 ("HTTP_PROXY".to_owned(), "http://proxy:8080".to_owned()),
                 ("AC_TEAM_TOKEN".to_owned(), "lead-token".to_owned()),
@@ -758,9 +765,6 @@ mod tests {
         );
         assert!(std::env::var_os("AC_TEAM_TOKEN").is_none());
         // a session that is not a team lead adds nothing
-        assert_eq!(
-            with_team_env(opts(), Vec::new()).extra_env,
-            opts().extra_env
-        );
+        assert_eq!(with_team_env(opts(), Vec::new()).env, opts().env);
     }
 }

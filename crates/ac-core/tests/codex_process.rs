@@ -26,13 +26,12 @@ fn fake(name: &str, log: &Path) -> SpawnOptions {
     SpawnOptions {
         session_id: "test".into(),
         cwd: std::env::temp_dir(),
-        account: None,
         resume_ref: None,
         model: None,
         effort: None,
         fast: None,
         program: Some(env!("CARGO_BIN_EXE_fake-agent").into()),
-        extra_env: vec![
+        env: vec![
             (
                 "AC_FAKE_FIXTURE".into(),
                 fixture_path(name).to_string_lossy().into_owned(),
@@ -82,7 +81,7 @@ fn fixture(rows: &[Value]) -> NamedTempFile {
 }
 
 fn use_fixture(opts: &mut SpawnOptions, file: &NamedTempFile) {
-    opts.extra_env.push((
+    opts.env.push((
         "AC_FAKE_FIXTURE".into(),
         file.path().to_string_lossy().into_owned(),
     ));
@@ -116,7 +115,7 @@ fn replays_codex_turn_end_to_end() {
     let log = NamedTempFile::new().unwrap();
     let args = NamedTempFile::new().unwrap();
     let mut opts = fake(TURN, log.path());
-    opts.extra_env.push((
+    opts.env.push((
         "AC_FAKE_ARGS_LOG".into(),
         args.path().to_string_lossy().into_owned(),
     ));

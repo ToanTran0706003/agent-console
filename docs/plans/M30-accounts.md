@@ -644,7 +644,7 @@ pub struct SpawnOptions { /* … */ pub env: Vec<(String, String)>, /* … */ }
 - **The source guard** `every_cli_spawn_is_in_the_account_matrix` lists the files that call `find_cli`, `pty_program` or
   `LineProcess::spawn` for `claude` or `codex`. It fails when that list differs from the matrix's own list of paths.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `account_matrix_every_agent_and_helper_uses_the_choice` (`crates/ac-core/tests/account_matrix.rs`), cites S-AC-2.
     RED: the first prompt and the commit message use `sessions.account_id`, and the ledger draft lets the launch settings
     win.
@@ -654,8 +654,20 @@ pub struct SpawnOptions { /* … */ pub env: Vec<(String, String)>, /* … */ }
     choice A. Expected: the next start is on A. Not RED, since today it already starts on A; this test keeps it so after
     T03c.
   - `every_cli_spawn_is_in_the_account_matrix` (`crates/ac-core/tests/source_guards.rs`). RED: there is no matrix list.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test account_matrix`, the named tests, and the full check in
+- [x] **Verify:** `cargo test -p ac-core --all-features --test account_matrix`, the named tests, and the full check in
   CI.
+  - Done as written, with these notes. The matrix also has a pass where the launch settings name a login folder while
+    account A is selected: every row that starts a CLI of its own is refused there, and no fake agent starts (today the
+    chat, the terminal and the ledger draft ran on the launch settings' folder).
+  - A refused launch is refused before it is recorded, so the session's `account_id` and conversation stay as they were.
+  - `SpawnOptions.account` goes with `extra_env`: `env` is the only place an adapter gets a login folder from. The chat
+    test seam (`set_test_program`) stands in for the launch settings only; `accounts::with_account` still puts the
+    account's folder last.
+  - `SessionService` gets the core's `AccountService` (`set_accounts`, called by `Core::open`) for the first prompt.
+  - `g1_branch_recipe_prefers_session_account_and_falls_back_to_default` pinned the old rule; it is now
+    `g1_branch_recipe_runs_on_the_choice_not_the_session_account`.
+  - The error's title `error.code.account_env_override` is in `ui/src/i18n/settings/st08.{en,vi}.ts`, which must list
+    every error code; no `m30t03a` fragment was needed.
 
 ### Task M30-T03b (R): Plain terminals follow the choice: environment and wrapper
 

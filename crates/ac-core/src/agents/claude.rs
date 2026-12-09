@@ -784,12 +784,7 @@ impl ClaudeHandle {
         let reader_inbound = on_inbound.clone();
         let mut args = spawn_args(&opts, team_worker);
         args.extend(extra_args);
-        let mut env = opts
-            .account
-            .as_ref()
-            .map(crate::accounts::account_env)
-            .unwrap_or_default();
-        env.extend(opts.extra_env);
+        let env = opts.env;
         let program = opts
             .program
             .as_deref()
@@ -2089,13 +2084,12 @@ mod tests {
         crate::agents::SpawnOptions {
             session_id: "s".into(),
             cwd: ".".into(),
-            account: None,
             resume_ref: None,
             model: None,
             effort: None,
             fast: None,
             program: None,
-            extra_env: vec![],
+            env: vec![],
             permission_mode: mode,
         }
     }

@@ -4,7 +4,6 @@ use std::{path::Path, process::Stdio, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::{
-    accounts::account_env,
     model::{Account, AgentKind, Provider, Settings},
     settings_blocks::source_control::{Recipe, RecipeAgent},
     Core, CoreError, Result,
@@ -49,8 +48,8 @@ pub fn build_commit_prompt(template: &str, branch: &str, files: &str, patch: &st
     )
 }
 
-/// The Claude CLI of a recipe, ready to start in `cwd`: the file the core's own lookup finds, the recipe's arguments, the
-/// user's and the account's environment. Nothing starts here.
+/// The Claude CLI of a recipe, ready to start in `cwd`: the file the core's own lookup finds, the recipe's arguments, and
+/// `accounts::agent_env` (the launch settings, then the account's login folder last, S-AC-2). Nothing starts here.
 fn recipe_command(
     recipe: &Recipe,
     settings: &Settings,
@@ -65,17 +64,15 @@ fn recipe_command(
         ))
         .args(["-p", "--output-format", "json"])
         .current_dir(cwd)
-        .envs(crate::sessions::hooks::spawn::launch_env(
+        .envs(crate::accounts::agent_env(
             settings,
             AgentKind::Claude,
-        ))
+            account,
+        )?)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    if let Some(account) = account {
-        command.envs(account_env(account));
-    }
     // after the user's and the account's environment: neither takes this back (names are not case-sensitive on Windows)
     command.env(crate::proc::NO_CWD_SEARCH, "1");
     Ok(command)
@@ -226,7 +223,6 @@ impl Core {
         let id = session_id.to_string();
         let (recipe, prompt, settings, account, cwd) =
             tokio::task::spawn_blocking(move || -> Result<_> {
-                let session = sessions.get(&id)?;
                 let cwd = sessions.worktree_path(&id)?;
                 let settings = settings.get()?;
                 if !settings.source_control.ai_enabled {
@@ -247,14 +243,8 @@ impl Core {
                 } else {
                     Provider::Claude
                 };
-                let account = session
-                    .account_id
-                    .as_deref()
-                    .map(|id| accounts.get(id))
-                    .transpose()?
-                    .filter(|a| a.provider == provider)
-                    .map(|account| Ok(Some(account)))
-                    .unwrap_or_else(|| accounts.default_for(provider))?;
+                // the recipe provider's choice (S-AC-2); never the session's row, which is only its last launch
+                let account = accounts.current(provider)?;
                 let branch = crate::git::status::status(&cwd)?.branch;
                 let files = crate::git::run_git(&cwd, &["diff", "--cached", "--name-only", "-z"])?;
                 let files = files

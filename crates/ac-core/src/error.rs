@@ -17,6 +17,8 @@ pub enum ErrorCode {
     Internal,
     AccountConfigMissing,
     AccountConfigParentTraversal,
+    // a launch setting names the login folder of a managed account's launch (S-AC-2)
+    AccountEnvOverride,
     AccountExists,
     // a sign-in in a folder Termplex did not make (S-AC-14)
     AccountFolderNotOwned,

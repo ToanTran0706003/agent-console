@@ -177,6 +177,8 @@ pub struct SessionService {
     first_message_prefixes: Mutex<HashMap<String, String>>,
     weak_self: Weak<SessionService>,
     lifecycle_stopped: AtomicBool,
+    /// The core's accounts, for the helpers a session starts (S-AC-2: they run on the provider's choice).
+    accounts: OnceLock<Arc<crate::accounts::AccountService>>,
 }
 
 /// The repo a session is made in: the one asked for, else the project's first. A folder project has none.
@@ -420,6 +422,7 @@ impl SessionService {
             first_message_prefixes: Mutex::new(HashMap::new()),
             weak_self: weak.clone(),
             lifecycle_stopped: AtomicBool::new(false),
+            accounts: OnceLock::new(),
         });
         service
             .db
@@ -2024,14 +2027,29 @@ impl SessionService {
         crate::recovery::RecoveryService::new(self.db.clone()).with_sink(self.event_sink())
     }
 
+    /// The core's accounts (`Core::open`): the branch-name helper starts on their choice.
+    pub(crate) fn set_accounts(&self, accounts: Arc<crate::accounts::AccountService>) {
+        let _ = self.accounts.set(accounts);
+    }
+
     /// First-prompt naming (S-CW-9, S-SE-12): independent title/branch switches;
     /// manual names win and the live worktree directory stays in place.
     pub fn rename_from_first_message(&self, id: &str, text: &str) -> Result<()> {
         if self.remote_worktree_repo(&self.get(id)?)?.is_some() {
             return Ok(());
         }
+        // A service made without a Core (a unit test) reads the same rows through accounts of its own.
+        let own;
+        let accounts = match self.accounts.get() {
+            Some(accounts) => accounts.as_ref(),
+            None => {
+                own = crate::accounts::AccountService::new(self.db.clone());
+                &own
+            }
+        };
         hooks::first_prompt::rename_from_first_message(
             &self.db,
+            accounts,
             &self.branch_names,
             &self.sink,
             &self.settings.get()?,

@@ -66,6 +66,33 @@ fn matches(expected: &Value, actual: &Value) -> bool {
     }
 }
 
+/// The four variables that override a Claude login. Only their names are ever written.
+const CLAUDE_AUTH_VARS: [&str; 4] = [
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "AWS_BEARER_TOKEN_BEDROCK",
+];
+
+/// AC_FAKE_ENV_JSON (S-AC-2): which login folder this process was started on, and which Claude auth variables it has.
+/// The folders are the ones the test set; the auth variables are named, never their values.
+fn write_env_json(path: &str) -> io::Result<()> {
+    let folder = |name: &str| std::env::var(name).ok().map_or(Value::Null, Value::String);
+    let auth_vars: Vec<&str> = CLAUDE_AUTH_VARS
+        .into_iter()
+        .filter(|name| std::env::var_os(name).is_some())
+        .collect();
+    let json = serde_json::json!({
+        "claude": folder("CLAUDE_CONFIG_DIR"),
+        "codex": folder("CODEX_HOME"),
+        "auth_vars": auth_vars,
+    });
+    // write then rename: a test polling for the file never reads it half-written
+    let partial = format!("{path}.partial");
+    fs::write(&partial, json.to_string())?;
+    fs::rename(partial, path)
+}
+
 fn run() -> Result<i32, Box<dyn std::error::Error>> {
     // S-SE-12: chat also uses -p, but its output format is stream-json.
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -75,6 +102,10 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
     {
         thread::sleep(std::time::Duration::from_millis(args[1].parse()?));
         return Ok(0);
+    }
+    // first, so that a helper's run (`--output-format json`) reports it too
+    if let Ok(path) = std::env::var("AC_FAKE_ENV_JSON") {
+        write_env_json(&path)?;
     }
     if args
         .windows(2)

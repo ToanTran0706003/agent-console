@@ -4,7 +4,6 @@ use std::{borrow::Cow, collections::VecDeque, path::Path, process::Stdio, time::
 use tokio::io::AsyncWriteExt;
 
 use crate::{
-    accounts::account_env,
     agents::event::AgentEvent,
     model::{Account, TranscriptItem},
     CoreError, Result,
@@ -522,14 +521,13 @@ fn draft_command(
     if !model.is_empty() {
         command.args(["--model", model]);
     }
-    if let Some(account) = account {
-        command.envs(account_env(account));
-    }
     command
-        .envs(crate::sessions::hooks::spawn::launch_env(
+        // the launch settings, then the account's login folder last (S-AC-2)
+        .envs(crate::accounts::agent_env(
             settings,
             crate::model::AgentKind::Claude,
-        ))
+            account,
+        )?)
         // after the user's and the account's environment: neither takes this back (names are not case-sensitive on Windows)
         .env(crate::proc::NO_CWD_SEARCH, "1");
     Ok(command)
@@ -597,10 +595,7 @@ mod tests {
             };
             if configured {
                 settings.network.proxy_url = Some("http://localhost:8080".into());
-                settings.agents_launch.claude.env = vec![
-                    ("USER_LAUNCH".into(), "set".into()),
-                    ("CLAUDE_CONFIG_DIR".into(), "user-dir".into()),
-                ];
+                settings.agents_launch.claude.env = vec![("USER_LAUNCH".into(), "set".into())];
             }
             let command = draft_command(Some(&account), &settings, dir.path()).unwrap();
             let env: Vec<_> = command
@@ -625,14 +620,22 @@ mod tests {
                     "{key}"
                 );
             }
+            // the account's folder, whatever the launch settings hold (S-AC-2)
             assert!(env.contains(&(
                 "CLAUDE_CONFIG_DIR".into(),
-                if configured {
-                    "user-dir".into()
-                } else {
-                    dir.path().to_string_lossy().into_owned()
-                }
+                dir.path().to_string_lossy().into_owned()
             )));
+            // a launch setting that names a login folder is refused for the account, and applies on System default
+            settings.agents_launch.claude.env =
+                vec![("CLAUDE_CONFIG_DIR".into(), "user-dir".into())];
+            let refused = draft_command(Some(&account), &settings, dir.path()).unwrap_err();
+            assert_eq!(refused.code(), ErrorCode::AccountEnvOverride, "{refused}");
+            let system = draft_command(None, &settings, dir.path()).unwrap();
+            assert!(system
+                .as_std()
+                .get_envs()
+                .any(|(key, value)| key == "CLAUDE_CONFIG_DIR"
+                    && value == Some(std::ffi::OsStr::new("user-dir"))));
         }
     }
 

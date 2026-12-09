@@ -1,8 +1,9 @@
 use std::{
     path::Path,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Mutex, PoisonError},
 };
 
+use crate::accounts::AccountService;
 use crate::db::{sessions as queries, Db};
 use crate::events::{CoreEvent, EventSink};
 use crate::git::{self, worktree};
@@ -13,11 +14,10 @@ use crate::settings_blocks::source_control::RecipeAgent;
 use crate::{CoreError, Result};
 
 fn generated_name(
-    db: &Db,
+    accounts: &AccountService,
     text: &str,
     settings: &Settings,
     cwd: &Path,
-    account_id: Option<&str>,
 ) -> String {
     let fallback = slugify(text);
     let recipe = &settings.source_control.recipes.branch_name;
@@ -39,24 +39,22 @@ fn generated_name(
     let recipe = recipe.clone();
     let settings = settings.clone();
     let agent_cwd = cwd.to_owned();
-    let accounts = crate::accounts::AccountService::new(Arc::new(db.clone()));
-    let account_id = account_id.map(str::to_owned);
+    let provider = if recipe.agent == RecipeAgent::Codex {
+        Provider::Codex
+    } else {
+        Provider::Claude
+    };
+    // The recipe provider's choice, read now (S-AC-2); never the session's row, which is only its last launch.
+    let account = match accounts.current(provider) {
+        Ok(account) => account,
+        Err(error) => {
+            tracing::warn!(%error, "branch-name recipe has no account; using deterministic slug");
+            return fallback;
+        }
+    };
     // The hook is synchronous. A separate runtime also works from an existing
     // Tokio runtime without nested block_on panics.
     let result = std::thread::spawn(move || -> Result<String> {
-        let provider = if recipe.agent == RecipeAgent::Codex {
-            Provider::Codex
-        } else {
-            Provider::Claude
-        };
-        // An account from another provider cannot sign in here; use the recipe provider's default.
-        let account = account_id
-            .as_deref()
-            .map(|id| accounts.get(id))
-            .transpose()?
-            .filter(|a| a.provider == provider)
-            .map(|account| Ok(Some(account)))
-            .unwrap_or_else(|| accounts.default_for(provider))?;
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
@@ -174,6 +172,7 @@ fn may_rename_branch(cwd: &Path, original: &str) -> Result<bool> {
 
 pub(crate) fn rename_from_first_message(
     db: &Db,
+    accounts: &AccountService,
     branch_names: &Mutex<()>,
     sink: &dyn EventSink,
     settings: &Settings,
@@ -204,8 +203,7 @@ pub(crate) fn rename_from_first_message(
                 if !may_rename_branch(cwd, &original)? {
                     return Ok(None);
                 }
-                let segment =
-                    generated_name(db, text, settings, cwd, session.account_id.as_deref());
+                let segment = generated_name(accounts, text, settings, cwd);
                 if !valid_segment(cwd, &segment) {
                     return Ok(None);
                 }

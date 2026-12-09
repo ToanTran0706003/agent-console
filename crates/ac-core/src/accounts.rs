@@ -11,7 +11,7 @@ use rusqlite::{params, OptionalExtension};
 use crate::{
     db::Db,
     ids::new_id,
-    model::{Account, Provider},
+    model::{Account, AgentKind, Provider, Settings},
     CoreError, Result,
 };
 
@@ -601,7 +601,14 @@ impl AccountService {
         self.list()
     }
 
+    /// The provider's selection; the same as [`AccountService::current`].
     pub fn default_for(&self, provider: Provider) -> Result<Option<Account>> {
+        self.current(provider)
+    }
+
+    /// The provider's choice: the selected account, or None for System default. Every launch reads it here (S-AC-2),
+    /// never from a session's row.
+    pub fn current(&self, provider: Provider) -> Result<Option<Account>> {
         let account: Option<Account> = self
             .db
             .conn()
@@ -667,18 +674,82 @@ pub(crate) fn login_file(provider: Provider) -> &'static str {
 /// The variable that points a provider's CLI at a login folder, when there is one (`None`: the CLI's own default).
 pub fn config_env(provider: Provider, config_dir: Option<&str>) -> Vec<(String, String)> {
     config_dir
-        .map(|dir| {
-            let name = match provider {
-                Provider::Claude => "CLAUDE_CONFIG_DIR",
-                Provider::Codex => "CODEX_HOME",
-            };
-            vec![(name.into(), dir.into())]
-        })
+        .map(|dir| vec![(folder_variable(provider).into(), dir.into())])
         .unwrap_or_default()
 }
 
 pub fn account_env(acc: &Account) -> Vec<(String, String)> {
     config_env(acc.provider, acc.config_dir.as_deref())
+}
+
+/// The variable that names a provider's login folder.
+fn folder_variable(provider: Provider) -> &'static str {
+    match provider {
+        Provider::Claude => "CLAUDE_CONFIG_DIR",
+        Provider::Codex => "CODEX_HOME",
+    }
+}
+
+/// The one environment of an agent or helper process (S-AC-2). The order is:
+///  1. the launch settings of `agent` (`hooks::spawn::launch_env`);
+///  2. then the account's CLAUDE_CONFIG_DIR / CODEX_HOME, last, so nothing after it changes the folder.
+///
+/// A managed account is refused with AccountEnvOverride when the launch settings set that same variable; on System
+/// default they apply (they are the user's own default).
+pub(crate) fn agent_env(
+    settings: &Settings,
+    agent: AgentKind,
+    account: Option<&Account>,
+) -> Result<Vec<(String, String)>> {
+    with_account(
+        crate::sessions::hooks::spawn::launch_env(settings, agent),
+        agent,
+        account,
+    )
+}
+
+/// `env` (what the launch settings give, or a test's stand-in for them), then the account's folder last, as
+/// [`agent_env`] has it.
+pub(crate) fn with_account(
+    mut env: Vec<(String, String)>,
+    agent: AgentKind,
+    account: Option<&Account>,
+) -> Result<Vec<(String, String)>> {
+    let Some(account) = account else {
+        return Ok(env);
+    };
+    let provider = match agent {
+        AgentKind::Claude => Provider::Claude,
+        AgentKind::Codex => Provider::Codex,
+        AgentKind::Blank => {
+            return Err(CoreError::coded(
+                ErrorCode::BlankSessionHasNoAgent,
+                "a blank session starts no agent on an account",
+            ))
+        }
+    };
+    if account.provider != provider {
+        return Err(CoreError::coded(
+            ErrorCode::AccountProviderMismatch,
+            "This account belongs to the other provider.",
+        ));
+    }
+    let variable = folder_variable(provider);
+    // Windows names are not case-sensitive
+    if env
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case(variable))
+    {
+        return Err(CoreError::coded(
+            ErrorCode::AccountEnvOverride,
+            format!(
+                "Settings › Agents sets {variable}, which would start this on another login. Remove it there, or \
+                 select System default."
+            ),
+        ));
+    }
+    env.extend(account_env(account));
+    Ok(env)
 }
 
 #[cfg(test)]
@@ -1048,5 +1119,82 @@ mod tests {
         );
         a.config_dir = None;
         assert!(account_env(&a).is_empty());
+    }
+
+    fn managed(provider: Provider, dir: &str) -> Account {
+        Account {
+            id: dir.into(),
+            provider,
+            label: dir.into(),
+            config_dir: Some(dir.into()),
+            is_default: true,
+            organization: None,
+            last_authenticated_at: None,
+            source: None,
+            external_id: None,
+        }
+    }
+
+    // S-AC-2: the account's folder is the last word of every agent's environment; a launch setting that names a login
+    // folder is refused for a managed account, and applies on System default (the user's own default).
+    #[test]
+    fn a_launch_setting_never_overrides_a_managed_account() {
+        use crate::model::{AgentKind, Settings};
+        let pair = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+        for (agent, provider, variable) in [
+            (AgentKind::Claude, Provider::Claude, "CLAUDE_CONFIG_DIR"),
+            (AgentKind::Codex, Provider::Codex, "CODEX_HOME"),
+        ] {
+            let account = managed(provider, r"D:\account");
+            let mut settings = Settings::default();
+            settings.network.proxy_url = Some("http://proxy:8080".into());
+            let launch = match agent {
+                AgentKind::Claude => &mut settings.agents_launch.claude,
+                _ => &mut settings.agents_launch.codex,
+            };
+            launch.env = vec![pair("KEPT", "1")];
+            let env = agent_env(&settings, agent, Some(&account)).unwrap();
+            assert_eq!(env.last(), Some(&pair(variable, r"D:\account")), "{env:?}");
+            assert!(env.contains(&pair("KEPT", "1")), "{env:?}");
+            assert!(
+                env.contains(&pair("HTTPS_PROXY", "http://proxy:8080")),
+                "{env:?}"
+            );
+            assert_eq!(
+                agent_env(&settings, agent, None).unwrap(),
+                crate::sessions::hooks::spawn::launch_env(&settings, agent),
+                "System default: the launch settings alone"
+            );
+            for spelling in [variable.to_owned(), variable.to_ascii_lowercase()] {
+                let launch = match agent {
+                    AgentKind::Claude => &mut settings.agents_launch.claude,
+                    _ => &mut settings.agents_launch.codex,
+                };
+                launch.env = vec![pair(&spelling, "user-dir")];
+                let error = agent_env(&settings, agent, Some(&account)).unwrap_err();
+                assert_eq!(error.code(), ErrorCode::AccountEnvOverride, "{error}");
+                assert!(error.to_string().contains(variable), "{error}");
+                let system = agent_env(&settings, agent, None).unwrap();
+                assert!(system.contains(&pair(&spelling, "user-dir")), "{system:?}");
+            }
+        }
+        // an account of the other provider never reaches an agent
+        let codex = managed(Provider::Codex, r"D:\codex");
+        assert_eq!(
+            agent_env(&Settings::default(), AgentKind::Claude, Some(&codex))
+                .unwrap_err()
+                .code(),
+            ErrorCode::AccountProviderMismatch
+        );
+    }
+
+    #[test]
+    fn current_is_the_selection() {
+        let s = svc();
+        let a = s.add(Provider::Claude, "a", None).unwrap();
+        assert!(s.current(Provider::Claude).unwrap().is_none());
+        s.select(Provider::Claude, Some(&a.id)).unwrap();
+        assert_eq!(s.current(Provider::Claude).unwrap().unwrap().id, a.id);
+        assert!(s.current(Provider::Codex).unwrap().is_none());
     }
 }

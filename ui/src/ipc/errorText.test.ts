@@ -20,6 +20,7 @@ const codes = {
   internal: true,
   account_config_missing: true,
   account_config_parent_traversal: true,
+  account_env_override: true,
   account_exists: true,
   account_folder_not_owned: true,
   account_label_empty: true,

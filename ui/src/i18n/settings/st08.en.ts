@@ -16,6 +16,7 @@ export default {
   "error.code.internal": "Something went wrong",
   "error.code.account_config_missing": "The account settings couldn't be found",
   "error.code.account_config_parent_traversal": "The account settings path is invalid",
+  "error.code.account_env_override": "A launch setting would start this on another login",
   "error.code.account_exists": "This account already exists",
   "error.code.account_folder_not_owned": "Sign-in runs only in a folder this app made",
   "error.code.account_label_empty": "Enter an account name",
