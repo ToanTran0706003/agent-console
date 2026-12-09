@@ -60,12 +60,12 @@ function Lines({ lines, limit, activeLine, onShowAll }: {
  */
 export function DiffView(props: {
   path: string; lines: DiffLine[] | null; error: DescribedError | null; onRetry?: () => void;
-  scrollRef?: Ref<HTMLDivElement>; limit: number; activeLine?: number; onShowAll?: () => void;
+  scrollRef?: Ref<HTMLDivElement>; onScroll?: () => void; limit: number; activeLine?: number; onShowAll?: () => void;
 }) {
-  const { path, lines, error, onRetry, scrollRef, limit, activeLine, onShowAll } = props;
+  const { path, lines, error, onRetry, scrollRef, onScroll, limit, activeLine, onShowAll } = props;
   const t = useT();
   return (
-    <div className="chg-diff" ref={scrollRef} tabIndex={0} role="region" aria-label={t("changes.diffOf", { path })}>
+    <div className="chg-diff" ref={scrollRef} onScroll={onScroll} tabIndex={0} role="region" aria-label={t("changes.diffOf", { path })}>
       {error !== null ? (
         <ErrorState size="page" title={t("error.diffLoad")} error={error} onRetry={onRetry} />
       ) : lines === null ? (

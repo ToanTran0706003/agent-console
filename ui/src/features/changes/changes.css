@@ -176,7 +176,8 @@
 .dl.del { background: var(--diff-del-bg); }
 /* Signs inherit foreground too: destructive text on the light deletion fill is only 4.08:1. */
 .dl.hunk { margin: 4px 0; background: var(--muted); color: var(--muted-foreground); }
-.dl.hunk[data-current-hunk] { border-inline-start: 2px solid var(--ring); }
+/* An inset shadow, not a border: a border would shift this row's columns 2 px out of line with the gutters. */
+.dl.hunk[data-current-hunk] { box-shadow: inset 2px 0 0 var(--ring); }
 .dl.hunk .tx, .dl.note .tx { grid-column: 1 / -1; padding-left: 12px; }
 .dl.note { color: var(--muted-foreground); font-style: italic; }
 .chg-more { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px 16px; color: var(--muted-foreground); font-size: 12px; line-height: 16px; }

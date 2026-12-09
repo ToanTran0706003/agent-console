@@ -104,6 +104,34 @@ test("alt_arrows_move_between_hunks", async () => {
 });
 
 // S-DT-3
+test.each([["ArrowDown", 3004], ["ArrowUp", 2004]])("alt_arrows_start_from_the_hunk_scrolled_to: Alt+%s", async (key, top) => {
+  const api = new FakeApi();
+  vi.spyOn(api, "gitDiff").mockResolvedValue(Array.from({ length: 8 }, (_, i) => `@@ -${i * 50 + 1} +${i * 50 + 1} @@ h${i}\n-a\n+b\n`).join(""));
+  const { user, view } = await openDiff(api);
+  const hunks = Array.from(view.querySelectorAll<HTMLElement>(".dl.hunk"));
+  expect(hunks).toHaveLength(8);
+  hunks.forEach((hunk, index) => Object.defineProperty(hunk, "offsetTop", { value: 4 + index * 500 }));
+  // The wheel, not the keys, brings hunk 6 of 8 to the top; the next and previous hunks are 7 and 5.
+  act(() => {
+    view.scrollTop = 2504 + 120;
+    fireEvent.scroll(view);
+  });
+  act(() => view.focus());
+  await user.keyboard(`{Alt>}{${key}}{/Alt}`);
+  expect(view.scrollTop).toBe(top);
+});
+
+// S-DT-3
+test("the bar's file buttons leave the focus on the bar", async () => {
+  const { user, bar } = await openDiff();
+  const next = bar.getByRole("button", { name: "Next file" });
+  await user.click(next);
+  const view = await screen.findByRole("region", { name: "Diff of a.sql" });
+  expect(view).not.toHaveFocus();
+  expect(next).toHaveFocus();
+});
+
+// S-DT-3
 test("stage_button_stages_this_file_and_the_diff_follows", async () => {
   const { api, bar, user, view } = await openDiff();
   await user.click(bar.getByRole("button", { name: "Stage" }));

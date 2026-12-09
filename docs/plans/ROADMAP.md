@@ -618,7 +618,7 @@ CEO duyệt 08/12/2026; người dùng trả lời các câu hỏi cùng tối. 
 - [ ] M29-T05 Màn hình chính hiện phiên cần bạn và phím tắt; màn chào lần đầu chỉn chu (U)
 - [ ] M29-T06 Ô soạn tin: Dừng bình tĩnh, chế độ có tên, focus nhẹ, gợi ý @ và / (U)
 - [ ] M29-T07 Khối mã và Markdown: nút sao chép, xuống dòng, tiêu đề có cấp (U)
-- [ ] M29-T08 Trang diff: bỏ dòng git thô, tệp và đoạn trước/sau, Stage tại chỗ (U)
+- [x] M29-T08 Trang diff: bỏ dòng git thô, tệp và đoạn trước/sau, Stage tại chỗ (U)
 - [ ] M29-T09 Thay đổi: thao tác cả nhóm, gập nhóm, ô commit giãn ra (U)
 - [ ] M29-T10 Terminal: thanh tìm đầy đủ, menu chuột phải, thẻ báo đã thoát (U)
 - [ ] M29-T11 Xem song song: thời gian tương đối, viền cam khi cần bạn, chưa đọc in đậm (U)

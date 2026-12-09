@@ -58,6 +58,8 @@ export function DiffPage(props: { session: Session; viewer: Extract<Viewer, { ki
   const focusNextFile = useRef(false);
   const [review, setReview] = useState({ key, ...INITIAL_REVIEW });
   if (review.key !== key) setReview({ key, ...INITIAL_REVIEW });
+  // The hunk at the top of the region after a scroll by wheel, bar or keys; hunk moves start here until one is picked.
+  const [scrolled, setScrolled] = useState({ key, hunk: 0 });
 
   useEffect(() => {
     if (gone) useUi.getState().closeViewer();
@@ -112,7 +114,7 @@ export function DiffPage(props: { session: Session; viewer: Extract<Viewer, { ki
   const canMoveFile = fileIndex >= 0 && tabId !== undefined && !busy;
   const previousFile = canMoveFile ? ordered[fileIndex - 1] : undefined;
   const nextFile = canMoveFile ? ordered[fileIndex + 1] : undefined;
-  const hunkIndex = Math.min(review.hunk ?? 0, hunks.length - 1);
+  const hunkIndex = Math.min(review.hunk ?? (scrolled.key === key ? scrolled.hunk : 0), hunks.length - 1);
   const activeLine = review.hunk === null ? undefined : hunks[hunkIndex];
 
   useLayoutEffect(() => {
@@ -131,12 +133,22 @@ export function DiffPage(props: { session: Session; viewer: Extract<Viewer, { ki
     if (region && hunk) region.scrollTop = hunk.offsetTop;
   }, [key, activeLine]);
 
-  function moveFile(target: Selection | undefined) {
+  /** Only the `[` and `]` keys take the focus into the next diff; a press on the bar's buttons leaves it there. */
+  function moveFile(target: Selection | undefined, focusDiff = false) {
     if (!target || !tabId) return;
-    focusNextFile.current = true;
+    focusNextFile.current = focusDiff;
     // Queue the close before the open so the replacement is the tab the core keeps active.
     useTabs.getState().close([tabId]);
     useUi.getState().openViewer({ kind: "diff", sessionId: session.id, ...target });
+  }
+
+  function readScroll() {
+    const region = scroll.current;
+    if (!region) return;
+    let hunk = 0;
+    const rows = region.querySelectorAll<HTMLElement>(".dl.hunk");
+    for (let i = 0; i < rows.length && rows[i]!.offsetTop <= region.scrollTop; i++) hunk = i;
+    setScrolled(last => last.key === key && last.hunk === hunk ? last : { key, hunk });
   }
 
   function moveHunk(index: number) {
@@ -155,8 +167,8 @@ export function DiffPage(props: { session: Session; viewer: Extract<Viewer, { ki
 
   const canGoUp = hunkIndex > 0;
   const canGoDown = hunkIndex >= 0 && hunkIndex + 1 < hunks.length;
-  useHotkey("[", () => moveFile(previousFile), { enabled: previousFile !== undefined });
-  useHotkey("]", () => moveFile(nextFile), { enabled: nextFile !== undefined });
+  useHotkey("[", () => moveFile(previousFile, true), { enabled: previousFile !== undefined });
+  useHotkey("]", () => moveFile(nextFile, true), { enabled: nextFile !== undefined });
   useHotkey("alt+arrowup", () => moveHunk(hunkIndex - 1), { enabled: canGoUp });
   useHotkey("alt+arrowdown", () => moveHunk(hunkIndex + 1), { enabled: canGoDown });
 
@@ -196,7 +208,7 @@ export function DiffPage(props: { session: Session; viewer: Extract<Viewer, { ki
       </ViewerBar>
       {commandFailed && changesError && <ErrorState title={t("error.changesCommand")} error={changesError} />}
       <DiffView path={path} lines={lines} error={current && "error" in current ? current.error : null}
-        scrollRef={scroll} limit={review.limit} activeLine={activeLine} onShowAll={() => setReview({ ...review, limit: Infinity })}
+        scrollRef={scroll} onScroll={readScroll} limit={review.limit} activeLine={activeLine} onShowAll={() => setReview({ ...review, limit: Infinity })}
         onRetry={() => { setShown(null); setAttempt(n => n + 1); }} />
     </div>
   );
