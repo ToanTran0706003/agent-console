@@ -705,6 +705,8 @@ impl Default for LocalOnlyFiles {
 #[ts(export)]
 pub struct DeletePreview {
     pub local_files: LocalOnlyFiles,
+    /// Git can no longer read the worktree: Delete removes the session and leaves the folder on disk.
+    pub broken: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -707,7 +707,7 @@ pub broken: bool,
   và giữ nguyên thư mục {path} trên đĩa."
 - `m32t04.folderKept`: "Session deleted. The folder stays at {path}." / "Đã xoá phiên. Thư mục vẫn ở {path}."
 
-- [ ] **Failing tests** (`tests/sessions.rs`, each cites S-SB-7; each writes `notes.txt` into the worktree first):
+- [x] **Failing tests** (`tests/sessions.rs`, each cites S-SB-7; each writes `notes.txt` into the worktree first):
   - `delete_keeps_the_folder_of_a_worktree_whose_repo_was_moved`. The repo folder is renamed to `repo-moved`.
     Expected: `delete_preview(id).broken`; `delete(id, true)` is `Ok(false)`; `get(id)` is an error; the worktree folder
     and `notes.txt` are still there. RED: today `git status` fails ("not a git repository") and the session stays.
@@ -720,10 +720,10 @@ pub broken: bool,
   - Kept green: `delete_succeeds_when_the_worktree_folder_is_gone` (`tests/sessions.rs:1539`).
   - UI: `a_broken_worktree_says_its_folder_stays_and_has_no_branch_box` (`DeleteSessionDialog.broken.test.tsx`). RED:
     no such text.
-- [ ] **Step:** see each fail for its reason, then implement. Run `export_bindings`. In the same commit, the SPEC
+- [x] **Step:** see each fail for its reason, then implement. Run `export_bindings`. In the same commit, the SPEC
   wording (Appendix A: S-SB-7 part 3) and the ARCHITECTURE row and rule.
-- [ ] **Step:** screenshot of the dialog for a broken worktree, light and dark, at 1536×816.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test sessions`, `cargo test -p ac-core --all-features
+- [x] **Step:** screenshot of the dialog for a broken worktree, light and dark, at 1536×816.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test sessions`, `cargo test -p ac-core --all-features
   is_broken`, `npm --prefix ui test -- src/features/sidebar`, typecheck, `node scripts/traceability.mjs --check`, and
   the full check in CI.
 
