@@ -1397,6 +1397,74 @@ mod tests {
         assert_eq!(spy.0.lock().unwrap().len(), 2);
     }
 
+    // S-SE-14 S-AC-15: an account whose history folders are junctions into System default's folder reads the same files;
+    // the canonical-path dedup counts each of them once.
+    #[cfg(windows)]
+    #[test]
+    fn shared_history_is_counted_once() {
+        let (svc, spy) = service();
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("primary");
+        fixture(
+            &store,
+            Provider::Claude,
+            "a.jsonl",
+            &[claude("2026-11-18", "/ours", "same-model", 5)],
+        );
+        fixture(
+            &store,
+            Provider::Codex,
+            "b.jsonl",
+            &[
+                json!({"type":"session_meta","payload":{"cwd":"/ours"}}),
+                json!({"type":"turn_context","payload":{"model":"gpt-6","cwd":"/ours"}}),
+                json!({"timestamp":"2026-11-18T12:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10,"cached_input_tokens":3,"output_tokens":1}}}}),
+            ],
+        );
+        for provider in [Provider::Claude, Provider::Codex] {
+            let account = dir
+                .path()
+                .join("accounts")
+                .join(format!("{}-0193ab", provider_name(provider)));
+            fs::create_dir_all(&account).unwrap();
+            let report = crate::account_history::share(provider, &account, &store).unwrap();
+            assert!(report.kept_private.is_empty(), "{report:?}");
+        }
+        let settings = options(json!({"claude_enabled":true,"codex_enabled":true,"scope":"all"}));
+        let roots: Vec<_> = [Provider::Claude, Provider::Codex]
+            .into_iter()
+            .flat_map(|provider| {
+                [
+                    (provider, store.clone()),
+                    (
+                        provider,
+                        dir.path()
+                            .join("accounts")
+                            .join(format!("{}-0193ab", provider_name(provider))),
+                    ),
+                ]
+            })
+            .collect();
+        let stats = svc
+            .collect(&settings, &roots, UsageRange::All, today())
+            .unwrap();
+        let input = |provider| {
+            stats
+                .days
+                .iter()
+                .filter(|day| day.provider == provider)
+                .map(|day| day.input)
+                .sum::<u64>()
+        };
+        assert_eq!(input(Provider::Claude), 5);
+        assert_eq!(input(Provider::Codex), 7);
+        assert_eq!(
+            spy.0.lock().unwrap().len(),
+            2,
+            "a shared file was read twice"
+        );
+    }
+
     // S-SE-14
     #[test]
     fn se_usage_range_boundaries_and_repeated_claude_blocks_are_counted_once() {

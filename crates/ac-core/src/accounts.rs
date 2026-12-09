@@ -3,7 +3,7 @@ use std::{
     collections::HashSet,
     ffi::OsString,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard},
+    sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard},
 };
 
 use rusqlite::{params, OptionalExtension};
@@ -123,6 +123,55 @@ fn dotted(path: &Path) -> bool {
         .any(|part| part == b"." || part == b"..")
 }
 
+/// Whether `dir` is, holds or is inside one of `defaults`. When they cannot be told, or a path cannot be resolved, it
+/// counts as one.
+fn touches_any(dir: &Path, defaults: Result<Vec<PathBuf>>) -> bool {
+    let (Ok(defaults), Some(dir)) = (defaults, resolved(dir)) else {
+        return true;
+    };
+    defaults.iter().any(|default| {
+        resolved(default)
+            .is_none_or(|default| dir.starts_with(&default) || default.starts_with(&dir))
+    })
+}
+
+/// `AccountService::ensure_owned` with the System default folders given: Ok only for a direct child of `root` named
+/// `claude-…` or `codex-…`, spelled without `.` or `..`, not a link, inside `root` once canonical, and neither inside nor
+/// holding one of `defaults`. Else AccountFolderNotOwned.
+pub(crate) fn ensure_owned_among(
+    dir: &Path,
+    root: &Path,
+    defaults: Result<Vec<PathBuf>>,
+) -> Result<()> {
+    let named = dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(owned_name);
+    if !named || dotted(dir) || dir.parent() != Some(root) {
+        return Err(not_owned());
+    }
+    match std::fs::symlink_metadata(dir) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => return Err(not_owned()),
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return Err(not_owned()),
+    }
+    let (Some(found), Some(root)) = (resolved(dir), resolved(root)) else {
+        return Err(not_owned());
+    };
+    let resolved_name = found
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(owned_name);
+    if !resolved_name || found.parent() != Some(root.as_path()) {
+        return Err(not_owned());
+    }
+    if touches_any(dir, defaults) {
+        return Err(not_owned());
+    }
+    Ok(())
+}
+
 /// Clears the marker on success and on every error path, without admitting a second removal.
 pub(crate) struct AccountRemoval<'a> {
     service: &'a AccountService,
@@ -223,13 +272,7 @@ impl AccountService {
     /// Whether `dir` is, holds or is inside one of System default's folders (S-AC-14). When they cannot be told, or `dir`
     /// cannot be resolved, it counts as one.
     pub(crate) fn touches_system_default(&self, dir: &Path) -> bool {
-        let (Ok(defaults), Some(dir)) = (self.system_defaults(), resolved(dir)) else {
-            return true;
-        };
-        defaults.iter().any(|default| {
-            resolved(default)
-                .is_none_or(|default| dir.starts_with(&default) || default.starts_with(&dir))
-        })
+        touches_any(dir, self.system_defaults())
     }
 
     /// Ok only for a folder Termplex made. All of these must hold:
@@ -239,33 +282,7 @@ impl AccountService {
     ///
     /// Else AccountFolderNotOwned. A link (a junction too) is never one, wherever it points.
     pub(crate) fn ensure_owned(&self, dir: &Path, root: &Path) -> Result<()> {
-        let named = dir
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(owned_name);
-        if !named || dotted(dir) || dir.parent() != Some(root) {
-            return Err(not_owned());
-        }
-        match std::fs::symlink_metadata(dir) {
-            Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => return Err(not_owned()),
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return Err(not_owned()),
-        }
-        let (Some(found), Some(root)) = (resolved(dir), resolved(root)) else {
-            return Err(not_owned());
-        };
-        let resolved_name = found
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(owned_name);
-        if !resolved_name || found.parent() != Some(root.as_path()) {
-            return Err(not_owned());
-        }
-        if self.touches_system_default(dir) {
-            return Err(not_owned());
-        }
-        Ok(())
+        ensure_owned_among(dir, root, self.system_defaults())
     }
 
     /// What production adds with: `ensure_owned` first, then the row.
@@ -283,6 +300,14 @@ impl AccountService {
     /// Keep selection, binding and spawning together so removal sees every earlier launch.
     pub(crate) fn launch_guard(&self) -> RwLockReadGuard<'_, ()> {
         self.launches.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// No launch binds or spawns while this is held: what `account_history` holds while it moves an account's history
+    /// folders, so that no CLI starts in one of them half way.
+    pub(crate) fn pause_launches(&self) -> RwLockWriteGuard<'_, ()> {
+        self.launches
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn begin_removal(&self, id: &str) -> Result<AccountRemoval<'_>> {
@@ -518,14 +543,20 @@ impl AccountService {
     }
 
     pub fn remove(&self, id: &str) -> Result<()> {
-        self.remove_inner(id, true)
+        self.remove_inner(id, true, true)
+    }
+
+    /// `remove` for an account whose folder shared its history (S-AC-9, S-AC-15): its conversations are in the store,
+    /// so the sessions launched under it keep their resume references.
+    pub(crate) fn remove_kept_history(&self, id: &str) -> Result<()> {
+        self.remove_inner(id, true, false)
     }
 
     pub(crate) fn remove_imported(&self, id: &str) -> Result<()> {
-        self.remove_inner(id, false)
+        self.remove_inner(id, false, true)
     }
 
-    fn remove_inner(&self, id: &str, remember: bool) -> Result<()> {
+    fn remove_inner(&self, id: &str, remember: bool, forget_conversations: bool) -> Result<()> {
         let mut conn = self.db.conn();
         let tx = conn.transaction()?;
         let account = tx
@@ -537,11 +568,14 @@ impl AccountService {
                 crate::orca_import::exclude(&tx, account.provider, external_id)?;
             }
         }
-        // Only conversations launched under this account lose their resume reference.
-        tx.execute(
-            "UPDATE sessions SET agent_ref = NULL WHERE account_id = ?1",
-            [id],
-        )?;
+        // Only conversations launched under this account lose their resume reference, and only when they lived in its
+        // own folder.
+        if forget_conversations {
+            tx.execute(
+                "UPDATE sessions SET agent_ref = NULL WHERE account_id = ?1",
+                [id],
+            )?;
+        }
         tx.execute("DELETE FROM accounts WHERE id = ?1", [id])?;
         tx.execute("DELETE FROM usage_snapshots WHERE account_id = ?1", [id])?;
         tx.commit()?;
@@ -593,7 +627,8 @@ impl AccountService {
 }
 
 /// Deletes the login folder `add_isolated` made for an account, so no token files stay behind when it is removed. A
-/// folder anywhere else was the person's own and stays. `root` is the folder the isolated ones are made under.
+/// folder anywhere else was the person's own and stays. `root` is the folder the isolated ones are made under. The
+/// history links go first, without being followed (S-AC-15); when one cannot go, nothing is deleted.
 pub fn forget_folder(account: &Account, root: &Path) {
     if account.source.as_deref() == Some("orca") {
         return;
@@ -611,6 +646,10 @@ pub fn forget_folder(account: &Account, root: &Path) {
         }
         if let (Ok(dir_path), Ok(root_path)) = (dir.canonicalize(), root.canonicalize()) {
             if dir_path != root_path && dir_path.starts_with(&root_path) {
+                if let Err(error) = crate::account_history::unlink_shared(dir) {
+                    tracing::warn!(path = %dir.display(), %error, "account folder kept: a history link is still there");
+                    return;
+                }
                 let _ = std::fs::remove_dir_all(dir);
             }
         }
