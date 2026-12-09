@@ -534,7 +534,7 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 - [x] M22-T01t Đóng Core thì cơ sở dữ liệu đóng theo: Core chặn callback của agent và chờ (có giới hạn) các luồng phụ của chat (gửi hàng đợi, nhả handle, callback) xong việc trước khi buông runtime chat, nên thư mục dữ liệu của test không còn bị giữ — sửa lỗi CI chập chờn "temp folder still in use" (R)
 - [x] M22-T01u Nội dung phát hành cho đợt giao diện M28: tab theo không gian worktree (tab tệp và diff, phím tắt tab, Ctrl+Shift+T), menu model thật (Nhanh, Ultracode), chat gọn (gói lượt đã xong), nút worker thay dải thẻ nhóm, menu và hộp thoại, thẻ Xem song song cao bằng nhau; giới hạn đã biết (Nhanh không giữ qua lần mở lại, danh sách tab vừa đóng chỉ trong một lần chạy) (D)
 - [x] M22-T01v Công cụ đo bỏ qua bản sao đang đóng của bảng lệnh (e2e-soak, e2e-profile); nội dung phát hành ghi rằng mọi phím tắt tab đổi được trong Cài đặt › Phím tắt (T+D)
-- [ ] M22-T01w Nội dung phát hành ghi phiên Terminal trên WSL, SSH và Docker là thử nghiệm trong 0.3.0 (đã qua test tự động, chưa chạy trên máy thật); M22-T03b chuyển sang 0.3.1 (D)
+- [x] M22-T01w Nội dung phát hành ghi phiên Terminal trên WSL, SSH và Docker là thử nghiệm trong 0.3.0 (đã qua test tự động, chưa chạy trên máy thật); M22-T03b chuyển sang 0.3.1 (D)
 - [x] M22-T01g Nội dung phát hành cho các thay đổi sau commit phát hành: khung soạn, sửa máy từ xa, tải lại cửa sổ dựng lại cửa sổ, công tắc tự kết nối lại; giới hạn đã biết (Changes chỉ đọc, không dọn máy từ xa, Docker không tự nối lại) (D)
 - [ ] M22-T02 Build bộ cài từ commit phát hành, ghi tên, dung lượng, SHA-256, tên tệp exe
 - [ ] M22-T03 Kiểm bản build trên dữ liệu riêng (E2E, soak 3 phút, ảnh)
@@ -588,7 +588,7 @@ Viết lại 08/12/2026 theo quyết định của người dùng (thay plan tha
 - [ ] M27-T02 Tab terminal trên thanh tab và vùng chính, Ctrl+T (U)
 - [ ] M27-T03 Nút "+" mở menu tab mới như app tham chiếu (U)
 - [x] M27-T04 Bấm thẻ ở thanh bên mở không gian ở tab dùng lần cuối, thẻ đếm số terminal (U)
-- [ ] M27-T05 Nhiều phiên dùng chung một worktree (R)
+- [x] M27-T05 Nhiều phiên dùng chung một worktree (R)
 - [ ] M27-T06 Claude và Codex chạy ngay trong worktree đang mở; các phiên của một worktree đứng cùng nhau ở thanh bên (U)
 - [ ] M27-T07 Thư mục chính của repo là một không gian, trong core (R)
 - [ ] M27-T07b "Mở thư mục chính" trong menu dự án (U)
