@@ -35,6 +35,12 @@ After this plan, nothing Termplex does to a worktree loses work without telling 
 3. Every other finding of the audit waits until after 0.3.0 ("Not in this milestone" below).
 4. Delete needs an explicit tick for local-only files. The reference app only shows them and then deletes them with
    force; Termplex asks more here, on purpose.
+5. An unedited linked copy (bytes equal to the main checkout's) is not listed. Deleting it loses nothing, and a tick on
+   every delete would teach users to tick without reading (T03 rule 4).
+6. T03 uses cleanup's 15 rebuildable folders, so cleanup and delete agree. Widening the list (the reference app's
+   longer list and disposable files) comes after 0.3.0.
+7. Bulk delete refuses each session that has local-only files and says "Delete this session on its own". One review
+   dialog per session comes after 0.3.0.
 
 ## What the code is today (read on `main` 91a3a92e, 09/12/2026)
 
@@ -163,7 +169,8 @@ No file is named.
 - **Shared files.** `SPEC.md`, `TRACEABILITY.md`, `ROADMAP.md`, `ARCHITECTURE.md` and this plan are shared with M30 and
   M31. When a task changes a SPEC requirement, the new wording (Appendix A) lands in the same commit, with a test that
   cites the id, and `node scripts/traceability.mjs --check` passes. Merge `main` in before review.
-- **No new dependency.** Nothing here needs one.
+- **No new dependency.** No new dependency is needed: nothing here goes beyond what `docs/architecture/ARCHITECTURE.md`
+  §1 lists.
 - **Names.** The reference app is never named in code, strings, docs or commits.
 
 ## Review focus
@@ -408,8 +415,11 @@ fn is_intent_to_add(worktree: &Path, path: &str) -> Result<bool, GitError>;
    - What the worktree holds at the path goes first: a link is unlinked, a file or a folder goes to the trash, and a
      missing path (status ` D`) has nothing to move.
    - Then `git restore --worktree -- <path>`, with no `--source`, so from the index.
-   - A trash failure stops before Git runs: the file and the index are unchanged, and the error says why (the existing
-     messages, for example "the path is too long for the Recycle Bin (260 characters); nothing was deleted").
+   - A trash failure stops before Git runs: the file and the index are unchanged, and the error names the path and says
+     why, as `<path>: <reason>`. The reason is the existing message, for example "the path is too long for the Recycle
+     Bin (260 characters); nothing was deleted" (`diff.rs:266-270`). Today that text leaves the path out
+     (`GitError::Failed` shows only its text, `git/mod.rs:229-230`), so the `failed` closure of `discard_with`
+     (`diff.rs:157-160`) puts the path in front, for untracked paths too.
    - A restore failure after the trash returns Git's error, which then adds "the worktree copy is in the Recycle Bin".
 - Never `--source=HEAD`, never `--staged`. The index changes only in rule 3.
 - `discard` keeps using the existing `recycle` helper (`diff.rs:193`). No new Recycle Bin code.
@@ -429,8 +439,9 @@ fn is_intent_to_add(worktree: &Path, path: &str) -> Result<bool, GitError>;
   - `discard_of_an_intent_to_add_file_recycles_it_and_drops_the_entry`. `git add -N`. Expected: the file is gone, the
     trash got its bytes, and `git ls-files -- <path>` is empty. RED: today `restore --source=HEAD` deletes it without
     the trash.
-  - `a_trash_failure_on_a_tracked_file_changes_nothing`. The trash fails. Expected: an error, the file still reads
-    "edit", and `git diff --cached` is unchanged. RED: today tracked paths never call the trash, so the call succeeds.
+  - `a_trash_failure_on_a_tracked_file_changes_nothing`. The trash fails with "the Recycle Bin refused". Expected: an
+    error whose text starts with `a.txt: ` and holds "the Recycle Bin refused", the file still reads "edit", and
+    `git diff --cached` is unchanged. RED: today tracked paths never call the trash, so the call succeeds.
   - Updated: `discard_sends_untracked_paths_to_the_trash_and_restores_tracked_ones` (`diff.rs:311`) now expects the trash
     to get `[a.txt, junk.txt, dir]`. RED: `a.txt` is missing today.
   - Updated: `crates/ac-core/tests/git_changes.rs:107-127` becomes
@@ -775,21 +786,12 @@ pub uncommitted_total: u32,
 
 ---
 
-## Open questions (the plan could not settle them)
-
-1. **An unedited linked copy.** T03 does not list a linked file whose bytes equal the main checkout's, because deleting
-   it loses nothing, and a tick on every delete of a project that links `.env` would train users to tick without
-   reading. If every linked file should be listed anyway, T03 drops rule 4 for the project's `linked_paths`.
-2. **Which folders count as rebuildable.** T03 uses cleanup's 15 folders, so cleanup and delete agree. The reference
-   app's list is longer (`vendor`, `.yarn`, `Pods`, `.dart_tool`, `.terraform`…) and also skips disposable files
-   (`*.log`, `Thumbs.db`, `desktop.ini`, `.eslintcache`). Widening it changes what cleanup removes, so it is left for
-   after 0.3.0.
-3. **Bulk delete of sessions with local-only files** is refused per session, with "Delete this session on its own".
-   Proposed for 0.3.0 as is; one review dialog per session is later.
-
-No new dependency is needed.
-
 ## Not in this milestone (after 0.3.0)
+
+- Widening the rebuildable list that cleanup and delete share: the reference app's longer list (`vendor`, `.yarn`,
+  `Pods`, `.dart_tool`, `.terraform`…) and disposable files (`*.log`, `Thumbs.db`, `desktop.ini`, `.eslintcache`). It
+  changes what cleanup removes too (CEO decision 6).
+- One review dialog per session for a bulk delete of sessions with local-only files (CEO decision 7).
 
 - A WSL or other remote worktree that holds any ignored entry (`node_modules/` after `npm install`) can never be
   deleted; it needs the same rebuildable-folder rule on the host and a message that names what blocks it.
@@ -811,8 +813,10 @@ No new dependency is needed.
 ## Risks
 
 - **Discard now needs the Recycle Bin for tracked files.** A path of 260 characters or more, or a name ending in a dot
-  or a space, cannot go there, so Discard refuses where it used to work ("nothing was deleted"). That is the existing
-  rule for untracked paths.
+  or a space, cannot go there, so Discard refuses where it used to work, as it already does for untracked paths. The
+  refusal says the path is too long for the Recycle Bin and keeps the file: the existing message already does that
+  ("the path is too long for the Recycle Bin (260 characters); nothing was deleted", `git/diff.rs:266-270`), and T02
+  puts the path in front of it, since today's text does not name the path (T02 rule 4).
 - **A list that changes under the user.** An agent that writes ignored files while the dialog is open makes the delete
   refuse once; the dialog then shows the new list (T03).
 - **The extra look before a delete.** One `git status --ignored=matching` and comparisons of at most 64 MiB. A worktree
