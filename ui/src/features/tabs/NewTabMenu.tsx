@@ -1,14 +1,18 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { openCreateForOpenSession, useNewTabMenu } from "../../app/newSession";
+import type { CreateSessionInput } from "../../bindings/CreateSessionInput";
+import type { SessionMode } from "../../bindings/SessionMode";
 import type { TabRef } from "../../bindings/TabRef";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
+import { describeError } from "../../ipc/errorText";
 import { useAccounts } from "../../state/accounts";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useTabs } from "../../state/tabs";
 import { tabPath, useUi } from "../../state/ui";
+import { flash } from "../../ui/flash";
 import { composing, resolveCombo } from "../../ui/hotkeys";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Menu } from "../../ui/Menu";
@@ -20,6 +24,7 @@ import "./newTabMenu.css";
 
 // S-SH-6 (M27-T03): "+" opens the reference app's new-tab menu (reference: tab-bar/create-menu/TabBarNewTabMenuContent.tsx:163-258):
 // a search over this workspace, a separator, a row of create icons, a separator, the agents, "Worktree mới…" and "Cài đặt agent…".
+// M27-T06a: in a worktree's or a folder's workspace the agent rows start the agent there, as one more tab of it.
 
 const AGENTS = [
   { agent: "claude", name: "settings.s.claudeName", version: "claude_version" },
@@ -31,6 +36,7 @@ const LIMIT = 4;
 const TIP_DELAY = 600;
 const TIP_WARM = 300;
 
+type Agent = (typeof AGENTS)[number]["agent"];
 type Result = { id: string; icon: IconName; label: string; detail?: string; path?: string; run: () => void };
 
 const combo = (fallback: string, action: string) => resolveCombo(fallback, action);
@@ -79,7 +85,33 @@ export function NewTabMenu({ anchor, onClose }: { anchor: HTMLElement; onClose: 
   const installed = appInfo ? AGENTS.filter(a => appInfo[a.version] !== null) : [];
   const projectId = session?.project_id;
   const repo = projectId !== undefined && projects.find(p => p.id === projectId)?.kind !== "folder";
-  const launch = (agent: (typeof AGENTS)[number]["agent"]) => finish(() => useUi.getState().openCreate({ agent, projectId }), true);
+  // M27-T06a: where the agent rows start an agent: in the open worktree (use-tab-agent-menu-launch.ts:85,105), or in the open folder,
+  // where a plain create lands. A workspace whose worktree row is gone (s:) or that a team worker uses (the core refuses to join it,
+  // db/sessions.rs:205-208) keeps Create: our own, the reference has neither.
+  const key = workspace?.key ?? "";
+  const worktreeId = key.startsWith("wt:") ? key.slice(3) : null;
+  const worker = worktreeId !== null && Object.values(byId).some(s => s.worktree?.id === worktreeId && s.team?.role === "worker");
+  const here = session && (key.startsWith("dir:") || (worktreeId !== null && !worker))
+    ? { project_id: session.project_id, ...(worktreeId === null ? {} : { repo_id: session.worktree?.repo_id, worktree_id: worktreeId }), host_id: session.host_id }
+    : null;
+  // a session on another host is a terminal session (sessions/mod.rs:581-587): no chat there (agent-menu-row-presentation.ts:21-31)
+  const host = session?.host_id.split(":")[0];
+  const noChat = here && host !== "local" ? t(host === "wsl" ? "here27.noChatWsl" : host === "ssh" ? "here27.noChatSsh" : "here27.noChatHost") : null;
+  /** One more tab of this workspace, opened (launch-agent-in-new-tab.ts:302-307); the keyboard goes to its message box or its terminal. */
+  const start = (agent: Agent, mode: SessionMode) => finish(() => {
+    // the optional keys are left out, not sent as null (as the Create dialog does)
+    api.sessionCreate({ ...here, agent, mode } as CreateSessionInput).then(created => {
+      useSessions.getState().upsert(created);
+      flushSync(() => useUi.getState().openSession(created.id));
+      // a terminal session's view takes the keyboard itself when it mounts (use-tab-agent-menu-launch.ts:138-144)
+      if (mode === "chat") document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
+    }, error => flash(describeError(error), { kind: "error" }));
+  });
+  /** An agent found by the search: what its first row that runs does (here, the chat; on another host, the terminal), else Create. */
+  const launch = (agent: Agent) => (here ? start(agent, noChat ? "terminal" : "chat")
+    : finish(() => useUi.getState().openCreate({ agent, projectId }), true));
+  // here: the chat rows, then the "(CLI)" rows, which run the agent in a terminal (agent-menu-row-presentation.ts:78-83)
+  const rows = [...installed.map(a => ({ ...a, cli: false })), ...(here ? installed.map(a => ({ ...a, cli: true })) : [])];
 
   // The results, in the reference's order (TabBarCreateEntry.tsx:164-178): this workspace's tabs, create actions, agents, files.
   const results: Result[] = [];
@@ -223,13 +255,22 @@ export function NewTabMenu({ anchor, onClose }: { anchor: HTMLElement; onClose: 
         {create[tipAt]!.label}{shown(create[tipAt]!.keys) && <kbd className="ntm-tip-kbd">{shown(create[tipAt]!.keys)}</kbd>}
       </RowTip>}
       <div className="menu-sep" role="separator" />
-      {appInfo && (installed.length ? installed.map(a => (
-        <button key={a.agent} type="button" role="menuitem" tabIndex={-1} className="menu-item ntm-launch" onClick={() => launch(a.agent)}>
-          <Icon name={a.agent} size={14} />
-          <span className="menu-label">{t(a.name)}</span>
-          {repo && <> <span className="ntm-tag">{t("newtab27.worktreeTag")}</span></>}
-        </button>
-      )) : <button type="button" role="menuitem" tabIndex={-1} disabled className="menu-item ntm-launch">{t("newtab27.noAgents")}</button>)}
+      {appInfo && (rows.length ? rows.map((row, i) => {
+        const name = t(row.name);
+        const off = !row.cli && noChat !== null;
+        return <Fragment key={`${row.agent}${row.cli ? ":cli" : ""}`}>
+          {/* one separator before the first "(CLI)" row, and only with a row above it (AgentMenuItems.tsx:131-132,166) */}
+          {row.cli && i > 0 && !rows[i - 1]!.cli && <div className="menu-sep" role="separator" />}
+          <button type="button" role="menuitem" tabIndex={-1} className="menu-item ntm-launch" disabled={off}
+            title={here && !off ? t(row.cli ? "here27.cliTip" : "here27.chatTip", { agent: name }) : undefined}
+            onClick={() => (row.cli ? start(row.agent, "terminal") : launch(row.agent))}>
+            <Icon name={row.agent} size={14} />
+            <span className="menu-label">{row.cli ? `${name} ${t("here27.cli")}` : name}</span>
+            {!here && repo && <> <span className="ntm-tag">{t("newtab27.worktreeTag")}</span></>}
+            {off && <> <span className="ntm-reason">{noChat}</span></>}
+          </button>
+        </Fragment>;
+      }) : <button type="button" role="menuitem" tabIndex={-1} disabled className="menu-item ntm-launch ntm-none">{t("newtab27.noAgents")}</button>)}
       <button type="button" role="menuitem" tabIndex={-1} className="menu-item ntm-launch" aria-keyshortcuts={aria(ctrlN)}
         onClick={() => finish(openCreateForOpenSession, true)}>
         <Icon name="branch" size={14} />

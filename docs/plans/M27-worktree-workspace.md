@@ -693,7 +693,7 @@ write `> BLOCKED:` under this task.
   `use-tab-agent-menu-launch.ts:138-144`). A refused create (for example `host_unreachable`) shows the core's message as a
   flash and opens nothing.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `claude_here_adds_a_session_tab_to_the_open_strip`. RED: the row opens Create.
   - `the_new_session_runs_in_the_same_folder`: the fake `sessionCreate` gets `worktree_id` and `mode: "chat"`.
   - `the_cli_rows_start_terminal_sessions_in_this_worktree`
@@ -703,8 +703,21 @@ write `> BLOCKED:` under this task.
   - `a_workspace_without_a_worktree_or_of_a_worker_keeps_the_create_dialog`
   - `the_keyboard_goes_to_the_new_composer_or_terminal`
   - `the_rows_name_what_they_do_in_their_tooltips`
-- [ ] **Verify:** the NewTabMenu Vitest file, full Vitest, typecheck, traceability; screenshots of the "+" menu in a
+- [x] **Verify:** the NewTabMenu Vitest file, full Vitest, typecheck, traceability; screenshots of the "+" menu in a
   local worktree and in a WSL one, light and dark, vi and en, 1536×816.
+
+> As built (m27/t06a-agents-here): the workspace is told apart by its key (`wt:`, `dir:`, else Create); a worktree is a
+> worker's when any loaded session on it is one. The "Chạy agent" search result does what the agent's first row that runs
+> does: the chat here, on another host its "(CLI)" row (R `components/agent/AgentLaunchPickerMenuRow.tsx:179-188` runs an
+> entry's default surface; R `components/tab-bar/create-entry/tab-agent-launch-options.ts:103-119` builds results from the
+> rows), else Create. A disabled chat row keeps its name in medium text and has no tooltip, its reason muted and normal (R
+> `AgentMenuItems.tsx:133-142`); T03's muted style moved to the "no agents" row's own class `ntm-none`. The T03 test
+> `the_claude_row_opens_create_with_claude_preselected` went into `a_workspace_without_a_worktree_or_of_a_worker_keeps_the_create_dialog`.
+> Noted for the CEO: in the reference app an agent whose chat row shows gets no "(CLI)" row of its own (S
+> `agent-launch/picker/agent-launch-picker-rows.ts:164-171`; its CLI is a button at the chat row's end, R
+> `components/agent/launch-menu/TabAgentSurfaceChoiceRow.tsx:11`), and its "+" menu draws the agents through the picker,
+> one row per agent (R `components/tab-bar/create-menu/TabBarNewTabMenuContent.tsx:224-229` passes `pickerInventory`, so
+> R `AgentMenuItems.tsx:118-126` takes the picker branch). This task follows the plan's two groups.
 
 ### Task M27-T06b (U): A worktree with several agents is one sidebar card, as the reference app
 

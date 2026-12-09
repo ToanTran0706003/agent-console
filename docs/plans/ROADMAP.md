@@ -590,7 +590,7 @@ Viết lại 08/12/2026 theo quyết định của người dùng (thay plan tha
 - [x] M27-T03 Nút "+" mở menu tab mới như app tham chiếu (U)
 - [x] M27-T04 Bấm thẻ ở thanh bên mở không gian ở tab dùng lần cuối, thẻ đếm số terminal (U)
 - [x] M27-T05 Nhiều phiên dùng chung một worktree (R)
-- [ ] M27-T06a Claude và Codex chạy ngay trong worktree đang mở, từ menu "+" (U)
+- [x] M27-T06a Claude và Codex chạy ngay trong worktree đang mở, từ menu "+" (U)
 - [ ] M27-T06b Một thẻ cho mỗi worktree ở thanh bên, có nút gọn "N agent", như app tham chiếu (người dùng chốt 09/12/2026) (U)
 - [ ] M27-T07 Thư mục chính của repo là một không gian, trong core (R)
 - [ ] M27-T07b "Mở thư mục chính" trong menu dự án (U)
