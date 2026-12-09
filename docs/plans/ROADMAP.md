@@ -68,7 +68,7 @@ Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 
 Thứ tự này thắng quy tắc "milestone thấp nhất còn mở" của AGENTS.md (người dùng chốt: phát hành trước).
 
-0. **M28 đợt 1 trước bản 0.3.0** (người dùng chốt 08/12/2026: chờ đợt 1 rồi mới phát hành). Bản 0.3.0 cũng chờ M27-T01…T06: tab terminal, menu "+", nhiều phiên chung một worktree (người dùng chốt 08/12/2026 tối: "chờ tab mới rồi mới phát hành"). M22-T03 chạy lại trên bản build cuối sau M28 và M27-T01…T06.
+0. **M28 đợt 1 trước bản 0.3.0** (người dùng chốt 08/12/2026: chờ đợt 1 rồi mới phát hành). Bản 0.3.0 cũng chờ M27-T01…T06 và M27-T08b: tab terminal (cả trong worktree WSL, người dùng chốt 09/12/2026), menu "+", nhiều phiên chung một worktree (người dùng chốt 08/12/2026 tối: "chờ tab mới rồi mới phát hành"). M22-T03 chạy lại trên bản build cuối sau M28 và M27-T01…T06.
 1. **Bản 0.3.0 — phiên Terminal trên máy từ xa ở mức thử nghiệm** (người dùng chốt 08/12/2026; thay cho lệnh tạm dừng từ 06/12/2026 chờ phiên Terminal chạy được trên máy ảo): nội dung phát hành ghi phiên Terminal trên WSL, SSH và Docker là **thử nghiệm**, đã qua test tự động nhưng chưa chạy trên máy thật (M22-T01w). Bản 0.3.0 vẫn chờ M28 đợt 1 (đã xong) và M27-T01…T06 (mô hình tab mới), rồi M22-T03 chạy trên bản build cuối, rồi T04 (người dùng tự thử bộ cài thật) → T05 (Release nháp).
    - **Sau 0.3.0, bản 0.3.1:** M22-T03b (phiên Terminal Claude, Codex, Blank trên WSL, SSH và Docker thật, trong distro thử riêng của nhóm, chạy trên máy Windows thứ hai có WSL) chuyển sang 0.3.1 (người dùng chốt 08/12/2026); các bản sửa mà T03b tìm ra vào 0.3.1.
 2. **Ngay sau 0.3.0 (0.4.0):** M26 (việc đầu tiên, người dùng chốt 03/12/2026) → phần còn lại của M27 (từ M27-T07; các thẻ thanh bên chờ người dùng duyệt bản mẫu ở M27-T09) → M25. M23 (gồm M20-T24) chạy khi người dùng cho phép WSL. M24-T10 và T11 để đợt chống đơ sau (người dùng chốt 02/12/2026).
@@ -586,6 +586,7 @@ Viết lại 08/12/2026 theo quyết định của người dùng (thay plan tha
 - [x] M27-T01 Tab terminal trong core: số nhỏ nhất còn trống, shell trong thư mục của phiên, migration 0030 (R)
 - [x] M27-T01b Báo cho cửa sổ khi shell của tab terminal kết thúc (R)
 - [x] M27-T02 Tab terminal trên thanh tab và vùng chính, Ctrl+T (U)
+- [ ] M27-T08b Tab terminal trong worktree WSL (Ubuntu), như app tham chiếu; làm trước M27-T03 (người dùng chốt 09/12/2026) (R+U)
 - [ ] M27-T03 Nút "+" mở menu tab mới như app tham chiếu (U)
 - [x] M27-T04 Bấm thẻ ở thanh bên mở không gian ở tab dùng lần cuối, thẻ đếm số terminal (U)
 - [x] M27-T05 Nhiều phiên dùng chung một worktree (R)
