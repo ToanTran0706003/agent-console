@@ -366,7 +366,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 
 | Command | Args | Returns | Milestone |
 |---|---|---|---|
-| `app_info` | – | `AppInfo { version, data_dir, git_version: Option<String>, claude_version: Option<String>, codex_version: Option<String> }` | M0 |
+| `app_info` | – | `AppInfo { version, data_dir, git_version: Option<String>, claude_version: Option<String>, codex_version: Option<String>, unclean_exit: Option<UncleanExit> }` (`unclean_exit`, M31-T12: the run mark the last run left, `crash::begin_run` at this start; S-RS-27) | M0 |
 | `settings_get` | – | `Settings` | M0 |
 | `settings_set` | `patch: SettingsPatch` | `Settings` | M0 |
 | `background_import` | `path: String` (absolute OS path) | `Result<Settings, BackgroundError>` (structured core error) | P2 BG-R3 |

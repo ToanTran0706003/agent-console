@@ -866,6 +866,9 @@ the freeze load as well.
   host, and so **Terminal nhanh**, starts the user's login shell from the host's user database (bash, zsh, …) in the
   session's work folder, as `ssh` does, so their history, Tab completion, aliases and PATH work. Without a usable one
   (none, `nologin`, `false`) it starts `/bin/sh`. Claude and Codex sessions and the app's own commands are unchanged.
+- **S-RS-27** Crash trace (M31-T12). A panic anywhere in the app writes its message, place, thread and backtrace to
+  `logs/panic.log` at once. A run that ends without the normal quit leaves its run mark. The next start then says once
+  "Lần trước Termplex không đóng bình thường. Chi tiết nằm trong thư mục nhật ký (Cài đặt > Giới thiệu)."
 
 ## 28. Session history (M25, approved by the CEO on 02/12/2026 under the user's direction of 01/12/2026)
 
