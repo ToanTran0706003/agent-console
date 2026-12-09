@@ -796,7 +796,7 @@ the next wake (audit proofs 2-4). With one choice per provider it has no meaning
     already reads the choice. It keeps an old database working once `set_account` is gone.
   - Fake: `fake_has_no_session_account_switch`. RED: `sessionSetAccount` is on the FakeApi.
 - [x] **Verify:** the named tests, typecheck, vitest, and the full check in CI.
-  - Done as written, with these notes. `RuntimeChat::launch_account` had no caller left once `current_account` reads
+  - Done as written, with these notes. `ChatRuntime::launch_account` had no caller left once `current_account` reads
     the choice, so it went too (`sessions/runtime_chat/mod.rs`); the agent's own `launch_account` state stays.
   - The switch-lock test in `accounts_review.rs` tested only the removed switch and went with it. `account_matrix.rs`
     seeds the session row through `bind_launch_account`, as `source_control_g1.rs` does.

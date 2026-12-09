@@ -48,8 +48,9 @@ pub(crate) fn current_account(core: &Core, session: &Session) -> Result<Option<S
         .map(|account| account.id))
 }
 
-/// The account a switch of `session` to `target` goes on under: `target.account_id`; else, for the same agent, the
-/// current one; else the one the agent's parked conversation was made under; else its provider's selected one.
+/// The account a switch of `session` to `target` goes on under: `target.account_id`, refused unless it is its provider's
+/// selection (S-AC-8); else, for the same agent, the selection; else the one the agent's parked conversation was made
+/// under; else its provider's selected one.
 pub(crate) fn destination(
     core: &Core,
     session: &Session,
