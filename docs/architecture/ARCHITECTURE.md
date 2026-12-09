@@ -1389,7 +1389,10 @@ core). No new dependency, plugin or capability.
     (`CHECK (shell IS NULL OR kind = 'terminal')`). A terminal tab's `target` is its number, so the target rule is unchanged.
 - **Terminal tabs** (M27-T01). A plain shell of the workspace, "Terminal n", without a new session or worktree.
   - It belongs to a session of the workspace like every tab (the one the UI opens it from), so its workspace follows from
-    `KEYS` and it goes with its session. A session on another host is refused (`local_host_required`): its shell runs here.
+    `KEYS` and it goes with its session. A session on an SSH host or in a container is refused (`local_host_required`). A
+    session on a WSL host (M27-T08b) runs `hosts::exec::wsl_terminal_argv`: `wsl.exe -d <distro> --exec sh -c <CWD_GUARD> sh
+    <cwd> sh -c <LOGIN_SHELL>`, the user's login shell in the session's folder, only while the distro runs (`wsl_ready`;
+    else `remote_terminal_refused` and the view offers the start). A live `wsl.exe` always counts as running work.
   - `tabs_open({ session_id, kind: Terminal, target: None, shell })` always adds a new tab, `target` = the lowest number no
     terminal tab of the **workspace** holds (across the sessions of a folder workspace), as the reference app does
     (reference: src/renderer/src/store/terminals/tabs/creation/terminal-tab-draft.ts:69-70,86). A target is refused.

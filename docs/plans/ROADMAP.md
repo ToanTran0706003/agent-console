@@ -586,7 +586,7 @@ Viết lại 08/12/2026 theo quyết định của người dùng (thay plan tha
 - [x] M27-T01 Tab terminal trong core: số nhỏ nhất còn trống, shell trong thư mục của phiên, migration 0030 (R)
 - [x] M27-T01b Báo cho cửa sổ khi shell của tab terminal kết thúc (R)
 - [x] M27-T02 Tab terminal trên thanh tab và vùng chính, Ctrl+T (U)
-- [ ] M27-T08b Tab terminal trong worktree WSL (Ubuntu), như app tham chiếu; làm trước M27-T03 (người dùng chốt 09/12/2026) (R+U)
+- [x] M27-T08b Tab terminal trong worktree WSL (Ubuntu), như app tham chiếu; làm trước M27-T03 (người dùng chốt 09/12/2026) (R+U)
 - [ ] M27-T03 Nút "+" mở menu tab mới như app tham chiếu (U)
 - [x] M27-T04 Bấm thẻ ở thanh bên mở không gian ở tab dùng lần cuối, thẻ đếm số terminal (U)
 - [x] M27-T05 Nhiều phiên dùng chung một worktree (R)

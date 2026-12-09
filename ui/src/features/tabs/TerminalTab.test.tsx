@@ -7,6 +7,7 @@ import { FakeApi } from "../../ipc/fake";
 import { useTabs } from "../../state/tabs";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
+import { useFlash } from "../../ui/flash";
 
 // M27-T02: terminal tabs in the strip and the main area. xterm is the stand-in of test/setup.ts; its handlers are read from spies.
 
@@ -14,15 +15,14 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 afterEach(() => vi.restoreAllMocks());
 
 /**
- * A fake core whose `s-a1` workspace holds the session's own tab and `n` terminal tabs ("Terminal 1"…): the session's tab is the
- * active one, or with `active: "terminal"` the last terminal tab.
+ * A fake core whose `s-a1` workspace (or `session`'s) holds the session's own tab and `n` terminal tabs ("Terminal 1"…): the
+ * session's tab is the active one, or with `active: "terminal"` the last terminal tab.
  */
-async function seeded(n: number, active: "session" | "terminal" = "session") {
-  const api = new FakeApi();
-  const own = () => api.tabsOpen({ session_id: "s-a1", kind: "session", target: null });
+async function seeded(n: number, active: "session" | "terminal" = "session", session = "s-a1", api = new FakeApi()) {
+  const own = () => api.tabsOpen({ session_id: session, kind: "session", target: null });
   if (active === "terminal") await own();
   const terminals: TabRef[] = [];
-  for (let i = 0; i < n; i++) terminals.push((await api.tabsOpen({ session_id: "s-a1", kind: "terminal", target: null })).tabs.at(-1)!);
+  for (let i = 0; i < n; i++) terminals.push((await api.tabsOpen({ session_id: session, kind: "terminal", target: null })).tabs.at(-1)!);
   if (active === "session") await own();
   api.calls.length = 0;
   return { api, terminals };
@@ -342,4 +342,85 @@ test("a_bulk_close_asks_for_each_busy_terminal_in_turn", async () => {
   expect(screen.getByRole("tab", { name: "Terminal 1" })).toBeInTheDocument();
   expect(calls(api, "tabsClose").map(call => call.args[0]).flat().sort()).toEqual([two, three, four].sort());
   await waitFor(() => expect(api.seed.settings.general.confirm_close_running).toBe(false));
+});
+
+// M27-T08b: terminal tabs in a WSL worktree. The seed's `s-wait` runs on the WSL host `wsl:Ubuntu` (distro Ubuntu, running).
+
+// S-SH-4, S-GL-4 (M27-T08b, as the reference app): a WSL worktree gets terminal tabs like a local one; Ctrl T opens "Terminal 1"
+// for the session of the active tab and its shell starts (in the session's folder on the distro, the core's part)
+test("ctrl_t_in_a_wsl_workspace_opens_a_terminal_tab", async () => {
+  const { api } = await seeded(0, "session", "s-wait");
+  const spies = await ready(api);
+  expect(useUi.getState().currentSessionId).toBe("s-wait");
+  ctrlT();
+  const tab = await terminalTab(1);
+  await waitFor(() => expect(tab).toHaveAttribute("aria-selected", "true"));
+  expect(tab.querySelector("svg.i")!.innerHTML).toContain("m4 17 6-6-6-6");
+  expect(terminalOpens(api)).toEqual([{ session_id: "s-wait", kind: "terminal", target: null }]);
+  await waitFor(() => expect(calls(api, "termOpen").map(call => call.args[0])).toEqual([tab.getAttribute("data-tab-id")]));
+  expect(screen.getByTestId("terminal-slot")).toBeVisible();
+  expect(spies.focus.mock.contexts).toContain(spies.open.mock.contexts.at(-1));
+});
+
+// S-SH-4 (M27-T08b, Termplex's own: the app never boots a distro unasked): when the distro is stopped the tab's view starts no shell
+// and says so, with "Khởi động distro"; that starts the distro and attaches again
+test("a_stopped_distro_shows_the_start_panel_and_start_attaches", async () => {
+  const api = new FakeApi();
+  api.seed.wslDistros!.find(distro => distro.name === "Ubuntu")!.state = "stopped";
+  const { terminals } = await seeded(1, "terminal", "s-wait", api);
+  const id = terminals[0]!.id;
+  await ready(api);
+  const text = "Distro Ubuntu đang tắt, nên Termplex chưa mở terminal này.";
+  const panel = (await screen.findByText(text)).closest<HTMLElement>("[role=status]")!;
+  expect(calls(api, "termOpen").map(call => call.args[0])).toEqual([id]);
+  expect(calls(api, "wslStart")).toEqual([]);
+  // the panel says it: no error toast on top
+  expect(useFlash.getState().messages).toEqual([]);
+  fireEvent.click(within(panel).getByRole("button", { name: "Khởi động distro" }));
+  await waitFor(() => expect(calls(api, "termOpen").map(call => call.args[0])).toEqual([id, id]));
+  expect(calls(api, "wslStart").map(call => call.args[0])).toEqual(["Ubuntu"]);
+  await waitFor(() => expect(screen.queryByText(text)).toBeNull());
+  expect(screen.getByRole("tab", { name: "Terminal 1" })).toBeInTheDocument();
+  expect(useFlash.getState().messages).toEqual([]);
+});
+
+// S-SH-4 (M27-T08b, as the reference app, which never calls a WSL terminal idle): the job of a WSL shell cannot see the work in
+// the distro, so closing a live one always asks, with nothing typed
+test("closing_a_live_wsl_terminal_asks", async () => {
+  const { api, terminals } = await seeded(1, "terminal", "s-wait");
+  await ready(api);
+  await waitFor(() => expect(calls(api, "termOpen")).toHaveLength(1));
+  await closeX(1);
+  fireEvent.click(within(await stopDialog()).getByRole("button", { name: "Dừng và đóng" }));
+  await waitFor(() => noTerminalTab(1));
+  expect(calls(api, "tabsClose").map(call => call.args[0])).toEqual([[terminals[0]!.id]]);
+  expect(calls(api, "sessionSleep")).toEqual([]);
+});
+
+// S-SH-4 (M27-T08b): a session on an SSH host still gets no terminal tab: Ctrl T says why and opens nothing; nor does a container
+test("a_terminal_tab_of_an_ssh_session_is_still_refused", async () => {
+  const api = new FakeApi();
+  api.seed.hosts.push({ id: "ssh:build-box", kind: "ssh", name: "build-box", distro: null, enabled: true, target: "build-box", work_root: "/srv/work" });
+  const session = api.sessions.find(item => item.id === "s-run")!;
+  session.host_id = "ssh:build-box";
+  await seeded(0, "session", "s-run", api);
+  await ready(api);
+  ctrlT();
+  await waitFor(() => expect(useFlash.getState().messages.map(message => message.text)).toContain("Chỉ thực hiện được thao tác này trên máy hiện tại"));
+  noTerminalTab(1);
+  expect(calls(api, "termOpen")).toEqual([]);
+  session.host_id = "docker:web";
+  await expect(api.tabsOpen({ session_id: "s-run", kind: "terminal", target: null })).rejects.toThrow("[local_host_required]");
+});
+
+// S-SH-4 (M27-T08b): a WSL terminal tab is "Terminal n" like a local one (the reference app has no distro badge); its tooltip adds
+// the host's name, as the sidebar card shows it
+test("the_tooltip_names_the_host", async () => {
+  const { api } = await seeded(1, "session", "s-wait");
+  await ready(api);
+  const tab = await terminalTab(1);
+  expect(tab).toHaveTextContent("Terminal 1");
+  fireEvent.pointerEnter(tab.parentElement!, { pointerType: "mouse" });
+  // the pointer's tooltip waits 500 ms; a loaded machine gets more than the default second
+  expect((await screen.findByRole("tooltip", {}, { timeout: 5000 })).textContent).toBe("Terminal 1 · Ubuntu");
 });

@@ -6,7 +6,8 @@ import { defaultSeed } from "./seed";
 
 /**
  * The default seed's worktree sessions (`s-a1`, `s-wait`, …), plus a folder project `f` with two sessions on this PC
- * (`f-1`, `f-2`) and one on WSL (`f-wsl`), and `s-orphan`, a repo session whose worktree row is gone.
+ * (`f-1`, `f-2`), one on WSL (`f-wsl`), one on SSH (`f-ssh`) and one in a container (`f-docker`), and `s-orphan`, a repo
+ * session whose worktree row is gone.
  */
 function workspaceApi(): FakeApi {
   const seed = defaultSeed();
@@ -17,6 +18,8 @@ function workspaceApi(): FakeApi {
   add("f-1", "f");
   add("f-2", "f");
   add("f-wsl", "f", "wsl:Ubuntu");
+  add("f-ssh", "f", "ssh:box");
+  add("f-docker", "f", "docker:ctr");
   add("s-orphan", "b");
   return new FakeApi(seed);
 }
@@ -139,9 +142,12 @@ test("fake_terminal_tab_numbers_like_the_core", async () => {
   // the sessions of a folder workspace share the numbers
   await api.tabsOpen(terminal("f-1"));
   expect(shape(await api.tabsOpen(terminal("f-2")))).toEqual([["f-1", "1", false], ["f-2", "2", false]]);
-  // what the core refuses: a target, a session on another host, an unknown or missing shell, a shell on another kind
+  // what the core refuses: a target, a session on an SSH host or in a container, an unknown or missing shell, a shell on another
+  // kind; a WSL session gets terminal tabs (M27-T08b)
   await expect(api.tabsOpen({ ...terminal("s-a1"), target: "7" })).rejects.toThrow("[invalid]");
-  await expect(api.tabsOpen(terminal("f-wsl"))).rejects.toThrow("[local_host_required]");
+  expect(numbers(await api.tabsOpen(terminal("f-wsl")))).toEqual(["1"]);
+  await expect(api.tabsOpen(terminal("f-ssh"))).rejects.toThrow("[local_host_required]");
+  await expect(api.tabsOpen(terminal("f-docker"))).rejects.toThrow("[local_host_required]");
   await expect(api.tabsOpen(terminal("s-a1", "fish"))).rejects.toThrow("[invalid]");
   api.availableShells = { ...api.availableShells, git_bash: false };
   await expect(api.tabsOpen(terminal("s-a1", "git-bash"))).rejects.toThrow("[invalid]");

@@ -701,7 +701,7 @@ the first test; if one does not say what is written here, stop and write `> BLOC
   a stub program in place of `wsl.exe` (as `tmux_capture_refuses_a_stopped_distro` does with `cmd.exe /C echo`, C
   `sessions/terminal.rs:6575,6638-6651`) or check the argv only.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `wsl_terminal_argv_runs_the_login_shell_in_the_folder` (exact argv; `-d`, `--exec`, the two constant scripts,
     `$1` = the folder)
   - `wsl_terminal_argv_keeps_odd_folders_as_one_word` (a space, a `'`, a `$`, a `;` in the folder: still one argv word,
@@ -714,9 +714,32 @@ the first test; if one does not say what is written here, stop and write `> BLOC
   - UI: `ctrl_t_in_a_wsl_workspace_opens_a_terminal_tab`, `a_stopped_distro_shows_the_start_panel_and_start_attaches`,
     `closing_a_live_wsl_terminal_asks`, `a_terminal_tab_of_an_ssh_session_is_still_refused`,
     `the_tooltip_names_the_host`
-- [ ] **Verify:** the named tests, `cargo test -p ac-core --all-features` (the hosts, tabs and terminal tests), clippy,
+- [x] **Verify:** the named tests, `cargo test -p ac-core --all-features` (the hosts, tabs and terminal tests), clippy,
   fmt, typecheck, full Vitest, traceability; screenshots at 1536×816 DPR 1.25 on the fake API: a WSL terminal tab, the
   stopped-distro panel, light and dark, vi and en. The owner checks a real Ubuntu terminal tab in the smoke test (M22-T04).
+
+> As built (m27/t08b-wsl-terminal-tabs):
+> - The login shell falls back as the reference app's does (R `wsl-login-shell-command.ts:59-64`): the passwd entry's
+>   shell, else `${SHELL:-/bin/bash}`, else `/bin/sh`, so bash stands between `$SHELL` and sh. One line, `;`-joined, in
+>   `LOGIN_SHELL` (`hosts/exec.rs`). The argv for the folder `/home/demo/work/ac-wt-0190a2b4` on Ubuntu is
+>   `wsl.exe -d Ubuntu --exec sh -c <CWD_GUARD> sh /home/demo/work/ac-wt-0190a2b4 sh -c <LOGIN_SHELL>`; the PTY starts
+>   `wsl.exe` by its full path (`proc::resolve_program`), in the Windows temp folder, with no extra environment.
+> - A WSL session's tab ignores the tab's own `shell`, as the reference app does for a WSL worktree (R
+>   `local-pty-launch-plan.ts:116`). A WSL host that is turned off in Settings › Máy is refused at attach like SSH
+>   (`local_host_required`), as a session terminal refuses a disabled host.
+> - The distro check (`wsl_ready`, the `wsl.exe -l -q --running` read) runs only when a shell has to start, after the argv
+>   is built; an attach to a running shell reads nothing. `TerminalRuntime::attach_tab_on` takes the reader, for the test. The start
+>   holds the host's maintenance permit (S-UB-8), so no shell starts in a distro that a stop or a reboot holds.
+> - The stopped-distro panel is the "Terminal exited" card (`term-exit`, no new CSS) with `role="status"`, shown instead of
+>   the open-failed line and with no toast; Start calls `wslStart`, then attaches again, whatever the start answered (a
+>   failed start is a toast, and a distro still stopped brings the panel back).
+> - The tooltip names the host by `Host.name` (the sidebar card adds the id only when two hosts share a name).
+> - `a_terminal_tab_of_an_ssh_session_is_still_refused` is a guard of behaviour that does not change: it passes before and
+>   after. `a_terminal_tab_of_a_remote_session_is_refused` (core) had only the WSL case; it now holds an SSH and a Docker one.
+> - Outside the file list: `ui/src/i18n/i18n.test.ts` (the vi rule for "khởi động" allows `wsl27.start`: a distro boots, as
+>   the other distro-start strings), `ui/src/ipc/fake.tabs.test.ts` (it asserted the WSL refusal),
+>   `docs/product/TRACEABILITY.md` (regenerated) and `docs/architecture/ARCHITECTURE.md` (§23 said every other host was
+>   refused).
 
 ## Tasks — after 0.3.0
 
