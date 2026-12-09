@@ -35,7 +35,8 @@ const hasLocalFiles = (files: LocalOnlyFiles | null): files is LocalOnlyFiles =>
  *
  * S-SB-7: git deletes the files it ignores with the worktree. The dialog lists the local-only ones (an edited `.env`, a
  * local database) and Delete waits for "Delete these files too"; the core refuses a list that changed since, and the
- * dialog then shows the new one.
+ * dialog then shows the new one. A worktree Git can no longer read (the repo moved, its Git link gone) is not touched:
+ * the dialog says its folder stays, has no branch box, and the session alone goes.
  */
 export function DeleteSessionDialog(props: { session: Session; onClose(): void; onDeleted?(): void }) {
   const { session, onClose, onDeleted } = props;
@@ -48,6 +49,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
   const goes = worktree !== null && !stays;
   // the core's last answer; it stays on screen while the list is asked again
   const [files, setFiles] = useState<LocalOnlyFiles | null>(null);
+  const [broken, setBroken] = useState(false);
   const [checking, setChecking] = useState(goes);
   const [checkError, setCheckError] = useState<string | null>(null);
   const [round, setRound] = useState(0);
@@ -59,21 +61,24 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
     let live = true;
     setChecking(true);
     api.sessionDeletePreview(session.id).then(
-      preview => { if (live) { setFiles(preview.local_files); setCheckError(null); setChecking(false); } },
-      e => { if (live) { setFiles(null); setCheckError(describeError(e).title); setChecking(false); } },
+      preview => { if (live) { setFiles(preview.local_files); setBroken(preview.broken); setCheckError(null); setChecking(false); } },
+      e => { if (live) { setFiles(null); setBroken(false); setCheckError(describeError(e).title); setChecking(false); } },
     );
     return () => { live = false; };
   }, [api, session.id, goes, round]);
 
-  const listed = goes && hasLocalFiles(files) ? files : null;
+  const listed = goes && !broken && hasLocalFiles(files) ? files : null;
+  // the folder that stays when Git can no longer read the worktree
+  const keptFolder = goes && broken ? worktree.path : null;
 
   async function remove() {
     if (busy) return;
     setBusy(true);
     try {
-      const wantBranch = worktree !== null && alsoBranch;
+      const wantBranch = worktree !== null && alsoBranch && keptFolder === null;
       const branchDeleted = await (listed ? api.sessionDelete(session.id, wantBranch, listed) : api.sessionDelete(session.id, wantBranch));
-      flash(wantBranch && !branchDeleted ? `${t("session.deleted")}. ${t("session.branchKept")}` : t("session.deleted"));
+      flash(keptFolder !== null ? t("m32t04.folderKept", { path: keptFolder })
+        : wantBranch && !branchDeleted ? `${t("session.deleted")}. ${t("session.branchKept")}` : t("session.deleted"));
       onDeleted?.();
       onClose();
     } catch (e) {
@@ -98,6 +103,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
       size="confirm"
       closeLabel={t("common.close")}
       description={stays ? t("wtcard27.deleteText", { title: session.title })
+        : keptFolder !== null ? t("m32t04.brokenText", { path: keptFolder })
         : worktree ? t("look13.deleteText", { title: session.title, path: session.cwd }) : t("session.removeText", { title: session.title, path: session.cwd })}
       footer={
         <>
@@ -128,7 +134,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
           </label>
         </>
       ) : null}
-      {worktree && !stays ? (
+      {worktree && !stays && keptFolder === null ? (
         <label className="modal-check">
           <input type="checkbox" className="checkbox" checked={alsoBranch} disabled={busy} onChange={e => setAlsoBranch(e.target.checked)} />
           {t("session.deleteBranch", { branch: worktree.branch })}

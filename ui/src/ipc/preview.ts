@@ -305,6 +305,8 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     const logs = Array.from({ length: 58 }, (_, i) => `logs/run-${String(i + 1).padStart(2, "0")}.log`);
     fake.setDeletePreview("s-a2", { local_files: { paths: [".env", ".env.local", ...logs].slice(0, 50), total: 60, complete: true } });
   }
+  // M32-T04: a worktree Git can no longer read, for the delete dialog's screenshots.
+  if (scenario === "broken-worktree") fake.setDeletePreview("s-a1", { broken: true });
   if (scenario === "error") {
     seed.appInfo.claude_version = null; seed.appInfo.git_version = null;
     for (const s of seed.sessions.slice(0, 3)) s.state = "error";

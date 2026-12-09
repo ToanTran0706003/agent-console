@@ -315,10 +315,10 @@ test("create: a branch checked out elsewhere is refused with git's reason, and a
 // S-SB-7
 test("delete: local-only files are refused until the same list is confirmed", async () => {
   const api = new FakeApi();
-  expect(await api.sessionDeletePreview("s-a3")).toEqual({ local_files: { paths: [], total: 0, complete: true } });
+  expect(await api.sessionDeletePreview("s-a3")).toEqual({ local_files: { paths: [], total: 0, complete: true }, broken: false });
   const two = { paths: [".env", "local.db"], total: 2, complete: true };
   api.setDeletePreview("s-a3", { local_files: two });
-  expect(await api.sessionDeletePreview("s-a3")).toEqual({ local_files: two });
+  expect(await api.sessionDeletePreview("s-a3")).toEqual({ local_files: two, broken: false });
   await expect(api.sessionDelete("s-a3", false)).rejects.toThrow("[worktree_has_local_files]");
   await expect(api.sessionDelete("s-a3", false, { paths: [".env"], total: 1, complete: true })).rejects.toThrow("[worktree_has_local_files]");
   expect(api.sessions.some(s => s.id === "s-a3")).toBe(true);
@@ -330,4 +330,17 @@ test("delete: local-only files are refused until the same list is confirmed", as
     ["s-a3", false, { paths: [".env"], total: 1, complete: true }],
     ["s-a3", false, two],
   ]);
+});
+
+// S-SB-7
+test("delete: a broken worktree's session goes and its branch stays", async () => {
+  const api = new FakeApi();
+  const branch = api.sessions.find(s => s.id === "s-a3")!.worktree!.branch;
+  api.setDeletePreview("s-a3", { broken: true });
+  expect(await api.sessionDeletePreview("s-a3")).toEqual({ local_files: { paths: [], total: 0, complete: true }, broken: true });
+  expect(await api.sessionDelete("s-a3", true)).toBe(false);
+  expect(api.sessions.some(s => s.id === "s-a3")).toBe(false);
+  // the branch outlived the session: Create sees it as an existing branch checked out nowhere
+  expect(await api.sessionBranchPlan({ project_id: "a", agent: "claude", mode: "chat", branch } as CreateSessionInput))
+    .toMatchObject({ exists: true, checked_out_at: null });
 });

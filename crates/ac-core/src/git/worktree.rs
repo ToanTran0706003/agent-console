@@ -429,6 +429,88 @@ pub fn local_branch_exists(repo: &Path, branch: &str) -> Result<bool, GitError> 
     Ok(!found.trim().is_empty())
 }
 
+/// Whether Git can no longer treat `worktree` as a worktree of `repo` (S-SB-7). True when:
+///  - `repo` does not exist (moved or renamed);
+///  - or `worktree` exists and: its `.git` does not exist; or `git rev-parse --path-format=absolute --show-toplevel
+///    --git-common-dir`, run in it, exits non-zero (the `.git` file points at an admin entry that is gone, or cannot be
+///    read); or it answers another top level than `worktree`, or another common folder than the same command answers
+///    in `repo` (Git found an enclosing repository, or the folder belongs to another one).
+///
+/// False when `worktree` is gone and `repo` exists: today's registration path handles that. Folders are compared after
+/// `canonicalize`, case-insensitively on Windows. A git that cannot be started is an error, never "broken".
+pub fn is_broken(repo: &Path, worktree: &Path) -> Result<bool, GitError> {
+    const ARGS: [&str; 4] = [
+        "rev-parse",
+        "--path-format=absolute",
+        "--show-toplevel",
+        "--git-common-dir",
+    ];
+    let exists = |path: &Path| {
+        path.try_exists()
+            .map_err(|error| super::io_error(&ARGS, error))
+    };
+    if !exists(repo)? {
+        return Ok(true);
+    }
+    if !exists(worktree)? {
+        return Ok(false);
+    }
+    match worktree.join(".git").symlink_metadata() {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+        Err(error) => return Err(super::io_error(&ARGS, error)),
+        Ok(_) => {}
+    }
+    // `None` when Git answered with a non-zero exit: it cannot read the folder as a repository.
+    let answer = |cwd: &Path| -> Result<Option<(PathBuf, PathBuf)>, GitError> {
+        let output = super::command(cwd, &ARGS).output().map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound && cwd.is_dir() {
+                GitError::Missing
+            } else {
+                super::io_error(&ARGS, error)
+            }
+        })?;
+        if !output.status.success() {
+            return Ok(None);
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let mut lines = stdout
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty());
+        let (Some(top), Some(common), None) = (lines.next(), lines.next(), lines.next()) else {
+            return Err(GitError::Invalid(format!(
+                "unexpected answer from git rev-parse: {}",
+                stdout.trim()
+            )));
+        };
+        Ok(Some((
+            canonical(Path::new(top))?,
+            canonical(Path::new(common))?,
+        )))
+    };
+    let Some((top, common)) = answer(worktree)? else {
+        return Ok(true);
+    };
+    let Some((_, repo_common)) = answer(repo)? else {
+        return Ok(true);
+    };
+    Ok(!same_folder(&top, &canonical(worktree)?) || !same_folder(&common, &repo_common))
+}
+
+fn canonical(path: &Path) -> Result<PathBuf, GitError> {
+    path.canonicalize()
+        .map_err(|error| super::io_error(&["rev-parse"], error))
+}
+
+/// Two canonical folders are the same; Windows compares names without case.
+fn same_folder(a: &Path, b: &Path) -> bool {
+    if cfg!(windows) {
+        a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+    } else {
+        a == b
+    }
+}
+
 pub fn remove_worktree(repo: &Path, path: &Path, force: bool) -> Result<(), GitError> {
     let dir = path;
     let path = path_arg(path)?;
@@ -753,6 +835,40 @@ mod tests {
         assert!(!list.contains("branch refs/heads/to-remove"), "{list}");
         assert!(list.contains("branch refs/heads/to-keep"), "{list}");
         assert!(super::delete_branch(&repo.path, "to-remove").unwrap());
+    }
+
+    // S-SB-7: "broken" is Git's own answer about the folder, never a guess
+    #[test]
+    fn is_broken_only_for_what_git_cannot_read() {
+        let repo = crate::testing::TestRepo::new();
+        let root = crate::testing::temp_dir();
+        let healthy = root.path().join("healthy");
+        super::add_worktree(&repo.path, &healthy, "healthy", "main", true).unwrap();
+        assert!(!super::is_broken(&repo.path, &healthy).unwrap());
+        // A folder that is gone while the repo is there: the registration path handles it.
+        let gone = root.path().join("gone");
+        super::add_worktree(&repo.path, &gone, "gone", "main", true).unwrap();
+        std::fs::remove_dir_all(&gone).unwrap();
+        assert!(!super::is_broken(&repo.path, &gone).unwrap());
+        // Its `.git` file removed: Git would find the enclosing repo, whose top level differs.
+        let inside = repo.path.join(".wt").join("x");
+        super::add_worktree(&repo.path, &inside, "inside", "main", true).unwrap();
+        std::fs::remove_file(inside.join(".git")).unwrap();
+        assert!(super::is_broken(&repo.path, &inside).unwrap());
+        // A `.git` Git does not take (an empty folder): Git answers the enclosing repo's top level.
+        let empty = repo.path.join(".wt").join("y");
+        std::fs::create_dir_all(empty.join(".git")).unwrap();
+        assert!(super::is_broken(&repo.path, &empty).unwrap());
+        // A repository of its own: another common folder.
+        let other = root.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        super::run_git(&other, &["init", "-b", "main"]).unwrap();
+        assert!(super::is_broken(&repo.path, &other).unwrap());
+        // The repo moved: the worktree's `.git` file points at an admin entry that is gone.
+        let moved = repo.path.with_file_name("repo-moved");
+        std::fs::rename(&repo.path, &moved).unwrap();
+        assert!(super::is_broken(&repo.path, &healthy).unwrap());
+        assert!(super::is_broken(&moved, &healthy).unwrap());
     }
 
     /// A Windows link from `link` to `target`: `/J` a junction, `/D` a directory symlink. `false` when cmd refuses

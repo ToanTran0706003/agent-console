@@ -694,7 +694,7 @@ CEO chốt 09/12/2026 sau đợt kiểm tra backend: ba cách làm mất việc 
 - [x] M32-T01 Nhánh chỉ có trên remote (`origin/x`) thành nhánh cục bộ `x` theo dõi nó, không bao giờ là HEAD tách rời; thư mục mang tên nhánh cục bộ; xoá bị từ chối khi worktree có commit không thuộc nhánh nào; không báo "Giữ lại nhánh" cho nhánh không có ở máy (R+U)
 - [x] M32-T02 Bỏ thay đổi khôi phục từ index, không từ HEAD: tệp đã stage rồi sửa (AM) và tệp stage một phần (MM) giữ bản đã stage, không xoá tệp nào đang nằm trong index, phần bị bỏ vào Thùng rác trước (R)
 - [x] M32-T03 Hộp xoá phiên liệt kê tệp chỉ có trong worktree (Git bỏ qua, không phải thư mục build lại được, không phải bản sao y hệt thư mục chính; `.env` lên đầu), nút Xoá chờ bạn đánh dấu "Xoá luôn các tệp này"; core từ chối xoá khi chưa được xác nhận; dọn dẹp giữ quy tắc riêng (R+U)
-- [ ] M32-T04 Worktree hỏng (repo bị chuyển hoặc đổi tên, mục quản trị bị gỡ, mất tệp `.git`) vẫn xoá được phiên; thư mục được giữ nguyên trên đĩa và hộp xoá nói rõ điều đó (R+U)
+- [x] M32-T04 Worktree hỏng (repo bị chuyển hoặc đổi tên, mục quản trị bị gỡ, mất tệp `.git`) vẫn xoá được phiên; thư mục được giữ nguyên trên đĩa và hộp xoá nói rõ điều đó (R+U)
 - [ ] M32-T05 Xoá worktree còn thay đổi chưa commit: hộp xoá và thông báo lỗi nêu tên tệp; chỉ liệt kê, không thêm nút bỏ hết hay xoá cưỡng bức (R+U)
 
 ## Sau v1 (chưa lập plan)
