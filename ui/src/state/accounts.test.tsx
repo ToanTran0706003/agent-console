@@ -73,6 +73,25 @@ test("re-checking the tools asks app_info only after health_check", async () => 
   expect(probedFirst).toBe(true);
 });
 
+// S-AC-4: "Sign in again" as another person is refused; the message says who signed in and who to sign in as, in the
+// user's language, and the account keeps its identity and folder.
+test("a_reauth_as_another_person_says_who_signed_in", async () => {
+  const api = new FakeApi();
+  api.seed.accounts = [{ id: "work", provider: "claude", label: "ada@example.com", config_dir: "C:\\fake\\accounts\\claude-work", is_default: false, organization: "Work" }];
+  renderWithApi(<></>, api);
+  for (const [language, said] of [
+    ["en", "You signed in as bob@example.com. Sign in again as ada@example.com."],
+    ["vi", "Bạn đã đăng nhập bằng bob@example.com. Hãy đăng nhập lại bằng ada@example.com."],
+  ] as const) {
+    setLanguage(language);
+    const done = useAccounts.getState().login("claude", "work");
+    api.finishLogin({ as: { state: "logged_in", method: "account", email: "bob@example.com", plan: null, organization: "Work" } });
+    await expect(done).rejects.toThrow("[reauth_other_account] ");
+    expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: said, code: "reauth_other_account" });
+    expect(api.seed.accounts).toEqual([expect.objectContaining({ label: "ada@example.com", config_dir: "C:\\fake\\accounts\\claude-work", organization: "Work" })]);
+  }
+});
+
 // S-AC-4
 test("Codex accounts sharing an email use workspace or a shortest unique id prefix", () => {
   const a = { id: "12345678aaaa", provider: "codex", label: "Ada@example.com", config_dir: "D:/a", is_default: false, organization: "Work" } as const;

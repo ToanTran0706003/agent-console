@@ -103,6 +103,8 @@ pub enum ErrorCode {
     PtyNotAttached,
     PtyNotFound,
     PtyStartCancelled,
+    // "Sign in again" as another person (S-AC-4): the detail names who signed in and the account
+    ReauthOtherAccount,
     RecipeAgentEmptyResult,
     RecipeAgentFailed,
     RecipeAgentJobFailed,

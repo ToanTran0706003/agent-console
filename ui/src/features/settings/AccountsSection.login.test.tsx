@@ -54,7 +54,7 @@ it("shows and copies only the specific account mismatch title in settings", asyn
 });
 
 // S-AC-4 S-AC-10
-it("signed-out Claude cannot be selected, but Sign in again updates its email in its original folder", async () => {
+it("signed-out Claude cannot be selected, but Sign in again as the same person signs it in, in its original folder", async () => {
   const api = new FakeApi();
   api.seed.accounts = [{ id: "work", provider: "claude", label: "old@example.com", config_dir: "D:/work", is_default: false }];
   const { user } = renderWithApi(<SettingsPage initialSection="accounts" />, api);
@@ -63,8 +63,9 @@ it("signed-out Claude cannot be selected, but Sign in again updates its email in
   expect(within(row).getByRole("button", { name: /old@example.com/ })).toBeDisabled();
   await user.click(within(row).getByRole("button", { name: "Sign in again" }));
   expect(api.calls.find(c => c.name === "accountLogin")?.args.slice(0, 2)).toEqual(["claude", "work"]);
-  await act(async () => api.finishLogin({ as: identity }));
-  await within(row).findByText("new@example.com");
+  await act(async () => api.finishLogin({ as: { ...identity, email: "Old@example.com" } }));
+  await waitFor(() => expect(within(row).queryByText("Sign in again to use this account")).toBeNull());
+  expect(within(row).getByRole("button", { name: /Old@example.com/ })).toBeEnabled();
   expect(api.seed.accounts[0]?.config_dir).toBe("D:/work");
   expect(api.seed.accounts).toHaveLength(1);
 });

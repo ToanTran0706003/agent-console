@@ -2528,10 +2528,9 @@ export class FakeApi implements Api {
 
   accountLogin(provider: Provider, accountId: string | null, requestId: string, onUrl: (url: string) => void): Promise<Account[]> {
     this.log("accountLogin", provider, accountId, requestId);
-    const account = accountId ? this.accountById(accountId) : null;
-    // like the core: an imported account's folder is the reference app's, never signed in here (S-AC-14)
-    if (account?.source === "orca") return Promise.reject(new Error("[account_folder_not_owned] The app signs in only inside a folder it made."));
-    const configDir = account?.config_dir ?? `C:\\fake\\accounts\\${requestId}`;
+    if (accountId) this.accountById(accountId);
+    // like the core: every sign-in runs in a new folder the app made, "Sign in again" too (S-AC-4, S-AC-14)
+    const configDir = `C:\\fake\\accounts\\${requestId}`;
     return new Promise((resolve, reject) => {
       this.managedLogins.set(requestId, { provider, accountId, configDir, resolve, reject });
       if (provider === "codex") onUrl(`https://auth.openai.com/oauth/authorize?state=${requestId}`);
@@ -2572,7 +2571,9 @@ export class FakeApi implements Api {
 
   /**
    * Test helper, not a command: the hidden sign-in (the last one started, or `id`) ends with `code`. With `as`, its login
-   * folder is from then on logged in as that person, which is what a sign-in that worked leaves behind.
+   * folder is from then on logged in as that person, which is what a sign-in that worked leaves behind. Like the core,
+   * "Sign in again" commits only for the account's own person (same e-mail, any case, and organization): the login then
+   * replaces the account's in its folder, and an imported account moves into the new folder (S-AC-4, S-AC-13).
    */
   finishLogin(options: { id?: string; code?: number; as?: AuthStatus } = {}): void {
     const requestId = options.id ?? [...this.managedLogins.keys()].at(-1);
@@ -2587,6 +2588,18 @@ export class FakeApi implements Api {
     if (!saved && pending.provider === "claude" && this.seed.accounts.some(a => a.provider === "claude" && a.label.toLowerCase() === identity.email!.toLowerCase() && a.organization === identity.organization)) {
       pending.reject(new Error("[claude_account_exists] This Claude account is already added.")); return;
     }
+    if (saved) {
+      const sameEmail = saved.label.toLowerCase() === identity.email.toLowerCase();
+      if (!sameEmail || (saved.organization ?? null) !== (identity.organization ?? null)) {
+        const who = (email: string, organization: string | null | undefined) => sameEmail && organization ? `${email} (${organization})` : email;
+        pending.reject(new Error(`[reauth_other_account] You signed in as ${who(identity.email, identity.organization)}. Sign in again as ${who(saved.label, saved.organization)}.`)); return;
+      }
+      if (saved.source === "orca") {
+        saved.config_dir = pending.configDir;
+        delete saved.source;
+        delete saved.external_id;
+      }
+    }
     const account: Account = saved ?? { id: `new-acc-${this.nextAccountId++}`, provider: pending.provider, config_dir: pending.configDir, label: identity.email, is_default: pending.provider === "codex" };
     account.label = identity.email;
     account.organization = identity.organization;
@@ -2595,7 +2608,7 @@ export class FakeApi implements Api {
       if (pending.provider === "codex") for (const a of this.seed.accounts) if (a.provider === "codex") a.is_default = false;
       this.seed.accounts.push(account);
     }
-    this.seed.auth[statusKey(pending.provider, pending.configDir)] = identity;
+    this.seed.auth[statusKey(pending.provider, account.config_dir)] = identity;
     pending.resolve(structuredClone(this.seed.accounts));
   }
 
