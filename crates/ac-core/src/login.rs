@@ -1,5 +1,6 @@
 //! Managed sign-in (S-AC-7): a hidden vendor CLI with an isolated login folder, cancellation and a deadline.
 //! Only a captured Codex sign-in URL reaches the UI. An account is registered after `auth::check` resolves its email.
+//! The sign-in runs only in a folder Termplex made (`AccountService::ensure_owned`, S-AC-14).
 
 use std::{
     path::{Path, PathBuf},
@@ -7,13 +8,8 @@ use std::{
 };
 
 use crate::{
-    accounts::config_env,
-    events::{CoreEvent, EventSink},
-    ids::new_id,
-    model::Provider,
-    pty::{PtyHooks, PtyManager, PtySpec},
-    settings::SettingsService,
-    CoreError, Result,
+    accounts::config_env, ids::new_id, model::Provider, settings::SettingsService, CoreError,
+    Result,
 };
 
 /// The program and arguments of the CLI's own sign-in: `claude auth login`, `codex login`.
@@ -27,14 +23,39 @@ pub fn login_command(provider: Provider, program: Option<&str>) -> Result<(PathB
     Ok((program, args.iter().map(|arg| (*arg).into()).collect()))
 }
 
-fn key(id: &str) -> String {
-    format!("login:{id}")
+/// The launch settings without CLAUDE_CONFIG_DIR / CODEX_HOME, then the account's variable, then NO_CWD_SEARCH. Names
+/// are compared without case, as Windows does, so no spelling in the launch settings takes the folder or the variable
+/// back. Termplex's own environment is overridden by the account's variable too (S-AC-7, S-AC-14).
+fn sign_in_env(
+    settings: &crate::model::Settings,
+    provider: Provider,
+    dir: &Path,
+) -> Vec<(String, String)> {
+    let agent = match provider {
+        Provider::Claude => crate::model::AgentKind::Claude,
+        Provider::Codex => crate::model::AgentKind::Codex,
+    };
+    let mut env: Vec<_> = crate::sessions::hooks::spawn::launch_env(settings, agent)
+        .into_iter()
+        .filter(|(name, _)| {
+            ![
+                "CLAUDE_CONFIG_DIR",
+                "CODEX_HOME",
+                crate::proc::NO_CWD_SEARCH,
+            ]
+            .iter()
+            .any(|taken| name.trim().eq_ignore_ascii_case(taken))
+        })
+        .collect();
+    env.extend(config_env(provider, Some(&dir.to_string_lossy())));
+    env.push((crate::proc::NO_CWD_SEARCH.into(), "1".into()));
+    env
 }
 
 fn hidden_login_command(
     settings: &crate::model::Settings,
     provider: Provider,
-    config_dir: Option<&str>,
+    dir: &Path,
     cwd: &Path,
 ) -> Result<std::process::Command> {
     let configured = match provider {
@@ -46,52 +67,8 @@ fn hidden_login_command(
     command
         .args(args)
         .current_dir(cwd)
-        .envs(config_env(provider, config_dir))
-        .envs(crate::sessions::hooks::spawn::launch_env(
-            settings,
-            match provider {
-                Provider::Claude => crate::model::AgentKind::Claude,
-                Provider::Codex => crate::model::AgentKind::Codex,
-            },
-        ))
-        // after the login folder and the user's environment: neither takes this back (names are not case-sensitive on
-        // Windows); the terminal sign-in takes its environment from this command too (`pty_login_spec`)
-        .env(crate::proc::NO_CWD_SEARCH, "1");
+        .envs(sign_in_env(settings, provider, dir));
     Ok(command)
-}
-
-fn pty_login_spec(
-    settings: &crate::model::Settings,
-    provider: Provider,
-    config_dir: Option<&str>,
-    cwd: &Path,
-    cols: u16,
-    rows: u16,
-) -> Result<PtySpec> {
-    let command = hidden_login_command(settings, provider, config_dir, cwd)?;
-    let args: Vec<_> = command
-        .get_args()
-        .map(|arg| arg.to_str().unwrap())
-        .collect();
-    let (program, args) = crate::proc::pty_cli_argv(Path::new(command.get_program()), &args);
-    Ok(PtySpec {
-        program,
-        args,
-        cwd: cwd.into(),
-        env: command
-            .get_envs()
-            .filter_map(|(key, value)| {
-                value.map(|value| {
-                    (
-                        key.to_string_lossy().into_owned(),
-                        value.to_string_lossy().into_owned(),
-                    )
-                })
-            })
-            .collect(),
-        cols,
-        rows,
-    })
 }
 
 /// Only expose an HTTPS sign-in URL, never the rest of the CLI output (which may contain secrets).
@@ -271,19 +248,69 @@ mod tests {
     use super::*;
     use std::{sync::atomic::AtomicBool, time::Duration};
 
-    // S-SE-3: inspect sign-in spawn specs without running a vendor CLI.
+    fn envs(command: &std::process::Command) -> Vec<(String, String)> {
+        command
+            .get_envs()
+            .filter_map(|(key, value)| {
+                value.map(|value| {
+                    (
+                        key.to_string_lossy().into_owned(),
+                        value.to_string_lossy().into_owned(),
+                    )
+                })
+            })
+            .collect()
+    }
+
+    // S-AC-7 S-AC-14: a CLAUDE_CONFIG_DIR / CODEX_HOME in the launch settings (any spelling) never sends a sign-in to
+    // another folder: the sign-in names the account's folder and nothing else.
+    #[test]
+    fn a_launch_env_login_folder_never_redirects_a_sign_in() {
+        let dir = crate::testing::temp_dir();
+        let account = dir.path().join("accounts").join("claude-account");
+        let executable = std::env::current_exe()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        for provider in [Provider::Claude, Provider::Codex] {
+            let mut settings = crate::model::Settings {
+                claude_path: Some(executable.clone()),
+                codex_path: Some(executable.clone()),
+                ..Default::default()
+            };
+            for extras in [
+                &mut settings.agents_launch.claude,
+                &mut settings.agents_launch.codex,
+            ] {
+                extras.env = vec![
+                    ("CLAUDE_CONFIG_DIR".into(), "user-dir".into()),
+                    ("codex_home".into(), "user-dir".into()),
+                ];
+            }
+            let command = hidden_login_command(&settings, provider, &account, dir.path()).unwrap();
+            let folders: Vec<_> = envs(&command)
+                .into_iter()
+                .filter(|(name, _)| {
+                    name.eq_ignore_ascii_case("CLAUDE_CONFIG_DIR")
+                        || name.eq_ignore_ascii_case("CODEX_HOME")
+                })
+                .collect();
+            let variable = match provider {
+                Provider::Claude => "CLAUDE_CONFIG_DIR",
+                Provider::Codex => "CODEX_HOME",
+            };
+            assert_eq!(
+                folders,
+                [(variable.to_owned(), account.to_string_lossy().into_owned())],
+                "{provider:?}"
+            );
+        }
+    }
+
+    // S-SE-3: inspect the sign-in's spawn spec without running a vendor CLI. The launch settings reach it, except a login
+    // folder of their own, which the account's folder replaces (S-AC-14).
     #[test]
     fn hidden_sign_in_spec_receives_launch_env() {
-        assert_sign_in_env(false);
-    }
-
-    // S-SE-3
-    #[test]
-    fn pty_sign_in_spec_receives_launch_env() {
-        assert_sign_in_env(true);
-    }
-
-    fn assert_sign_in_env(use_pty: bool) {
         let dir = crate::testing::temp_dir();
         for provider in [Provider::Claude, Provider::Codex] {
             for configured in [false, true] {
@@ -309,51 +336,34 @@ mod tests {
                         (config_key.into(), "user-dir".into()),
                     ];
                 }
-                let command =
-                    hidden_login_command(&settings, provider, dir.path().to_str(), dir.path())
-                        .unwrap();
-                let hidden: Vec<_> = command
-                    .get_envs()
-                    .filter_map(|(key, value)| {
-                        value.map(|value| {
-                            (
-                                key.to_string_lossy().into_owned(),
-                                value.to_string_lossy().into_owned(),
-                            )
-                        })
-                    })
-                    .collect();
-                let pty =
-                    pty_login_spec(&settings, provider, dir.path().to_str(), dir.path(), 80, 24)
-                        .unwrap();
-                let env = if use_pty { pty.env } else { hidden };
-                {
-                    for (key, value) in [
-                        ("HTTPS_PROXY", "http://localhost:8080"),
-                        ("USER_LAUNCH", "set"),
-                    ] {
-                        assert_eq!(
-                            env.contains(&(key.into(), value.into())),
-                            configured,
-                            "{provider:?} {key}"
-                        );
-                    }
-                    assert!(env.contains(&(
-                        config_key.into(),
-                        if configured {
-                            "user-dir".into()
-                        } else {
-                            dir.path().to_string_lossy().into_owned()
-                        }
-                    )));
+                let env = envs(
+                    &hidden_login_command(&settings, provider, dir.path(), dir.path()).unwrap(),
+                );
+                for (key, value) in [
+                    ("HTTPS_PROXY", "http://localhost:8080"),
+                    ("USER_LAUNCH", "set"),
+                ] {
+                    assert_eq!(
+                        env.contains(&(key.into(), value.into())),
+                        configured,
+                        "{provider:?} {key}"
+                    );
                 }
+                assert!(
+                    env.contains(&(config_key.into(), dir.path().to_string_lossy().into_owned())),
+                    "{provider:?}"
+                );
+                assert!(
+                    !env.contains(&(config_key.into(), "user-dir".into())),
+                    "{provider:?}"
+                );
             }
         }
     }
 
     // S-AC-7 (SEC): the CLI is often npm's `.cmd` shim, which runs `node` through cmd.exe, and cmd.exe looks in the current
-    // folder first. The variable stops that, in the hidden sign-in and in the terminal one (also behind the cmd.exe that
-    // starts a shim); the user's launch settings do not take it back (Windows names are not case-sensitive).
+    // folder first. The variable stops that in the sign-in; the user's launch settings do not take it back (Windows names
+    // are not case-sensitive).
     #[test]
     fn login_spawn_has_no_cwd_search() {
         let dir = crate::testing::temp_dir();
@@ -377,28 +387,18 @@ mod tests {
                         extras.env =
                             vec![("nodefaultcurrentdirectoryinexepath".into(), value.into())];
                     }
-                    let config_dir = dir.path().to_str();
                     let hidden =
-                        hidden_login_command(&settings, provider, config_dir, dir.path()).unwrap();
+                        hidden_login_command(&settings, provider, dir.path(), dir.path()).unwrap();
                     let hidden: Vec<_> = hidden
                         .get_envs()
                         .filter(|(name, _)| name.eq_ignore_ascii_case(crate::proc::NO_CWD_SEARCH))
                         .map(|(_, value)| value.map(|value| value.to_string_lossy().into_owned()))
-                        .collect();
-                    let pty = pty_login_spec(&settings, provider, config_dir, dir.path(), 80, 24)
-                        .unwrap();
-                    let pty: Vec<_> = pty
-                        .env
-                        .into_iter()
-                        .filter(|(name, _)| name.eq_ignore_ascii_case(crate::proc::NO_CWD_SEARCH))
-                        .map(|(_, value)| Some(value))
                         .collect();
                     let case = format!(
                         "{provider:?}, a .{} program, user value {user_value:?}",
                         program.extension().unwrap_or_default().to_string_lossy()
                     );
                     assert_eq!(hidden, [Some("1".to_owned())], "hidden, {case}");
-                    assert_eq!(pty, [Some("1".to_owned())], "terminal, {case}");
                 }
             }
         }
@@ -529,27 +529,18 @@ pub struct LoginService {
     running: std::sync::Mutex<usize>,
     finished: std::sync::Condvar,
     shutting_down: std::sync::atomic::AtomicBool,
-    pty: Arc<PtyManager>,
     settings: Arc<SettingsService>,
-    sink: Arc<dyn EventSink>,
     cwd: PathBuf,
 }
 
 impl LoginService {
-    pub fn new(
-        pty: Arc<PtyManager>,
-        settings: Arc<SettingsService>,
-        sink: Arc<dyn EventSink>,
-        cwd: PathBuf,
-    ) -> Self {
+    pub fn new(settings: Arc<SettingsService>, cwd: PathBuf) -> Self {
         Self {
             pending: Default::default(),
             running: Default::default(),
             finished: Default::default(),
             shutting_down: Default::default(),
-            pty,
             settings,
-            sink,
             cwd,
         }
     }
@@ -603,27 +594,28 @@ impl LoginService {
                 .unwrap_or_else(|| {
                     root.join(format!("{:?}-{}", provider, new_id()).to_lowercase())
                 });
+            // Before anything is made or started: only a folder Termplex made is signed in. An imported account's folder
+            // is the reference app's, wherever it is (S-AC-14).
             if saved
                 .as_ref()
                 .is_some_and(|a| a.source.as_deref() == Some("orca"))
             {
-                if !dir.is_dir() {
-                    return Err(CoreError::Invalid("the login folder does not exist".into()));
-                }
-            } else {
-                std::fs::create_dir_all(&dir)?;
+                return Err(crate::accounts::not_owned());
             }
+            accounts.ensure_owned(&dir, &root)?;
+            std::fs::create_dir_all(&dir)?;
             let result = (|| {
                 if cancelled.load(Ordering::SeqCst) {
                     return Err(CoreError::Invalid("cancelled".into()));
                 }
-                let command = hidden_login_command(&settings, provider, dir.to_str(), &self.cwd)?;
+                let command = hidden_login_command(&settings, provider, &dir, &self.cwd)?;
                 let timeout = std::time::Duration::from_secs(match provider {
                     Provider::Claude => 600,
                     Provider::Codex => 180,
                 });
                 run_hidden(command, provider, timeout, &cancelled, on_url)?;
-                let identity = crate::auth::check(provider, dir.to_str(), program);
+                // never `None`, which would ask System default
+                let identity = crate::auth::check(provider, Some(&dir.to_string_lossy()), program);
                 if cancelled.load(Ordering::SeqCst) {
                     return Err(CoreError::Invalid("cancelled".into()));
                 }
@@ -712,90 +704,5 @@ impl LoginService {
             .entry(request_id.into())
             .or_insert_with(|| Arc::new(AtomicBool::new(true)))
             .store(true, Ordering::SeqCst);
-    }
-
-    /// Starts the sign-in of `provider` on `config_dir` (`None`: the CLI's own default folder). `on_data` gets the
-    /// terminal output, the backlog first. The answer is the login's id; its end arrives as `login-ended`.
-    pub fn open(
-        &self,
-        provider: Provider,
-        config_dir: Option<&str>,
-        cols: u16,
-        rows: u16,
-        on_data: Box<dyn Fn(String) + Send>,
-    ) -> Result<String> {
-        // Codex refuses a CODEX_HOME that does not exist, and Claude would quietly make one: say it here, in words.
-        if config_dir.is_some_and(|dir| !Path::new(dir).is_dir()) {
-            return Err(CoreError::Invalid("the login folder does not exist".into()));
-        }
-        let settings = self.settings.get()?;
-        let spec = pty_login_spec(&settings, provider, config_dir, &self.cwd, cols, rows)?;
-        let args: Vec<&str> = spec.args.iter().map(String::as_str).collect();
-        self.open_command(&spec.program, &args, spec.env, cols, rows, on_data)
-    }
-
-    pub fn open_command(
-        &self,
-        program: &str,
-        args: &[&str],
-        env: Vec<(String, String)>,
-        cols: u16,
-        rows: u16,
-        on_data: Box<dyn Fn(String) + Send>,
-    ) -> Result<String> {
-        let id = new_id();
-        let (sink, ended) = (self.sink.clone(), id.clone());
-        let pty = Arc::downgrade(&self.pty);
-        // Preserve a fast login's backlog until its first watcher has received it.
-        let attached = Arc::new(std::sync::Mutex::new(()));
-        let attaching = attached
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let exit_attached = attached.clone();
-        self.pty.open(
-            &key(&id),
-            PtySpec {
-                program: program.into(),
-                args: args.iter().map(|a| (*a).to_owned()).collect(),
-                cwd: self.cwd.clone(),
-                env,
-                cols,
-                rows,
-            },
-            PtyHooks {
-                on_bytes: Box::new(|_| {}),
-                on_exit: Box::new(move |code| {
-                    let _attached = exit_attached
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    if let Some(pty) = pty.upgrade() {
-                        if let Err(error) = pty.forget(&key(&ended)) {
-                            tracing::warn!(%error, "cannot forget ended login PTY");
-                        }
-                    }
-                    sink.emit(CoreEvent::LoginEnded {
-                        login_id: ended,
-                        code,
-                    })
-                }),
-            },
-        )?;
-        self.pty
-            .watch(&key(&id), crate::pty::steady(on_data), Box::new(|| {}))?;
-        drop(attaching);
-        Ok(id)
-    }
-
-    pub fn write(&self, id: &str, data: &str) -> Result<()> {
-        self.pty.write(&key(id), data)
-    }
-
-    pub fn resize(&self, id: &str, cols: u16, rows: u16) -> Result<()> {
-        self.pty.resize(&key(id), cols, rows)
-    }
-
-    /// Cancels a login that still runs (the whole tree: `cmd.exe` is not the CLI); one that is over is left alone.
-    pub fn close(&self, id: &str) -> Result<()> {
-        self.pty.forget(&key(id))
     }
 }

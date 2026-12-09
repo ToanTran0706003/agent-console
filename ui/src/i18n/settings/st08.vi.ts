@@ -17,6 +17,7 @@ export default {
   "error.code.account_config_missing": "Không tìm thấy cấu hình tài khoản",
   "error.code.account_config_parent_traversal": "Đường dẫn cấu hình tài khoản không hợp lệ",
   "error.code.account_exists": "Tài khoản này đã tồn tại",
+  "error.code.account_folder_not_owned": "Chỉ đăng nhập trong thư mục do ứng dụng này tạo",
   "error.code.account_label_empty": "Hãy nhập tên tài khoản",
   "error.code.account_provider_mismatch": "Tài khoản thuộc nhà cung cấp khác",
   "error.code.account_removing": "Đang xoá tài khoản",

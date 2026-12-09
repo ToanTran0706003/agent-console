@@ -386,11 +386,9 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `host_update` | `id, patch: HostPatch { enabled?, work_root? }` | `Host`. `work_root`: an absolute POSIX path of at most 4096 bytes with no `..` segment, no control character and not the root, or `null` to clear it. This computer takes no work folder and cannot be disabled. All of the patch or none of it | M11-T14 |
 | `host_remove` | `id` | `()`. Deletes the configured host row and closes its app-managed forwards. Refuses the local computer and hosts referenced by sessions or projects | M11-T21 |
 | `ssh_aliases` | – | `Vec<String>` (the `Host` names of `~/.ssh/config` only: no wildcard, no `Include`; `[]` when there is no file) | M11-T14 |
-| `accounts_list` / `account_add` / `account_remove` / `account_set_default` | … | `Vec<Account>` | M4 |
+| `accounts_list` / `account_remove` / `account_set_default` | … | `Vec<Account>` | M4 |
 | `account_rename` / `account_add_isolated` | `id, label` / `provider, label` | `Vec<Account>` (the new account is the provider's one with that label) | M10 |
-| `auth_status` | `provider, config_dir: Option<String>` | `AuthStatus { state, method, email, plan }` (S-AC-5; starts the CLI, off the async workers) | M10 |
-| `login_open` | `provider, config_dir, cols, rows, on_data: Channel<PtyChunk>` | `String` (the sign-in's id; its end is the event `login-ended`) | M10 |
-| `login_write` / `login_resize` / `login_close` | `id, …` | `()` (`login_close` ends the whole tree; one that is over is not an error) | M10 |
+| `auth_status` | `provider, config_dir: Option<String>` | `AuthStatus { state, method, email, plan }` (S-AC-5; starts the CLI, off the async workers). `config_dir` is `None` (System default) or a listed account's folder of `provider`; any other folder is `NotFound` and starts nothing (`Core::auth_status`, S-AC-14) | M10, M30-T01a |
 | `session_set_account` | `session_id, account_id` | `Session` (S-AC-8) | M10 |
 | `sessions_list` | – | `Vec<Session>` | M2 |
 | `session_create` | `input: CreateSessionInput` | `Session` | M2 |
@@ -447,7 +445,6 @@ and the table below lists each name and payload. The UI listens once and dispatc
 | `queue-changed` | `{ session_id, items: Vec<QueuedMessage> }` | queue edited or drained |
 | `usage-changed` | `UsageSnapshot` | new rate-limit info |
 | `projects-changed` | `Vec<Project>` | project list changed |
-| `login-ended` | `{ login_id, code: Option<i32> }` | a sign-in terminal ended (`code` is `None` when it was cancelled) |
 | `term-ended` | `{ tab_id, code: Option<i32> }` | a terminal tab's shell ended, once per shell. The bridge preserves each exit and the window ignores exits for tabs it no longer has. |
 | `pty-lost` | `{ subscription: u32 }` | a chunk of a terminal's output did not reach the view (its channel send failed): that subscription ended, once; the view opens again (S-RS-4) |
 | `window-visible` | `bool` | Main window visibility changes: false on minimise or successful tray hide, true on restore or tray show (including a second launch); deduplicated across resize, focus and tray hooks (S-BG-8). |
@@ -590,7 +587,7 @@ An amendment, binding like §9. The agent's own commands come from the agent; th
 
 ## 11. Accounts, sign-in and first run (S-AC-*, S-OB-*, decided 2026-11-17)
 
-- **The app does not log anyone in.** `LoginService` runs the CLI's own sign-in in a PTY (key `login:<id>`, the shared `PtyManager`, so app exit kills it) with the account's variable in the environment, and says when it ends. `auth::check` then asks who is logged in (`claude auth status`; Codex `account/read` with `login status` as the fallback). The UI re-reads a login's status on opening Settings › Accounts, after `login-ended`, and when the welcome flow opens; it never polls.
+- **The app does not log anyone in.** `LoginService::account_login` runs the CLI's own sign-in hidden, only in a folder `AccountService::ensure_owned` accepts (S-AC-14), with the account's variable set last; a re-auth goes through a temporary folder (S-AC-4). `auth::check` then asks who is logged in (`claude auth status`; Codex `account/read` with `login status` as the fallback). The UI re-reads a login's status on opening Settings › Accounts, and when the welcome flow opens; it never polls.
 - **One resolver for the CLIs.** `proc::cli_argv` / `proc::cli` start a bare `claude` / `codex` the way the agent does (through `cmd.exe /D /C` on Windows); `health::detect_system`, `auth` and `login` use it. `proc::kill_tree` ends a child with what it started.
 - **Switching has two meanings.** Switching the *default* (status bar, palette, Settings) only changes which account new sessions use, and pins the sessions that followed the default (S-AC-9). Switching a *session* (`Core::switch_session_account`) ends its agent, clears its `agent_ref` and appends `notice.account_switched`; the agent starts again with the next message.
 - **First run.** `Settings.onboarding_done` (off on a new install). `Core::open` turns it on when the install already has a project or an account (S-OB-2). The welcome dialog shows while it is off, and "Run setup again" in Settings › Accounts opens the same dialog at any time.

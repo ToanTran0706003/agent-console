@@ -296,7 +296,12 @@ impl Core {
             .orca_sync
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let snapshot = scan(self.orca_root.as_deref());
+        let mut snapshot = scan(self.orca_root.as_deref());
+        // A profile on System default's folder, inside it or holding it would be System default under another name: it is
+        // skipped, as an unusable profile is, and is not an error (S-AC-13, S-AC-14).
+        snapshot
+            .accounts
+            .retain(|account| !self.accounts.touches_system_default(&account.path));
         let enabled = self.settings.get()?.orca_import_enabled;
         let mut retained = HashSet::new();
         if enabled {

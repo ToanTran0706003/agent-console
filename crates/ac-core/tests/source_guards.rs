@@ -250,6 +250,40 @@ fn no_symbolic_links() {
     );
 }
 
+// S-AC-14: the only sign-in is `LoginService::account_login`, which chooses its own folder. No command takes a folder to
+// sign in to (`login_open` took any folder, or the CLI's own default for none) or registers one to sign in to later
+// (`account_add` took any existing folder, `~/.claude` too).
+#[test]
+fn no_command_signs_in_a_folder_the_caller_names() {
+    let found = lines_where(|code| {
+        [
+            "login_open",
+            "fn account_add(",
+            "accounts::account_add,",
+            "login.open(",
+        ]
+        .iter()
+        .any(|p| code.contains(p))
+    });
+    assert!(
+        found.is_empty(),
+        "a command signs in to a folder its caller names: {found:?}"
+    );
+    let login = fs::read_to_string(repo().join("crates/ac-core/src/login.rs")).unwrap();
+    let shipped: Vec<_> = without_test_items(&login)
+        .into_iter()
+        .filter(|(_, line)| {
+            let code = line.split("//").next().unwrap_or("");
+            code.contains("fn open(") || code.contains("fn open_command(")
+        })
+        .map(|(n, _)| format!("crates/ac-core/src/login.rs:{n}"))
+        .collect();
+    assert!(
+        shipped.is_empty(),
+        "LoginService::open signs in to the folder its caller names: {shipped:?}"
+    );
+}
+
 // S-VI-8
 #[test]
 fn notice_keys_are_translated() {

@@ -373,7 +373,7 @@ pub fn auth_status(&self, provider: Provider, config_dir: Option<&str>) -> Resul
 - The import skips a profile whose folder is a primary folder, is inside one, or holds one. Such a profile would be
   System default under another name. It is counted as skipped, not as an error.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `a_launch_env_login_folder_never_redirects_a_sign_in` (`login.rs` unit).
     - Setup: the launch settings set `CLAUDE_CONFIG_DIR` and `CODEX_HOME` to `user-dir`.
     - Expected: the sign-in environment names the account folder, with no other value for either variable.
@@ -406,11 +406,11 @@ pub fn auth_status(&self, provider: Provider, config_dir: Option<&str>) -> Resul
     - RED: they exist.
   - Fake: `fake_has_no_sign_in_pty_and_no_free_folder_add` (`ui/src/ipc/fake.accounts.test.ts`). Expected: `loginOpen`
     and `accountAdd` are not on the FakeApi. RED: they are.
-- [ ] **Step:** see each test fail for its reason, then implement. Run `export_bindings`. Remove the commands, the event
+- [x] **Step:** see each test fail for its reason, then implement. Run `export_bindings`. Remove the commands, the event
   and the Api methods. `accountLogin` is the only sign-in left.
-- [ ] **Step:** in the same commit, put the SPEC wording (Appendix A: S-AC-1, S-AC-7, S-AC-13 part 1, S-AC-14) and the
+- [x] **Step:** in the same commit, put the SPEC wording (Appendix A: S-AC-1, S-AC-7, S-AC-13 part 1, S-AC-14) and the
   ARCHITECTURE §11 and IPC rows. Run `node scripts/traceability.mjs --check`.
-- [ ] **Verify:**
+- [x] **Verify:**
   - Each named test with `cargo test -p ac-core --all-features <name>`, plus
     `cargo test -p ac-core --all-features --test cli_from_path`.
   - `export_bindings`, `npm --prefix ui test -- src/ipc/fake.accounts.test.ts`, and `npm --prefix ui run typecheck`.
