@@ -621,27 +621,64 @@ fn kill_all_ends_session_and_auxiliary_ptys_without_session_errors() {
     assert_eq!(t.core.sessions.get(&chat.id).unwrap(), chat_before);
 }
 
-// S-NT-2
+// S-NT-2: a normal quit kills the running terminal's process (code 1), and that kill is no failure: nothing is reported,
+// and restart recovery makes the session Exited, without an exit code
 #[test]
-fn notify_shutdown_can_report_a_terminal_exit() {
-    let t = test_core(false);
-    t.core
-        .settings
+fn a_normal_quit_leaves_a_local_terminal_exited_not_failed() {
+    let dir = ac_core::testing::temp_dir();
+    let sink = RecordingSink::new();
+    let core = Core::open(&dir.path().join("data"), sink.clone()).unwrap();
+    let project = core
+        .projects
+        .add(AddProjectInput {
+            path: dir.path().to_string_lossy().into_owned(),
+            mode: AddMode::Folder,
+        })
+        .unwrap()
+        .remove(0);
+    core.settings
         .set(SettingsPatch {
             claude_path: Some(Some(r"C:\Windows\System32\cmd.exe".into())),
             ..Default::default()
         })
         .unwrap();
-    let s = create(&t, AgentKind::Claude, SessionMode::Terminal);
-    assert!(t.core.pty.is_alive(&s.id));
-    t.core.shutdown();
-    // The desktop notifier must already be disabled when this event arrives.
-    wait_until(Duration::from_secs(10), || {
-        t.sink.events().iter().any(|event| {
-            matches!(event, CoreEvent::SessionChanged(session)
-                if session.id == s.id && matches!(session.state, SessionState::Error | SessionState::Exited))
+    let s = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: project.id,
+            agent: AgentKind::Claude,
+            mode: SessionMode::Terminal,
+            ..Default::default()
         })
+        .unwrap();
+    assert!(core.pty.is_alive(&s.id));
+    let before = sink.events().len();
+    core.shutdown();
+    wait_until(Duration::from_secs(15), || !core.pty.is_alive(&s.id));
+    // PtyManager clears `alive` just before it calls the exit callback: give that callback time to report
+    std::thread::sleep(Duration::from_millis(500));
+    let failed = sink.events()[before..].iter().any(|event| {
+        matches!(event, CoreEvent::SessionChanged(session)
+            if session.id == s.id && session.state == SessionState::Error)
     });
+    assert!(!failed, "a normal quit made the terminal session Error");
+    let exit_rows = |core: &Core| {
+        core.sessions
+            .transcript_tail(&s.id, 100)
+            .unwrap()
+            .into_iter()
+            .filter(|i| matches!(i.event, AgentEvent::Exited { .. }))
+            .count()
+    };
+    assert_eq!(exit_rows(&core), 0, "a normal quit wrote an exit row");
+    drop(core);
+    let core = Core::open(&dir.path().join("data"), RecordingSink::new()).unwrap();
+    assert_eq!(
+        core.sessions.get(&s.id).unwrap().state,
+        SessionState::Exited
+    );
+    assert_eq!(exit_rows(&core), 0);
+    drop(core);
 }
 
 #[test]

@@ -126,6 +126,7 @@ impl Notifier {
             prev,
             session.state,
             session.unread,
+            session.switch.limit.is_some(),
             self.focused.load(Ordering::SeqCst),
             open.as_deref(),
             &session.id,
@@ -514,6 +515,31 @@ mod tests {
             })
         };
         assert!(n.on_session(&done, off, now).is_none());
+    }
+
+    // S-NT-1, S-SW-11: the end of a turn that a usage limit stopped toasts as a limit, not as a finished turn.
+    #[test]
+    fn a_session_that_keeps_a_limit_toasts_as_a_limit() {
+        let n = Notifier::new(false);
+        n.seed(&[session("s1", SessionState::Working, false)]);
+        let mut limited = session("s1", SessionState::WaitingInput, true);
+        limited.switch.limit = Some(ac_core::agent_switch::model::LimitHit {
+            agent: AgentKind::Claude,
+            window: Some("five_hour".into()),
+            model: None,
+            resets_at: None,
+            observed_at: "2026-11-17T09:00:00Z".into(),
+        });
+        let en = || {
+            Some(Settings {
+                language: Language::En,
+                ..Settings::default()
+            })
+        };
+        assert_eq!(
+            toast_for(&n, &CoreEvent::SessionChanged(limited), en, Instant::now()),
+            Some(("title of s1".into(), "Hit its usage limit".into()))
+        );
     }
 
     #[test]

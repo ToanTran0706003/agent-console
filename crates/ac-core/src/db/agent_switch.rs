@@ -75,6 +75,19 @@ pub(crate) fn pointers(conn: &Connection, session_id: &str) -> crate::Result<Poi
     )?)
 }
 
+/// S-SW-11: keeps the `LimitHit` (as JSON) that stopped the current agent's turn, or with `None` forgets it. True when
+/// the row changed.
+pub(crate) fn set_limit(
+    conn: &Connection,
+    session_id: &str,
+    limit_json: Option<&str>,
+) -> crate::Result<bool> {
+    Ok(conn.execute(
+        "UPDATE sessions SET limit_json = ?2 WHERE id = ?1 AND limit_json IS NOT ?2",
+        params![session_id, limit_json],
+    )? > 0)
+}
+
 /// The session goes on with `to`. The CLI's cost counter starts again with the new process, and the context meter
 /// waits for the new conversation's own report (S-CX-1).
 pub(crate) fn point(conn: &Connection, session_id: &str, to: &Pointers) -> crate::Result<()> {

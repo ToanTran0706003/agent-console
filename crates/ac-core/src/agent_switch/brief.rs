@@ -415,6 +415,7 @@ mod tests {
             window: Some("five_hour".into()),
             model: None,
             resets_at: Some("2026-11-26T16:30:00Z".into()),
+            message: None,
         }
     }
 

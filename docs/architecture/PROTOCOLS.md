@@ -731,6 +731,8 @@ weekly limit, and the stream does not name the plan.
     | null.
 
   The read reply also has `rateLimitsByLimitId`, "keyed by metered limit_id (for example, `codex`)".
+  An error reply to `account/rateLimits/read` (an API-key account) is ignored. It is known by its request id, not by
+  its text, which no fixture records (M31-T02a).
 - `TurnError { message, codexErrorInfo, additionalDetails, misalignment }` comes on `turn/completed` (`turn.status`
   `failed`, `turn.error`) and on the `error` notification (`{ error, willRetry, threadId, turnId }`). `codexErrorInfo`
   values include `usageLimitExceeded`, `rateLimitExceeded`, `sessionBudgetExceeded`, `contextWindowExceeded`,

@@ -5,14 +5,14 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, TryLockE
 use std::time::{Duration, Instant};
 
 use crate::accounts::AccountService;
-use crate::agent_switch::model::{SwitchBlock, SwitchResult};
+use crate::agent_switch::model::{LimitHit, SwitchBlock, SwitchResult};
 use crate::agents::event::AgentEvent;
 use crate::agents::process::ProcessKiller;
 use crate::agents::{AgentHandle, Attachment, Inbound, ModeChange, SpawnOptions, UNSENT};
 use crate::db::agent_switch::{self as switch_db, Pointers};
 use crate::error::ErrorCode;
 use crate::events::{CoreEvent, EventSink};
-use crate::ids::new_id;
+use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
     Account, AgentCommand, AgentKind, AgentModel, PermissionMode, Provider, QueuedMessage,
     SendOutcome, Session, SessionState, TeamRole, TranscriptItem,
@@ -1170,6 +1170,11 @@ impl ChatRuntime {
             // Publish Working before writing: the reader may deliver a permission
             // or complete the whole turn before the stdin write returns.
             sessions.set_state_input(id, StateInput::UserSent)?;
+            // S-SW-11: the turn starts, so the limit that stopped the last one goes, before the first byte for the
+            // same reason; a turn the limit stops again sets it again. A failure only leaves it shown longer.
+            if let Err(error) = sessions.set_limit(id, None) {
+                tracing::warn!(%id, %error, "cannot clear the kept limit");
+            }
         }
         let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(handle) = handle.as_mut() else {
@@ -2390,6 +2395,25 @@ impl ChatRuntime {
                 Inbound::Event(event) => {
                     if let AgentEvent::SessionStarted { agent_ref, .. } = &event {
                         sessions.set_agent_ref(session_id, agent_ref)?;
+                    }
+                    // S-SW-11: the limit is kept on the session before the event is appended. The adapters send it
+                    // before the turn's `TurnCompleted`, so the session carries it when it becomes WaitingInput, and
+                    // that change toasts as a limit.
+                    if let AgentEvent::LimitReached {
+                        window,
+                        model,
+                        resets_at,
+                        ..
+                    } = &event
+                    {
+                        let hit = LimitHit {
+                            agent: sessions.get(session_id)?.agent,
+                            window: window.clone(),
+                            model: model.clone(),
+                            resets_at: resets_at.clone(),
+                            observed_at: now_rfc3339(),
+                        };
+                        sessions.set_limit(session_id, Some(&hit))?;
                     }
                     sessions.append_event(session_id, event)?;
                 }

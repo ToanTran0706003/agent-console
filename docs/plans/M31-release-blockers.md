@@ -395,7 +395,7 @@ pub fn should_notify(prev: SessionState, next: SessionState, unread: bool, limit
   `Error`. The match is by request id, not by text, because no fixture records an API-key refusal. Errors on every
   other id stay `Error`.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `a_limit_is_kept_on_the_session_until_the_next_turn` (`crates/ac-core/tests/chat_send.rs`, cites S-SW-11).
     - Setup: the harness of `chat_send.rs:31-110` on `fixtures/protocol/limits/claude-limit-rejected.jsonl`.
     - Expected after the turn: `Session.switch.limit` has window `five_hour`, `resets_at` set, and agent Claude. The
@@ -417,10 +417,10 @@ pub fn should_notify(prev: SessionState, next: SessionState, unread: bool, limit
       with `limited` false it is `TurnDone`; with `prefs.turn_done` false it is `None`.
     - RED: there is no `limited` parameter and no `Limit`.
   - `se_system_language_notification_text` (`notify_rules.rs:94`) gets `NotifyKind::Limit` in its list.
-- [ ] **Step:** see each fail, then implement. Run `export_bindings`. `AgentEvent.ts` and `NotifyKind.ts` change.
-- [ ] **Step:** in the same commit, add the first half of S-SW-11's Appendix A text (kept limit, toast), and one line in
+- [x] **Step:** see each fail, then implement. Run `export_bindings`. `AgentEvent.ts` and `NotifyKind.ts` change.
+- [x] **Step:** in the same commit, add the first half of S-SW-11's Appendix A text (kept limit, toast), and one line in
   PROTOCOLS "Usage limits": "An error reply to `account/rateLimits/read` (an API-key account) is ignored."
-- [ ] **Verify:** the named tests, `cargo test -p ac-core --all-features limit`, `cargo test -p agent-console notify`,
+- [x] **Verify:** the named tests, `cargo test -p ac-core --all-features limit`, `cargo test -p agent-console notify`,
   and the full check in CI.
 
 ### Task M31-T02b (R+U): The queue waits after a limit or a failed turn, and says so
@@ -981,7 +981,7 @@ code is today"). A user who pressed Stop wanted the agent to stop, not to start 
 - Remote sessions keep their Disconnected rule (`terminal.rs:2287-2293`).
 - Without an exit row, the terminal view shows "Exited" with no code (T09).
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `a_normal_quit_leaves_a_local_terminal_exited_not_failed` (`terminal_runtime.rs`, cites S-NT-2). It replaces
     `notify_shutdown_can_report_a_terminal_exit` (`:626-646`).
     - Setup: as that test (`claude_path` "cmd.exe", a Claude terminal session). Then `core.shutdown()`, and wait until
@@ -989,8 +989,8 @@ code is today"). A user who pressed Stop wanted the agent to stop, not to start 
     - Expected: no `SessionChanged` for the session with state Error after the shutdown began, and no `exited` row.
       After the Core is dropped and `Core::open` runs on the same folder, the state is Exited.
     - RED: today it becomes Error with code 1.
-- [ ] **Step:** see it fail, then implement. Put the S-NT-2 sentence (Appendix A).
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test terminal_runtime`, `--test recovery`, and the full check in
+- [x] **Step:** see it fail, then implement. Put the S-NT-2 sentence (Appendix A).
+- [x] **Verify:** `cargo test -p ac-core --all-features --test terminal_runtime`, `--test recovery`, and the full check in
   CI.
 
 ### Task M31-T09 (R+U): Viewing a terminal session starts nothing
