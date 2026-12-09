@@ -654,7 +654,7 @@ CEO duyệt 08/12/2026; người dùng trả lời các câu hỏi cùng tối. 
 ### M30 — Tài khoản như app tham chiếu
 Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi tài khoản chưa được chứng minh. Plan: `docs/plans/M30-accounts.md`. Mọi task chặn bản 0.3.0; làm theo thứ tự, mỗi task một PR. M22-T03, T04 và T05 chạy sau M30. T07b chờ bạn có tài khoản thử riêng.
 - [x] M30-T01a Chỉ đăng nhập trong thư mục do Termplex tạo: biến môi trường lúc chạy không đổi được thư mục đăng nhập, bỏ `login_open` và `account_add`, đóng hai lỗ của chốt chặn test (terminal và kiểm tra đăng nhập không lấy CLI thật từ PATH) (R+U)
-- [ ] M30-T01b "Đăng nhập lại" qua thư mục tạm: chỉ thay đăng nhập khi CLI báo đúng người đó; đăng nhập người khác bị từ chối và đăng nhập đang dùng giữ nguyên; tài khoản nhập từ app tham chiếu không bao giờ ghi vào thư mục của app kia (R+U)
+- [x] M30-T01b "Đăng nhập lại" qua thư mục tạm: chỉ thay đăng nhập khi CLI báo đúng người đó; đăng nhập người khác bị từ chối và đăng nhập đang dùng giữ nguyên; tài khoản nhập từ app tham chiếu không bao giờ ghi vào thư mục của app kia (R+U)
 - [ ] M30-T02 Lịch sử dùng chung: thư mục lịch sử của mọi tài khoản là junction vào `~/.claude` và `~/.codex`, `history.jsonl` là hard link, tệp đăng nhập giữ riêng, gộp thư mục cũ không ghi đè, Gỡ tài khoản không bao giờ đi theo liên kết (R+U)
 - [ ] M30-T03a Một môi trường tài khoản cho mọi agent và trình trợ giúp (tiêu đề, lời nhắn đầu, commit message, sổ ticket); cài đặt khởi chạy không được chuyển tài khoản được quản lý; ma trận CLI giả (R)
 - [ ] M30-T03b Tab terminal, phiên Terminal trống và shell của phiên chat theo lựa chọn tài khoản: môi trường và trình bọc `claude`/`codex` cho PowerShell, cmd và Git Bash, đọc lại lựa chọn mỗi lần chạy (R)

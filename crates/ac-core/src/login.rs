@@ -1,6 +1,7 @@
 //! Managed sign-in (S-AC-7): a hidden vendor CLI with an isolated login folder, cancellation and a deadline.
 //! Only a captured Codex sign-in URL reaches the UI. An account is registered after `auth::check` resolves its email.
-//! The sign-in runs only in a folder Termplex made (`AccountService::ensure_owned`, S-AC-14).
+//! The sign-in runs only in a new folder Termplex made (`staging_dir`, `AccountService::ensure_owned`, S-AC-14). "Sign
+//! in again" replaces an account's login only after the CLI says the new one is the same person (S-AC-4).
 
 use std::{
     path::{Path, PathBuf},
@@ -8,9 +9,151 @@ use std::{
 };
 
 use crate::{
-    accounts::config_env, ids::new_id, model::Provider, settings::SettingsService, CoreError,
-    Result,
+    accounts::{config_env, AccountService},
+    error::ErrorCode,
+    ids::new_id,
+    model::{Account, Provider},
+    settings::SettingsService,
+    CoreError, Result,
 };
+
+/// The folder a re-auth signs in to, made by Termplex: <data_dir>/accounts/<provider>-<new id>. A new account signs in
+/// to one too, and keeps it.
+fn staging_dir(root: &Path, provider: Provider) -> PathBuf {
+    root.join(format!("{:?}-{}", provider, new_id()).to_lowercase())
+}
+
+fn same_email(account: &Account, email: &str) -> bool {
+    account.label.trim().to_lowercase() == email.trim().to_lowercase()
+}
+
+fn organization_of(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|o| !o.is_empty())
+}
+
+/// The account's own person: the same e-mail, in any case, and the same organization or workspace (S-AC-4).
+fn same_person(account: &Account, email: &str, organization: Option<&str>) -> bool {
+    same_email(account, email)
+        && organization_of(account.organization.as_deref()) == organization_of(organization)
+}
+
+/// "You signed in as <email>. Sign in again as <account>." When the e-mails are the same, the organizations tell the two
+/// apart.
+fn other_person(account: &Account, email: &str, organization: Option<&str>) -> CoreError {
+    let same = same_email(account, email);
+    let who = |email: &str, organization: Option<&str>| match organization_of(organization) {
+        Some(organization) if same => format!("{} ({organization})", email.trim()),
+        _ => email.trim().to_owned(),
+    };
+    CoreError::coded(
+        ErrorCode::ReauthOtherAccount,
+        format!(
+            "You signed in as {}. Sign in again as {}.",
+            who(email, organization),
+            who(&account.label, account.organization.as_deref())
+        ),
+    )
+}
+
+/// What sits at a login file's place. A link is never a file here: it is never followed, moved or deleted.
+#[derive(PartialEq)]
+enum Entry {
+    Missing,
+    File,
+    Other,
+}
+
+fn entry(path: &Path) -> Entry {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_file() => Entry::File,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Entry::Missing,
+        _ => Entry::Other,
+    }
+}
+
+/// "Sign in again" on an account whose folder Termplex made (S-AC-4): the staging folder's login file replaces the
+/// account's, by rename only; no login file is read or copied. The account's own file waits aside as
+/// `<file>.termplex-old` until `signed_in` says the account's folder is logged in as the same person, and is deleted
+/// then. Otherwise both renames are undone, and the account keeps its own file.
+fn move_login(
+    provider: Provider,
+    staging: &Path,
+    folder: &Path,
+    signed_in: impl Fn(&Path) -> bool,
+) -> Result<()> {
+    let name = crate::accounts::login_file(provider);
+    let staged = staging.join(name);
+    let current = folder.join(name);
+    let aside = folder.join(format!("{name}.termplex-old"));
+    let unchanged = |why: &str| {
+        CoreError::Invalid(format!(
+            "{why} The account was left as it was. Please try again."
+        ))
+    };
+    if entry(&staged) != Entry::File {
+        return Err(unchanged("The sign-in left no login file to use."));
+    }
+    // A file already aside is from a re-auth that did not finish; something other than a file at the login file's place
+    // is not Termplex's to move. Both are left as they are.
+    let had_old = match (entry(&current), entry(&aside)) {
+        (Entry::File, Entry::Missing) => {
+            std::fs::rename(&current, &aside)?;
+            true
+        }
+        (Entry::Missing, Entry::Missing) => false,
+        _ => {
+            return Err(unchanged(
+                "The account's folder holds an unexpected login file.",
+            ))
+        }
+    };
+    // The new file goes back to the staging folder (deleted with it), and the account's own file returns.
+    let put_back = || -> Result<()> {
+        if std::fs::rename(&current, &staged).is_err() && !had_old {
+            let _ = std::fs::remove_file(&current);
+        }
+        if had_old {
+            std::fs::rename(&aside, &current)?;
+        }
+        Ok(())
+    };
+    if let Err(error) = std::fs::rename(&staged, &current) {
+        put_back()?;
+        return Err(error.into());
+    }
+    if !signed_in(folder) {
+        put_back()?;
+        return Err(unchanged(
+            "The new login did not work in the account's folder.",
+        ));
+    }
+    if had_old {
+        if let Err(error) = std::fs::remove_file(&aside) {
+            tracing::warn!("could not delete the replaced login file: {error}");
+        }
+    }
+    Ok(())
+}
+
+/// Deletes a folder a sign-in made, once `ensure_owned` still accepts it: a direct child of `accounts/`, not a link, not
+/// System default's. A CLI that just ended can hold a file for a moment, so it is tried for a second.
+fn discard(accounts: &AccountService, dir: &Path, root: &Path) {
+    if accounts.ensure_owned(dir, root).is_err() {
+        tracing::warn!(
+            "left a sign-in folder that is not Termplex's: {}",
+            dir.display()
+        );
+        return;
+    }
+    for _ in 0..20 {
+        match std::fs::remove_dir_all(dir) {
+            Ok(()) => return,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
+        }
+    }
+    tracing::warn!("could not delete the sign-in folder {}", dir.display());
+}
 
 /// The program and arguments of the CLI's own sign-in: `claude auth login`, `codex login`.
 pub fn login_command(provider: Provider, program: Option<&str>) -> Result<(PathBuf, Vec<String>)> {
@@ -545,10 +688,13 @@ impl LoginService {
         }
     }
 
-    /// A hidden, cancellable login. New folders are only registered after the CLI returns a real identity.
+    /// A hidden, cancellable login, always inside a new folder Termplex makes. A new account is registered on it only
+    /// after the CLI returns a real identity. "Sign in again" commits only when the CLI reports the account's own person
+    /// (S-AC-4): an account on a folder Termplex made gets the new login file by rename, and an imported account moves
+    /// into the new folder (S-AC-13). Anything else deletes the new folder and leaves the account as it was.
     pub fn account_login(
         &self,
-        accounts: &crate::accounts::AccountService,
+        accounts: &AccountService,
         provider: Provider,
         account_id: Option<&str>,
         request_id: &str,
@@ -587,23 +733,23 @@ impl LoginService {
                 ));
             }
             let root = self.cwd.join("accounts");
-            let dir = saved
+            // Before anything is made or started: "Sign in again" goes on only for an account on a folder Termplex made,
+            // or an imported one, whose folder is the reference app's and is never written (S-AC-13, S-AC-14).
+            let imported = saved
                 .as_ref()
-                .and_then(|a| a.config_dir.as_ref())
-                .map(PathBuf::from)
-                .unwrap_or_else(|| {
-                    root.join(format!("{:?}-{}", provider, new_id()).to_lowercase())
-                });
-            // Before anything is made or started: only a folder Termplex made is signed in. An imported account's folder
-            // is the reference app's, wherever it is (S-AC-14).
-            if saved
+                .is_some_and(|a| a.source.as_deref() == Some("orca"));
+            let folder = saved
                 .as_ref()
-                .is_some_and(|a| a.source.as_deref() == Some("orca"))
-            {
-                return Err(crate::accounts::not_owned());
+                .and_then(|a| a.config_dir.as_deref())
+                .map(PathBuf::from);
+            if let Some(folder) = folder.as_deref().filter(|_| !imported) {
+                accounts.ensure_owned(folder, &root)?;
             }
+            // Every sign-in runs inside a new folder: a new account's, or the temporary one of a re-auth (S-AC-4).
+            let dir = staging_dir(&root, provider);
             accounts.ensure_owned(&dir, &root)?;
-            std::fs::create_dir_all(&dir)?;
+            std::fs::create_dir_all(&root)?;
+            std::fs::create_dir(&dir)?;
             let result = (|| {
                 if cancelled.load(Ordering::SeqCst) {
                     return Err(CoreError::Invalid("cancelled".into()));
@@ -627,39 +773,41 @@ impl LoginService {
                     Provider::Claude => "Claude sign-in failed. Please try again.",
                     Provider::Codex => "Codex login completed, but the account email could not be resolved.",
                 }.into()))?;
-                match saved.as_ref() {
-                    Some(account) => accounts.authenticated(
-                        &account.id,
-                        email,
-                        identity.organization.as_deref(),
-                    )?,
+                let organization = identity.organization.as_deref();
+                // a saved account always has its folder (checked above)
+                match saved.as_ref().zip(folder.as_deref()) {
                     None => {
-                        accounts.add_authenticated(
-                            provider,
-                            email,
-                            &dir,
-                            identity.organization.as_deref(),
-                        )?;
+                        accounts.add_authenticated(provider, email, &dir, organization)?;
+                    }
+                    Some((account, _)) if !same_person(account, email, organization) => {
+                        return Err(other_person(account, email, organization));
+                    }
+                    Some((account, _)) if imported => {
+                        accounts.adopt_folder(&account.id, &dir, &root, email, organization)?;
+                    }
+                    Some((account, folder)) => {
+                        // checked again right before the account's folder is written
+                        accounts.ensure_owned(folder, &root)?;
+                        move_login(provider, &dir, folder, |folder| {
+                            let status = crate::auth::check(
+                                provider,
+                                Some(&folder.to_string_lossy()),
+                                program,
+                            );
+                            status.state == crate::auth::AuthState::LoggedIn
+                                && status.email.as_deref().is_some_and(|email| {
+                                    same_person(account, email, status.organization.as_deref())
+                                })
+                        })?;
+                        accounts.authenticated(&account.id, email, organization)?;
                     }
                 }
                 accounts.list()
             })();
-            if result.is_err() && saved.is_none() {
-                // Only our freshly created direct child; keep the same path safety checks as Remove.
-                crate::accounts::forget_folder(
-                    &crate::model::Account {
-                        id: String::new(),
-                        provider,
-                        label: String::new(),
-                        config_dir: Some(dir.to_string_lossy().into()),
-                        is_default: false,
-                        organization: None,
-                        last_authenticated_at: None,
-                        source: None,
-                        external_id: None,
-                    },
-                    &root,
-                );
+            // The new folder stays only as a new account's folder, or as an imported account's new one. Otherwise it goes:
+            // a failed, cancelled or refused sign-in, and a re-auth whose login file moved into the account's folder.
+            if result.is_err() || (saved.is_some() && !imported) {
+                discard(accounts, &dir, &root);
             }
             result
         })();

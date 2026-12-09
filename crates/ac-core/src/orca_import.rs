@@ -289,6 +289,20 @@ fn provider_key(provider: Provider) -> &'static str {
     }
 }
 
+/// Keeps sync from importing the reference app's profile `external_id` again: after Remove, and after "Sign in again"
+/// moved the account into a folder of Termplex's own (S-AC-13).
+pub(crate) fn exclude(
+    tx: &rusqlite::Transaction<'_>,
+    provider: Provider,
+    external_id: &str,
+) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT OR IGNORE INTO orca_account_exclusions(provider, external_id) VALUES (?1, ?2)",
+        params![provider_key(provider), external_id],
+    )?;
+    Ok(())
+}
+
 impl Core {
     /// Reconciles metadata into our DB; the injected root is the only source in testing builds.
     pub fn sync_orca_accounts(&self) -> Result<OrcaImportStatus> {
