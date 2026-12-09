@@ -14,7 +14,11 @@ run_id?: string | null, } | { "type": "user_message", text: string, attachments:
 /**
  * Only when the CLI names a model.
  */
-model: string | null, resets_at: string | null, } | { "type": "agent_switched", from: AgentKind, to: AgentKind, account_changed: boolean, handoff_id: string | null, est_tokens: number | null, } | { "type": "notice", text: string, } | { "type": "error", message: string, } | { "type": "exited", code: number | null, 
+model: string | null, resets_at: string | null, 
+/**
+ * The CLI's own words about the limit (M31-T02a): Claude's `result` text, Codex's `turn.error.message`.
+ */
+message?: string, } | { "type": "agent_switched", from: AgentKind, to: AgentKind, account_changed: boolean, handoff_id: string | null, est_tokens: number | null, } | { "type": "notice", text: string, } | { "type": "error", message: string, } | { "type": "exited", code: number | null, 
 /**
  * The launch that ended (see `session_started.run_id`): an old process's exit can be stored after its
  * replacement started, so it ends only the tasks of its own run.

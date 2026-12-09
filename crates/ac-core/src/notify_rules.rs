@@ -19,11 +19,14 @@ fn silenced(
         || (settings.suppress_when_focused && window_focused && open_session == Some(session_id))
 }
 
+/// `limited`: the session keeps a usage limit (`Session.switch.limit`), so a finished turn toasts as `Limit`
+/// (S-SW-11).
 #[allow(clippy::too_many_arguments)]
 pub fn should_notify(
     prev: SessionState,
     next: SessionState,
     unread: bool,
+    limited: bool,
     window_focused: bool,
     open_session: Option<&str>,
     session_id: &str,
@@ -43,7 +46,11 @@ pub fn should_notify(
         && unread
         && prefs.turn_done
     {
-        return Some(NotifyKind::TurnDone);
+        return Some(if limited {
+            NotifyKind::Limit
+        } else {
+            NotifyKind::TurnDone
+        });
     }
     match next {
         Error if settings.session_error => Some(NotifyKind::Error),
@@ -79,6 +86,8 @@ pub fn notification_text(kind: NotifyKind, lang: Language, title: &str) -> (Stri
         (NotifyKind::Exited, Language::En | Language::System) => "Has exited",
         (NotifyKind::Bell, Language::Vi) => "Terminal đã phát tiếng chuông",
         (NotifyKind::Bell, Language::En | Language::System) => "Rang the terminal bell",
+        (NotifyKind::Limit, Language::Vi) => "Đã hết hạn mức",
+        (NotifyKind::Limit, Language::En | Language::System) => "Hit its usage limit",
     };
     (title.into(), body.into())
 }
@@ -98,6 +107,7 @@ mod tests {
             NotifyKind::TurnDone,
             NotifyKind::Error,
             NotifyKind::Exited,
+            NotifyKind::Limit,
         ] {
             let text = notification_text(kind, language, "Session");
             assert_eq!(
@@ -124,6 +134,7 @@ mod tests {
             prev,
             next,
             unread,
+            false,
             window_focused,
             open_session,
             session_id,
@@ -162,7 +173,7 @@ mod tests {
                                         (allowed && turn_done).then_some(NotifyKind::TurnDone),
                                     ),
                                 ] {
-                                    assert_eq!(super::should_notify(Working, next, true, focused, open, "s1", &prefs, &block), expected,
+                                    assert_eq!(super::should_notify(Working, next, true, false, focused, open, "s1", &prefs, &block), expected,
                                         "enabled={enabled} suppress={suppress_when_focused} focused={focused} open={open:?}");
                                 }
                             }
@@ -234,7 +245,7 @@ mod tests {
                         ] {
                             assert_eq!(
                                 super::should_notify(
-                                    prev, next, false, focused, open, "s1", &P, &block
+                                    prev, next, false, false, focused, open, "s1", &P, &block
                                 ),
                                 expected,
                                 "{prev:?} -> {next:?}, {block:?}, focused={focused} open={open:?}"
@@ -294,6 +305,40 @@ mod tests {
         assert_eq!(
             should_notify(WaitingInput, WaitingInput, true, false, None, "s1", &P),
             None
+        );
+    }
+
+    // S-NT-1, S-SW-11: a turn that a usage limit ended toasts as a limit, under the same switch as a finished turn.
+    #[test]
+    fn a_limited_turn_toasts_as_a_limit() {
+        let settings = NotificationsSettings::default();
+        let toast = |limited: bool, prefs: &NotifyPrefs| {
+            super::should_notify(
+                Working,
+                WaitingInput,
+                true,
+                limited,
+                false,
+                None,
+                "s",
+                prefs,
+                &settings,
+            )
+        };
+        assert_eq!(toast(true, &P), Some(NotifyKind::Limit));
+        assert_eq!(toast(false, &P), Some(NotifyKind::TurnDone));
+        let turn_off = NotifyPrefs {
+            permission: true,
+            turn_done: false,
+        };
+        assert_eq!(toast(true, &turn_off), None);
+        assert_eq!(
+            notification_text(NotifyKind::Limit, Language::Vi, "UAT-95"),
+            ("UAT-95".into(), "Đã hết hạn mức".into())
+        );
+        assert_eq!(
+            notification_text(NotifyKind::Limit, Language::En, "UAT-95"),
+            ("UAT-95".into(), "Hit its usage limit".into())
         );
     }
 

@@ -320,6 +320,7 @@ fn agent_switched_and_limit_reached_roundtrip() {
                 window: Some("five_hour".into()),
                 model: None,
                 resets_at: Some("2026-11-20T07:30:00Z".into()),
+                message: None,
             },
             serde_json::json!({"type": "limit_reached", "window": "five_hour", "model": null,
                                "resets_at": "2026-11-20T07:30:00Z"}),

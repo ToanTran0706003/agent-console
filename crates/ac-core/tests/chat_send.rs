@@ -464,6 +464,78 @@ async fn process_crash_sets_error_and_keeps_queue() {
     assert!(!log(&t).iter().any(|v| v["message"]["content"] == "later"));
 }
 
+// S-SW-11: the limit that stopped a turn stays on the session, with the CLI's own words in the transcript, until the
+// next turn starts.
+#[tokio::test]
+async fn a_limit_is_kept_on_the_session_until_the_next_turn() {
+    let t = setup("limits/claude-limit-rejected.jsonl", false, false);
+    // A refusal holds only until its reset time (PROTOCOLS "Usage limits" C2), and the recording's has passed: the
+    // replay moves it two hours ahead.
+    let replay = t._data.path().join("replay.jsonl");
+    let ahead = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 2 * 3600;
+    std::fs::write(
+        &replay,
+        std::fs::read_to_string(&replay)
+            .unwrap()
+            .replace("1795159800", &ahead.to_string()),
+    )
+    .unwrap();
+    let id = t.session.id.clone();
+    assert_eq!(
+        t.core.chat.send(&id, "first", vec![], false).unwrap(),
+        SendOutcome::Sent
+    );
+    wait_until(|| {
+        t.core.sessions.get(&id).unwrap().state == SessionState::WaitingInput
+            && ac_core::testing::transcript_items(&t.core.sessions, &id)
+                .iter()
+                .any(|i| matches!(i.event, AgentEvent::TurnCompleted { .. }))
+    })
+    .await;
+    let session = t.core.sessions.get(&id).unwrap();
+    let limit = session
+        .switch
+        .limit
+        .expect("the limit is kept on the session");
+    assert_eq!(limit.agent, ac_core::model::AgentKind::Claude);
+    assert_eq!(limit.window.as_deref(), Some("five_hour"));
+    assert!(limit.resets_at.is_some());
+    let row = ac_core::testing::transcript_items(&t.core.sessions, &id)
+        .into_iter()
+        .map(|i| serde_json::to_value(&i.event).unwrap())
+        .find(|e| e["type"] == "limit_reached")
+        .expect("the transcript has the limit");
+    assert_eq!(
+        row["message"],
+        "You've hit your 5-hour limit \u{b7} resets 2:30pm"
+    );
+    // The next turn starts: the session no longer carries the limit, and the window hears so before the turn's
+    // first output.
+    let before = t.sink.events().len();
+    assert_eq!(
+        t.core.chat.send(&id, "again", vec![], false).unwrap(),
+        SendOutcome::Sent
+    );
+    let after = t.sink.events()[before..].to_vec();
+    let cleared = after
+        .iter()
+        .position(
+            |e| matches!(e, CoreEvent::SessionChanged(s) if s.id == id && s.switch.limit.is_none()),
+        )
+        .expect("the end of the limit is announced");
+    assert!(!after[..cleared].iter().any(|e| matches!(
+        e,
+        CoreEvent::TranscriptAppended { session_id, item }
+            if *session_id == id && !matches!(item.event, AgentEvent::UserMessage { .. })
+    )));
+    assert!(t.core.sessions.get(&id).unwrap().switch.limit.is_none());
+    wait_until(|| log(&t).iter().any(|v| v["message"]["content"] == "again")).await;
+}
+
 #[tokio::test]
 async fn queue_send_now_removes_only_the_selected_message() {
     let t = setup("claude-steer.jsonl", false, false);
