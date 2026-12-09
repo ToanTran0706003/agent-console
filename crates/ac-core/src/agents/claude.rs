@@ -406,15 +406,7 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
         }
         "rate_limit_event" => {
             let info = &v["rate_limit_info"];
-            if let (Some(window), Some(used)) =
-                (info["rateLimitType"].as_str(), info["utilization"].as_f64())
-            {
-                out.push(AgentEvent::RateLimit {
-                    window: window.into(),
-                    used_percent: used * 100.0,
-                    resets_at: info["resetsAt"].as_i64().map(ts_to_rfc3339),
-                });
-            }
+            out.extend(rate_limits(info));
             // S-SW-11: only the top-level status refuses requests (C1); any other event replaces a refusal (C4).
             st.limit = (info["status"] == "rejected").then(|| {
                 let window = info["rateLimitType"].as_str();
@@ -479,6 +471,37 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
     let mut inbound: Vec<Inbound> = out.into_iter().map(Inbound::Event).collect();
     inbound.extend(mode.map(Inbound::Mode));
     inbound
+}
+
+/// S-ST-1: one `RateLimit` per window a `rate_limit_event` reports (PROTOCOLS, Claude "CLI → host"). Every entry of
+/// `unifiedWindows` whose `utilization` is a number gives one, with that entry's own `resetsAt`, in the list's order;
+/// an `allowed` event carries its numbers there only. Then the top-level `utilization` (a warning or a refusal repeats
+/// its window there) gives one for `rateLimitType`, only when the list gave none of that name: no window counts twice.
+fn rate_limits(info: &Value) -> Vec<AgentEvent> {
+    let reading = |window: &str, entry: &Value| {
+        entry["utilization"]
+            .as_f64()
+            .map(|used| AgentEvent::RateLimit {
+                window: window.into(),
+                used_percent: used * 100.0,
+                resets_at: entry["resetsAt"].as_i64().map(ts_to_rfc3339),
+            })
+    };
+    let mut out: Vec<AgentEvent> = info["unifiedWindows"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(window, entry)| reading(window, entry))
+        .collect();
+    if let Some(window) = info["rateLimitType"].as_str() {
+        let listed = out
+            .iter()
+            .any(|e| matches!(e, AgentEvent::RateLimit { window: w, .. } if w == window));
+        if !listed {
+            out.extend(reading(window, info));
+        }
+    }
+    out
 }
 
 /// S-MD-1: one row per model the CLI runs, keyed by its full id (`resolvedModel`) and named by its version. The aliases
@@ -2396,6 +2419,71 @@ mod tests {
                 .iter()
                 .any(|i| matches!(i, Inbound::Event(AgentEvent::Error { .. }))));
         }
+    }
+
+    /// The `RateLimit` events one line gives, as (window, used_percent, resets_at).
+    fn usage_of(line: &str) -> Vec<(String, f64, Option<String>)> {
+        parse_line(line, &mut ClaudeParseState::default())
+            .into_iter()
+            .filter_map(|inbound| match inbound {
+                Inbound::Event(AgentEvent::RateLimit {
+                    window,
+                    used_percent,
+                    resets_at,
+                }) => Some((window, used_percent, resets_at)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The recorded `rate_limit_event` of `name` whose top-level `rateLimitType` is `window`.
+    fn usage_row(name: &str, window: &str) -> String {
+        cli_to_host(name)
+            .into_iter()
+            .find(|line| {
+                let v: Value = serde_json::from_str(line).unwrap();
+                v["type"] == "rate_limit_event" && v["rate_limit_info"]["rateLimitType"] == window
+            })
+            .unwrap_or_else(|| panic!("{name} has a {window} rate_limit_event"))
+    }
+
+    // S-ST-1
+    #[test]
+    fn claude_usage_reads_every_window() {
+        let line = include_str!("../../../../fixtures/protocol/claude-subagent.jsonl")
+            .lines()
+            .nth(1)
+            .unwrap();
+        let usage = usage_of(line);
+        let windows: Vec<&str> = usage.iter().map(|(w, ..)| w.as_str()).collect();
+        assert_eq!(windows, ["five_hour", "seven_day"]);
+        for ((window, used, resets_at), (want, at)) in usage
+            .iter()
+            .zip([(14.0, 1_795_002_000), (69.0, 1_795_053_600)])
+        {
+            assert!((used - want).abs() < 1e-9, "{window} {used}");
+            assert_eq!(resets_at.as_deref(), Some(ts_to_rfc3339(at).as_str()));
+        }
+    }
+
+    #[test]
+    fn claude_usage_keeps_a_top_level_window_the_list_does_not_name() {
+        let usage = usage_of(&usage_row(CLAUDE_LIMIT_MODEL, "seven_day_opus"));
+        let mut windows: Vec<&str> = usage.iter().map(|(w, ..)| w.as_str()).collect();
+        windows.sort_unstable();
+        assert_eq!(windows, ["five_hour", "seven_day", "seven_day_opus"]);
+        let (_, opus, resets_at) = usage.iter().find(|(w, ..)| w == "seven_day_opus").unwrap();
+        assert!((opus - 100.0).abs() < 1e-9, "{opus}");
+        assert_eq!(resets_at.as_deref(), Some("2026-11-24T18:30:00Z"));
+    }
+
+    #[test]
+    fn claude_usage_does_not_count_a_window_twice() {
+        let usage = usage_of(&usage_row("claude-deny.jsonl", "seven_day"));
+        assert_eq!(usage.len(), 1, "{usage:?}");
+        let (window, used, _) = &usage[0];
+        assert_eq!(window, "seven_day");
+        assert!((used - 84.0).abs() < 1e-9, "{used}");
     }
 
     fn codex_replay(name: &str) -> Vec<Inbound> {
