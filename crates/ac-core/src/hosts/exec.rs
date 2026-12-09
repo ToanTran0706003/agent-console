@@ -179,6 +179,23 @@ pub fn host_argv(
     Ok((PathBuf::from(exe), argv))
 }
 
+/// The login shell of a WSL terminal tab (M27-T08b), as the reference app starts one (reference:
+/// `shared/shell/wsl/wsl-login-shell-command.ts:56-64,110`): the shell of the user's passwd entry, else `$SHELL`, else bash,
+/// else sh, as a login shell. A constant: the folder is the guard's `$1`, never part of this text.
+/// ponytail: no history file, shell-ready wrappers or `PATH` addition of the reference's setup (`shell-args.ts:113-116`).
+const LOGIN_SHELL: &str = r#"s=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7); if [ -z "$s" ] || [ ! -x "$s" ]; then s="${SHELL:-/bin/bash}"; fi; if [ -z "$s" ] || [ ! -x "$s" ]; then s=/bin/sh; fi; exec "$s" -l"#;
+
+/// The program and arguments of a terminal tab's shell in the WSL folder `cwd` (M27-T08b, S-SH-4): `wsl.exe -d D --exec sh -c
+/// <CWD_GUARD> sh <cwd> sh -c <LOGIN_SHELL>`, the user's login shell in that folder; a folder that is not there ends it with
+/// exit code 97. Built and checked by [`host_argv`] like every other command; a host that is not WSL is refused. Nothing is
+/// started here, and `wsl.exe -d` BOOTS a stopped distro: the caller asks first.
+pub fn wsl_terminal_argv(host: &Host, cwd: &str) -> Result<(PathBuf, Vec<OsString>)> {
+    if host.kind != HostKind::Wsl {
+        return Err(refuse("only a WSL distro runs a terminal tab"));
+    }
+    host_argv(host, Some(cwd), "sh", &["-c", LOGIN_SHELL])
+}
+
 /// The program and arguments of the ssh process that carries port `remote` of an SSH host to port `local` of this
 /// computer (S-VM-12): `ssh.exe -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=10 -o ServerAliveCountMax=3
 /// -o ExitOnForwardFailure=yes -o ControlMaster=no -o ControlPath=none -N -L 127.0.0.1:<local>:127.0.0.1:<remote> --
@@ -804,6 +821,94 @@ mod tests {
             );
             // a leading dash is fine for an argument, an empty one too
             host_argv(host, None, "true", &["-x", "", "--"]).unwrap();
+        }
+    }
+
+    /// The login-shell script of a WSL terminal tab, as the plan documents it: a second copy, so that an edit of the constant
+    /// breaks a test. The shell of the user's passwd entry, else `$SHELL`, else bash, else sh, started as a login shell.
+    const DOCUMENTED_LOGIN_SHELL: &str = r#"s=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7); if [ -z "$s" ] || [ ! -x "$s" ]; then s="${SHELL:-/bin/bash}"; fi; if [ -z "$s" ] || [ ! -x "$s" ]; then s=/bin/sh; fi; exec "$s" -l"#;
+
+    // S-SH-4 (M27-T08b): a WSL terminal tab is `wsl.exe -d <distro> --exec`, the constant guard with the folder as its `$1`,
+    // then the constant login-shell script; no user text in either script
+    #[test]
+    fn wsl_terminal_argv_runs_the_login_shell_in_the_folder() {
+        let folder = "/home/demo/work/ac-wt-0190a2b4";
+        let (program, argv) = wsl_terminal_argv(&wsl("Ubuntu-24.04"), folder).unwrap();
+        assert_eq!(program, Path::new("wsl.exe"));
+        assert_eq!(
+            argv,
+            os(&[
+                "-d",
+                "Ubuntu-24.04",
+                "--exec",
+                "sh",
+                "-c",
+                DOCUMENTED_GUARD,
+                "sh",
+                folder,
+                "sh",
+                "-c",
+                DOCUMENTED_LOGIN_SHELL,
+            ])
+        );
+        assert_eq!(
+            through_cmd(&program, &argv),
+            (program.clone(), argv.clone())
+        );
+        // the distro, never the id
+        let mut host = wsl("Ubuntu");
+        host.id = "wsl:Other".into();
+        let (_, argv) = wsl_terminal_argv(&host, folder).unwrap();
+        assert_eq!(argv[1], "Ubuntu");
+    }
+
+    // S-SH-4 (M27-T08b): whatever the folder holds, it is one argv word, the guard's `$1`, and never part of a script
+    #[test]
+    fn wsl_terminal_argv_keeps_odd_folders_as_one_word() {
+        for folder in [
+            "/srv/a b",
+            "/srv/it's",
+            "/srv/$HOME",
+            "/srv/a;id",
+            "/srv/`id`",
+            "/srv/it's $HOME;id `x` \"q\"",
+        ] {
+            let (_, argv) = wsl_terminal_argv(&wsl("Ubuntu"), folder).unwrap();
+            assert_eq!(argv.len(), 11, "{folder}");
+            assert_eq!(argv[5], DOCUMENTED_GUARD, "{folder}");
+            assert_eq!(argv[7], folder, "{folder}");
+            assert_eq!(argv[10], DOCUMENTED_LOGIN_SHELL, "{folder}");
+            assert_eq!(
+                argv.iter()
+                    .filter(|a| a.as_os_str() == OsStr::new(folder))
+                    .count(),
+                1,
+                "{folder}"
+            );
+        }
+    }
+
+    // S-SH-4 (M27-T08b): a folder that is not an absolute POSIX path (a relative one, one that a program would read as an
+    // option, a Windows one, `..`), a distro that is no name, and any host but WSL are refused with a fixed text
+    #[test]
+    fn wsl_terminal_argv_refuses_a_relative_folder_a_dash_and_other_hosts() {
+        for bad in [
+            "", "work", "./w", "-l", "--exec", "~", "C:\\w", "/", "/a/../b", "/a\nb", "/a\0b",
+        ] {
+            assert_refused(wsl_terminal_argv(&wsl("Ubuntu"), bad), "bad folder", "");
+        }
+        for bad in ["-d", "--exec", "a b", "a;b", ""] {
+            let mut host = wsl("Ubuntu");
+            host.distro = Some(bad.into());
+            assert_refused(wsl_terminal_argv(&host, "/srv/w"), "bad distro", bad);
+        }
+        let mut no_distro = wsl("Ubuntu");
+        no_distro.distro = None;
+        assert_refused(wsl_terminal_argv(&no_distro, "/srv/w"), "no distro", "");
+        let mut local = wsl("Ubuntu");
+        local.kind = HostKind::Local;
+        for other in [ssh("box"), docker("ctr"), local] {
+            assert_refused(wsl_terminal_argv(&other, "/srv/w"), "not wsl", "");
         }
     }
 

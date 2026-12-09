@@ -379,7 +379,7 @@ export class FakeApi implements Api {
     }
   }
   async wslStart(name: string): Promise<void> {
-    this.log("wslStart");
+    this.log("wslStart", name);
     const distro = this.wslDistro(name);
     if (distro.state !== "stopped") throw new Error("[conflict] distro_not_stopped");
     this.wslGuard(distro);
@@ -909,6 +909,9 @@ export class FakeApi implements Api {
   calls: { name: string; args: unknown[] }[] = [];
   /** S-SH-4 (M28-T06): the saved tabs, in the core's order, and each open workspace's active tab and last visit. */
   private tabRows: TabRef[] = [];
+  private tabInput = new Map<string, string>();
+  /** M27-T02: the terminal tabs whose fake shell runs a command: a line starting `ping ` keeps it busy until Ctrl C or its end. */
+  private busyTabs = new Set<string>();
   private tabSeq = 0;
   private openWorkspaces = new Map<string, { active: string | null; last_visit: string }>();
   private currentWorkspace: string | null = null;
@@ -1090,7 +1093,8 @@ export class FakeApi implements Api {
       if (!worktree) continue;
       const git = this.seed.gitStatusBySession[session.id];
       let cause: Cause | undefined;
-      if (session.pinned || rules.pinned.includes(session.id)) cause = "pinned";
+      if (this.worktreeIsShared(session)) cause = "shared_worktree";
+      else if (session.pinned || rules.pinned.includes(session.id)) cause = "pinned";
       else if (["starting", "working", "needs_permission", "waiting_input"].includes(session.state) || this.ptyInfos.has(session.id)) cause = "running";
       else if (git?.files.length) cause = "uncommitted_changes";
       else if (git && git.ahead > 0) cause = "unpushed_commits";
@@ -1545,6 +1549,19 @@ export class FakeApi implements Api {
   async sessionCreate(input: CreateSessionInput): Promise<Session> {
     this.log("sessionCreate", input);
     if (input.team && input.agent === "blank") throw new Error("[blank_terminal_cannot_lead] a blank terminal cannot lead a team");
+    const hostId = input.host_id ?? "local";
+    let worktree: Session["worktree"] = null;
+    if (input.worktree_id != null) {
+      const references = this.sessions.filter(s => s.worktree?.id === input.worktree_id);
+      const existing = references[0]?.worktree;
+      const project = this.seed.projects.find(p => p.id === input.project_id);
+      if (!existing || !project?.repos.some(r => r.id === existing.repo_id)
+        || references.some(s => s.project_id !== input.project_id || s.host_id !== hostId || s.team?.role === "worker")
+        || (input.repo_id != null && existing.repo_id !== input.repo_id)) {
+        throw new Error("[invalid] worktree of another project/repo/host, worktree not found, or worktree reserved for a team worker");
+      }
+      worktree = existing;
+    }
     const project = this.projectById(input.project_id);
     const taken = new Set(this.seed.sessions.filter(s => s.project_id === project.id).map(s => s.creature));
     let creature = "";
@@ -1553,9 +1570,8 @@ export class FakeApi implements Api {
     }
     const slug = slugify(input.name ?? "") || input.branch || creature;
     const repo = project.kind === "folder" ? undefined : (project.repos.find(r => r.id === input.repo_id) ?? project.repos[0]);
-    let cwd = project.root_path;
-    let worktree: Session["worktree"] = null;
-    if (repo) {
+    let cwd = worktree?.path ?? project.root_path;
+    if (!worktree && repo) {
       const base = input.base_ref ?? repo.default_branch;
       const existing = input.branch != null && this.branchExists(repo, input.branch);
       const branch = input.branch ?? branchName(project.config.branch_prefix, slug);
@@ -1574,7 +1590,7 @@ export class FakeApi implements Api {
       project_id: project.id,
       worktree,
       cwd,
-      host_id: input.host_id ?? "local",
+      host_id: hostId,
       account_id: input.account_id ?? null,
       parent_id: input.parent_id ?? null,
       title: input.name ?? creature,
@@ -1592,8 +1608,8 @@ export class FakeApi implements Api {
       created_at: now,
       updated_at: now,
       permission_mode: this.startingMode(input.agent ?? "claude", input.mode ?? "chat"),
-      model: null,
-      effort: null,
+      model: input.model ?? null,
+      effort: input.effort ?? null,
       context_usage: null,
       cost_usd: null,
       switch: noSwitch(),
@@ -1630,10 +1646,16 @@ export class FakeApi implements Api {
     return structuredClone(session);
   }
 
-  /** Removes the session and, like the core's `ON DELETE SET NULL`, frees its children. Says the branch went when asked to and there is one. */
+  private worktreeIsShared(session: Session): boolean {
+    const id = session.worktree?.id;
+    return id != null && this.sessions.some(s => s.id !== session.id && s.worktree?.id === id);
+  }
+
+  /** Removes the session and frees its children. The branch can go with the final reference. */
   async sessionDelete(id: string, deleteBranch: boolean): Promise<boolean> {
     this.log("sessionDelete", id, deleteBranch);
     const session = this.sessionById(id);
+    const lastWorktree = this.worktreeIsShared(session) ? null : session.worktree;
     if (session.team?.role === "worker") {
       const leadId = session.team.lead_id;
       if (this.sessions.some(s => s.id === leadId && s.team?.role === "lead")) {
@@ -1642,16 +1664,18 @@ export class FakeApi implements Api {
       }
     }
     this.seed.sessions.splice(this.seed.sessions.indexOf(session), 1);
+    // its tabs go with it, and the shells of its terminal tabs end (M27-T01)
+    this.liveTabs();
     this.teamBudgets.delete(id);
     this.removedWorkerTokens.delete(id);
     for (const child of this.seed.sessions) if (child.parent_id === id) child.parent_id = null;
-    if (session.worktree && !deleteBranch) this.kept.add(`${session.worktree.repo_id}:${session.worktree.branch}`);
+    if (lastWorktree && !deleteBranch) this.kept.add(`${lastWorktree.repo_id}:${lastWorktree.branch}`);
     this.emit("session-removed", { id });
     const lostCount = this.seed.lostEntries.length;
     this.seed.lostEntries = this.seed.lostEntries.filter(e => e.sessionId !== id);
     this.dismissedLost.delete(id);
     if (this.seed.lostEntries.length !== lostCount) this.emit("lost-changed", null);
-    return deleteBranch && session.worktree !== null;
+    return deleteBranch && lastWorktree !== null;
   }
 
   async sessionOpen(id: string, limit?: number): Promise<TranscriptPage> {
@@ -1780,14 +1804,35 @@ export class FakeApi implements Api {
 
   async tabsOpen(target: TabTarget): Promise<WorkspaceTabs> {
     this.log("tabsOpen", target);
-    const session = this.sessionById(target.session_id);
-    if ((target.kind === "session") !== (target.target === null) || target.target === "") {
-      throw new Error(`[invalid] a ${target.kind} tab ${target.kind === "session" ? "has no" : "needs a"} target`);
+    const terminal = target.kind === "terminal";
+    if (terminal && target.shell !== undefined) {
+      // As the core: a shell must be one it knows and installed here (the fake's WSL always is).
+      const installed: Record<string, boolean> = {
+        pwsh: this.availableShells.powershell7, powershell: this.availableShells.windows_powershell,
+        cmd: this.availableShells.cmd, "git-bash": this.availableShells.git_bash, wsl: true,
+      };
+      if (!(target.shell in installed)) throw new Error(`[invalid] unknown shell "${target.shell}"`);
+      if (!installed[target.shell]) throw new Error(`[invalid] ${target.shell} was not found on PATH`);
     }
-    let tab = this.liveTabs().find(t => t.session_id === session.id && t.kind === target.kind && t.target === target.target);
+    const session = this.sessionById(target.session_id);
+    if (((target.kind === "session" || terminal) !== (target.target === null)) || target.target === "") {
+      throw new Error(`[invalid] a ${target.kind} tab ${target.kind === "session" || terminal ? "has no" : "needs a"} target`);
+    }
+    if (!terminal && target.shell !== undefined) throw new Error(`[invalid] a ${target.kind} tab has no shell`);
+    if (terminal && !this.tabShellHost(session.host_id)) throw new Error("[local_host_required] a terminal tab runs a shell on this computer only");
+    let tab = terminal ? undefined : this.liveTabs().find(t => t.session_id === session.id && t.kind === target.kind && t.target === target.target);
     if (!tab) {
       if (this.tabRows.length >= 500) throw new Error("[invalid] at most 500 tabs are open");
-      tab = { id: `tab-${++this.tabSeq}`, kind: target.kind, session_id: session.id, target: target.target, pinned: false };
+      // M27-T01: a terminal tab is always a new one, with the lowest number free in its workspace
+      const number = () => {
+        const key = this.tabKey({ id: "", kind: "terminal", session_id: session.id, target: null, pinned: false });
+        const taken = new Set(this.liveTabs().filter(t => t.kind === "terminal" && this.tabKey(t) === key).map(t => Number(t.target)));
+        let n = 1;
+        while (taken.has(n)) n++;
+        return String(n);
+      };
+      tab = { id: `tab-${++this.tabSeq}`, kind: target.kind, session_id: session.id, target: terminal ? number() : target.target, pinned: false };
+      if (terminal && target.shell !== undefined) tab.shell = target.shell;
       this.tabRows.push(tab);
     }
     return structuredClone(this.activateTab(tab));
@@ -1806,6 +1851,87 @@ export class FakeApi implements Api {
     this.log("tabsClose", ids);
     // ponytail: an emptied workspace's entry stays; nothing shows it (`tabsGet` lists workspaces from their tabs)
     this.tabRows = this.liveTabs().filter(tab => !ids.includes(tab.id));
+    // M27-T01: a closed terminal tab's shell ends with it
+    for (const id of ids) this.endTabShell(id);
+  }
+
+  /** M27-T01: the tab's shell (PTY `tab:<id>`) starts when none runs; output, subscription and keys as in `ptyOpen`. */
+  async termOpen(tabId: string, cols: number, rows: number, onData: (data: string) => void): Promise<PtyAttach> {
+    this.log("termOpen", tabId, cols, rows, onData);
+    const tab = this.tabById(tabId);
+    if (tab.kind !== "terminal") throw new Error(`[invalid] tab ${tabId} is not a terminal`);
+    const session = this.sessionById(tab.session_id);
+    if (!this.tabShellHost(session.host_id)) throw new Error("[local_host_required] a terminal tab runs a shell on this computer only");
+    const wsl = session.host_id !== "local";
+    const key = `tab:${tabId}`;
+    if (!this.ptys.has(key)) {
+      // M27-T08b: as the core, a stopped distro (or one the list does not name) is never booted by a terminal tab
+      if (wsl && this.seed.wslDistros?.find(d => (d.hostId ?? `wsl:${d.name}`) === session.host_id)?.state !== "running") {
+        throw new Error("[remote_terminal_refused] Remote terminal operation refused");
+      }
+      const limit = this.seed.settings.terminal.max_terminals;
+      if (this.ptyInfos.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
+      this.tabInput.delete(tabId);
+      this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: `Terminal ${tab.target}` });
+    }
+    this.ptys.set(key, onData);
+    const subscription = this.nextPtySubscription++;
+    this.ptySubscriptions.set(key, subscription);
+    onData(wsl ? `fake login shell (${session.host_id})\r\n${session.cwd}$ ` : `fake shell${tab.shell ? ` (${tab.shell})` : ""}\r\n${session.cwd}> `);
+    return { subscription };
+  }
+
+  async termWrite(tabId: string, data: string): Promise<void> {
+    this.log("termWrite", tabId, data);
+    const write = this.ptys.get(`tab:${tabId}`);
+    if (!write) throw new Error(`[pty_not_attached] PTY not attached: tab:${tabId}`);
+    if (data.includes("\x03")) this.busyTabs.delete(tabId);
+    const lines = ((this.tabInput.get(tabId) ?? "") + data).split("\r");
+    const pending = lines.pop()!;
+    if (lines.includes("exit")) {
+      this.endTabShell(tabId);
+      this.emit("term-ended", { tab_id: tabId, code: 0 });
+      return;
+    }
+    if (lines.some(line => line.startsWith("ping "))) this.busyTabs.add(tabId);
+    // Five characters are enough to rule out an exact "exit" on this line, and to tell a `ping `.
+    this.tabInput.set(tabId, pending.slice(0, 5));
+    write(data.replace(/\r/g, "\r\n> "));
+  }
+
+  async termResize(tabId: string, cols: number, rows: number): Promise<void> {
+    this.log("termResize", tabId, cols, rows);
+  }
+
+  /** S-RS-5: recorded only, as `ptyAck`. */
+  async termAck(tabId: string, subscription: number, units: number): Promise<void> {
+    this.log("termAck", tabId, subscription, units);
+  }
+
+  async termDetach(tabId: string, subscription: number): Promise<void> {
+    this.log("termDetach", tabId, subscription);
+    this.dropPtySubscription(`tab:${tabId}`, subscription);
+  }
+
+  /** M27-T02: a `ping ` line keeps the fake shell busy until Ctrl C; no shell runs no command. M27-T08b: a live WSL shell always does. */
+  async termRunningWork(tabId: string): Promise<boolean> {
+    this.log("termRunningWork", tabId);
+    const wsl = this.sessionById(this.tabById(tabId).session_id).host_id !== "local";
+    return this.ptys.has(`tab:${tabId}`) && (wsl || this.busyTabs.has(tabId));
+  }
+
+  /** M27-T08b: this computer and WSL run terminal tabs; SSH hosts and containers do not. */
+  private tabShellHost(hostId: string): boolean {
+    return hostId === "local" || hostId.startsWith("wsl:");
+  }
+
+  private endTabShell(tabId: string): void {
+    const key = `tab:${tabId}`;
+    this.tabInput.delete(tabId);
+    this.busyTabs.delete(tabId);
+    this.ptys.delete(key);
+    this.ptyInfos.delete(key);
+    this.ptySubscriptions.delete(key);
   }
 
   async tabsPin(id: string, pinned: boolean): Promise<WorkspaceTabs> {
@@ -1836,9 +1962,10 @@ export class FakeApi implements Api {
     return folder ? `dir:${session.project_id}@${session.host_id}` : `s:${session.id}`;
   }
 
-  /** The tabs in the core's order; a tab never outlives its session (ON DELETE CASCADE). */
+  /** The tabs in the core's order; a tab never outlives its session (ON DELETE CASCADE), and a terminal tab's shell goes with it. */
   private liveTabs(): TabRef[] {
     const known = new Set(this.seed.sessions.map(session => session.id));
+    for (const tab of this.tabRows) if (!known.has(tab.session_id)) this.endTabShell(tab.id);
     this.tabRows = this.tabRows.filter(tab => known.has(tab.session_id));
     return this.tabRows;
   }

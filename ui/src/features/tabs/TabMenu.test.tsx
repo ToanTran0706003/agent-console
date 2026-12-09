@@ -19,6 +19,9 @@ import { SessionTabs } from "./SessionTabs";
 let off: (() => void) | undefined;
 afterEach(() => { off?.(); off = undefined; vi.restoreAllMocks(); });
 
+/** A session's card, or its row in a worktree card: these tests put every session in one worktree (M27-T06b). */
+const shown = (id: string) => document.querySelector(`button[data-session-id="${id}"], button[data-agent-id="${id}"]`);
+
 async function setup(api = new FakeApi(), sidebar = false) {
   shareWorkspace(api, api.sessions.map(session => session.id)); // one strip for every tab of these tests
   const result = renderWithApi(<><SessionTabs />{sidebar && <Sidebar />}</>, api);
@@ -192,9 +195,9 @@ test("show_in_sidebar_selects_and_reveals_the_card", async () => {
   try {
     act(() => useUi.setState({ sidebarCollapsed: true, openProjects: new Set() }));
     choose("s-run", "Show in sidebar");
-    await waitFor(() => expect(document.querySelector('button[data-session-id="s-run"]')).toHaveAttribute("aria-current", "true"));
+    await waitFor(() => expect(shown("s-run")).toHaveAttribute("aria-current", "true"));
     expect(useUi.getState().openProjects.has("a")).toBe(true);
-    expect(scroll.mock.contexts).toContain(document.querySelector('button[data-session-id="s-run"]'));
+    expect(scroll.mock.contexts).toContain(shown("s-run"));
   } finally {
     if (original) Object.defineProperty(Element.prototype, "scrollIntoView", original);
     else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
@@ -245,7 +248,7 @@ test("show_in_sidebar_reveals_a_done_card_in_status_view", async () => {
   const settings = useSettings.getState().settings!;
   await open("s-a3");
   act(() => useSettings.getState().set({ ...settings, sidebar: { ...settings.sidebar, group_by: "status", show_done: false } }));
-  const card = () => document.querySelector('button[data-session-id="s-a3"]');
+  const card = () => shown("s-a3");
   expect(card()).toBeNull();
   choose("s-a3", "Show in sidebar");
   await waitFor(() => expect(card()).toHaveAttribute("aria-current", "true"));
@@ -260,7 +263,7 @@ test("show_in_sidebar_in_a_flat_list_reveals_only_the_chosen_done_card", async (
     useSessions.getState().upsert({ ...done, id: "s-a3-twin", title: "Twin", parent_id: null });
   });
   await open("s-a3");
-  const card = (id: string) => document.querySelector(`button[data-session-id="${id}"]`);
+  const card = shown;
   for (const group_by of ["status", "none"] as const) {
     act(() => useSettings.getState().set({ ...settings, sidebar: { ...settings.sidebar, group_by, show_done: false } }));
     choose("s-a3", "Show in sidebar");

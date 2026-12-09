@@ -63,6 +63,6 @@ export default {
   "op15.error.cleanup_scan_stale": "Kết quả quét đã cũ hơn 10 phút hoặc đã dùng. Quét lại rồi chọn lại.",
   "op15.error.cleanup_not_scanned": "Có mục không nằm trong lần quét gần nhất. Quét lại rồi chọn lại.",
   "op15.error.cleanup_total_changed": "Tổng dung lượng không còn khớp với lần quét. Quét lại rồi chọn lại.",
-  "op15.error.cleanup_session_live": "Phiên của một thư mục build đang chạy lại hoặc đã bị xoá. Quét lại rồi chọn lại.",
+  "op15.error.cleanup_session_live": "Một thư mục đã chọn có thể ảnh hưởng đến worktree dùng chung hoặc đang hoạt động, hoặc phiên của thư mục đã bị xoá. Quét lại rồi chọn lại.",
   "op15.error.op_cleanup_failed": "Không dọn được. Kiểm tra kết nối rồi thử lại.",
 };

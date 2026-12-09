@@ -60,17 +60,26 @@ test("a_file_and_a_diff_open_as_tabs_of_the_workspace", async () => {
   expect(strip()).toEqual([SESSION, "Tệp README.md", "Diff của src/queries/report.sql"]);
 });
 
-// S-SH-4: a card click opens the session's tab and keeps the file tabs, across a switch to another workspace and back
-test("a_card_click_returns_to_the_session_tab_and_keeps_the_file_tabs", async () => {
+// S-SB-6, S-SH-4: the card returns to the file tab that was active before leaving the workspace.
+test("card_click_opens_the_workspace_at_its_last_active_tab", async () => {
   await withFileTabs();
+  fireEvent.click(tab("Tệp README.md"));
+  await waitFor(() => expect(selected()).toBe("Tệp README.md"));
   fireEvent.click(card("s-a1"));
   await waitFor(() => expect(strip()).toEqual(["Sửa lỗi đơn hàng · Claude Code"]));
   fireEvent.click(card("s-run"));
   await waitFor(() => expect(strip()).toEqual([SESSION, "Tệp README.md", "Diff của src/queries/report.sql"]));
-  expect(selected()).toBe(SESSION);
-  expect(useUi.getState().viewer).toBeNull();
-  fireEvent.click(tab("Diff của src/queries/report.sql"));
-  expect(await screen.findByRole("region", { name: "Diff của src/queries/report.sql" })).toBeInTheDocument();
+  expect(selected()).toBe("Tệp README.md");
+  expect(await screen.findByRole("region", { name: "Nội dung của README.md" })).toBeInTheDocument();
+});
+
+// S-SB-6, S-SH-4: a workspace with no tabs starts on the clicked session's own tab.
+test("card_click_on_a_session_without_tabs_opens_its_own_tab", async () => {
+  await withFileTabs();
+  fireEvent.click(card("s-a1"));
+  await waitFor(() => expect(strip()).toEqual(["Sửa lỗi đơn hàng · Claude Code"]));
+  expect(selected()).toBe("Sửa lỗi đơn hàng · Claude Code");
+  expect(await screen.findByTestId("chat-body")).toBeInTheDocument();
 });
 
 // S-GL-4: Ctrl W closes the file or diff tab on screen and shows the tab used before it; it never closes a session tab

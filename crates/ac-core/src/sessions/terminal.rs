@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use crate::accounts::{account_env, AccountService};
 use crate::agents::event::AgentEvent;
+use crate::events::{CoreEvent, EventSink};
 use crate::model::{
     Account, AgentKind, Host, HostKind, Provider, Session, SessionMode, SessionState, TeamRole,
 };
@@ -453,6 +454,13 @@ fn remote_words(
                 ]
                 .map(String::from),
             );
+            // M27-T06c: the model's words right after the tool, before the resume words (Codex's options before its
+            // `resume` subcommand)
+            words.extend(model_words(
+                session.agent,
+                session.model.as_deref(),
+                session.effort.as_deref(),
+            ));
             if let Some(id) = resume {
                 words.extend([
                     if session.agent == AgentKind::Claude {
@@ -1245,26 +1253,77 @@ impl ActivityTracker {
     }
 }
 
+/// M27-T06c: the session's model and effort, spelled as each CLI takes them, for a local and a remote terminal alike.
+/// Ultracode runs as xhigh (as the chat does, agents/claude.rs), and an effort without a model is left out (the reference
+/// app's launch rule). The words become CLI options, and shell words on a remote host, so a model that could read as an
+/// option or holds anything but `A-Za-z0-9._:/[]@+-` is dropped with its effort, and an effort that is not all a-z is
+/// dropped.
+fn model_words(agent: AgentKind, model: Option<&str>, effort: Option<&str>) -> Vec<String> {
+    let Some(model) = model.filter(|m| {
+        !m.is_empty()
+            && !m.starts_with('-')
+            && m.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._:/[]@+-".contains(c))
+    }) else {
+        return vec![];
+    };
+    let effort = effort
+        .map(|e| {
+            if e == crate::agents::ULTRACODE {
+                "xhigh"
+            } else {
+                e
+            }
+        })
+        .filter(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_lowercase()));
+    match agent {
+        AgentKind::Claude => [
+            vec!["--model".into(), model.into()],
+            effort.map_or(vec![], |e| vec!["--effort".into(), e.into()]),
+        ]
+        .concat(),
+        AgentKind::Codex => [
+            vec!["-m".into(), model.into()],
+            effort.map_or(vec![], |e| {
+                vec!["-c".into(), format!("model_reasoning_effort={e}")]
+            }),
+        ]
+        .concat(),
+        AgentKind::Blank => vec![],
+    }
+}
+
 pub fn terminal_command(
     agent: AgentKind,
     resume_ref: Option<&str>,
+    model: Option<&str>,
+    effort: Option<&str>,
     team: Option<&TerminalTeamArgs>,
     which: impl Fn(&str) -> bool,
 ) -> (String, Vec<String>) {
-    let (program, mut args) = match agent {
-        AgentKind::Claude => (
-            "claude".into(),
-            resume_ref
-                .map(|r| vec!["--resume".into(), r.into()])
-                .unwrap_or_default(),
-        ),
-        AgentKind::Codex => ("codex".into(), vec![]),
-        AgentKind::Blank => (super::hooks::spawn::shell(which), vec![]),
+    // the model's words first, then the resume words (as on a remote host)
+    let mut args = model_words(agent, model, effort);
+    let program = match agent {
+        AgentKind::Claude => {
+            args.extend(
+                resume_ref
+                    .into_iter()
+                    .flat_map(|r| ["--resume".into(), r.into()]),
+            );
+            "claude".into()
+        }
+        AgentKind::Codex => "codex".into(),
+        AgentKind::Blank => super::hooks::spawn::shell(which),
     };
     if let Some(team) = team {
         args.extend(team.args.clone());
     }
     (program, args)
+}
+
+/// The PTY key of a terminal tab's shell (M27-T01). No session id starts with it.
+pub fn tab_key(tab_id: &str) -> String {
+    format!("tab:{tab_id}")
 }
 
 pub fn terminal_key(session: &Session) -> String {
@@ -1304,8 +1363,11 @@ pub struct TerminalRuntime {
     weak_self: Weak<TerminalRuntime>,
     remote_runs: Mutex<HashMap<String, (HostKind, Session)>>,
     quick: Mutex<HashMap<String, String>>,
-    /// By session id: set by `attach`, removed by `forget`.
+    /// By session id: set by `attach`, removed by `forget`; by `tab_key` for a terminal tab's view: set by `attach_tab`.
     routes: Mutex<HashMap<String, InputRoute>>,
+    /// The terminal tabs' shells this run started (M27-T01), by `tab_key`: the session whose folder each runs in, so that
+    /// the session's deletion ends them. Set by `attach_tab`, removed when the shell is ended.
+    tab_shells: Mutex<HashMap<String, String>>,
     shutting_down: std::sync::atomic::AtomicBool,
     /// Test seam: runs when a `remote_context` lookup returns (the wait a SQLite lock can add).
     #[cfg(test)]
@@ -1331,6 +1393,7 @@ impl TerminalRuntime {
             remote_runs: Mutex::new(HashMap::new()),
             quick: Mutex::new(HashMap::new()),
             routes: Mutex::new(HashMap::new()),
+            tab_shells: Mutex::new(HashMap::new()),
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             lookup_hook: Mutex::new(None),
@@ -3341,7 +3404,7 @@ impl TerminalRuntime {
         let operation = self.operation(&session.id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
         let settings = self.settings.get()?;
-        let (program, args) = terminal_command(AgentKind::Blank, None, None, on_path);
+        let (program, args) = terminal_command(AgentKind::Blank, None, None, None, None, on_path);
         let mut spec = PtySpec {
             program,
             args,
@@ -3428,6 +3491,182 @@ impl TerminalRuntime {
             Some(key) => self.pty.detach(&key, subscription),
             None => Ok(()),
         }
+    }
+
+    /// What `term_open` does (M27-T01): starts the terminal tab's shell in the session's folder when none runs (its first
+    /// view since the launch, or after the shell exited), as `open_shell` starts a chat session's shell but with the tab's
+    /// own shell when it names one, fits it to the view, then gives `on_data` the backlog followed by the live output, as
+    /// `attach` does. A session on a WSL host (M27-T08b) runs the user's login shell in its folder on the distro
+    /// (`wsl_terminal_argv`; the tab's own shell does not apply, as in the reference app), and only while the distro runs:
+    /// the app never boots a stopped one unasked, so then nothing starts and the refusal is `RemoteTerminalRefused`, which
+    /// the view answers with its start panel. A session on an SSH host or in a container is refused.
+    #[allow(clippy::too_many_arguments)]
+    pub fn attach_tab(
+        &self,
+        tab_id: &str,
+        session: &Session,
+        shell: Option<&str>,
+        cols: u16,
+        rows: u16,
+        on_data: Subscriber,
+        on_lost: OnLost,
+        sink: Weak<dyn EventSink>,
+    ) -> Result<PtyAttach> {
+        self.attach_tab_on(
+            tab_id,
+            session,
+            shell,
+            cols,
+            rows,
+            on_data,
+            on_lost,
+            sink,
+            crate::monitor::remote::read_wsl_running,
+        )
+    }
+
+    /// `attach_tab` with the reader of the running distros passed in, so that a test never asks the real `wsl.exe`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn attach_tab_on(
+        &self,
+        tab_id: &str,
+        session: &Session,
+        shell: Option<&str>,
+        cols: u16,
+        rows: u16,
+        on_data: Subscriber,
+        on_lost: OnLost,
+        sink: Weak<dyn EventSink>,
+        read_running: impl FnOnce() -> Option<Vec<String>>,
+    ) -> Result<PtyAttach> {
+        let wsl = match session.host_id.as_str() {
+            "local" if self.remote_context(session)?.is_none() => None,
+            "local" => return Err(crate::tabs::not_on_this_computer()),
+            id => {
+                let reporter = self
+                    .reporter()
+                    .ok_or_else(crate::tabs::not_on_this_computer)?;
+                let host = reporter.terminal_host(id)?;
+                if host.kind != HostKind::Wsl || !host.enabled {
+                    return Err(crate::tabs::not_on_this_computer());
+                }
+                Some(host)
+            }
+        };
+        let key = tab_key(tab_id);
+        {
+            let operation = self.operation(&key);
+            let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+            if !self.pty.is_alive(&key) {
+                // S-UB-8: no shell starts in a distro under maintenance (a stop or a reboot holds it)
+                let _permit = wsl
+                    .as_ref()
+                    .map(|host| crate::hosts::maintenance::permit(&host.id))
+                    .transpose()?;
+                let mut spec = PtySpec {
+                    program: String::new(),
+                    args: vec![],
+                    cwd: PathBuf::from(&session.cwd),
+                    env: vec![],
+                    cols,
+                    rows,
+                };
+                match &wsl {
+                    None => {
+                        let settings = self.settings.get()?;
+                        super::hooks::spawn::tab_command_spec(&settings, shell, &mut spec)?;
+                    }
+                    Some(host) => {
+                        let (program, args) =
+                            crate::hosts::exec::wsl_terminal_argv(host, &session.cwd)?;
+                        if !wsl_ready(host, read_running) {
+                            return Err(remote_refused());
+                        }
+                        spec.program = program
+                            .to_str()
+                            .and_then(crate::proc::resolve_program)
+                            .ok_or_else(|| {
+                                CoreError::Invalid("WSL (wsl.exe) was not found on PATH".into())
+                            })?
+                            .to_string_lossy()
+                            .into_owned();
+                        spec.args = args
+                            .iter()
+                            .map(|arg| arg.to_string_lossy().into_owned())
+                            .collect();
+                        // the folder is the distro's (the guard's `$1`); the PTY's own is a Windows one, as a session's
+                        spec.cwd = std::env::temp_dir();
+                    }
+                }
+                let tab_id = tab_id.to_owned();
+                let hooks = PtyHooks {
+                    on_exit: Box::new(move |code| {
+                        if let Some(sink) = sink.upgrade() {
+                            sink.emit(CoreEvent::TermEnded { tab_id, code });
+                        }
+                    }),
+                    ..PtyHooks::none()
+                };
+                self.pty.open(&key, spec, hooks)?;
+            }
+            self.tab_shells
+                .lock()
+                .unwrap()
+                .insert(key.clone(), session.id.clone());
+            self.routes.lock().unwrap().insert(
+                key.clone(),
+                InputRoute {
+                    key: key.clone(),
+                    hosts: vec![session.host_id.clone()],
+                },
+            );
+        }
+        self.pty.resize(&key, cols, rows)?;
+        Ok(PtyAttach {
+            subscription: Some(self.pty.watch_paced(&key, on_data, on_lost)?),
+        })
+    }
+
+    /// A terminal tab view's keys (S-RS-3), through the route `attach_tab` left: no database.
+    pub fn write_tab(&self, tab_id: &str, data: &str) -> Result<()> {
+        self.write_attached(&tab_key(tab_id), data)
+    }
+
+    pub fn resize_tab(&self, tab_id: &str, cols: u16, rows: u16) -> Result<()> {
+        self.pty.resize(&tab_key(tab_id), cols, rows)
+    }
+
+    /// Ends the shells of these terminal tabs (M27-T01: the tabs were closed). A tab whose shell never started this run is
+    /// skipped; every shell is tried, and the first failure is returned.
+    pub fn end_tabs(&self, tab_ids: &[String]) -> Result<()> {
+        self.end_tab_shells(tab_ids.iter().map(String::as_str).map(tab_key).collect())
+    }
+
+    /// Ends the shells of the session's terminal tabs (M27-T01): before its folder is removed, and when it is forgotten.
+    fn end_session_tabs(&self, session_id: &str) -> Result<()> {
+        let keys: Vec<String> = self
+            .tab_shells
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, session)| session.as_str() == session_id)
+            .map(|(key, _)| key.clone())
+            .collect();
+        self.end_tab_shells(keys)
+    }
+
+    fn end_tab_shells(&self, keys: Vec<String>) -> Result<()> {
+        let mut error = None;
+        for key in keys {
+            let operation = self.operation(&key);
+            let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+            self.routes.lock().unwrap().remove(&key);
+            self.tab_shells.lock().unwrap().remove(&key);
+            if let Err(failure) = self.pty.forget(&key) {
+                error.get_or_insert(failure);
+            }
+        }
+        error.map_or(Ok(()), Err)
     }
 
     /// Sleep for a terminal session, whose process is its PTY: the state goes to Sleeping first, so the exit the kill
@@ -3959,7 +4198,8 @@ impl SessionRuntime for TerminalRuntime {
         }
         self.routes.lock().unwrap().remove(session_id);
         self.pty.forget(session_id)?;
-        self.pty.forget(&format!("{session_id}:shell"))
+        self.pty.forget(&format!("{session_id}:shell"))?;
+        self.end_session_tabs(session_id)
     }
 
     fn start(&self, session: &Session) -> Result<()> {
@@ -4015,6 +4255,8 @@ impl SessionRuntime for TerminalRuntime {
         } else if self.is_running(session_id) {
             self.sleep_locked(session_id)?;
         }
+        // M27-T01: a shell of the session's terminal tabs runs in its folder, which the deletion may remove
+        self.end_session_tabs(session_id)?;
         change()
     }
 
@@ -4057,7 +4299,14 @@ fn pty_spec(
     team: Option<&TerminalTeamArgs>,
     resolve: impl Fn(&str) -> Option<PathBuf>,
 ) -> Result<PtySpec> {
-    let (program, args) = terminal_command(session.agent, resume_ref, team, on_path);
+    let (program, args) = terminal_command(
+        session.agent,
+        resume_ref,
+        session.model.as_deref(),
+        session.effort.as_deref(),
+        team,
+        on_path,
+    );
     let override_path = match session.agent {
         AgentKind::Claude => settings.claude_path.clone(),
         AgentKind::Codex => settings.codex_path.clone(),
@@ -5228,6 +5477,90 @@ mod tests {
 
     use super::*;
     use crate::model::{SessionState, WorkStatus};
+
+    #[cfg(windows)]
+    #[test]
+    fn a_terminal_tab_shell_exit_emits_term_ended_with_its_code() {
+        use crate::events::{CoreEvent, RecordingSink};
+        use crate::model::{AddMode, AddProjectInput, CreateSessionInput, TabKind, TabTarget};
+        use crate::sessions::runtime::NoopRuntime;
+
+        let data = tempfile::tempdir().unwrap();
+        let sink = RecordingSink::new();
+        let core = crate::Core::open_with_runtime(data.path(), sink.clone(), Arc::new(NoopRuntime))
+            .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: data.path().to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let session = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id,
+                ..Default::default()
+            })
+            .unwrap();
+        let tab = core
+            .tabs_open(TabTarget {
+                session_id: session.id,
+                kind: TabKind::Terminal,
+                target: None,
+                shell: Some("cmd".into()),
+            })
+            .unwrap()
+            .tabs
+            .pop()
+            .unwrap();
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        for _ in 0..2 {
+            let tx = tx.clone();
+            core.term_open(
+                &tab.id,
+                120,
+                30,
+                Box::new(move |output| tx.send(output).is_ok()),
+                Box::new(|| {}),
+            )
+            .unwrap();
+        }
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut output = String::new();
+        while !output.contains('>') {
+            output.push_str(
+                &rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .expect("the shell shows its prompt"),
+            );
+        }
+        core.term_write(&tab.id, "exit 37\r").unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let ended: Vec<_> = sink
+                .events()
+                .into_iter()
+                .filter(|event| matches!(event, CoreEvent::TermEnded { .. }))
+                .collect();
+            if let [event] = ended.as_slice() {
+                assert_eq!(event.name(), "term-ended");
+                assert_eq!(
+                    event.payload(),
+                    serde_json::json!({ "tab_id": tab.id, "code": 37 })
+                );
+                break;
+            }
+            assert!(ended.is_empty(), "multiple events for one shell: {ended:?}");
+            assert!(
+                Instant::now() < deadline,
+                "the shell's exit was not reported"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
 
     /// A lead and its terminal worker (Claude), on a runtime that starts nothing.
     fn hold_worker_rig() -> (crate::testing::TestDir, crate::Core, Session) {
@@ -6507,7 +6840,7 @@ echo "$T_ALT $T_MODE"
         let mut session = mk_session("demo", SessionMode::Terminal);
         session.project_id = "p".into();
         session.host_id = host.id.clone();
-        crate::db::sessions::insert(&mut db.conn(), &session, None, None).unwrap();
+        crate::db::sessions::insert(&mut db.conn(), &session, None, None, false).unwrap();
         let mut health = crate::hosts::health::parse_health(include_str!(
             "../../../../fixtures/protocol/ubuntu/health-2404.txt"
         ))
@@ -7531,7 +7864,8 @@ echo "$T_ALT $T_MODE"
             args: vec!["--settings".into(), "settings.json".into()],
             env: vec![],
         };
-        let (_, args) = terminal_command(AgentKind::Claude, None, Some(&team), |_| true);
+        let (_, args) =
+            terminal_command(AgentKind::Claude, None, None, None, Some(&team), |_| true);
         assert!(!args.iter().any(|arg| arg.contains(task)));
         startup.task = Some(task.into());
         let mut writes = Vec::new();
@@ -7903,11 +8237,13 @@ echo "$T_ALT $T_MODE"
     #[test]
     fn non_team_terminal_command_unchanged() {
         assert_eq!(
-            terminal_command(AgentKind::Claude, Some("resume"), None, |_| true),
+            terminal_command(AgentKind::Claude, Some("resume"), None, None, None, |_| {
+                true
+            }),
             ("claude".into(), vec!["--resume".into(), "resume".into()])
         );
         assert_eq!(
-            terminal_command(AgentKind::Codex, None, None, |_| true),
+            terminal_command(AgentKind::Codex, None, None, None, None, |_| true),
             ("codex".into(), vec![])
         );
     }
@@ -8099,26 +8435,147 @@ echo "$T_ALT $T_MODE"
         }
     }
 
+    // S-SH-6 (M27-T06c): a terminal session starts with its model and effort, spelled as each CLI takes them; Ultracode
+    // runs as xhigh, an effort without a model is left out, and the plain shell gets neither.
+    #[test]
+    fn terminal_command_passes_model_and_effort_per_agent() {
+        let args = |agent, model: Option<&str>, effort: Option<&str>| {
+            let mut session = mk_session("s", SessionMode::Terminal);
+            session.agent = agent;
+            session.model = model.map(Into::into);
+            session.effort = effort.map(Into::into);
+            let exe = |name: &str| Some(PathBuf::from(r"C:\bin").join(format!("{name}.exe")));
+            pty_spec(
+                &session,
+                &crate::model::Settings::default(),
+                None,
+                None,
+                None,
+                exe,
+            )
+            .unwrap()
+            .args
+        };
+        let words = |list: &[&str]| list.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        let none: Vec<String> = vec![];
+        assert_eq!(
+            args(AgentKind::Claude, Some("opus"), Some("high")),
+            words(&["--model", "opus", "--effort", "high"])
+        );
+        assert_eq!(
+            args(AgentKind::Codex, Some("gpt-5"), Some("low")),
+            words(&["-m", "gpt-5", "-c", "model_reasoning_effort=low"])
+        );
+        assert_eq!(
+            args(AgentKind::Claude, Some("opus"), Some("ultracode")),
+            words(&["--model", "opus", "--effort", "xhigh"])
+        );
+        assert_eq!(
+            args(AgentKind::Codex, Some("gpt-5"), None),
+            words(&["-m", "gpt-5"])
+        );
+        assert_eq!(args(AgentKind::Claude, None, Some("high")), none);
+        assert_eq!(args(AgentKind::Codex, None, None), none);
+        assert_eq!(args(AgentKind::Blank, Some("opus"), Some("high")), none);
+        // the words become CLI options (and shell words on a remote host): an unsafe model goes, and its effort with it; an
+        // effort that is not all a-z goes; model names with brackets, slashes, colons stay
+        assert_eq!(
+            args(
+                AgentKind::Claude,
+                Some("--dangerously-skip-permissions"),
+                Some("high")
+            ),
+            none
+        );
+        assert_eq!(args(AgentKind::Codex, Some(""), Some("low")), none);
+        assert_eq!(args(AgentKind::Claude, Some("op us"), None), none);
+        assert_eq!(
+            args(AgentKind::Claude, Some("opus"), Some("high;rm")),
+            words(&["--model", "opus"])
+        );
+        assert_eq!(
+            args(AgentKind::Codex, Some("gpt-5"), Some("HIGH")),
+            words(&["-m", "gpt-5"])
+        );
+        assert_eq!(
+            args(AgentKind::Claude, Some("opus[1m]"), Some("max")),
+            words(&["--model", "opus[1m]", "--effort", "max"])
+        );
+        assert_eq!(
+            args(AgentKind::Codex, Some("openai/gpt-oss:20b"), Some("low")),
+            words(&[
+                "-m",
+                "openai/gpt-oss:20b",
+                "-c",
+                "model_reasoning_effort=low"
+            ])
+        );
+    }
+
+    // S-SH-6 (M27-T06c): a WSL, SSH or container terminal starts with the session's model and effort too: right after the
+    // tool and before its resume words, so Codex has its top-level options before the `resume` subcommand
+    #[test]
+    fn remote_terminal_passes_model_and_effort() {
+        let (host, mut session) = resume_fixture();
+        let id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        let tail = |session: &Session, resume: Option<&str>| {
+            let words = remote_words(&host, session, RemoteTerminalAction::New, resume).unwrap();
+            let script = words.iter().position(|w| w == NATIVE_EXEC).unwrap();
+            assert_eq!(words[script + 1], "sh");
+            words[script + 2..].to_vec()
+        };
+        for (agent, model, effort, plain, resumed) in [
+            (
+                AgentKind::Claude,
+                "opus",
+                "ultracode",
+                vec!["claude", "--model", "opus", "--effort", "xhigh"],
+                vec!["--resume", id],
+            ),
+            (
+                AgentKind::Codex,
+                "gpt-5",
+                "low",
+                vec!["codex", "-m", "gpt-5", "-c", "model_reasoning_effort=low"],
+                vec!["resume", id],
+            ),
+        ] {
+            session.agent = agent;
+            session.model = Some(model.into());
+            session.effort = Some(effort.into());
+            assert_eq!(tail(&session, None), plain);
+            assert_eq!(tail(&session, Some(id)), [plain.clone(), resumed].concat());
+            // an unsafe model is not passed, nor its effort
+            session.model = Some("a;b".into());
+            assert_eq!(tail(&session, None), plain[..1]);
+        }
+        session.agent = AgentKind::Blank;
+        session.model = Some("opus".into());
+        assert_eq!(tail(&session, None), ["shell"]);
+    }
+
     #[test]
     fn terminal_command_per_agent() {
         assert_eq!(
-            terminal_command(AgentKind::Claude, None, None, |_| true),
+            terminal_command(AgentKind::Claude, None, None, None, None, |_| true),
             ("claude".into(), vec![])
         );
         assert_eq!(
-            terminal_command(AgentKind::Claude, Some("abc"), None, |_| true),
+            terminal_command(AgentKind::Claude, Some("abc"), None, None, None, |_| true),
             ("claude".into(), vec!["--resume".into(), "abc".into()])
         );
         assert_eq!(
-            terminal_command(AgentKind::Codex, Some("abc"), None, |_| true),
+            terminal_command(AgentKind::Codex, Some("abc"), None, None, None, |_| true),
             ("codex".into(), vec![])
         );
         assert_eq!(
-            terminal_command(AgentKind::Blank, None, None, |p| p == "pwsh.exe").0,
+            terminal_command(AgentKind::Blank, None, None, None, None, |p| p
+                == "pwsh.exe")
+            .0,
             "pwsh.exe"
         );
         assert_eq!(
-            terminal_command(AgentKind::Blank, None, None, |_| false).0,
+            terminal_command(AgentKind::Blank, None, None, None, None, |_| false).0,
             "powershell.exe"
         );
     }
@@ -8621,20 +9078,30 @@ mod sshkey_install_tests {
                 .join("../../src-tauri/src/commands/pty.rs"),
         )
         .unwrap();
-        let handler = source.split_once("pub async fn pty_write(").unwrap().1;
-        let body = handler
-            .split_once('{')
-            .unwrap()
-            .1
-            .split_once("\n}")
-            .unwrap()
-            .0;
-        let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
-        // Exact allowlist also excludes log/trace/print macros and any extra calls.
-        assert!(
-            compact == "letcore=state::core(&app)?;core.pty_write(&session_id,&data).map_err(|error|ipc_error(&error))",
-            "pty_write IPC handler must only pass through to core without logging"
-        );
+        // M27-T01: a terminal tab's keys too
+        for (head, call) in [
+            (
+                "pub async fn pty_write(",
+                "core.pty_write(&session_id,&data)",
+            ),
+            ("pub async fn term_write(", "core.term_write(&tab_id,&data)"),
+        ] {
+            let handler = source.split_once(head).unwrap().1;
+            let body = handler
+                .split_once('{')
+                .unwrap()
+                .1
+                .split_once("\n}")
+                .unwrap()
+                .0;
+            let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
+            // Exact allowlist also excludes log/trace/print macros and any extra calls.
+            assert_eq!(
+                compact,
+                format!("letcore=state::core(&app)?;{call}.map_err(|error|ipc_error(&error))"),
+                "{head} IPC handler must only pass through to core without logging"
+            );
+        }
     }
 
     // S-UB-14

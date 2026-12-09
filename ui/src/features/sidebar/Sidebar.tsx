@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { onSessionListKeyDown } from "../../app/sessionKeys";
+import { onSessionListKeyDown, openSessionWorkspace, showSession } from "../../app/sessionKeys";
 import type { Project } from "../../bindings/Project";
 import type { Session } from "../../bindings/Session";
 import type { WorkStatus } from "../../bindings/WorkStatus";
@@ -11,6 +11,7 @@ import { useHosts } from "../../state/hosts";
 import { useProjects } from "../../state/projects";
 import { needsYouCount, sessionsListReady, useSessions, visibleSessions } from "../../state/sessions";
 import { DEFAULT_SIDEBAR, useSettings } from "../../state/settings";
+import { useTabs } from "../../state/tabs";
 import { useTeam } from "../../state/team";
 import { sidebarIsCollapsed, useUi } from "../../state/ui";
 import { SidebarLoadError } from "../../ui/ErrorState";
@@ -31,6 +32,8 @@ import { CAN_SLEEP, SessionMenu } from "./SessionMenu";
 import { BulkSleepDialogs, runBulk, useBulkSleep } from "./bulkSleep";
 import { needsYou, workStatusKey, type TeamCounts } from "./status";
 import { WorkspacesHeader } from "./WorkspacesHeader";
+import { WorktreeCard, setAgentList, useAgentLists } from "./WorktreeCard";
+import { groupSessionsByWorktree, type SidebarEntry } from "./worktreeGroups";
 import { SetupGuideSidebarEntry } from "../onboarding/SetupGuideEntry";
 import "./cards.css";
 import "./sidebar.css";
@@ -50,7 +53,19 @@ export function countChildren(list: Session[]): Map<string, number> {
   return childCounts;
 }
 
-const cardList = (list: Session[]) => ({ list, childCounts: countChildren(list) });
+/**
+ * A list's cards (M27-T06b): `heads` has one session per card, the first session of a worktree its sessions share standing
+ * for its worktree card (`worktrees`, by that session's id). Pinned keeps one card per session (`byWorktree` off).
+ */
+function cardList(list: Session[], byWorktree = true) {
+  const worktrees = new Map<string, Extract<SidebarEntry, { kind: "worktree" }>>();
+  const heads = byWorktree ? groupSessionsByWorktree(list).map(entry => {
+    if (entry.kind === "session") return entry.session;
+    worktrees.set(entry.sessions[0]!.id, entry);
+    return entry.sessions[0]!;
+  }) : list;
+  return { list, heads, worktrees, childCounts: countChildren(list) };
+}
 
 function NavButton(props: { icon: IconName; label: string; active?: boolean; badge?: number; badgeTestId?: string; healthIssues?: number; onClick: () => void; buttonRef?: Ref<HTMLButtonElement> }) {
   const t = useT();
@@ -98,6 +113,16 @@ export function Sidebar() {
   const openSettings = useUi(s => s.openSettings);
   const setCollapsed = useUi(s => s.setSidebarCollapsed);
   const projects = useProjects(s => s.projects);
+  const folderProjectIds = useMemo(() => new Set(projects.filter(p => p.kind === "folder").map(p => p.id)), [projects]);
+  const workspaces = useTabs(s => s.workspaces);
+  const terminalCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { key, tabs } of workspaces) {
+      const count = tabs.filter(tab => tab.kind === "terminal").length;
+      if (count) counts.set(key, count);
+    }
+    return counts;
+  }, [workspaces]);
   const projectsError = useProjects(s => s.error);
   const projectsLoading = useProjects(s => s.loading);
   const host = useHosts(s => s.hosts).find(h => h.id === hostFilter);
@@ -108,6 +133,7 @@ export function Sidebar() {
   const requests = useTeam(s => s.pending);
   const selected = useUi(s => s.selectedSessions);
   const sidebarReveal = useUi(s => s.sidebarReveal);
+  const agentLists = useAgentLists(s => s.open);
   const nav = useRef<HTMLElement>(null);
   const sidebarToggle = useRef<HTMLButtonElement>(null);
   const rangeAnchor = useRef<HTMLButtonElement | null>(null);
@@ -236,25 +262,35 @@ export function Sidebar() {
       setRevealed(sidebarReveal);
       return;
     }
-    const card = nav.current?.querySelector<HTMLButtonElement>(`button[data-session-id="${CSS.escape(sidebarReveal)}"]`);
+    const id = CSS.escape(sidebarReveal);
+    let card = nav.current?.querySelector<HTMLButtonElement>(`button[data-session-id="${id}"]`);
     if (!card) {
-      const team = byId[sidebarReveal]?.team;
+      const { team, worktree } = byId[sidebarReveal] ?? {};
       if (team?.role === "worker" && !unfolded.has(team.lead_id)) {
         setUnfolded(new Set(unfolded).add(team.lead_id));
         return;
       }
+      // an agent drawn as a row of a worktree card (M27-T06b): open the card's rows, then focus its row
+      if (worktree && !agentLists.has(worktree.id) && nav.current?.querySelector(`.wtc[data-worktree-id="${CSS.escape(worktree.id)}"]`)) {
+        setAgentList(worktree.id, true);
+        return;
+      }
+      card = nav.current?.querySelector<HTMLButtonElement>(`button[data-agent-id="${id}"]`);
     }
     card?.focus({ preventScroll: true });
     card?.scrollIntoView?.({ block: "nearest" });
     useUi.setState({ sidebarReveal: null });
-  }, [sidebarReveal, collapsed, filter, byId, unfolded, revealed]);
+  }, [sidebarReveal, collapsed, filter, byId, unfolded, revealed, agentLists]);
 
   const rememberSelectionAnchor = useCallback((card: HTMLButtonElement) => { rangeAnchor.current = card; }, []);
   const toggleSelection = useCallback((id: string) => useUi.getState().toggleSelected(id), []);
-  const openSession = useCallback((id: string) => {
-    const ui = useUi.getState();
-    ui.clearSelection();
-    ui.openSession(id);
+  const openWorkspace = useCallback((id: string) => {
+    useUi.getState().clearSelection();
+    openSessionWorkspace(id);
+  }, []);
+  const openAgent = useCallback((id: string) => {
+    useUi.getState().clearSelection();
+    showSession(id);
   }, []);
   const openMenu = useCallback((id: string, x: number, y: number) => setMenu({ id, x, y }), []);
   const selectRange = useCallback((id: string, target: HTMLButtonElement) => {
@@ -291,7 +327,7 @@ export function Sidebar() {
     const pinned = cardList(visibleSessions(
       shown.filter(s => s.pinned && (showDone(s) || showDoneProjects.has(s.project_id))),
       { ...prefs, show_done: true }, hostFilter,
-    ));
+    ), false);
     const projectLists = new Map<string, { projectSessions: Session[]; cards: ReturnType<typeof cardList> }>();
     if (prefs.group_by === "project" && sessionsReady) {
       for (const p of shownProjects) {
@@ -307,8 +343,11 @@ export function Sidebar() {
       shown.filter(s => (!s.pinned || repeatPinned) && showDone(s)), { ...prefs, show_done: true }, hostFilter,
     );
     const flatCards = prefs.group_by === "none" ? cardList(flatSessions) : null;
+    // a worktree card goes under the work status of its first session, whose title and menu it shows (M27-T06b)
+    const statusOf = new Map(prefs.group_by === "status" ? groupSessionsByWorktree(flatSessions).flatMap(entry =>
+      entry.kind === "worktree" ? entry.sessions.map(s => [s.id, entry.sessions[0]!.work_status] as const) : []) : []);
     const flatGroups = prefs.group_by === "status" ? WORK_STATUSES.flatMap(status => {
-      const group = flatSessions.filter(s => s.work_status === status);
+      const group = flatSessions.filter(s => (statusOf.get(s.id) ?? s.work_status) === status);
       return group.length ? [{ status, cards: cardList(group) }] : [];
     }) : [];
     return { pinned, projectLists, flatSessions, flatCards, flatGroups };
@@ -320,7 +359,7 @@ export function Sidebar() {
    * `crowded` (capped), and what hangs under a folded worker folds with it. A worker that needs you, or has a session under
    * it that does, is never folded, and a filter shows every match.
    */
-  function cards({ list, childCounts }: ReturnType<typeof cardList>, showProject: boolean, rows = cardTree(list), crowded = false): ReactNode {
+  function cards({ heads, worktrees, childCounts }: ReturnType<typeof cardList>, showProject: boolean, rows = cardTree(heads), crowded = false): ReactNode {
     const crews = new Map<string, CardRow[]>();
     for (const row of rows) if (row.worker) crews.set(row.lead!, [...(crews.get(row.lead!) ?? []), row]);
     // the worker each row of a team hangs under (a worker, under itself): its team's rows follow it
@@ -337,27 +376,29 @@ export function Sidebar() {
     return rows.flatMap((row, i) => {
       const { session, child, depth, lead } = row;
       const team = session.team?.role === "lead" ? teams.get(session.id) : undefined;
+      // Use the core's key even when the session itself has no tab in the shared workspace.
+      const workspaceKey = session.worktree ? `wt:${session.worktree.id}`
+        : folderProjectIds.has(session.project_id) ? `dir:${session.project_id}@${session.host_id}` : `s:${session.id}`;
       const open = lead !== undefined && unfolded.has(lead);
       const worker = under[i];
-      const out: ReactNode[] = !open && worker && foldable(worker) ? [] : [(
-        <SessionCard
-          key={session.id}
-          session={session}
-          child={child}
-          depth={depth}
-          showProject={showProject}
-          childCount={childCounts.get(session.id) ?? 0}
-          teamWorkers={team?.n}
-          teamWaiting={team?.m}
-          layout={prefs.layout}
-          selected={selected.has(session.id)}
-          onSelectionAnchor={rememberSelectionAnchor}
-          onToggleSelection={toggleSelection}
-          onSelectRange={selectRange}
-          onOpen={openSession}
-          onContextMenu={openMenu}
-        />
-      )];
+      const card = {
+        child, depth, showProject,
+        childCount: childCounts.get(session.id) ?? 0,
+        terminalCount: terminalCounts.get(workspaceKey) ?? 0,
+        teamWorkers: team?.n,
+        teamWaiting: team?.m,
+        layout: prefs.layout,
+        selected: selected.has(session.id),
+        onSelectionAnchor: rememberSelectionAnchor,
+        onToggleSelection: toggleSelection,
+        onSelectRange: selectRange,
+        onOpen: openWorkspace,
+        onContextMenu: openMenu,
+      };
+      const worktree = worktrees.get(session.id);
+      const out: ReactNode[] = !open && worker && foldable(worker) ? [] : [worktree
+        ? <WorktreeCard key={`wt:${worktree.worktreeId}`} entry={worktree} onOpenAgent={openAgent} {...card} />
+        : <SessionCard key={session.id} session={session} {...card} />];
       // the fold row closes the lead's team: after the last row of it (a worker's own sessions included), drawn or not
       const crew = lead !== undefined && ends.get(lead) === i ? crews.get(lead) ?? [] : [];
       const more = crew.filter(foldable).length;
@@ -396,8 +437,9 @@ export function Sidebar() {
         return next;
       }),
     } : undefined;
-    const rows = cardTree(list);
-    // the cap counts sessions, not a lead's workers (they fold with it); a lead with a worker that needs you stays
+    const rows = cardTree(projectCards.heads);
+    // the cap counts cards (a worktree card once, M27-T06b), not a lead's workers (they fold with it); a lead with a
+    // worker that needs you stays
     const asked = new Set(rows.flatMap(({ session, lead }) => lead && needsYou(session) ? [lead] : []));
     const mains = rows.filter(row => !row.lead);
     const kept = new Set(mains.filter(({ session }, index) => index < PROJECT_SESSION_LIMIT || needsYou(session) || asked.has(session.id)).map(row => row.session.id));

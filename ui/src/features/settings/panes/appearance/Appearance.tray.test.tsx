@@ -6,7 +6,7 @@ import { SettingsPage } from "../../SettingsPage";
 import { buildSettingsIndex, searchSettings } from "../../filter";
 import { pane } from "../general";
 
-// S-SE-8 (Orca appearance.12)
+// S-SE-8 (the reference app's appearance.12)
 it("offers 'minimize to tray on close', off by default, in its own Window group, and saves it alone", async () => {
   setLanguage("vi");
   const { api, user, container } = renderWithApi(<SettingsPage initialSection="general" />);

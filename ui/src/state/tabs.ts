@@ -18,6 +18,7 @@ export type Workspace = { key: string; tabs: TabRef[]; active: string | null; re
 /**
  * A file or a diff a session's tab shows (M28-T08). A file's target is its path in the session's folder; a diff's is
  * `<group>:<path>`, the Changes group it was opened from (`staged`, `changes` or `untracked`) and the path (`useUi`'s viewer).
+ * A terminal tab's (M27-T02) is its number, which the core gives when it makes the tab (`openTerminal`).
  */
 export type TabItem = { kind: Exclude<TabKind, "session">; target: string };
 /** What a tab is, whatever its id: its kind, its session and its target. */
@@ -59,6 +60,12 @@ type TabsStore = TabsData & {
    * that workspace. Closes nothing, ends nothing.
    */
   open(id: string, item?: TabItem): void;
+  /**
+   * M27-T02: a new terminal tab of the session's workspace, "Terminal n" with the lowest free number, its shell (`TabRef.shell`;
+   * none: the default one) started when its view first shows. Resolves with the tab for the caller to show, or null when the call
+   * failed (said already) or the user opened another tab meanwhile.
+   */
+  openTerminal(sessionId: string, shell?: string): Promise<TabRef | null>;
   /**
    * Removes tabs of any kind by tab id. When the open workspace's active tab goes, the tab used before it takes over, else its
    * right neighbour, else its left one: resolves with that tab. Null when the active tab stays or no tab is left.
@@ -129,6 +136,8 @@ export const sessionTab = (id: string): TabRef | undefined => find(useTabs.getSt
 export const workspaceOf = (id: string): Workspace | undefined => find(useTabs.getState().workspaces, tab => tab.session_id === id)?.workspace;
 /** A session's file or diff tab in any workspace. */
 export const itemTab = (id: string, item: TabItem): TabRef | undefined => find(useTabs.getState().workspaces, tab => sameTab(tab, identity(id, item)))?.tab;
+/** A tab of any kind in any workspace, by its id. */
+export const tabById = (id: string): TabRef | undefined => find(useTabs.getState().workspaces, tab => tab.id === id)?.tab;
 
 /** The tab ids of workspace `key` replaced by `tabs`; an emptied workspace goes, and an emptied open one is no longer open. */
 function withTabs(s: TabsData, key: string, tabs: TabRef[], change: Partial<Workspace> = {}): Pick<TabsData, "workspaces" | "current"> {
@@ -243,6 +252,11 @@ export const useTabs = create<TabsStore>()((set, get) => ({
       const opened = { ...workspace, active: tab.id, recent: [tab.id, ...workspace.recent.filter(other => other !== tab.id)] };
       return view({ ...s, workspaces: s.workspaces.map(w => (w === workspace ? opened : w)), current: workspace.key, seen: { ...s.seen, [tab.id]: Date.now() } });
     });
+    // a terminal tab is made only by `openTerminal`: an open one is activated
+    if (me.kind === "terminal") {
+      if (found) send(async api => { const workspace = await api.tabsActivate(found.tab.id); if (workspace) answer(workspace); });
+      return;
+    }
     send(async api => {
       try {
         const workspace = await api.tabsOpen(me);
@@ -263,6 +277,23 @@ export const useTabs = create<TabsStore>()((set, get) => ({
           });
         }
       }
+    });
+  },
+  openTerminal: (sessionId, shell) => {
+    const me: Identity = { kind: "terminal", session_id: sessionId, target: null };
+    wanted = me;
+    return new Promise(resolve => {
+      send(async api => {
+        let shown: TabRef | null = null;
+        try {
+          const workspace = await api.tabsOpen({ ...me, ...(shell === undefined ? {} : { shell }) });
+          set(s => view({ ...s, ...withTabs(s, workspace.key, workspace.tabs) }));
+          // the core made the new tab its workspace's active one
+          if (wanted === me) shown = workspace.tabs.find(tab => tab.id === workspace.active) ?? null;
+        } finally {
+          resolve(shown);
+        }
+      });
     });
   },
   close: ids => {

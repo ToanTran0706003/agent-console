@@ -67,12 +67,14 @@ test("no_needs_pill_and_no_settings_button_in_the_bar", async () => {
   expect(banner.querySelector(".gsearch")).toBeNull();
 });
 
-// S-SH-6
-test("plus_opens_the_omnibox_with_its_placeholder", async () => {
+// S-SH-6 (M27-T03): "+" opens the new-tab menu, not the palette, with the keyboard in its search field
+test("plus_opens_the_new_tab_menu_with_its_placeholder", async () => {
   const { banner } = await bar();
   act(() => useUi.getState().openSession("s-a1"));
   fireEvent.click(within(banner).getByRole("button", { name: "Tab mới" }));
-  expect(screen.getByPlaceholderText("Tìm tab, phiên, tệp, agent...")).toHaveFocus();
+  const menu = await screen.findByRole("menu", { name: "Tab mới" });
+  expect(within(menu).getByPlaceholderText("Tìm tab đang mở, tệp, agent…")).toHaveFocus();
+  expect(useUi.getState().paletteOpen).toBe(false);
   expect(useUi.getState().createDialog.open).toBe(false);
 });
 

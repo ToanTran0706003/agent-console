@@ -1,8 +1,9 @@
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import type { TabRef } from "../bindings/TabRef";
+import { useProjects } from "../state/projects";
 import { useSessions } from "../state/sessions";
-import { workspaceOf } from "../state/tabs";
+import { useTabs, workspaceOf } from "../state/tabs";
 import { sidebarIsCollapsed, useUi } from "../state/ui";
 import { composing, useHotkey } from "../ui/hotkeys";
 import { anyOpen } from "../ui/overlay";
@@ -37,19 +38,46 @@ function cycleSession(direction: -1 | 1) {
   const ui = useUi.getState();
   const ids = [...sessionCards(document.querySelector(SIDEBAR)).keys()];
   if (!ids.length) return;
-  const index = ids.findIndex(id => id === ui.currentSessionId);
+  // an agent drawn only as a row of a worktree card (M27-T06b) goes on from that card
+  const { byId } = useSessions.getState();
+  const worktree = ui.currentSessionId ? byId[ui.currentSessionId]?.worktree?.id : undefined;
+  const at = ids.indexOf(ui.currentSessionId ?? "");
+  const index = at >= 0 || !worktree ? at : ids.findIndex(id => byId[id]?.worktree?.id === worktree);
   const next = index < 0 ? (direction === 1 ? 0 : ids.length - 1) : (index + direction + ids.length) % ids.length;
   showSession(ids[next]!);
 }
 
-/** Ctrl 1–9 (M28-T09): the workspace of the n-th session in sidebar order, at the tab it showed last; a session with no tab opens its own. */
+/** The core's WorkspaceTabs key for a shared workspace, even if this session has no tab in it. */
+function sharedWorkspaceKey(id: string): string | undefined {
+  const session = useSessions.getState().byId[id];
+  if (!session) return;
+  if (session.worktree) return `wt:${session.worktree.id}`;
+  const project = useProjects.getState().projects.find(project => project.id === session.project_id);
+  if (project?.kind === "folder") return `dir:${project.id}@${session.host_id}`;
+}
+
+/**
+ * Open a session's workspace at the tab it showed last, falling back to the session's own tab. A worktree that several
+ * sessions share is one card (M27-T06b), so its last tab is the card's whatever session it belongs to; a folder project's
+ * sessions on one host share a workspace but keep one card each, so a card goes to the last tab only when it is its own.
+ */
+export function openSessionWorkspace(id: string) {
+  const key = sharedWorkspaceKey(id);
+  const workspace = workspaceOf(id) ?? useTabs.getState().workspaces.find(workspace => workspace.key === key);
+  const tab = workspace?.tabs.find(other => other.id === workspace.active) ?? workspace?.tabs[0];
+  const { byId } = useSessions.getState();
+  const worktree = byId[id]?.worktree?.id;
+  // ponytail: "several sessions" counts every loaded one, not only the listed ones the sidebar groups; a filter hiding the
+  // other agent leaves a one-session card that still opens the worktree's last tab
+  const oneCard = worktree !== undefined && Object.values(byId).some(other => other.id !== id && other.worktree?.id === worktree);
+  if (tab && (tab.session_id === id || oneCard)) showTab(tab);
+  else showSession(id);
+}
+
+/** Ctrl 1–9 (M28-T09): open the workspace of the n-th distinct session in sidebar order. */
 function openNumberedWorkspace(index: number) {
   const id = [...sessionCards(document.querySelector(SIDEBAR)).keys()][index];
-  if (id === undefined) return;
-  const workspace = workspaceOf(id);
-  const tab = workspace?.tabs.find(other => other.id === workspace.active) ?? workspace?.tabs[0];
-  if (tab) showTab(tab);
-  else showSession(id);
+  if (id !== undefined) openSessionWorkspace(id);
 }
 
 function focusButton(card: HTMLButtonElement | undefined | null) {

@@ -34,7 +34,8 @@ describe("the stylesheets", () => {
   // A rule that takes the default outline away must put another ring in its place, or a keyboard user loses the cursor.
   // These few are not tab stops of their own: a container that script focuses, a chip that draws its ring on :focus-within,
   // and the palette's one input, which has the caret and the dialog around it.
-  const NOT_A_TAB_STOP = new Set([".menu", ".modal", ".cw-chip select", ".palette-input input"]);
+  // M27-T03: the "+" menu's create row is reached by the arrow keys; its focus is the lit icon (`.ntm-icon.on`).
+  const NOT_A_TAB_STOP = new Set([".menu", ".modal", ".cw-chip select", ".palette-input input", ".ntm-create"]);
 
   // M28-T02: a menu row is no Tab stop (the arrow keys move between rows); its focus is the menu's see-through highlight.
   const HIGHLIGHT_FOCUS = new Set([".menu-item:hover, .menu-item:focus-visible"]);

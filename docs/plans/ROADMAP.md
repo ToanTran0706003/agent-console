@@ -57,19 +57,24 @@ Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 | M21 | **Chống đơ** (người dùng yêu cầu 26/11/2026): không phiên chat hay terminal nào đơ sau nhiều giờ dùng mà không báo và không có lối ra, và không chậm đi so với trước. Sự kiện tới cửa sổ có nhịp, gộp, tự đồng bộ lại khi lỡ; input công cụ lớn chỉ gửi phần đầu + Hiện đầy đủ; phím terminal không chờ DB hay pipe, output tự nối lại, kiểm soát luồng, cuộn tối đa 100 000 dòng; Dừng trả lời trong 1 s, buộc dừng sau 10 s, Khởi động lại agent, báo agent im lặng 5 phút, biết agent thoát trong 3 s; tin gửi hiện ngay, Gửi lại không bao giờ gửi trùng; Thu gọn DB từng bước, xoá phiên dài theo lô; hạn chờ + Thử lại; markdown theo khối khi stream; nháp lưu sau 0,5 s; lỗi giao diện cô lập từng phần, Tải lại cửa sổ giữ phiên, hỏi khi cửa sổ treo 30 s; phím thường và Ctrl+B trong terminal luôn vào terminal, shell và tmux của bạn chạy được trong terminal từ xa; đo trước/sau, không số nào chậm hơn main | M16, M19 (đã xong) | – | [M21-freeze-resilience.md](M21-freeze-resilience.md) |
 | M20 | Giao diện mới & chỉn chu toàn app (nhận diện B "Terminal" duyệt 26/11/2026): màu theo vai trò, ký hiệu trạng thái theo hình, chữ mono cho dữ liệu, dấu "›", dòng máy · thư mục · nhánh dưới mỗi phiên, thanh trạng thái kiểu tmux, 6 điểm bố cục B5, Cài đặt 5 nhóm, bảng thuật ngữ + khoảng 150 chuỗi, màn Cơ sở dữ liệu, chủ đề sáng; tên hiển thị Termplex (người dùng chốt 27/11/2026) | M21 ở các tệp chung (task M21 đi trước) | với M21; trong M20 hai lane (xem plan) | [M20-new-look.md](M20-new-look.md) |
 | M24 | **Chống đơ đợt 2** (người dùng yêu cầu 01/12/2026: app cạnh tranh đơ quá nhiều, Termplex phải tối ưu để thắng): mở lại 5 ngân sách tốc độ S-RS-11 mà M21-T10b chưa đạt (phím trong ô soạn tin dưới 16 ms, khung hình giữa ≤ 17 ms, chữ của agent p95 ≤ 50 ms, `settings_get` và `sessions_list` p95 ≤ 100 ms) trong soak "đơ" 60 phút; đo lại trên máy mới cùng bộ đo cũ, lấy hồ sơ CPU của cửa sổ, sửa từng bước có test đỏ trước và một lần đo sau, không số nào xấu đi; không thêm tính năng | M21 (đã đóng), M20-T12 (đã merge) | với M20, việc nặng chỉ chạy khi cổng gộp rảnh | [M24-no-freeze-2.md](M24-no-freeze-2.md) |
-| M22 | Phát hành bản đầu Termplex 0.3.0: số phiên bản, bộ cài NSIS chưa ký số, kiểm bản build trên dữ liệu riêng, kiểm phiên Terminal trên máy thật WSL, SSH và Docker (bạn chốt 06/12/2026: chưa phát hành khi máy ảo chưa chạy được), bạn thử bộ cài thật, GitHub Release (nháp trước, bạn duyệt rồi mới công bố) | M21, M20, M24 (đã đóng) | – | [M22-first-release.md](M22-first-release.md) |
+| M22 | Phát hành bản đầu Termplex 0.3.0: số phiên bản, bộ cài NSIS chưa ký số, kiểm bản build trên dữ liệu riêng, phiên Terminal trên WSL, SSH và Docker ghi là thử nghiệm, kiểm trên máy thật chuyển sang 0.3.1 (người dùng chốt 08/12/2026, thay cho lệnh tạm dừng 06/12/2026), bạn thử bộ cài thật, GitHub Release (nháp trước, bạn duyệt rồi mới công bố) | M21, M20, M24 (đã đóng); T03, T04, T05 sau M30 (người dùng chốt 09/12/2026) | – | [M22-first-release.md](M22-first-release.md) |
 | M25 | **Lịch sử phiên** (CEO duyệt 02/12/2026 theo hướng người dùng 01/12: "làm như app tham chiếu, bằng Rust, nhanh hơn"): xem mọi hội thoại Claude Code và Codex đã lưu trên máy, kể cả hội thoại mở ngoài Termplex (tìm, sắp xếp, nhóm, xem lời nhắn đầu), và Tiếp tục một hội thoại thành phiên Termplex bình thường đúng thư mục và tài khoản của nó; chỉ đọc tệp của CLI, không bao giờ mở tệp đăng nhập; chỉ mục SQLite đọc phần mới, quét nền ưu tiên thấp | M24 (giữ ưu tiên), thời điểm phát hành do người dùng chốt | – | [M25-session-history.md](M25-session-history.md) |
 | M26 | **Lệnh chạy nền trong chat** (người dùng chốt 03/12/2026: làm đầu tiên sau 0.3.0): lệnh shell agent chạy nền hiện thành thẻ "đang chạy" phía trên ô soạn tin, nút "N lệnh nền", Dừng từng lệnh | M22 | – | [M26-background-commands.md](M26-background-commands.md) |
 | M28 | **Giao diện ngang app tham chiếu, đợt 1** (người dùng 08/12/2026: "về giao diện, đang làm rất tệ"): thẻ Xem song song cao bằng nhau, menu và hộp thoại có viền, độ sâu và chuyển động, chat gọn (dòng công cụ mảnh, gói lượt đã xong), nút worker thay dải thẻ nhóm, menu model thật (phiên bản, mức suy luận, Fast, Ultracode), tab theo không gian worktree (có file và diff) | M22 | – | [M28-ui-parity.md](M28-ui-parity.md) |
 | M27 | **Worktree là một không gian, như app tham chiếu** (người dùng chốt 08/12/2026): nhiều agent và terminal là các tab của một worktree; nút "+" mở menu tab mới (tìm trong không gian đang mở, Terminal mới, Claude và Codex chạy ngay trong worktree đó, không tạo nhánh mới); tab terminal (Ctrl+T, "Terminal N", còn sau khi mở lại app); bấm thẻ ở thanh bên mở đúng tab dùng lần cuối. Sau 0.3.0: thư mục chính của repo thành một không gian, chọn shell (PowerShell, Command Prompt, Git Bash, WSL), thanh bên mỗi worktree một thẻ có dòng agent (chờ duyệt bản mẫu), worktree tìm thấy | M28 | – | [M27-worktree-workspace.md](M27-worktree-workspace.md) |
+| M29 | **Giao diện ngang app tham chiếu, đợt 2** (người dùng 08/12/2026: "về giao diện, đang làm rất tệ"): lỗi trong chat trông như lỗi, toast nằm trên thanh trạng thái, Cài đặt một lối ra, tin nhắn có sao chép và giờ, màn hình chính hiện phiên cần bạn, ô soạn tin bình tĩnh (Dừng, chế độ có tên), khối mã và trang diff gọn, thao tác cả nhóm ở Thay đổi, tìm và menu chuột phải trong terminal, thẻ Xem song song, một ô chọn chung thay danh sách của Windows, thanh bên và thanh tiêu đề, mức xám và các thành phần nhỏ, tô màu mã; CEO duyệt 08/12/2026, người dùng trả lời các câu hỏi cùng tối; phát hành sau 0.3.0 (chỉ gộp vào main sau khi ghi lại commit gắn thẻ 0.3.0) | M28, bản 0.3.0; thanh bên (T15) sau M27-T13…T17 | – | [M29-ui-parity-wave2.md](M29-ui-parity-wave2.md) |
+| M30 | **Tài khoản như app tham chiếu** (người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi tài khoản chưa được chứng minh): không bao giờ đăng xuất hay làm hỏng một đăng nhập có sẵn (chỉ đăng nhập trong thư mục do Termplex tạo, đăng nhập lại qua thư mục tạm); lịch sử dùng chung cho mọi tài khoản (junction vào `~/.claude` và `~/.codex`); một lựa chọn tài khoản cho mọi tiến trình, kể cả `claude`/`codex` gõ trong tab terminal; đổi tài khoản vẫn giữ hội thoại (tiếp tục bằng `--resume`, hỏi Giữ nguyên / Khởi động lại cho terminal Claude, chip cho terminal Codex); chặn chạy nhầm tài khoản; ma trận CLI giả trong CI và một lần chạy thật trên thư mục dùng một lần | M27-T01 (tab terminal, đã gộp); chặn bản 0.3.0 | – | [M30-accounts.md](M30-accounts.md) |
 
-## Thứ tự hiện tại (08/12/2026)
+## Thứ tự hiện tại (09/12/2026)
 
 Thứ tự này thắng quy tắc "milestone thấp nhất còn mở" của AGENTS.md (người dùng chốt: phát hành trước).
 
-0. **M28 đợt 1 trước bản 0.3.0** (người dùng chốt 08/12/2026: chờ đợt 1 rồi mới phát hành). Bản 0.3.0 cũng chờ M27-T01…T06: tab terminal, menu "+", nhiều phiên chung một worktree (người dùng chốt 08/12/2026 tối: "chờ tab mới rồi mới phát hành"). M22-T03 chạy lại trên bản build cuối sau M28 và M27-T01…T06.
-1. **Bản 0.3.0 — tạm dừng từ 06/12/2026** (bạn chốt: chưa phát hành khi phiên Terminal chưa chạy được trên máy ảo): M22-T03 xong, rồi M22-T03b (phiên Terminal Claude, Codex, Blank trên WSL, SSH và Docker thật, trong distro thử riêng của nhóm, chạy trên máy Windows thứ hai có WSL), các bản sửa mà T03b tìm ra, T01 → T03 chạy lại nếu code đổi, rồi T04 → T05.
+0. **M28 đợt 1 trước bản 0.3.0** (người dùng chốt 08/12/2026: chờ đợt 1 rồi mới phát hành). Bản 0.3.0 cũng chờ M27-T01…T06c và M27-T08b: tab terminal (cả trong worktree WSL, người dùng chốt 09/12/2026), menu "+" (cả phần chọn agent, người dùng chốt 09/12/2026), nhiều phiên chung một worktree (người dùng chốt 08/12/2026 tối: "chờ tab mới rồi mới phát hành"). M22-T03 chạy lại trên bản build cuối sau M28, M27-T01…T06 và M30.
+   - **M30 Tài khoản như app tham chiếu chặn bản 0.3.0** (người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi tài khoản chưa được chứng minh). Làm theo thứ tự M30-T01a → T07b, mỗi task một PR; an toàn đăng nhập (T01a, T01b) làm trước hết. M22-T03, T04 và T05 chạy sau M30. M30-T07b (chạy thật với CLI thật) chờ bạn có tài khoản Claude và Codex thử riêng; tài khoản chính của bạn chỉ được hỏi trạng thái.
+1. **Bản 0.3.0 — phiên Terminal trên máy từ xa ở mức thử nghiệm** (người dùng chốt 08/12/2026; thay cho lệnh tạm dừng từ 06/12/2026 chờ phiên Terminal chạy được trên máy ảo): nội dung phát hành ghi phiên Terminal trên WSL, SSH và Docker là **thử nghiệm**, đã qua test tự động nhưng chưa chạy trên máy thật (M22-T01w). Bản 0.3.0 vẫn chờ M28 đợt 1 (đã xong), M27-T01…T06 (mô hình tab mới) và M30 (tài khoản), rồi M22-T03 chạy trên bản build cuối, rồi T04 (người dùng tự thử bộ cài thật) → T05 (Release nháp). Nội dung phát hành ghi phiên trên máy từ xa dùng đăng nhập Claude và Codex của chính máy đó (M30-T06).
+   - **Sau 0.3.0, bản 0.3.1:** M22-T03b (phiên Terminal Claude, Codex, Blank trên WSL, SSH và Docker thật, trong distro thử riêng của nhóm, chạy trên máy Windows thứ hai có WSL) chuyển sang 0.3.1 (người dùng chốt 08/12/2026); các bản sửa mà T03b tìm ra vào 0.3.1. Tài khoản trong WSL (tab WSL và phiên trong distro theo lựa chọn tài khoản) cũng vào 0.3.1 (người dùng chốt 09/12/2026, phần "Later" của M30).
 2. **Ngay sau 0.3.0 (0.4.0):** M26 (việc đầu tiên, người dùng chốt 03/12/2026) → phần còn lại của M27 (từ M27-T07; các thẻ thanh bên chờ người dùng duyệt bản mẫu ở M27-T09) → M25. M23 (gồm M20-T24) chạy khi người dùng cho phép WSL. M24-T10 và T11 để đợt chống đơ sau (người dùng chốt 02/12/2026).
+   - **M29** (giao diện đợt 2, CEO duyệt 08/12/2026): sau M28 và M27; phát hành sau 0.3.0 (người dùng chốt 08/12/2026): chỉ gộp vào main sau khi ghi lại commit gắn thẻ 0.3.0. Các task không chung tệp với M27 chạy song song với phần còn lại của M27; M29-T15 (thanh bên) chờ các task thẻ thanh bên M27-T13…T17.
 3. **Về sau:** M18, M12. Phần chạy thật của M11-T24 làm trong M22-T03b; M11-T23, M13-T01, M13-T26, M14-T01, M14-T09 và M14-T19 vẫn chờ (máy dùng một lần, nhóm agent trên máy từ xa).
 4. **M15 đã bỏ (26/11/2026):** các ô còn lại của M15 không làm.
 
@@ -531,12 +536,13 @@ Người dùng chốt 27/11/2026: tên Termplex, bộ cài chưa ký số, GitHu
 - [x] M22-T01t Đóng Core thì cơ sở dữ liệu đóng theo: Core chặn callback của agent và chờ (có giới hạn) các luồng phụ của chat (gửi hàng đợi, nhả handle, callback) xong việc trước khi buông runtime chat, nên thư mục dữ liệu của test không còn bị giữ — sửa lỗi CI chập chờn "temp folder still in use" (R)
 - [x] M22-T01u Nội dung phát hành cho đợt giao diện M28: tab theo không gian worktree (tab tệp và diff, phím tắt tab, Ctrl+Shift+T), menu model thật (Nhanh, Ultracode), chat gọn (gói lượt đã xong), nút worker thay dải thẻ nhóm, menu và hộp thoại, thẻ Xem song song cao bằng nhau; giới hạn đã biết (Nhanh không giữ qua lần mở lại, danh sách tab vừa đóng chỉ trong một lần chạy) (D)
 - [x] M22-T01v Công cụ đo bỏ qua bản sao đang đóng của bảng lệnh (e2e-soak, e2e-profile); nội dung phát hành ghi rằng mọi phím tắt tab đổi được trong Cài đặt › Phím tắt (T+D)
+- [x] M22-T01w Nội dung phát hành ghi phiên Terminal trên WSL, SSH và Docker là thử nghiệm trong 0.3.0 (đã qua test tự động, chưa chạy trên máy thật); M22-T03b chuyển sang 0.3.1 (D)
 - [x] M22-T01g Nội dung phát hành cho các thay đổi sau commit phát hành: khung soạn, sửa máy từ xa, tải lại cửa sổ dựng lại cửa sổ, công tắc tự kết nối lại; giới hạn đã biết (Changes chỉ đọc, không dọn máy từ xa, Docker không tự nối lại) (D)
 - [ ] M22-T02 Build bộ cài từ commit phát hành, ghi tên, dung lượng, SHA-256, tên tệp exe
-- [ ] M22-T03 Kiểm bản build trên dữ liệu riêng (E2E, soak 3 phút, ảnh)
-- [ ] M22-T03b Kiểm phiên Terminal (Claude, Codex, Blank trong tmux) trên máy thật WSL, SSH và Docker: distro thử riêng ac-test-termplex trên máy Windows thứ hai có WSL, bạn đăng nhập Claude/Codex một lần trong đó, nhóm không mở tệp đăng nhập, gỡ sạch khi xong
-- [ ] M22-T04 Bạn thử bộ cài thật theo danh sách trong `docs/RELEASE.md`
-- [ ] M22-T05 GitHub Release: nháp, bạn duyệt, rồi công bố
+- [ ] M22-T03 Kiểm bản build trên dữ liệu riêng (E2E, soak 3 phút, ảnh) — chạy sau M30 (người dùng chốt 09/12/2026)
+- [ ] M22-T03b Kiểm phiên Terminal (Claude, Codex, Blank trong tmux) trên máy thật WSL, SSH và Docker: distro thử riêng ac-test-termplex trên máy Windows thứ hai có WSL, bạn đăng nhập Claude/Codex một lần trong đó, nhóm không mở tệp đăng nhập, gỡ sạch khi xong — chuyển sang 0.3.1 (người dùng chốt 08/12/2026)
+- [ ] M22-T04 Bạn thử bộ cài thật theo danh sách trong `docs/RELEASE.md` — chạy sau M30 (người dùng chốt 09/12/2026)
+- [ ] M22-T05 GitHub Release: nháp, bạn duyệt, rồi công bố — chạy sau M30 (người dùng chốt 09/12/2026)
 
 ### M23 — Ngay sau bản đầu
 Bạn chốt 30/11/2026: làm ngay sau khi phát hành M22. Plan: `docs/plans/M23-after-first-release.md`.
@@ -579,13 +585,16 @@ Người dùng duyệt 08/12/2026. Plan: `docs/plans/M28-ui-parity.md`.
 
 ### M27 — Worktree là một không gian, như app tham chiếu
 Viết lại 08/12/2026 theo quyết định của người dùng (thay plan thanh bên theo worktree duyệt 03/12/2026). Plan: `docs/plans/M27-worktree-workspace.md`. Bản 0.3.0 chờ T01–T06; phần còn lại làm sau 0.3.0. Chỉ các task thẻ thanh bên (T13–T17) chờ người dùng duyệt bản mẫu ở T09.
-- [ ] M27-T01 Tab terminal trong core: số nhỏ nhất còn trống, shell trong thư mục của phiên, migration 0030 (R)
-- [ ] M27-T01b Báo cho cửa sổ khi shell của tab terminal kết thúc (R)
-- [ ] M27-T02 Tab terminal trên thanh tab và vùng chính, Ctrl+T (U)
-- [ ] M27-T03 Nút "+" mở menu tab mới như app tham chiếu (U)
-- [ ] M27-T04 Bấm thẻ ở thanh bên mở không gian ở tab dùng lần cuối, thẻ đếm số terminal (U)
-- [ ] M27-T05 Nhiều phiên dùng chung một worktree (R)
-- [ ] M27-T06 Claude và Codex chạy ngay trong worktree đang mở; các phiên của một worktree đứng cùng nhau ở thanh bên (U)
+- [x] M27-T01 Tab terminal trong core: số nhỏ nhất còn trống, shell trong thư mục của phiên, migration 0030 (R)
+- [x] M27-T01b Báo cho cửa sổ khi shell của tab terminal kết thúc (R)
+- [x] M27-T02 Tab terminal trên thanh tab và vùng chính, Ctrl+T (U)
+- [x] M27-T08b Tab terminal trong worktree WSL (Ubuntu), như app tham chiếu; làm trước M27-T03 (người dùng chốt 09/12/2026) (R+U)
+- [x] M27-T03 Nút "+" mở menu tab mới như app tham chiếu (U)
+- [x] M27-T04 Bấm thẻ ở thanh bên mở không gian ở tab dùng lần cuối, thẻ đếm số terminal (U)
+- [x] M27-T05 Nhiều phiên dùng chung một worktree (R)
+- [x] M27-T06a Claude và Codex chạy ngay trong worktree đang mở, từ menu "+" (U)
+- [x] M27-T06c Menu "+" chọn agent như app tham chiếu: mỗi agent một dòng, thẻ cấu hình chọn model, mức suy nghĩ, chạy chat hay terminal (người dùng chốt 09/12/2026) (R+U)
+- [x] M27-T06b Một thẻ cho mỗi worktree ở thanh bên, có nút gọn "N agent", như app tham chiếu (người dùng chốt 09/12/2026) (U)
 - [ ] M27-T07 Thư mục chính của repo là một không gian, trong core (R)
 - [ ] M27-T07b "Mở thư mục chính" trong menu dự án (U)
 - [ ] M27-T08 Chọn shell cho terminal mới, thêm WSL (R+U)
@@ -599,6 +608,65 @@ Viết lại 08/12/2026 theo quyết định của người dùng (thay plan tha
 - [ ] M27-T16 Menu, chọn nhiều dòng và bàn phím (U)
 - [ ] M27-T17 Áp dụng vào thanh bên, cập nhật test và kiểm toàn bộ (U)
 - [ ] M27-T18 Tùy chọn: nhảy tới worktree trong Ctrl K (U)
+
+### M29 — Giao diện ngang app tham chiếu, đợt 2
+CEO duyệt 08/12/2026; người dùng trả lời các câu hỏi cùng tối. Plan: `docs/plans/M29-ui-parity-wave2.md`. Phát hành sau 0.3.0: chỉ gộp vào main sau khi ghi lại commit gắn thẻ 0.3.0. T15 chờ các task thẻ thanh bên M27-T13…T17.
+- [ ] M29-T01 Lỗi trong chat trông như lỗi: dòng lỗi có biểu tượng, chi tiết gập lại, thông báo trên ô soạn tin có tông (U)
+- [ ] M29-T02 Toast nằm trên thanh trạng thái, có nút đóng, dừng giờ khi trỏ chuột; thanh trạng thái bỏ ô viền, có menu chuột phải (U)
+- [ ] M29-T03 Cài đặt: một lối ra, hàng vừa nội dung, tiêu đề nhóm 15/21 (U)
+- [ ] M29-T04 Tin nhắn: sao chép, giờ, lên đầu tin, gập lời nhắn dài (U)
+- [ ] M29-T05 Màn hình chính hiện phiên cần bạn và phím tắt; màn chào lần đầu chỉn chu (U)
+- [ ] M29-T06 Ô soạn tin: Dừng bình tĩnh, chế độ có tên, focus nhẹ, gợi ý @ và / (U)
+- [ ] M29-T07 Khối mã và Markdown: nút sao chép, xuống dòng, tiêu đề có cấp (U)
+- [ ] M29-T08 Trang diff: bỏ dòng git thô, tệp và đoạn trước/sau, Stage tại chỗ (U)
+- [ ] M29-T09 Thay đổi: thao tác cả nhóm, gập nhóm, ô commit giãn ra (U)
+- [ ] M29-T10 Terminal: thanh tìm đầy đủ, menu chuột phải, thẻ báo đã thoát (U)
+- [ ] M29-T11 Xem song song: thời gian tương đối, viền cam khi cần bạn, chưa đọc in đậm (U)
+- [ ] M29-T12 Hộp Phiên mới vừa cửa sổ và nói vì sao chưa tạo được (U)
+- [ ] M29-T13 Một ô chọn chung thay danh sách của Windows: thành phần và hộp Phiên mới (U)
+- [ ] M29-T14 Đọc chat dài: thanh cuộn, cuộn ở lề, nút xuống cuối gọn (U)
+- [ ] M29-T15 Thanh bên: phiên ngủ mờ đi, đếm việc chờ, một hàng nút dưới đáy (U)
+- [ ] M29-T16 Thanh tiêu đề là đầu trang; nút lùi/tiến lên đầu thanh bên (U)
+- [ ] M29-T17 Tệp đổi trong chat: danh sách gập, diff có số dòng, sao chép (U)
+- [ ] M29-T18 Agent con, suy nghĩ và mọi phần gập: gọn và mượt (U)
+- [ ] M29-T19 Lượt đang chạy: đồng hồ, giới hạn, phím cho câu hỏi, tin nhóm mở được (U)
+- [ ] M29-T20 Danh sách trong ô soạn tin: lệnh /, hàng chờ, tìm model (U)
+- [ ] M29-T21 Hàng mức suy luận, chip model và vòng ngữ cảnh (U)
+- [ ] M29-T22 Dán và thả tệp có phản hồi (U)
+- [ ] M29-T23 Cài đặt dùng ô chọn chung (U)
+- [ ] M29-T24 Cơ sở dữ liệu dùng ô chọn chung (U)
+- [ ] M29-T25 Mức xám và độ tương phản chữ (U)
+- [ ] M29-T26 Thành phần nhỏ: chữ nhãn 500, nút thanh công cụ, huy hiệu, phím, công tắc, thanh cuộn, thẻ, hàng menu (U)
+- [ ] M29-T27 Một thanh trượt chung (U)
+- [ ] M29-T28 Một mặt popover và một vòng quay chờ chung (U)
+- [ ] M29-T29 Biểu tượng theo loại tệp và quy tắc cỡ biểu tượng (U)
+- [ ] M29-T30 Hàng Ctrl K có tuổi và "đang mở"; phím Alt+←/→ (U)
+- [ ] M29-T31 Xem tệp: tìm, xuống dòng, sao chép đường dẫn; menu cây tệp (U)
+- [ ] M29-T32 Chip model đọc đúng điều CLI đang chạy (R+U)
+- [ ] M29-T33 Hàng Thay đổi có số dòng +/− và menu (R+U)
+- [ ] M29-T34 Xem song song: tin cuối của bạn, ô lọc, thứ tự đứng yên (R+U)
+- [ ] M29-T35 Cài đặt nằm trong khung app (U)
+- [ ] M29-T36 Thẻ yêu cầu nằm ở chỗ ô soạn tin (U)
+- [ ] M29-T37 Liên kết trong chat và trong trình đọc Tệp mở trình duyệt (U)
+- [ ] M29-T38 Cửa sổ nhỏ hơn, thanh bên mở tới 720 px (U)
+- [ ] M29-T39 Tô màu mã: khối mã, diff và xem tệp (U)
+
+### M30 — Tài khoản như app tham chiếu
+Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi tài khoản chưa được chứng minh. Plan: `docs/plans/M30-accounts.md`. Mọi task chặn bản 0.3.0; làm theo thứ tự, mỗi task một PR. M22-T03, T04 và T05 chạy sau M30. T07b chờ bạn có tài khoản thử riêng.
+- [ ] M30-T01a Chỉ đăng nhập trong thư mục do Termplex tạo: biến môi trường lúc chạy không đổi được thư mục đăng nhập, bỏ `login_open` và `account_add`, đóng hai lỗ của chốt chặn test (terminal và kiểm tra đăng nhập không lấy CLI thật từ PATH) (R+U)
+- [ ] M30-T01b "Đăng nhập lại" qua thư mục tạm: chỉ thay đăng nhập khi CLI báo đúng người đó; đăng nhập người khác bị từ chối và đăng nhập đang dùng giữ nguyên; tài khoản nhập từ app tham chiếu không bao giờ ghi vào thư mục của app kia (R+U)
+- [ ] M30-T02 Lịch sử dùng chung: thư mục lịch sử của mọi tài khoản là junction vào `~/.claude` và `~/.codex`, `history.jsonl` là hard link, tệp đăng nhập giữ riêng, gộp thư mục cũ không ghi đè, Gỡ tài khoản không bao giờ đi theo liên kết (R+U)
+- [ ] M30-T03a Một môi trường tài khoản cho mọi agent và trình trợ giúp (tiêu đề, lời nhắn đầu, commit message, sổ ticket); cài đặt khởi chạy không được chuyển tài khoản được quản lý; ma trận CLI giả (R)
+- [ ] M30-T03b Tab terminal, phiên Terminal trống và shell của phiên chat theo lựa chọn tài khoản: môi trường và trình bọc `claude`/`codex` cho PowerShell, cmd và Git Bash, đọc lại lựa chọn mỗi lần chạy (R)
+- [ ] M30-T03c Bỏ đổi tài khoản theo từng phiên (UI, IPC, core); `sessions.account_id` chỉ ghi tài khoản của lần chạy cuối, DB cũ vẫn mở được (R+U)
+- [ ] M30-T04a Đổi tài khoản giữ hội thoại: phiên rảnh tiếp tục bằng `--resume` trên tài khoản mới, transcript ghi "Đang dùng <tài khoản>"; chat đang giữa lượt làm xong lượt trên tài khoản cũ (R)
+- [ ] M30-T04b Terminal Claude đang chạy: hộp thoại "Đã chuyển sang <tài khoản>" với Giữ nguyên / Khởi động lại (tiếp tục hội thoại tại chỗ), cài đặt Hỏi / Khởi động lại / Giữ (mặc định Hỏi) (R+U)
+- [ ] M30-T04c Terminal Codex đang chạy giữ tài khoản cũ: chip, dòng trên thanh trạng thái, Khởi động lại tiếp tục đúng hội thoại Codex (R+U)
+- [ ] M30-T05a Chặn chạy nhầm tài khoản: kiểm tra đã đăng nhập trước mỗi lần chạy ("Đăng nhập lại tài khoản này"), không chọn được tài khoản đã đăng xuất, cảnh báo `ANTHROPIC_API_KEY` và gạt nó khỏi tài khoản được quản lý (R+U)
+- [ ] M30-T05b Hỗ trợ đăng nhập: liên kết đăng nhập Claude và ô dán mã, tài khoản Codex trùng email và workspace bị từ chối (R+U)
+- [ ] M30-T06 Nội dung phát hành: tài khoản, phiên trên máy từ xa dùng đăng nhập của chính máy đó (thử nghiệm), giới hạn đã biết, một bước kiểm tay (D)
+- [ ] M30-T07a Ma trận CLI giả trong CI: mọi đường chạy × Mặc định của hệ thống / tài khoản A / tài khoản B, đổi tài khoản, tham số tiếp tục, trình bọc của tab; bẫy chứng minh test không ghi vào `~/.claude` và `~/.codex` (R)
+- [ ] M30-T07b Chạy thật với CLI thật trên thư mục dùng một lần, khi bạn có tài khoản thử; đăng nhập chính của bạn chỉ được hỏi trạng thái, kích thước và giờ sửa của tệp được ghi lại trước và sau (L)
 
 ## Sau v1 (chưa lập plan)
 

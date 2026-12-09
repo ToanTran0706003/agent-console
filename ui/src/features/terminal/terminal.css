@@ -101,3 +101,33 @@
 @container (max-width: 720px) {
   .term-line-find > span, .term-line-find > kbd { display: none }
 }
+
+/* M27-T02: a terminal tab whose shell ended untouched (the reference app's exit card): a card at the foot of the terminal, over
+   it, above the prompt line. The anchor has no height and sits where the terminal ends. */
+.term-exit {
+  position: relative;
+  z-index: var(--z-sticky);
+  flex: none;
+  height: 0;
+}
+.term-exit-card {
+  position: absolute;
+  inset-block-end: var(--space-4);
+  inset-inline: 0;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  inline-size: calc(100% - 2 * var(--space-4));
+  max-inline-size: 448px;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--card-foreground);
+  box-shadow: var(--shadow-xs);
+}
+.term-exit-text { display: flex; flex-direction: column; gap: var(--space-1); }
+.term-exit-title { font: 500 14px/20px var(--font-sans); color: var(--foreground); }
+.term-exit-body { font-size: 12px; line-height: 16px; color: var(--muted-foreground); }
+.term-exit-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }

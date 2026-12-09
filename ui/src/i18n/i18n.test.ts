@@ -29,6 +29,7 @@ test("vi_strings_follow_the_glossary", () => {
       "op14.stopped", "op15.description", "op15.start", "op15.kind.distro_start", "op15.error.distro_not_stopped",
       "op15.error.distro_start_failed", "op15.starting", "ub21.startWsl", "ub21.startWslAll", "ub21.startWslTeam",
       "vm09.stoppedDescription", "vm22.startWsl", "error.code.wsl_changes_host_not_running", "error.code.wsl_files_host_not_running",
+      "wsl27.start",
     ] }, // Machines boot; programs launch.
     { pattern: /chạy lại (?:ứng dụng|agent|WSL|máy)/iu, use: "khởi động lại" },
     { pattern: /ẩn bớt/iu, use: "Thu gọn" },

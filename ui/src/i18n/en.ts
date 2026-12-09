@@ -661,7 +661,7 @@ export const en = {
   // what kind of tab a file or diff tab is, in its tooltip and its palette row (M28-T10)
   "tabs.kind.file": "File",
   "tabs.kind.diff": "Changes",
-  "settings.shortcut.close-file-tab": "Close file or diff tab",
+  "settings.shortcut.close-file-tab": "Close file, diff or terminal tab",
   // the strip's name, its scroll buttons, the Ctrl Tab list, the tab keys, and the palette's open tabs (M28-T09)
   "tabs.stripLabel": "Workspace tabs",
   "tabs.scrollLeft": "Scroll the tab strip left",

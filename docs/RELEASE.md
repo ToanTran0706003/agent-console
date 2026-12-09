@@ -33,6 +33,29 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
   terminal, hold Ctrl and press Tab to list the workspace's tabs by recent use; releasing Ctrl opens the chosen one.
   Ctrl+Shift+T reopens the last closed tab and wakes nothing. The palette (Ctrl+K) starts with **Open tabs**, the tabs
   of every workspace. Every tab key can be rebound in Settings › Shortcuts.
+- **Terminal tabs in the workspace.** Ctrl+T (rebindable in Settings › Shortcuts) opens a **Terminal n** tab: a shell
+  in the open worktree's folder, with the keyboard in it. Ctrl+W (also from inside the terminal) or × closes the tab
+  and ends its shell. While the shell is running a command, Termplex first asks **Stop the running command?**; **Don't
+  ask again** turns the question off (the switch is in Settings › General). Ctrl+Shift+T brings a closed terminal tab
+  back with a fresh shell. Terminal tabs are kept across a restart, and a shell starts only when its tab is shown. A
+  session's sidebar card counts its open terminal tabs, such as **· 2 terminals**.
+- **Terminal tabs in a WSL (Ubuntu) worktree.** A session on WSL gets terminal tabs too: your login shell on the
+  distro, in the worktree's folder there. The tab's tooltip names the host, such as **Terminal 1 · Ubuntu**. Termplex
+  never boots a stopped distro on its own: the tab says the distro is stopped and offers **Start distro**. Sessions over
+  SSH or in a container have no terminal tabs yet.
+- **The + button opens a new-tab menu.** At the top is a search for open tabs, files and agents. Below it are **New
+  terminal** and **Open file…**, one row per installed agent (Claude, Codex), **New worktree…** and **Agent
+  settings…**. An agent row starts that agent right in the open worktree, as one more tab, with no new worktree or
+  branch. It opens as a chat or a terminal according to the **Open agents as** setting. The arrow at the row's end (or →)
+  opens its **Configure** card: pick the model and effort, then **Launch chat** or **Launch terminal**. In the card,
+  Enter launches the default form and Ctrl+Enter the other one. The card's choice is remembered for the next click
+  while Termplex runs. On WSL, SSH or in a container an agent runs as a terminal only, and its row says why.
+- **Terminal sessions use the model and effort you pick,** from the **Configure** card or the default model in
+  Settings, as chat sessions do, on remote hosts too.
+- **Several agents in one worktree are one sidebar card.** The card shows the agents' combined state (needs you
+  first, then failed, working, done), and under it a compact row groups the agents by state. Click it to open **N
+  agents**, one row per agent with its state and time. Click an agent to open its tab; click the card to open the
+  workspace at the tab you viewed last.
 - **Menus, dialogs, popovers, toasts and tooltips with clear edges and depth.** Menus, popovers, dialogs and tooltips
   open and close with motion. Confirm dialogs are compact. The highlighted menu row is filled instead of ringed.
 - **Split view cards of equal height,** so the reply boxes line up across the grid. A pending permission shows its
@@ -88,6 +111,11 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
 - **Gone since the beta.** The **Compact now** button in the Context menu and the waiting timer from the old
   session row are gone. In a Claude chat, you can still send `/compact`. Codex compacts automatically near the
   limit.
+
+## Experimental
+
+- Terminal sessions on remote hosts (WSL, SSH and Docker containers) and terminal tabs in a WSL worktree are
+  experimental in 0.3.0: they passed the automated tests but have not yet been run on a real host. Please report problems in the repository's Issues.
 
 ## Known limits
 
@@ -162,7 +190,7 @@ Run these checks in the installed Termplex using a throwaway local Git repositor
 7. Quit with a session that is mid-turn or just created → reopen → that session is Sleeping (the window is back where you left it). A session that had finished its turn comes back as it was, waiting for you; sending a message resumes it.
 8. In Team Chat, have the lead assign one task to an actual worker; verify the worker executes it and its result appears in Team Chat. The call shows as one readable line with **Open**, and a pill at the end of the transcript counts the worker; hovering or pressing it opens the worker list, a row opens the worker, and Esc returns to the lead.
 9. Verify the CPU/RAM chips and Hosts › This computer show live values, including available disk in the machine panel.
-10. In Settings › Hosts, confirm the Add host area displays Experimental / Thử nghiệm. Add a disposable test host, then confirm it appears in the list. Use a test target and leave unrelated remote systems alone.
+10. In Settings › Hosts, confirm the Add host area displays Experimental / Thử nghiệm. Add a disposable test host, then confirm it appears in the list. Use a test target and leave unrelated remote systems alone. Do not start a session on it: Terminal sessions on remote hosts are experimental in 0.3.0 and are not part of this smoke test.
 11. Change the default permissions in Settings › Agents, create a new session, and verify it uses that default. Restore the original default afterward.
 12. Verify Termplex appears in Windows Settings › Apps.
 13. On a clean Windows user account (a standard user, not an administrator, Developer Mode off), install the per-user build, start one Chat and one Terminal session, stage a file and Commit: no console window flashes at any point, and nothing fails for lack of symbolic-link rights.
@@ -174,6 +202,20 @@ Run these checks in the installed Termplex using a throwaway local Git repositor
 19. Tab keys: Alt+1 and Alt+2 pick tabs of the open workspace, and Ctrl+1 opens the workspace of the first session in the sidebar. Outside a terminal, hold Ctrl and press Tab: a list of the workspace's tabs appears, and releasing Ctrl opens the chosen one (Esc changes nothing). Close a session tab (the session goes to sleep), then press Ctrl+Shift+T: the tab comes back and the session stays asleep. Ctrl+K lists the tabs of every workspace under **Open tabs**.
 20. Model menu, without sending a message: in a running Claude chat, the menu lists models by version with a **default** tag and **More models (N)**, and the effort row offers only that model's levels. Turn **Fast** on where it is offered: the chip ends with "· Fast". On a model that offers **Ultracode**, turning it on dims the effort slider and turning it off restores the previous effort; switch back to `haiku` afterward. In a running Codex chat, the same menu lists Codex's models.
 21. Folded turns: after a reply that ran a few tools, the turn's work folds behind **Worked for …›** under your message with its facts, and the answer stays in view; clicking the line opens the work, and clicking a tool row opens its output. A turn waiting on a permission request does not fold.
+22. Terminal tabs: in a session's workspace, press Ctrl+T: a **Terminal 1** tab opens with the keyboard in it, and
+    `git status` runs in the worktree's folder. Run `ping -t 127.0.0.1`, then press Ctrl+W: Termplex asks **Stop the
+    running command?**; **Cancel** keeps the tab, **Stop and close** closes it. Ctrl+Shift+T brings it back with a fresh
+    shell. Quit and reopen Termplex: the tab is still there, and its shell starts when you open it.
+23. The + menu: press +, then click **Claude**: a new tab of the same workspace opens and the agent runs in the same
+    folder, with no new worktree or branch. Click the arrow at the end of the **Codex** row, pick a model and an effort,
+    then **Launch terminal**: a Codex terminal tab opens with that model.
+24. The sidebar card: with the two agents of step 23 in one worktree, the sidebar shows one card with a compact agents
+    row. Clicking the row opens **N agents** with one row per agent; clicking an agent opens its tab, and clicking the
+    card opens the workspace at the tab you viewed last.
+25. Optional, experimental, on a WSL worktree you own: open a session there, press Ctrl+T: the tab opens your login
+    shell on the distro in the worktree's folder, and its tooltip says **Terminal 1 · Ubuntu** (your distro's name).
+    Ctrl+C stops a running command. With the distro shut down (`wsl --terminate <distro>`), a new terminal tab says the
+    distro is stopped and **Start distro** opens it.
 
 **Hang drill on the separate smoke build:** deliberately hang the real window, wait for the hung-window
 dialog, choose **Reload window / Tải lại cửa sổ**, and verify the window returns with every session still running.
