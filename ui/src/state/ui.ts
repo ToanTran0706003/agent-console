@@ -21,7 +21,7 @@ import { flushDrafts } from "./unsent";
 export type View = "chat" | "grid" | "db" | "settings";
 export type GridTarget = "running" | "errors";
 export type SettingsSection = string;
-type PaletteMode = "all" | "files" | "contents" | "tab";
+type PaletteMode = "all" | "files" | "contents";
 export type SettingsTarget = { pane: string; sectionId?: string; intent?: string };
 /** The tabs of the Details pane (user decision 17/11/2026): the session's facts, its git changes, and the files of its folder. */
 export type DetailsTab = "details" | "changes" | "files";

@@ -523,7 +523,7 @@ Not in this task: the per-agent model/effort submenu and the default-agent key (
 needless with two agents; the shared menus' 8 px enter slide (R `ui/dropdown-menu.tsx:109`, T `ui/menu.css:10,16` uses
 4 px), which changes every menu (see "Later").
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `plus_opens_a_menu_with_search_create_row_agents_in_this_order`. RED: "+" opens the palette.
   - `the_menu_is_288_wide_6_below_plus_and_focuses_the_search_field`
   - `enter_on_an_empty_search_opens_a_new_terminal_here`
@@ -542,8 +542,15 @@ needless with two agents; the shared menus' 8 px enter slide (R `ui/dropdown-men
   - `a_new_terminal_from_the_menu_gets_the_keyboard`
   - `the_menu_closes_when_the_window_loses_focus`
   - `the_new_tab_key_opens_the_menu_and_ctrl_k_still_opens_the_palette`
-- [ ] **Verify:** the NewTabMenu, TitleBar, Menu and palette Vitest files, typecheck, traceability; screenshots at
+- [x] **Verify:** the NewTabMenu, TitleBar, Menu and palette Vitest files, typecheck, traceability; screenshots at
   1536×816 DPR 1.25 of the menu open, with a query, with no result, and with no agent, light and dark, vi and en.
+
+> As built (m27/t03-new-tab-menu): the menu runs its action after it has closed (`useNewTabMenu.after` in
+> `app/newSession.ts`, run by TitleBar), because the palette does not open over another overlay. The off-scale radii
+> (11, 7 px) and the shadow are tokens in `styles/tokens.css` (`--radius-new-tab-menu`, `--radius-new-tab-row`,
+> `--shadow-new-tab-menu`). `newTerminalHere` is exported from `features/tabs/tabKeys.ts` for the menu. The search
+> field keeps the palette field's focus underline (S-GL-6); the create row is no Tab stop and joins the S-GL-6 list in
+> `spec.test.tsx`. The omnibox's 5,000-session speed test in `search.test.ts` went with `buildTabResults`.
 
 ### Task M27-T04 (U): A sidebar card opens its workspace where you left it
 
