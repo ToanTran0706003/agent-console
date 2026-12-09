@@ -193,6 +193,9 @@ function preflightFailed(reason: string): Preflight {
  */
 /** Name order of the core's listing (`files.rs`): ignoring case, then as written. */
 /** Deep equality of two local-only file lists (S-SB-7), as the core compares the list the user saw with a fresh one. */
+/** S-SB-7: what a delete loses when nothing was set: no local-only file, and a worktree Git still reads. */
+const emptyDeletePreview = (): DeletePreview => ({ local_files: { paths: [], total: 0, complete: true }, broken: false });
+
 function sameLocalFiles(a: LocalOnlyFiles, b: LocalOnlyFiles | undefined): boolean {
   return b !== undefined && a.total === b.total && a.complete === b.complete
     && a.paths.length === b.paths.length && a.paths.every((path, i) => path === b.paths[i]);
@@ -1667,12 +1670,17 @@ export class FakeApi implements Api {
     return id != null && this.sessions.some(s => s.id !== session.id && s.worktree?.id === id);
   }
 
-  /** Removes the session and frees its children. The branch can go with the final reference. Local-only files (S-SB-7) need the list the dialog showed. */
+  /**
+   * Removes the session and frees its children. The branch can go with the final reference. Local-only files (S-SB-7)
+   * need the list the dialog showed. A broken worktree (S-SB-7) is left as it is: the session goes, the branch stays.
+   */
   async sessionDelete(id: string, deleteBranch: boolean, localFiles?: LocalOnlyFiles): Promise<boolean> {
     this.log("sessionDelete", id, deleteBranch, ...(localFiles === undefined ? [] : [localFiles]));
     const session = this.sessionById(id);
-    const found = this.deletePreviews.get(id)?.local_files;
-    if (!this.cleaningUp && found && found.total > 0 && !sameLocalFiles(found, localFiles)) {
+    const preview = this.deletePreviews.get(id);
+    const broken = preview?.broken === true;
+    const found = preview?.local_files;
+    if (!this.cleaningUp && !broken && found && found.total > 0 && !sameLocalFiles(found, localFiles)) {
       throw new Error("[worktree_has_local_files] worktree has local-only files that are not in git");
     }
     const lastWorktree = this.worktreeIsShared(session) ? null : session.worktree;
@@ -1690,13 +1698,13 @@ export class FakeApi implements Api {
     this.teamBudgets.delete(id);
     this.removedWorkerTokens.delete(id);
     for (const child of this.seed.sessions) if (child.parent_id === id) child.parent_id = null;
-    if (lastWorktree && !deleteBranch) this.kept.add(`${lastWorktree.repo_id}:${lastWorktree.branch}`);
+    if (lastWorktree && (broken || !deleteBranch)) this.kept.add(`${lastWorktree.repo_id}:${lastWorktree.branch}`);
     this.emit("session-removed", { id });
     const lostCount = this.seed.lostEntries.length;
     this.seed.lostEntries = this.seed.lostEntries.filter(e => e.sessionId !== id);
     this.dismissedLost.delete(id);
     if (this.seed.lostEntries.length !== lostCount) this.emit("lost-changed", null);
-    return deleteBranch && lastWorktree !== null;
+    return !broken && deleteBranch && lastWorktree !== null;
   }
 
   async sessionOpen(id: string, limit?: number): Promise<TranscriptPage> {
@@ -2353,12 +2361,15 @@ export class FakeApi implements Api {
   async sessionDeletePreview(id: string): Promise<DeletePreview> {
     this.log("sessionDeletePreview", id);
     this.sessionById(id);
-    return structuredClone(this.deletePreviews.get(id) ?? { local_files: { paths: [], total: 0, complete: true } });
+    return structuredClone(this.deletePreviews.get(id) ?? emptyDeletePreview());
   }
 
-  /** Test and dev helper: what the delete dialog of `sessionId` is told (S-SB-7). Not a command, so not in `calls`. */
-  setDeletePreview(sessionId: string, preview: DeletePreview): void {
-    this.deletePreviews.set(sessionId, structuredClone(preview));
+  /**
+   * Test and dev helper: what the delete dialog of `sessionId` is told (S-SB-7); a field left out is the empty one (no
+   * local-only file, not broken). Not a command, so not in `calls`.
+   */
+  setDeletePreview(sessionId: string, preview: Partial<DeletePreview>): void {
+    this.deletePreviews.set(sessionId, { ...emptyDeletePreview(), ...structuredClone(preview) });
   }
 
   async sessionBranchPlan(input: CreateSessionInput): Promise<BranchPlan | null> {

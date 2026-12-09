@@ -1736,7 +1736,8 @@ impl SessionService {
     }
 
     /// S-SB-7: what the delete dialog shows. Empty for a folder project, a worktree another session uses, a remote
-    /// worktree (its delete refuses any ignored entry by itself) and a worktree folder that is gone.
+    /// worktree (its delete refuses any ignored entry by itself) and a worktree folder that is gone. A worktree Git can
+    /// no longer read is `broken`, with an empty list: its delete leaves the folder on disk.
     pub fn delete_preview(&self, id: &str) -> Result<DeletePreview> {
         let session = self.get(id)?;
         let Some(w) = &session.worktree else {
@@ -1746,12 +1747,19 @@ impl SessionService {
             return Ok(DeletePreview::default());
         }
         let path = Path::new(&w.path);
+        let repo = self.worktree_repo(&session, w)?;
+        if worktree::is_broken(Path::new(&repo.path), path)? {
+            return Ok(DeletePreview {
+                broken: true,
+                ..DeletePreview::default()
+            });
+        }
         if !path.exists() {
             return Ok(DeletePreview::default());
         }
-        let repo = self.worktree_repo(&session, w)?;
         Ok(DeletePreview {
             local_files: git::local_files::local_only_files(path, Path::new(&repo.path))?,
+            broken: false,
         })
     }
 
@@ -1842,6 +1850,12 @@ impl SessionService {
                     if delete_branch && removed {
                         branch_deleted = runner.run_git(Path::new(&remote_repo), &["branch", "-d", &w.branch]).is_ok();
                     }
+                } else if worktree::is_broken(Path::new(&repo.path), Path::new(&w.path))? {
+                    // S-SB-7: Git can no longer read the worktree (the repo moved or was renamed, its admin entry or its
+                    // `.git` file is gone). Nothing on disk is touched: no check, no archive script, no unlink, no
+                    // `git worktree remove`, no prune (a repository-wide prune can drop other sessions' entries) and no
+                    // `git branch -d`. Only the session goes, and no branch was deleted.
+                    tracing::info!(id = %session.id, path = %w.path, "worktree git can no longer read: session removed, folder kept");
                 } else {
                     let path = Path::new(&w.path);
                     if path.exists() {

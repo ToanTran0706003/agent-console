@@ -1807,6 +1807,67 @@ fn delete_succeeds_when_the_worktree_folder_is_gone() {
     assert_eq!(list.matches("worktree ").count(), 1, "{list}");
 }
 
+/// S-SB-7: a session's worktree holds `notes.txt`; then `break_it` (given the repo and the worktree, answering where the
+/// repo is now) makes Git unable to read the worktree. The delete removes only the session: it answers `false`, and
+/// the folder, the file and the branch all stay.
+fn delete_keeps_the_folder_of_a_broken_worktree(
+    break_it: impl FnOnce(&Path, &Path) -> std::path::PathBuf,
+) {
+    let r = TestRepo::new();
+    let (svc, _, p) = core_with(&r);
+    let s = svc
+        .create(CreateSessionInput {
+            project_id: p.id.clone(),
+            ..Default::default()
+        })
+        .unwrap();
+    let w = s.worktree.clone().unwrap();
+    let cwd = Path::new(&s.cwd);
+    std::fs::write(cwd.join("notes.txt"), "keep me").unwrap();
+    let repo_now = break_it(&r.path, cwd);
+
+    let preview = svc.delete_preview(&s.id).unwrap();
+    assert!(preview.broken, "{preview:?}");
+    assert_eq!(preview.local_files, LocalOnlyFiles::default());
+    assert!(!svc.delete(&s.id, true).unwrap());
+    assert!(svc.get(&s.id).is_err());
+    assert_eq!(
+        std::fs::read_to_string(cwd.join("notes.txt")).unwrap(),
+        "keep me"
+    );
+    assert!(list_branches(&repo_now).unwrap().contains(&w.branch));
+}
+
+// S-SB-7: a repo that was moved or renamed leaves a worktree Git cannot read; Delete still removes the session
+#[test]
+fn delete_keeps_the_folder_of_a_worktree_whose_repo_was_moved() {
+    delete_keeps_the_folder_of_a_broken_worktree(|repo, _| {
+        let moved = repo.with_file_name("repo-moved");
+        std::fs::rename(repo, &moved).unwrap();
+        moved
+    });
+}
+
+// S-SB-7: the admin entry named by the worktree's `.git` file is gone
+#[test]
+fn delete_keeps_the_folder_when_the_admin_entry_is_gone() {
+    delete_keeps_the_folder_of_a_broken_worktree(|repo, worktree| {
+        let link = std::fs::read_to_string(worktree.join(".git")).unwrap();
+        let admin = link.trim().strip_prefix("gitdir:").unwrap().trim();
+        std::fs::remove_dir_all(admin).unwrap();
+        repo.to_path_buf()
+    });
+}
+
+// S-SB-7: the worktree's `.git` file is gone
+#[test]
+fn delete_keeps_the_folder_when_its_git_file_is_gone() {
+    delete_keeps_the_folder_of_a_broken_worktree(|repo, worktree| {
+        std::fs::remove_file(worktree.join(".git")).unwrap();
+        repo.to_path_buf()
+    });
+}
+
 // S-SE-5 / S-SE-13: manual and cleanup deletion preserve the source behind an ignored junction.
 #[cfg(windows)]
 #[test]

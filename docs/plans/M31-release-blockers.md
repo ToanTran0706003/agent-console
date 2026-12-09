@@ -1120,14 +1120,14 @@ today").
 - The answer still moves NeedsPermission to Working (`:60-65`). The agent's next `TurnCompleted` then ends in
   WaitingInput.
 
-- [ ] **Failing tests** (`state.rs` tests, cite S-GL-7 and S-NT-1):
+- [x] **Failing tests** (`state.rs` tests, cite S-GL-7 and S-NT-1):
   - `a_request_while_waiting_or_starting_needs_you`. Expected: from WaitingInput and from Starting, each of
     `PermissionRequested`, `QuestionAsked` and `InteractiveWait` gives NeedsPermission. RED: today the state stays.
   - `a_request_answered_after_the_turn_ends_in_waiting_input`. The sequence WaitingInput → request → resolved →
     `TurnCompleted` ends in WaitingInput. This guards the answer path, so it is expected to pass once the first test
     does.
-- [ ] **Step:** see the first fail, then change the rule. Update the ARCHITECTURE §4.1 row (Appendix B).
-- [ ] **Verify:** `cargo test -p ac-core --all-features state`, `--test chat_permission`, `--test chat_question`, and the
+- [x] **Step:** see the first fail, then change the rule. Update the ARCHITECTURE §4.1 row (Appendix B).
+- [x] **Verify:** `cargo test -p ac-core --all-features state`, `--test chat_permission`, `--test chat_question`, and the
   full check in CI.
 
 ### Task M31-T12 (R+U): A crash leaves a trace

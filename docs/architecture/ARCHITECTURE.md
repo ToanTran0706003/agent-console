@@ -287,7 +287,7 @@ pub enum StateInput<'a> { Spawned, Agent(&'a AgentEvent), UserSent, UserStopped,
 | any | `Spawned` | Starting |
 | Starting / WaitingInput / Done | `UserSent` | Working |
 | Starting | `Agent(SessionStarted)` | WaitingInput |
-| Working | `Agent(PermissionRequested)` | NeedsPermission |
+| Starting / WaitingInput / Working | `Agent(PermissionRequested / QuestionAsked)` or `InteractiveWait` | NeedsPermission |
 | NeedsPermission | `Agent(PermissionResolved)` | Working |
 | Working / NeedsPermission | `Agent(TurnCompleted)` | WaitingInput |
 | Working / NeedsPermission | `UserStopped` | WaitingInput |
@@ -400,7 +400,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `session_create` | `input: CreateSessionInput` | `Session` | M2 |
 | `session_update` | `id, patch: SessionPatch` | `Session` | M2 |
 | `session_delete` | `id, delete_branch: bool, local_files: Option<LocalOnlyFiles>` | `bool` (whether the branch was deleted). `local_files` is the list the user saw and ticked; without it, or when the list changed, a worktree with local-only files is refused (`worktree_has_local_files`, S-SB-7) | M2, M32 |
-| `session_delete_preview` | `id` | `DeletePreview { local_files }` (what the delete dialog shows: the worktree's `LocalOnlyFiles { paths, total, complete }`, empty when the worktree stays, is remote or is gone; S-SB-7) | M32 |
+| `session_delete_preview` | `id` | `DeletePreview { local_files, broken }` (what the delete dialog shows: the worktree's `LocalOnlyFiles { paths, total, complete }`, empty when the worktree stays, is remote or is gone; `broken` when Git can no longer read the worktree, whose delete then removes only the session and leaves the folder; S-SB-7) | M32 |
 | `session_open` | `id` | `Vec<TranscriptItem>` (marks seen, focuses) | M2 |
 | `session_mark_read` / `session_mark_unread` | `id` | `()` | M2 |
 | `session_focus` | `id: Option<String>` | `()` (the session on screen; events for it stay read) | M2 |
@@ -490,7 +490,7 @@ Before merge, a security reviewer must sign the method/current-name checks, head
 ## 8. Rules that cut across everything
 
 1. Never write to a user's repository except through an explicit user action: create worktree, delete worktree, stage/unstage/discard/commit. No automatic commits, ever.
-2. Removing a project or session from the app never deletes folders, except `session_delete`, which runs `git worktree remove` only after the user saw what Git would not keep (local-only files, S-SB-7), and `git branch -d` only when `delete_branch` is true and the branch is fully merged; otherwise it keeps the branch and says so. A branch that does not exist locally is not reported as kept.
+2. Removing a project or session from the app never deletes folders, except `session_delete`, which runs `git worktree remove` only after the user saw what Git would not keep (local-only files, S-SB-7), never for a worktree Git can no longer read (its folder stays), and `git branch -d` only when `delete_branch` is true and the branch is fully merged; otherwise it keeps the branch and says so. A branch that does not exist locally is not reported as kept.
 3. Every spawned agent or helper process gets `cwd` = the session's worktree path and the environment of `accounts::agent_env`: the launch settings, then the selected account's `CLAUDE_CONFIG_DIR` / `CODEX_HOME` last (S-AC-2).
 4. On Windows spawn with `CREATE_NO_WINDOW` (no console flashes).
 5. On app exit, shut down every agent handle and PTY (kill the process tree).

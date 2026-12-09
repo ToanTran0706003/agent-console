@@ -882,9 +882,14 @@ fn g2_idle_tick_checks_clock_state_pending_asks_and_disabled_setting() {
                     .unwrap();
             }
         }
+        // The rows keep the state they were given: a request now moves a waiting session to NeedsPermission and its
+        // answer to Working (S-GL-7), and this test is about what the tick reads, open requests included.
         core.db
             .conn()
-            .execute("UPDATE sessions SET updated_at=?2 WHERE id=?1", [id, at])
+            .execute(
+                "UPDATE sessions SET updated_at=?2, state=?3 WHERE id=?1",
+                [id, at, state],
+            )
             .unwrap();
     }
     assert!(core.sessions.tick(now).unwrap().is_empty());

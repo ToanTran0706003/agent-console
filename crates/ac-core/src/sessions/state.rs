@@ -50,8 +50,10 @@ pub fn next_state(current: SessionState, ev: &StateInput) -> SessionState {
         (Starting | WaitingInput | Done, StateInput::UserSent) => Working,
         (Starting, StateInput::Agent(AgentEvent::SessionStarted { .. })) => WaitingInput,
         (Starting, StateInput::TerminalReady) => WaitingInput,
+        // A request needs you whenever it comes while the agent is awake: during a turn, after the turn's end (a
+        // background task) or while the agent starts. The answer hands the session back to the agent (Working).
         (
-            Working,
+            Starting | WaitingInput | Working,
             StateInput::Agent(
                 AgentEvent::PermissionRequested { .. } | AgentEvent::QuestionAsked { .. },
             )
@@ -118,6 +120,87 @@ mod tests {
             ] {
                 assert_eq!(next_state(state, &StateInput::Agent(&event)), state);
             }
+        }
+    }
+
+    fn permission() -> AgentEvent {
+        AgentEvent::PermissionRequested {
+            request_id: "1".into(),
+            tool: "Bash".into(),
+            input: serde_json::json!({}),
+            reason: None,
+            choices: None,
+            deadline: "t".into(),
+        }
+    }
+
+    fn question() -> AgentEvent {
+        AgentEvent::QuestionAsked {
+            request_id: "2".into(),
+            questions: Vec::new(),
+            deadline: "t".into(),
+        }
+    }
+
+    fn turn_completed() -> AgentEvent {
+        AgentEvent::TurnCompleted {
+            duration_ms: None,
+            input_tokens: None,
+            output_tokens: None,
+            cost_usd: None,
+        }
+    }
+
+    // S-GL-7, S-NT-1: a permission or a question that comes after the turn's end (a background task) or while the
+    // agent starts needs you, as one during a turn does.
+    #[test]
+    fn a_request_while_waiting_or_starting_needs_you() {
+        let (perm, ask) = (permission(), question());
+        for from in [WaitingInput, Starting] {
+            for input in [
+                StateInput::Agent(&perm),
+                StateInput::Agent(&ask),
+                StateInput::InteractiveWait,
+            ] {
+                assert_eq!(
+                    next_state(from, &input),
+                    NeedsPermission,
+                    "from {from:?} on {input:?}"
+                );
+            }
+        }
+    }
+
+    // S-GL-7, S-NT-1: the answer hands the session back to the agent, and the agent's next turn end leaves it waiting.
+    #[test]
+    fn a_request_answered_after_the_turn_ends_in_waiting_input() {
+        let perm = permission();
+        let allowed = AgentEvent::PermissionResolved {
+            request_id: "1".into(),
+            decision: PermissionDecision::Allow,
+            auto: false,
+            app_closed: false,
+        };
+        let ask = question();
+        let answered = AgentEvent::QuestionResolved {
+            request_id: "2".into(),
+            answers: Some(vec![vec!["Yes".into()]]),
+            auto: false,
+            app_closed: false,
+        };
+        let done = turn_completed();
+        for (request, answer) in [(&perm, &allowed), (&ask, &answered)] {
+            let mut state = WaitingInput;
+            let mut seen = vec![state];
+            for event in [request, answer, &done] {
+                state = next_state(state, &StateInput::Agent(event));
+                seen.push(state);
+            }
+            assert_eq!(
+                seen,
+                [WaitingInput, NeedsPermission, Working, WaitingInput],
+                "{request:?}"
+            );
         }
     }
 

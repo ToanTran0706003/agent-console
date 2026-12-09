@@ -4,4 +4,8 @@ import type { LocalOnlyFiles } from "./LocalOnlyFiles";
 /**
  * What the delete dialog shows before the user confirms (S-SB-7).
  */
-export type DeletePreview = { local_files: LocalOnlyFiles, };
+export type DeletePreview = { local_files: LocalOnlyFiles, 
+/**
+ * Git can no longer read the worktree: Delete removes the session and leaves the folder on disk.
+ */
+broken: boolean, };
