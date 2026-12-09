@@ -47,7 +47,9 @@
 .new-tab-menu .ntm-launch { height: auto; min-height: 36px; padding: 6px 8px; border-radius: var(--radius-new-tab-row); font: 500 13px/16px var(--font-sans); }
 .new-tab-menu .ntm-launch .i { width: 14px; height: 14px; }
 .new-tab-menu .ntm-settings .i { width: 16px; height: 16px; }
-.new-tab-menu .ntm-launch:disabled { color: var(--muted-foreground); font-weight: 400; }
+.new-tab-menu .ntm-none { color: var(--muted-foreground); font-weight: 400; }
 .ntm-tag { flex: none; color: var(--muted-foreground); font: 400 12px/16px var(--font-sans); }
+/* M27-T06a: a chat that cannot run on this host keeps its name; the reason is muted, normal (AgentMenuItems.tsx:135-140) */
+.ntm-reason { flex: none; color: var(--muted-foreground); font-weight: 400; }
 /* S-GL-9: on the highlight the muted words take --foreground */
 .ntm-launch:is(:hover, :focus-visible) .ntm-tag { color: var(--foreground); }

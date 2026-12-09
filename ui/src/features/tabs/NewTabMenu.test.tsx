@@ -12,6 +12,7 @@ import { useUi } from "../../state/ui";
 import tokensCss from "../../styles/tokens.css?raw";
 import { shareWorkspace } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
+import { useFlash } from "../../ui/flash";
 import { Palette } from "../palette/Palette";
 
 // M27-T03 (S-SH-6): "+" opens the reference app's new-tab menu: a search over this workspace, a row of create icons, then the agents.
@@ -29,8 +30,8 @@ const rules = [...(sheets["./newTabMenu.css"] ?? "").replace(/\/\*[\s\S]*?\*\//g
   .map(([, selectors, body]) => ({ selectors: selectors!.split(/,(?![^()]*\))/).map(s => s.trim()), body: body! }));
 const css = (selector: string) => rules.filter(rule => rule.selectors.includes(selector)).map(rule => rule.body).join(";");
 
-/** The title bar and the palette over a fake core whose s-a1, s-a2 and s-a3 share one worktree; s-a1's own tab is open. */
-async function bar(prepare?: (api: FakeApi) => Promise<void> | void) {
+/** The title bar and the palette over a fake core whose s-a1, s-a2 and s-a3 share one worktree; `session`'s own tab is open. */
+async function bar(prepare?: (api: FakeApi) => Promise<void> | void, session = "s-a1") {
   const api = new FakeApi();
   shareWorkspace(api, ["s-a1", "s-a2", "s-a3"]);
   await prepare?.(api);
@@ -39,7 +40,7 @@ async function bar(prepare?: (api: FakeApi) => Promise<void> | void) {
     useSettings.getState().set(api.seed.settings);
     await useSessions.getState().load(api);
     await useTabs.getState().load(api);
-    useUi.getState().openSession("s-a1");
+    useUi.getState().openSession(session);
     await tick();
   });
   return { ...result, api, plus: screen.getByRole("button", { name: MENU }) };
@@ -57,8 +58,20 @@ const terminals = (api: FakeApi) => api.calls.filter(call => call.name === "tabs
   .filter(target => target.kind === "terminal");
 const follows = (before: Element, after: Element) => (before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 const terminalTab = (api: FakeApi, session = "s-a1") => api.tabsOpen({ session_id: session, kind: "terminal", target: null }).then(s => s.tabs.at(-1)!);
+/** The menu top to bottom once the agents are in: a separator is "—", the create row "row", any other row its text. */
+async function layout(menu: HTMLElement) {
+  // "Worktree mới…" and "Cài đặt agent…" are there at once; the agents come once the app's info has
+  await waitFor(() => expect(menu.querySelectorAll(".ntm-launch").length).toBeGreaterThan(2));
+  return [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')]
+    .map(el => (el.getAttribute("role") === "separator" ? "—" : el.getAttribute("aria-label") === ROW ? "row" : el.textContent));
+}
+/** The first row whose text starts with `name`: the chat row once there is one, T03's single row before. */
+const firstRow = (menu: HTMLElement, name: string) => within(menu).getAllByRole("menuitem").find(item => item.textContent?.startsWith(name))!;
+const creates = (api: FakeApi) => api.calls.filter(call => call.name === "sessionCreate").map(call => call.args[0]);
+const HERE_ROWS = ["Claude", "Codex", "—", "Claude (CLI)", "Codex (CLI)"];
+const TAIL = ["Worktree mới…Ctrl+N", "Cài đặt agent…"];
 
-// S-SH-6, S-SH-1 (M27-T03): a non-modal menu under "+": the search, a separator, the create row, a separator, the agents,
+// S-SH-6, S-SH-1 (M27-T03, M27-T06a): a non-modal menu under "+": the search, a separator, the create row, a separator, the agents,
 // "Worktree mới…" and "Cài đặt agent…" last. RED: "+" opens the palette.
 test("plus_opens_a_menu_with_search_create_row_agents_in_this_order", async () => {
   const { plus } = await bar();
@@ -70,9 +83,8 @@ test("plus_opens_a_menu_with_search_create_row_agents_in_this_order", async () =
   expect(plus).toHaveAttribute("aria-expanded", "true");
   const row = within(menu).getByRole("menuitem", { name: ROW });
   expect(within(row).getAllByRole("button").map(icon => icon.getAttribute("aria-label"))).toEqual(["Terminal mới", "Mở tệp…"]);
-  await within(menu).findByRole("menuitem", { name: /^Claude/ });
+  expect(await layout(menu)).toEqual(["—", "row", "—", ...HERE_ROWS, ...TAIL]);
   const items = within(menu).getAllByRole("menuitem");
-  expect(items.map(item => item === row ? "row" : item.textContent)).toEqual(["row", "Claude worktree mới", "Codex worktree mới", "Worktree mới…Ctrl+N", "Cài đặt agent…"]);
   const [first, second] = within(menu).getAllByRole("separator");
   for (const [before, after] of [[field, first!], [first!, row], [row, second!], [second!, items[1]!]] as const) expect(follows(before, after)).toBe(true);
   // a second press on "+" closes it
@@ -119,13 +131,13 @@ test("enter_on_an_empty_search_opens_a_new_terminal_here", async () => {
 test("typing_hides_the_create_row_and_the_agent_rows", async () => {
   const { plus } = await bar();
   const { menu, field } = await open(plus);
-  await within(menu).findByRole("menuitem", { name: /^Claude/ });
+  await layout(menu);
   type(field, "x");
   expect(within(menu).queryAllByRole("menuitem")).toEqual([]);
   expect(within(menu).queryAllByRole("separator")).toEqual([]);
   type(field, "");
   expect(within(menu).getByRole("menuitem", { name: ROW })).toBeInTheDocument();
-  expect(within(menu).getByRole("menuitem", { name: /^Claude/ })).toBeInTheDocument();
+  expect(firstRow(menu, "Claude")).toBeInTheDocument();
 });
 
 // S-SH-6 (M27-T03): open tabs first, then the create actions, then the agents, then the files
@@ -240,24 +252,12 @@ test("a_query_with_no_match_shows_one_muted_row", async () => {
   expect(screen.getByRole("menu", { name: MENU })).toBeInTheDocument();
 });
 
-// S-SH-6 (M27-T03, until T06): an agent row opens Create with that agent and this project; in a repo project it says "worktree mới"
-test("the_claude_row_opens_create_with_claude_preselected", async () => {
-  const { plus } = await bar();
-  const { menu } = await open(plus);
-  const claude = await within(menu).findByRole("menuitem", { name: /^Claude/ });
-  expect(claude.querySelector(".ntm-tag")).toHaveTextContent("worktree mới");
-  fireEvent.click(claude);
-  expect(useUi.getState().createDialog).toMatchObject({ open: true, agent: "claude", projectId: "a" });
-  expect(screen.queryByRole("menu", { name: MENU })).toBeNull();
-  expect(css(".new-tab-menu .ntm-launch")).toMatch(/min-height: 36px/);
-  expect(css(".new-tab-menu .ntm-launch")).toMatch(/font: 500 13px\/16px/);
-});
-
 // S-SH-6 (M27-T03): an agent shows only when installed, in the rows and in the results; none installed is one disabled row
 test("an_agent_that_is_not_installed_has_no_row", async () => {
   const first = await bar(api => { api.seed.appInfo.codex_version = null; });
   let { menu, field } = await open(first.plus);
-  await within(menu).findByRole("menuitem", { name: /^Claude/ });
+  await layout(menu);
+  expect(firstRow(menu, "Claude")).toBeInTheDocument();
   expect(within(menu).queryByRole("menuitem", { name: /^Codex/ })).toBeNull();
   type(field, "co");
   expect(options()).not.toContain("Chạy agent · Codex");
@@ -385,4 +385,190 @@ test("the_new_tab_key_opens_the_menu_and_ctrl_k_still_opens_the_palette", async 
   fireEvent.keyDown(document.body, { key: "k", code: "KeyK", ctrlKey: true });
   expect(useUi.getState()).toMatchObject({ paletteOpen: true, paletteMode: "all" });
   expect(screen.queryByRole("menu", { name: MENU })).toBeNull();
+});
+
+// ── M27-T06a: "Claude here". In a worktree's workspace the agent rows start the agent in that worktree, as one more tab of it. ──
+
+// S-SH-6 (M27-T06a): "Claude" starts a chat session in the open worktree: Create stays shut, its tab is added at the end of this
+// strip and opens. A refused create says the core's words and opens nothing. RED: the row opens Create.
+test("claude_here_adds_a_session_tab_to_the_open_strip", async () => {
+  const { api, plus } = await bar(async api => { await terminalTab(api); });
+  const before = useTabs.getState().strip.map(tab => tab.id);
+  let { menu } = await open(plus);
+  await layout(menu);
+  fireEvent.click(firstRow(menu, "Claude"));
+  expect(screen.queryByRole("menu", { name: MENU })).toBeNull();
+  expect(useUi.getState().createDialog.open).toBe(false);
+  await waitFor(() => expect(useTabs.getState().strip.map(tab => tab.id).slice(0, -1)).toEqual(before));
+  const added = useTabs.getState().strip.at(-1)!;
+  expect(added.kind).toBe("session");
+  expect(useSessions.getState().byId[added.session_id]).toMatchObject({ agent: "claude", mode: "chat", worktree: { id: "wt-s-a1" } });
+  expect(useTabs.getState().current).toBe("wt:wt-s-a1");
+  expect(useUi.getState()).toMatchObject({ currentSessionId: added.session_id, viewer: null });
+  expect(css(".new-tab-menu .ntm-launch")).toMatch(/min-height: 36px/);
+  expect(css(".new-tab-menu .ntm-launch")).toMatch(/font: 500 13px\/16px/);
+
+  vi.spyOn(api, "sessionCreate").mockRejectedValueOnce(new Error("[host_unreachable] ssh: connect to host build-box port 22"));
+  const strip = useTabs.getState().strip;
+  ({ menu } = await open(plus));
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "Codex" }));
+  await waitFor(() => expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: "Không kết nối được với máy", kind: "error" }));
+  expect(useTabs.getState().strip).toBe(strip);
+  expect(useUi.getState().currentSessionId).toBe(added.session_id);
+});
+
+// S-SH-6 (M27-T06a): the core gets the open worktree and a chat, so the new session runs in the same folder on the same branch
+test("the_new_session_runs_in_the_same_folder", async () => {
+  const { api, plus } = await bar();
+  const { menu } = await open(plus);
+  await layout(menu);
+  api.calls.length = 0;
+  fireEvent.click(firstRow(menu, "Claude"));
+  await waitFor(() => expect(creates(api)).toEqual([
+    { project_id: "a", repo_id: "a-api", worktree_id: "wt-s-a1", host_id: "local", agent: "claude", mode: "chat" },
+  ]));
+  const first = api.sessions.find(session => session.id === "s-a1")!;
+  await waitFor(() => expect(useSessions.getState().byId[useUi.getState().currentSessionId!]).toMatchObject({ cwd: first.cwd, worktree: first.worktree }));
+});
+
+// S-SH-6 (M27-T06a): "Claude (CLI)" and "Codex (CLI)" start terminal sessions of their agent in this worktree, as tabs of it
+test("the_cli_rows_start_terminal_sessions_in_this_worktree", async () => {
+  const { api, plus } = await bar();
+  const { menu } = await open(plus);
+  expect(await layout(menu)).toEqual(expect.arrayContaining(["Claude (CLI)", "Codex (CLI)"]));
+  api.calls.length = 0;
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "Codex (CLI)" }));
+  await waitFor(() => expect(creates(api)).toEqual([
+    { project_id: "a", repo_id: "a-api", worktree_id: "wt-s-a1", host_id: "local", agent: "codex", mode: "terminal" },
+  ]));
+  await waitFor(() => expect(useSessions.getState().byId[useTabs.getState().strip.at(-1)!.session_id]).toMatchObject({ agent: "codex", mode: "terminal" }));
+  expect(useUi.getState().currentSessionId).toBe(useTabs.getState().strip.at(-1)!.session_id);
+});
+
+// S-SH-6 (M27-T06a): chat rows first, then one separator and the "(CLI)" rows; the separator only with a row above it
+test("the_cli_group_has_one_separator_only_with_rows_above_it", async () => {
+  let shown = await bar();
+  expect(await layout((await open(shown.plus)).menu)).toEqual(["—", "row", "—", ...HERE_ROWS, ...TAIL]);
+  shown.unmount();
+  shown = await bar(api => { api.seed.appInfo.claude_version = null; });
+  expect(await layout((await open(shown.plus)).menu)).toEqual(["—", "row", "—", "Codex", "—", "Codex (CLI)", ...TAIL]);
+  shown.unmount();
+  shown = await bar(api => { api.seed.appInfo.claude_version = null; api.seed.appInfo.codex_version = null; });
+  expect(await layout((await open(shown.plus)).menu)).toEqual(["—", "row", "—", "Không tìm thấy agent nào", ...TAIL]);
+});
+
+// S-SH-6 (M27-T06a): a WSL, SSH or container worktree has no chat (a remote session is a terminal one): the chat rows stay, disabled,
+// with the reason; the "(CLI)" rows run there, and so does an agent found by the search
+test("a_remote_worktree_shows_the_chat_rows_disabled_with_the_reason", async () => {
+  const hosts = [["wsl:Ubuntu", "Không chat được trong WSL"], ["ssh:build-box", "Không chat được qua SSH"], ["docker:web", "Không chat được trên máy này"]];
+  for (const [host, reason] of hosts) {
+    const { api, plus, unmount } = await bar(api => { api.sessions.find(session => session.id === "s-wait")!.host_id = host!; }, "s-wait");
+    let { menu, field } = await open(plus);
+    expect(await layout(menu)).toEqual(["—", "row", "—", `Claude ${reason}`, `Codex ${reason}`, "—", "Claude (CLI)", "Codex (CLI)", ...TAIL]);
+    expect(firstRow(menu, "Claude")).toBeDisabled();
+    expect(firstRow(menu, "Codex")).toBeDisabled();
+    expect(firstRow(menu, "Claude").querySelector(".ntm-reason")).toHaveTextContent(reason!);
+    expect(firstRow(menu, "Claude")).not.toHaveAttribute("title");
+    api.calls.length = 0;
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Claude (CLI)" }));
+    await waitFor(() => expect(creates(api)).toEqual([
+      { project_id: "b", repo_id: "b-main", worktree_id: "wt-s-wait", host_id: host, agent: "claude", mode: "terminal" },
+    ]));
+    ({ menu, field } = await open(plus));
+    type(field, "codex");
+    expect(options()).toContain("Chạy agent · Codex");
+    api.calls.length = 0;
+    key(field, "Enter");
+    await waitFor(() => expect(creates(api)).toMatchObject([{ worktree_id: "wt-s-wait", host_id: host, agent: "codex", mode: "terminal" }]));
+    unmount();
+  }
+  expect(css(".ntm-reason")).toMatch(/color: var\(--muted-foreground\)/);
+  expect(css(".ntm-reason")).toMatch(/font-weight: 400/);
+});
+
+// S-SH-6 (M27-T06a): in a folder project's workspace a plain create already lands in the folder: no worktree id, no new worktree
+test("a_folder_project_creates_without_a_worktree_id", async () => {
+  const { api, plus } = await bar(api => {
+    api.seed.projects.find(project => project.id === "c")!.kind = "folder";
+    const start = api.sessions.find(session => session.id === "s-start")!;
+    start.worktree = null;
+    start.cwd = api.seed.projects.find(project => project.id === "c")!.root_path;
+  }, "s-start");
+  expect(useTabs.getState().current).toBe("dir:c@local");
+  const { menu } = await open(plus);
+  expect(await layout(menu)).toEqual(["—", "row", "—", ...HERE_ROWS, ...TAIL]);
+  api.calls.length = 0;
+  fireEvent.click(firstRow(menu, "Claude"));
+  await waitFor(() => expect(creates(api)).toEqual([{ project_id: "c", host_id: "local", agent: "claude", mode: "chat" }]));
+  await waitFor(() => expect(useTabs.getState().strip.map(tab => tab.session_id)).toEqual(["s-start", useUi.getState().currentSessionId]));
+  expect(useTabs.getState().current).toBe("dir:c@local");
+  expect(useUi.getState().createDialog.open).toBe(false);
+});
+
+// S-SH-6 (M27-T06a, Termplex's own): a workspace whose worktree row is gone, or whose worktree a team worker uses (the core refuses
+// to join it), keeps T03's rows: Claude and Codex open Create with that agent, "worktree mới" at their end, and no "(CLI)" rows
+test("a_workspace_without_a_worktree_or_of_a_worker_keeps_the_create_dialog", async () => {
+  // the same session in a worktree no worker uses: its rows start here, with no "worktree mới"
+  const joinable = await bar();
+  expect(await layout((await open(joinable.plus)).menu)).toEqual(["—", "row", "—", ...HERE_ROWS, ...TAIL]);
+  joinable.unmount();
+  const cases: [string, (api: FakeApi) => void][] = [
+    ["s:s-a1", api => { api.sessions.find(session => session.id === "s-a1")!.worktree = null; }],
+    ["wt:wt-s-a1", api => { api.sessions.find(session => session.id === "s-a2")!.team = { role: "worker", lead_id: "s-a1" }; }],
+  ];
+  for (const [key, prepare] of cases) {
+    const { api, plus, unmount } = await bar(prepare);
+    expect(useTabs.getState().current).toBe(key);
+    const { menu } = await open(plus);
+    expect(await layout(menu)).toEqual(["—", "row", "—", "Claude worktree mới", "Codex worktree mới", ...TAIL]);
+    expect(firstRow(menu, "Claude").querySelector(".ntm-tag")).toHaveTextContent("worktree mới");
+    api.calls.length = 0;
+    fireEvent.click(firstRow(menu, "Claude"));
+    expect(useUi.getState().createDialog).toMatchObject({ open: true, agent: "claude", projectId: "a" });
+    expect(screen.queryByRole("menu", { name: MENU })).toBeNull();
+    expect(creates(api)).toEqual([]);
+    unmount();
+  }
+});
+
+// S-SH-6 (M27-T06a): after the row runs, the keyboard goes to the new chat's message box, or to the new terminal session's terminal
+test("the_keyboard_goes_to_the_new_composer_or_terminal", async () => {
+  const api = new FakeApi();
+  await api.tabsOpen({ session_id: "s-a1", kind: "session", target: null });
+  const open_ = vi.spyOn(Terminal.prototype, "open");
+  const focus = vi.spyOn(Terminal.prototype, "focus");
+  renderWithApi(<App />, api);
+  await screen.findByRole("navigation");
+  await waitFor(() => expect(useTabs.getState().loaded).toBe(true));
+  await act(tick);
+  const plus = screen.getByRole("button", { name: MENU });
+  let { menu } = await open(plus);
+  await layout(menu);
+  fireEvent.click(firstRow(menu, "Claude"));
+  await waitFor(() => expect(document.activeElement?.matches(".composer textarea")).toBe(true));
+  expect(useUi.getState().currentSessionId).toMatch(/^new-s-/);
+  expect(plus).not.toHaveFocus();
+  ({ menu } = await open(plus));
+  await layout(menu);
+  fireEvent.click(within(menu).getByRole("menuitem", { name: "Claude (CLI)" }));
+  await waitFor(() => expect(useSessions.getState().byId[useUi.getState().currentSessionId!]?.mode).toBe("terminal"));
+  await waitFor(() => expect(focus.mock.contexts).toContain(open_.mock.contexts.at(-1)));
+  expect(plus).not.toHaveFocus();
+});
+
+// S-SH-6 (M27-T06a): each row says what it does in its tooltip, in Vietnamese and in English; a disabled chat row has its reason instead
+test("the_rows_name_what_they_do_in_their_tooltips", async () => {
+  const { plus } = await bar();
+  const { menu } = await open(plus);
+  await layout(menu);
+  const tips = () => within(menu).getAllByRole("menuitem").filter(item => item.hasAttribute("title")).map(item => `${item.textContent} = ${item.getAttribute("title")}`);
+  expect(tips()).toEqual([
+    "Claude = Bắt đầu chat với Claude", "Codex = Bắt đầu chat với Codex",
+    "Claude (CLI) = Chạy Claude trong terminal mới", "Codex (CLI) = Chạy Codex trong terminal mới",
+  ]);
+  act(() => useUi.setState({ language: "en" }));
+  expect(tips()).toEqual([
+    "Claude = Start a chat with Claude", "Codex = Start a chat with Codex",
+    "Claude (CLI) = Launch Claude in a new terminal", "Codex (CLI) = Launch Codex in a new terminal",
+  ]);
 });
