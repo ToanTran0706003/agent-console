@@ -101,6 +101,7 @@ export default {
   "error.code.pty_not_attached": "Terminal chưa được mở",
   "error.code.pty_not_found": "Không tìm thấy terminal",
   "error.code.pty_start_cancelled": "Đã huỷ khởi chạy terminal",
+  "error.code.reauth_other_account": "Lần đăng nhập đó là của tài khoản khác",
   "error.code.recipe_agent_empty_result": "Mẫu lệnh không cho kết quả",
   "error.code.recipe_agent_failed": "Agent không chạy được mẫu lệnh",
   "error.code.recipe_agent_job_failed": "Không chạy được mẫu lệnh",
