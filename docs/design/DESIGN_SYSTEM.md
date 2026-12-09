@@ -551,7 +551,7 @@ h26 12/16 with the selection fill, no pointer events.
 
 ### 7.9 Toast
 
-Width `min(26rem, 100vw - 2rem)`, radius 10, `background: var(--popover)`, 1 px `--dialog-border`, `--shadow-toast` (M28-T02), padding 12 14, icon 16 (success `--status-success`, error `--destructive`, warning `--status-warning-text`, info `--muted-foreground`), title 14/20 500, body 12.5 muted, action = ghost sm. Bottom-right, offset 16, stack gap 8, z 100. Duration 5 s (8 s with an action, persistent for errors that block work). Enter slide-up 8 px + fade `--dur-enter`; `role="status"` (errors `role="alert"`). No toast when the affected session is the focused one (existing core rule).
+Width `min(26rem, 100vw - 2rem)`, radius 10, `--popover` background (dark mixes in 8% `--foreground`), 1 px `--dialog-border`, `--shadow-toast`, padding 14 16, icon 16 (success `--status-success`, error `--destructive`, warning `--status-warning-text`, info `--muted-foreground`), title 14/20 500, body 12.5 muted, action = ghost sm, dismiss = ghost icon xs. The stack sits 16 px from the right and 12 px above the status bar, with 8 px gaps at z 100. The latest three toasts are visible and a +n row counts the older ones. Duration 5 s (8 s with an action, persistent for errors that block work), pausing while the pointer or focus is inside. Enter slides up 8 px and fades in over `--dur-enter`. An inert closing copy fades out over `--dur-exit` and is skipped under reduced motion. Toasts use `role="status"` (errors use `role="alert"`). No toast when the affected session is the focused one (existing core rule).
 
 ### 7.10 Sidebar and title bar (shell)
 
@@ -590,7 +590,11 @@ Pane 340 px, `--card`, left border `--border`. Tabs: line variant sm (7.7) in a 
 
 ### 7.13 Empty state, status bar, split view
 
-Empty state: centred column `max-width 360`; 32 px icon (stroke 1.5, `--muted-foreground`), title 15/600, description 13/18 muted, one default sm button + one ghost sm, kbd hint (`Ctrl N`). Status bar: 24 px (spec), `--sidebar` bg, top border `--sidebar-border`, chips h24 (full bar height) `px 8`, 11/16, hover `--sidebar-accent`, focus inset ring, separators 1 px; usage popover = popover surface 288 wide, anchored above the chip, left-aligned to it, clamped, progress 4 px high `--muted` track, fill `--status-success` (warning >= 80%, `--destructive` >= 95%). Split view: card `radius 14, border 1px --border, background --card`; header: the title 13/600 on its own line and the state (dot + 12/16 label) under it, their text on the same left edge as the preview and the reply field; preview 13/18 clamped to 3 lines (spec `S-SV-3`), reply field compact; a card is at least 150 px tall, a quiet one (asleep, nothing unread) holds only title, state and reply field, and rows are as tall as their cards (spec `S-SV-1`).
+Empty state: centred column `max-width 360`; 32 px icon (stroke 1.5, `--muted-foreground`), title 15/600, description 13/18 muted, one default sm button + one ghost sm, kbd hint (`Ctrl N`).
+
+The 24 px status bar uses `--chrome`, with 14 px side padding and 4 px gaps between borderless segments. Each segment spans the bar's height, with 8 px side padding, 11/16 type, `--hover-fill` and an inset focus ring. The needs-you segment keeps its fill. The visibility menu (S-UX-9) uses the standard popup. The usage popover is 288 px wide, anchored above the chip, left-aligned to it and clamped to the window. Its 4 px progress tracks use `--muted`, filled with `--status-success` (warning >= 80%, `--destructive` >= 95%).
+
+Split view: card `radius 14, border 1px --border, background --card`; header: the title 13/600 on its own line and the state (dot + 12/16 label) under it, their text on the same left edge as the preview and the reply field; preview 13/18 clamped to 3 lines (spec `S-SV-3`), reply field compact; a card is at least 150 px tall, a quiet one (asleep, nothing unread) holds only title, state and reply field, and rows are as tall as their cards (spec `S-SV-1`).
 
 ### 7.14 Resize handle (only if D5 is approved)
 

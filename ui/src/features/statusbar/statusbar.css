@@ -6,16 +6,14 @@
   container-type: inline-size;
   align-items: stretch;
   height: 24px;
-  padding: 0;
-  padding-left: 16px;
+  padding-inline: 14px;
   background: var(--chrome);
-  border-top: 1px solid var(--border);
   color: var(--muted-foreground);
   font: 400 11px/16px var(--font-data);
   font-variant-numeric: tabular-nums;
 }
 .statusbar .sp { flex: 1; }
-.statusbar .slot { display: flex; flex: none; align-items: stretch; }
+.statusbar .slot { display: flex; flex: none; align-items: stretch; gap: 4px; }
 .statusbar .slot > .tooltip-trigger { align-items: stretch; }
 .statusbar .slot[data-slot="right"] { margin-left: auto; }
 
@@ -30,7 +28,6 @@
   padding: 0 8px;
   border: 0;
   border-radius: 0;
-  border-right: 1px solid var(--border);
   background: transparent;
   color: var(--muted-foreground);
   font: inherit;
@@ -50,8 +47,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.statusbar .slot[data-slot="right"] > :first-child { border-left: 1px solid var(--border); }
 .statusbar .needs-trigger {
+  align-self: stretch;
+  height: auto;
+  margin-right: 0;
   border: 0;
   background: var(--need-fill);
   color: var(--need-ink);

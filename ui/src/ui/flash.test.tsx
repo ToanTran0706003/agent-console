@@ -1,10 +1,102 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { resetters } from "../state/registry";
 import { Flash, flash, useFlash } from "./flash";
+import css from "./flash.css?raw";
 
 afterEach(() => vi.useRealTimers());
 beforeEach(() => { for (const reset of resetters) reset(); });
+
+// S-UX-9
+test("toast_stack_sits_above_the_status_bar", () => {
+  expect(css).toMatch(/\.flash-stack\s*\{[^}]*bottom:\s*calc\(24px \+ var\(--space-3\)\)/);
+});
+
+test("every_toast_has_a_close_button", () => {
+  render(<Flash />);
+  act(() => {
+    flash("Saved", { kind: "success" });
+    flash("Undo available", { action: { label: "Undo", onClick() {} } });
+    flash("Cannot continue", { kind: "error", persistent: true });
+  });
+  for (const toast of [...screen.getAllByRole("status"), screen.getByRole("alert")]) {
+    expect(within(toast).getByRole("button", { name: "Đóng thông báo" })).toBeInTheDocument();
+  }
+  fireEvent.click(within(screen.getAllByRole("status")[0]!).getByRole("button", { name: "Đóng thông báo" }));
+  expect(screen.queryByText("Saved")).toBeNull();
+});
+
+test("timer_pauses_while_the_pointer_or_focus_is_on_the_toast", () => {
+  vi.useFakeTimers();
+  render(<Flash />);
+  act(() => flash("Undo available", { action: { label: "Undo", onClick() {} } }));
+  act(() => vi.advanceTimersByTime(3000));
+  const toast = screen.getByRole("status");
+  const action = within(toast).getByRole("button", { name: "Undo" });
+  fireEvent.pointerEnter(toast);
+  act(() => vi.advanceTimersByTime(10000));
+  expect(toast).toBeInTheDocument();
+  act(() => action.focus());
+  fireEvent.pointerLeave(toast);
+  act(() => vi.advanceTimersByTime(10000));
+  expect(toast).toBeInTheDocument();
+  act(() => action.blur());
+  act(() => vi.advanceTimersByTime(4999));
+  expect(toast).toBeInTheDocument();
+  act(() => vi.advanceTimersByTime(1));
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("timer_resumes_when_keyed_update_removes_the_focused_action", () => {
+  vi.useFakeTimers();
+  render(<Flash />);
+  act(() => flash("Undo available", { key: "same", action: { label: "Undo", onClick() {} } }));
+  act(() => screen.getByRole("button", { name: "Undo" }).focus());
+  act(() => flash("Saved", { key: "same" }));
+  expect(screen.getByRole("status")).toHaveTextContent("Saved");
+  act(() => vi.advanceTimersByTime(4999));
+  expect(screen.getByRole("status")).toBeInTheDocument();
+  act(() => vi.advanceTimersByTime(1));
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("only_three_toasts_show_with_a_more_row", () => {
+  render(<Flash />);
+  act(() => {
+    for (const text of ["First", "Second", "Third", "Fourth", "Fifth"]) flash(text, { persistent: true });
+  });
+  const visible = () => screen.getAllByRole("status").map(toast => toast.textContent);
+  expect(visible()).toEqual(["Third", "Fourth", "Fifth"]);
+  expect(screen.getByText("+2 thông báo khác")).toBeVisible();
+  fireEvent.click(within(screen.getAllByRole("status")[2]!).getByRole("button", { name: "Đóng thông báo" }));
+  expect(visible()).toEqual(["Second", "Third", "Fourth"]);
+  expect(screen.getByText("+1 thông báo khác")).toBeVisible();
+});
+
+test("closing_toast_stays_until_its_animation_ends", async () => {
+  expect(css).toMatch(/\.flash\[data-closing\]\s*\{[^}]*animation:\s*flash-out var\(--dur-exit\)/);
+  const style = document.createElement("style");
+  // jsdom does not resolve the exit animation's tokenized shorthand.
+  style.textContent = ".flash[data-closing] { animation-name: flash-out; }";
+  document.head.append(style);
+  try {
+    render(<Flash />);
+    act(() => flash("Closing", { persistent: true }));
+    const toast = screen.getByRole("status");
+    vi.spyOn(toast, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 600, 400, 52));
+    await act(async () => screen.getByRole("button").click());
+    const copy = document.querySelector(".flash[data-closing]");
+    expect(copy).toHaveTextContent("Closing");
+    expect(copy).toHaveAttribute("inert");
+    expect(copy).toHaveAttribute("aria-hidden", "true");
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.animationEnd(copy!);
+    expect(copy).not.toBeInTheDocument();
+  } finally {
+    document.querySelector(".flash[data-closing]")?.remove();
+    style.remove();
+  }
+});
 
 // S-RS-18
 test("same_key_replaces_instead_of_stacking", () => {

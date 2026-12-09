@@ -1,6 +1,8 @@
 /* @scale-checked */
-.flash-stack { position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: var(--z-toast); display: flex; flex-direction: column; gap: var(--space-2); width: min(26rem, calc(100vw - 2rem)); pointer-events: none; }
-.flash { display: flex; align-items: flex-start; gap: var(--space-2); width: 100%; padding: var(--space-3) 14px; border: 1px solid var(--dialog-border); border-radius: var(--radius-lg); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-toast); pointer-events: auto; animation: flash-in var(--dur-enter) var(--ease-out); }
+.flash-stack { position: fixed; right: var(--space-4); bottom: calc(24px + var(--space-3)); z-index: var(--z-toast); display: flex; flex-direction: column; gap: var(--space-2); width: min(26rem, calc(100vw - 2rem)); pointer-events: none; }
+.flash { display: flex; align-items: flex-start; gap: var(--space-2); width: 100%; padding: 14px var(--space-4); border: 1px solid var(--dialog-border); border-radius: var(--radius-lg); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-toast); pointer-events: auto; animation: flash-in var(--dur-enter) var(--ease-out); }
+[data-theme="dark"] .flash { background: color-mix(in srgb, var(--popover), var(--foreground) 8%); }
+.flash-more { align-self: end; padding: var(--space-1) var(--space-2); border-radius: var(--radius-lg); background: var(--popover); color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
 .flash > .i { flex: none; margin-top: 2px; color: var(--muted-foreground); }
 .flash-success > .i { color: var(--status-success); }
 .flash-error > .i { color: var(--destructive); }
@@ -9,3 +11,13 @@
 .flash-title { font-size: 14px; line-height: 20px; font-weight: 500; }
 .flash-body { margin-top: var(--space-1); font-size: 12.5px; line-height: 18px; color: var(--muted-foreground); }
 @keyframes flash-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+.flash[data-closing] {
+  position: fixed;
+  left: var(--flash-exit-left);
+  top: var(--flash-exit-top);
+  width: var(--flash-exit-width);
+  z-index: var(--z-toast);
+  pointer-events: none;
+  animation: flash-out var(--dur-exit) var(--ease-in) forwards;
+}
+@keyframes flash-out { to { opacity: 0; } }

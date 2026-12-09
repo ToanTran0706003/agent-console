@@ -156,13 +156,13 @@ function statusBarMenu(settings: StatusbarSettings, save: (next: StatusbarSettin
 i18n: `flash.close` "Đóng thông báo" / "Dismiss", `flash.more` "+{n} thông báo khác" / "+{n} more",
 `statusbar.menu` "Hiện trên thanh trạng thái" / "Show in the status bar".
 
-- [ ] The stack sits 12 px above the status bar (`bottom: calc(24px + var(--space-3))`). Every toast has ✕. Its timer
+- [x] The stack sits 12 px above the status bar (`bottom: calc(24px + var(--space-3))`). Every toast has ✕. Its timer
   pauses while the pointer is over it or focus is inside it. At most 3 show; the rest fold into "+n". A closing toast fades
   out over `--dur-exit` (none under reduced motion), using the same closing-copy pattern as menus.
-- [ ] In dark, the toast surface lifts toward `--foreground` (about 8 %) so it stands off the sheet; padding 14 16.
-- [ ] The status bar has no top border and no boxed segments: 14 px side padding and 4 px between segments, each segment
+- [x] In dark, the toast surface lifts toward `--foreground` (about 8 %) so it stands off the sheet; padding 14 16.
+- [x] The status bar has no top border and no boxed segments: 14 px side padding and 4 px between segments, each segment
   keeps its full-height hover fill and inset focus ring. The needs-you segment keeps its fill.
-- [ ] Right-click on the bar (or Shift+F10 / the Menu key on a segment) opens a Menu with checked rows Claude, Codex and
+- [x] Right-click on the bar (or Shift+F10 / the Menu key on a segment) opens a Menu with checked rows Claude, Codex and
   "CPU · RAM", which save `statusbar.show_claude`, `show_codex` and `show_monitor`.
 
 **RED tests:** `toast_stack_sits_above_the_status_bar`, `every_toast_has_a_close_button`,
