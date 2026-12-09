@@ -11,6 +11,7 @@ use std::sync::{
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::git::local_files::{is_link, is_regenerable, IGNORED_STATUS};
 use crate::git::run_git;
 use crate::model::{Session, SessionState};
 use crate::projects::ProjectService;
@@ -164,49 +165,9 @@ pub fn due(now: i64, last_run: Option<i64>) -> bool {
     last_run.is_none_or(|last| now.saturating_sub(last) >= 3600)
 }
 
-// ponytail: one fixed list for every project; a per-project list (ProjectConfig) when a repo keeps real data in one of these.
-/// Folders a build or an install recreates: an ignored entry inside one never keeps a worktree
-/// ("node_modules and build output don't count", workspace-cleanup.11).
-const REGENERABLE_DIRS: [&str; 15] = [
-    "node_modules",
-    "target",
-    "dist",
-    "build",
-    "out",
-    ".next",
-    ".nuxt",
-    ".turbo",
-    ".cache",
-    ".venv",
-    "venv",
-    "__pycache__",
-    ".pytest_cache",
-    ".gradle",
-    "coverage",
-];
-
-/// The ignored files and folders of a worktree as `!! path` entries: a folder that matches an ignore pattern is one
-/// entry (`node_modules/`) instead of every file inside it. The explicit mode keeps a user's own
-/// `status.showUntrackedFiles=no` from making git refuse the command.
-const IGNORED_STATUS: [&str; 5] = [
-    "status",
-    "--ignored=matching",
-    "--porcelain",
-    "-z",
-    "--untracked-files=normal",
-];
-
 // ponytail: a constant, not a setting; a field of CleanupSettings if the pane ever gets a control for it.
 /// The spec's hidden `unchanged.afterDays` (1): a worktree nobody touched for this long (workspace-cleanup.6).
 const UNCHANGED_AFTER_SECS: i64 = 86_400;
-
-/// Whether a path of `git status --ignored=matching` is, or lies inside, a regenerable folder.
-fn is_regenerable(path: &str) -> bool {
-    let mut parts = path.split('/');
-    // The last part is a file name, or empty after the `/` of a folder entry: never a folder to look up.
-    parts.next_back();
-    parts.any(|part| REGENERABLE_DIRS.contains(&part))
-}
 
 /// What one worktree check may read while it looks for repositories inside its regenerable folders.
 #[derive(Clone, Copy)]
@@ -262,20 +223,6 @@ fn worktree_bytes(root: &Path, limits: WalkLimits) -> Option<u64> {
         }
     }
     (!walk.out_of_time()).then_some(bytes)
-}
-
-/// A link of any kind is never walked: on Windows every reparse point (a junction or symlink, and the tags std does not
-/// call a symlink either), elsewhere a symlink. Its target is not part of the worktree, and removal only unlinks it.
-#[cfg(windows)]
-fn is_link(meta: &std::fs::Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    // FILE_ATTRIBUTE_REPARSE_POINT
-    meta.file_attributes() & 0x400 != 0
-}
-
-#[cfg(not(windows))]
-fn is_link(meta: &std::fs::Metadata) -> bool {
-    meta.file_type().is_symlink()
 }
 
 /// The allowance one worktree check has left for [`Walk::may_hold_repository`].

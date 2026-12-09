@@ -21,9 +21,9 @@ use crate::events::{CoreEvent, EventSink};
 use crate::git::{self, worktree, worktree::PickedBranch};
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
-    AgentKind, BranchPlan, CreateSessionInput, PermissionMode, Project, ProjectKind, Repo, Session,
-    SessionMode, SessionPatch, SessionPeek, SessionState, TeamRole, TranscriptItem, TranscriptPage,
-    WorkStatus, Worktree,
+    AgentKind, BranchPlan, CreateSessionInput, DeletePreview, LocalOnlyFiles, PermissionMode,
+    Project, ProjectKind, Repo, Session, SessionMode, SessionPatch, SessionPeek, SessionState,
+    TeamRole, TranscriptItem, TranscriptPage, WorkStatus, Worktree,
 };
 use crate::names::{branch_name, pick_creature, slugify, unique_worktree_path};
 use crate::projects::ProjectService;
@@ -42,6 +42,17 @@ fn heads(mut page: TranscriptPage) -> TranscriptPage {
 }
 
 type DeleteCheck<'a> = dyn Fn(&Session) -> Result<()> + 'a;
+
+/// What a delete does about the local-only files of the worktree it removes (S-SB-7).
+#[derive(Clone, Copy)]
+enum LocalFilesRule<'a> {
+    /// `delete`: any local-only file refuses.
+    Refuse,
+    /// `delete_with_local_files`: the user saw this list and ticked "Delete these files too"; any other list refuses.
+    Shown(&'a LocalOnlyFiles),
+    /// `delete_checked`: cleanup's own "Keep worktrees with" rule decided, re-checked in its closure (S-SE-13).
+    Cleanup,
+}
 type ActivityClock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
 const ACTIVITY_EMIT_EVERY: Duration = Duration::from_secs(30);
@@ -1686,8 +1697,50 @@ impl SessionService {
         Ok(session)
     }
 
+    /// S-SB-7: refused with WorktreeHasLocalFiles when the worktree has local-only files.
     pub fn delete(&self, id: &str, delete_branch: bool) -> Result<bool> {
-        self.delete_inner(id, delete_branch, None)
+        self.delete_inner(id, delete_branch, None, LocalFilesRule::Refuse)
+    }
+
+    /// S-SB-7: the user saw `shown` and ticked "Delete these files too". The list is read again after the agent stops,
+    /// and the delete goes on only when it is empty or equal to `shown`; otherwise WorktreeHasLocalFiles.
+    pub fn delete_with_local_files(
+        &self,
+        id: &str,
+        delete_branch: bool,
+        shown: &LocalOnlyFiles,
+    ) -> Result<bool> {
+        self.delete_inner(id, delete_branch, None, LocalFilesRule::Shown(shown))
+    }
+
+    /// S-SB-7: what the delete dialog shows. Empty for a folder project, a worktree another session uses, a remote
+    /// worktree (its delete refuses any ignored entry by itself) and a worktree folder that is gone.
+    pub fn delete_preview(&self, id: &str) -> Result<DeletePreview> {
+        let session = self.get(id)?;
+        let Some(w) = &session.worktree else {
+            return Ok(DeletePreview::default());
+        };
+        if self.worktree_is_shared(&session, w)? || self.remote_worktree_repo(&session)?.is_some() {
+            return Ok(DeletePreview::default());
+        }
+        let path = Path::new(&w.path);
+        if !path.exists() {
+            return Ok(DeletePreview::default());
+        }
+        let repo = self.worktree_repo(&session, w)?;
+        Ok(DeletePreview {
+            local_files: git::local_files::local_only_files(path, Path::new(&repo.path))?,
+        })
+    }
+
+    /// The project repository a worktree belongs to.
+    fn worktree_repo(&self, session: &Session, w: &Worktree) -> Result<Repo> {
+        self.projects
+            .get(&session.project_id)?
+            .repos
+            .into_iter()
+            .find(|r| r.id == w.repo_id)
+            .ok_or_else(|| CoreError::NotFound(format!("repository {}", w.repo_id)))
     }
 
     pub(crate) fn is_running(&self, id: &str) -> bool {
@@ -1713,7 +1766,7 @@ impl SessionService {
         delete_branch: bool,
         check: &dyn Fn(&Session) -> Result<()>,
     ) -> Result<bool> {
-        self.delete_inner(id, delete_branch, Some(check))
+        self.delete_inner(id, delete_branch, Some(check), LocalFilesRule::Cleanup)
     }
 
     fn delete_inner(
@@ -1721,6 +1774,7 @@ impl SessionService {
         id: &str,
         delete_branch: bool,
         check: Option<&DeleteCheck<'_>>,
+        local_files: LocalFilesRule<'_>,
     ) -> Result<bool> {
         let reservation = self
             .worktrees
@@ -1791,6 +1845,23 @@ impl SessionService {
                                     format!("{count} commits on no branch"),
                                 ));
                             }
+                        }
+                        // S-SB-7: files Git ignores that exist only here go only with the user's tick on the list
+                        // they saw, read again now that the agent has stopped. Cleanup applies its own rule.
+                        let refused = |shown: Option<&LocalOnlyFiles>| -> Result<bool> {
+                            let fresh = git::local_files::local_only_files(path, Path::new(&repo.path))?;
+                            Ok(fresh != LocalOnlyFiles::default() && shown != Some(&fresh))
+                        };
+                        let refuse = match local_files {
+                            LocalFilesRule::Refuse => refused(None)?,
+                            LocalFilesRule::Shown(shown) => refused(Some(shown))?,
+                            LocalFilesRule::Cleanup => false,
+                        };
+                        if refuse {
+                            return Err(CoreError::coded(
+                                ErrorCode::WorktreeHasLocalFiles,
+                                "worktree has local-only files that are not in git",
+                            ));
                         }
                     }
                     hooks::worktree::before_remove(&project, Path::new(&repo.path), &session)?;

@@ -676,6 +676,37 @@ pub struct BranchPlan {
     pub local_branch: Option<String>,
 }
 
+/// Files Git ignores that deleting the worktree would lose (S-SB-7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LocalOnlyFiles {
+    /// Relative to the worktree, `/`-separated; a folder ends in `/`. Names that start with `.env` first, then fewer
+    /// `/`, then byte order. At most 50.
+    pub paths: Vec<String>,
+    /// How many were found (more than `paths.len()` when the list was cut).
+    pub total: u32,
+    /// False when Git listed more than 5,000 ignored entries and the rest was not looked at.
+    pub complete: bool,
+}
+
+/// The default is a complete look that found nothing: a delete loses no local-only file.
+impl Default for LocalOnlyFiles {
+    fn default() -> Self {
+        Self {
+            paths: Vec::new(),
+            total: 0,
+            complete: true,
+        }
+    }
+}
+
+/// What the delete dialog shows before the user confirms (S-SB-7).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DeletePreview {
+    pub local_files: LocalOnlyFiles,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 #[ts(export)]

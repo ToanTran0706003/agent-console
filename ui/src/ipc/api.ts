@@ -17,6 +17,8 @@ import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { RunningWork } from "../bindings/RunningWork";
 import type { BranchPlan } from "../bindings/BranchPlan";
+import type { DeletePreview } from "../bindings/DeletePreview";
+import type { LocalOnlyFiles } from "../bindings/LocalOnlyFiles";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
 import type { Host } from "../bindings/Host";
@@ -269,8 +271,13 @@ export interface Api {
   sessionCreate(input: CreateSessionInput): Promise<Session>;
   /** Rename, re-note, pin or change the work status. A new title also stops the automatic rename from the first message. */
   sessionUpdate(id: string, patch: SessionPatch): Promise<Session>;
-  /** Removes the session. The final reference also removes the worktree and can delete a merged branch when asked. Git refusal leaves that session in place. */
-  sessionDelete(id: string, deleteBranch: boolean): Promise<boolean>;
+  /**
+   * Removes the session. The final reference also removes the worktree and can delete a merged branch when asked. Git refusal leaves that session in place.
+   * S-SB-7: a worktree with local-only files is refused (`worktree_has_local_files`) unless `localFiles` is the list the user saw and ticked, and it is unchanged.
+   */
+  sessionDelete(id: string, deleteBranch: boolean, localFiles?: LocalOnlyFiles): Promise<boolean>;
+  /** S-SB-7: what the delete dialog shows before the user confirms: the worktree's local-only files. Empty when the worktree stays or is remote. */
+  sessionDeletePreview(id: string): Promise<DeletePreview>;
   /** The newest transcript page, extended to include unresolved requests. Marks the session read and focuses it. */
   sessionOpen(id: string, limit?: number): Promise<TranscriptPage>;
   /** Transcript rows strictly before the cursor, or the newest page when the cursor is null. */

@@ -148,8 +148,16 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
       danger: true,
       onSelect: () => {
         if (!general.confirm_delete_worktree) {
-          // S-SE-10: no dialog, so no "delete the branch too" either: the branch is kept
-          void api.sessionDelete(session.id, false).then(() => flash(t("session.deleted")), fail);
+          // S-SE-10: no dialog, so no "delete the branch too" either: the branch is kept. S-SB-7: a worktree with
+          // local-only files is refused, and then the dialog opens to list them; so the menu waits for the answer.
+          opening.current = true;
+          void api.sessionDelete(session.id, false).then(
+            () => { flash(t("session.deleted")); onClose(); },
+            e => {
+              if (describeError(e).code === "worktree_has_local_files") setDialog("delete");
+              else { fail(e); onClose(); }
+            },
+          );
           return;
         }
         opening.current = true;

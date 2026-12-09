@@ -601,7 +601,7 @@ setDeletePreview(sessionId: string, preview: DeletePreview): void;
 - `error.code.worktree_has_local_files`: "The worktree has local-only files. Delete this session on its own to review
   them" / "Worktree có tệp không nằm trong Git. Hãy xoá riêng phiên này để xem các tệp đó"
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `delete_lists_local_only_files_and_refuses_without_the_tick` (`tests/sessions.rs`, cites S-SB-7).
     - Setup: the repo commits `.gitignore` = `.env*`, `*.db`, `node_modules/`, `target/`; the main checkout's `.env` is
       "A"; the project's `linked_paths` is `[".env"]` (`g2_workflow`). After create: the worktree's `.env` is written
@@ -637,13 +637,13 @@ setDeletePreview(sessionId: string, preview: DeletePreview): void;
   - UI: `delete_without_confirmation_opens_the_dialog_for_local_only_files` (`SessionMenu.general.test.tsx`). RED:
     today it flashes.
   - Fake: `delete: local-only files are refused until the same list is confirmed` (`ui/src/ipc/fake.sessions.test.ts`).
-- [ ] **Step:** see each fail for its reason, then implement. Move the four items out of `cleanup.rs` first and run the
+- [x] **Step:** see each fail for its reason, then implement. Move the four items out of `cleanup.rs` first and run the
   cleanup tests unchanged (41 in `cleanup.rs` and `ui/src/features/settings/panes/cleanup/cleanup.test.tsx`). Run
   `export_bindings`.
-- [ ] **Step:** in the same commit, the SPEC wording (Appendix A: S-SB-7 part 2) and the ARCHITECTURE rows and rule.
+- [x] **Step:** in the same commit, the SPEC wording (Appendix A: S-SB-7 part 2) and the ARCHITECTURE rows and rule.
   Run `node scripts/traceability.mjs --check`.
-- [ ] **Step:** screenshots of the dialog with 2 files and with 60 files, light and dark, at 1536×816.
-- [ ] **Verify:**
+- [x] **Step:** screenshots of the dialog with 2 files and with 60 files, light and dark, at 1536×816.
+- [x] **Verify:**
   - `cargo test -p ac-core --all-features local_files`, `cargo test -p ac-core --all-features --test sessions`, and
     `cargo test -p ac-core --all-features cleanup`.
   - `export_bindings`, `npm --prefix ui test -- src/features/sidebar src/ipc/fake.sessions.test.ts
