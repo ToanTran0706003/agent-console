@@ -119,6 +119,14 @@ test("t interpolates and switches language", () => {
   expect(t("sidebar.hiddenProjects", { n: 2 })).toBe("Hiện 2 dự án đã ẩn");
 });
 
+// S-AC-9 S-AC-15: removing a Codex account deletes its folder, sign-in and settings; the shared history stays.
+test("the Codex Remove text keeps the shared history", () => {
+  setLanguage("en");
+  expect(t("accounts.codex.removeBody", { app: "Termplex" })).toBe("Termplex deletes this account's Codex folder, its sign-in and its settings from this computer. Codex history shared with System default stays. If it is selected, the next Codex you start uses System default.");
+  setLanguage("vi");
+  expect(t("accounts.codex.removeBody", { app: "Termplex" })).toBe("Termplex xoá thư mục Codex, đăng nhập và cài đặt của tài khoản này khỏi máy. Lịch sử Codex dùng chung với Mặc định của hệ thống được giữ lại. Nếu đang chọn tài khoản này, Codex sẽ dùng Mặc định của hệ thống ở lần khởi chạy tiếp theo.");
+});
+
 // S-AC-13
 test("no user-visible copy names the reference app; account keys use accounts", () => {
   const whitelist = new Set<string>(); // the app never names the reference app to the user

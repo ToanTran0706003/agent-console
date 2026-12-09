@@ -555,7 +555,7 @@ pub fn share_account_history(&self) -> Result<()>;
   message (`lib.rs:588-591`).
 - An imported account's folder is never linked, and neither is a folder that fails `ensure_owned`.
 
-- [ ] **Failing tests** (`crates/ac-core/tests/account_history.rs`; the store is a temp folder given by
+- [x] **Failing tests** (`crates/ac-core/tests/account_history.rs`; the store is a temp folder given by
   `set_primary_for_test`):
   - `sharing_links_every_history_folder_and_keeps_logins_private`, cites S-AC-15. After `share`, each history folder is
     a junction (by its reparse tag), and the login file and `settings.json` are still regular files inside the account
@@ -571,9 +571,15 @@ pub fn share_account_history(&self) -> Result<()>;
     working.
   - Regression: `shared_history_is_counted_once` (`crates/ac-core/src/usage_analytics.rs`). The canonical-path dedup at
     `usage_analytics.rs:285-333` already covers it, so this test is not RED. It exists to keep it so.
-- [ ] **Step:** see each fail for its reason, then implement. Update the Codex Remove text in vi and en: the account's
+- [x] **Step:** see each fail for its reason, then implement. Update the Codex Remove text in vi and en: the account's
   sign-in and settings are deleted, and the shared history stays.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test account_history`, the usage test, and typecheck and
+  - Done as written, with two notes. The junction is made right after the account's folder is set aside and before its
+    entries move, so a link that cannot be made puts the folder back whole; the end state is the one of steps 1-3. A
+    store on another drive is found before anything is renamed (volume serial numbers), so nothing has to be renamed
+    back. Moves into the store use `MoveFileExW` without the replace flag, which fails when the name is taken.
+  - A Codex account's `sqlite_home` line is written only when all three of its history folders are shared.
+  - `Core::account_login` (sign-in, then `share_account_history`) is what the `account_login` command calls.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test account_history`, the usage test, and typecheck and
   vitest for the string. The full check in CI.
 
 ### Task M30-T03a (R): One account environment for every agent and helper

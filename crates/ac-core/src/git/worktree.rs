@@ -398,7 +398,7 @@ const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 /// OneDrive placeholder) is a real folder: walked, never unlinked. Any folder it cannot read, or junction it cannot
 /// unlink, is an error, so git never runs over a link that is still there.
 #[cfg(windows)]
-fn unlink_junctions(root: &Path) -> Result<(), GitError> {
+pub(crate) fn unlink_junctions(root: &Path) -> Result<(), GitError> {
     use std::os::windows::fs::MetadataExt;
     let refuse = |path: &Path, error: std::io::Error| {
         GitError::Invalid(format!(
@@ -438,7 +438,7 @@ fn unlink_junctions(root: &Path) -> Result<(), GitError> {
 /// The reparse tag of `path` itself, read through a handle that opens the point, not its target.
 /// Its own reader rather than `background.rs`'s: that one takes an already open file and returns its own error type.
 #[cfg(windows)]
-fn reparse_tag(path: &Path) -> std::io::Result<u32> {
+pub(crate) fn reparse_tag(path: &Path) -> std::io::Result<u32> {
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{

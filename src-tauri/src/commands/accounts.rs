@@ -73,15 +73,9 @@ pub async fn account_login(
 ) -> Result<Vec<Account>, String> {
     let core = state::core(&app)?;
     blocking(move || {
-        core.login.account_login(
-            &core.accounts,
-            provider,
-            account_id.as_deref(),
-            &request_id,
-            move |data| {
-                let _ = on_url.send(ac_core::model::PtyChunk { data });
-            },
-        )
+        core.account_login(provider, account_id.as_deref(), &request_id, move |data| {
+            let _ = on_url.send(ac_core::model::PtyChunk { data });
+        })
     })
     .await
 }
