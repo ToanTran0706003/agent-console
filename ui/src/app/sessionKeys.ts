@@ -38,7 +38,11 @@ function cycleSession(direction: -1 | 1) {
   const ui = useUi.getState();
   const ids = [...sessionCards(document.querySelector(SIDEBAR)).keys()];
   if (!ids.length) return;
-  const index = ids.findIndex(id => id === ui.currentSessionId);
+  // an agent drawn only as a row of a worktree card (M27-T06b) goes on from that card
+  const { byId } = useSessions.getState();
+  const worktree = ui.currentSessionId ? byId[ui.currentSessionId]?.worktree?.id : undefined;
+  const at = ids.indexOf(ui.currentSessionId ?? "");
+  const index = at >= 0 || !worktree ? at : ids.findIndex(id => byId[id]?.worktree?.id === worktree);
   const next = index < 0 ? (direction === 1 ? 0 : ids.length - 1) : (index + direction + ids.length) % ids.length;
   showSession(ids[next]!);
 }

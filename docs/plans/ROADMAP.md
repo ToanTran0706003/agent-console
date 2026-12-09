@@ -592,7 +592,7 @@ Viết lại 08/12/2026 theo quyết định của người dùng (thay plan tha
 - [x] M27-T05 Nhiều phiên dùng chung một worktree (R)
 - [x] M27-T06a Claude và Codex chạy ngay trong worktree đang mở, từ menu "+" (U)
 - [x] M27-T06c Menu "+" chọn agent như app tham chiếu: mỗi agent một dòng, thẻ cấu hình chọn model, mức suy nghĩ, chạy chat hay terminal (người dùng chốt 09/12/2026) (R+U)
-- [ ] M27-T06b Một thẻ cho mỗi worktree ở thanh bên, có nút gọn "N agent", như app tham chiếu (người dùng chốt 09/12/2026) (U)
+- [x] M27-T06b Một thẻ cho mỗi worktree ở thanh bên, có nút gọn "N agent", như app tham chiếu (người dùng chốt 09/12/2026) (U)
 - [ ] M27-T07 Thư mục chính của repo là một không gian, trong core (R)
 - [ ] M27-T07b "Mở thư mục chính" trong menu dự án (U)
 - [ ] M27-T08 Chọn shell cho terminal mới, thêm WSL (R+U)
