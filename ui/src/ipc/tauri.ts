@@ -653,10 +653,6 @@ export class TauriApi implements Api {
     return invoke<AuthStatus>("auth_status", { provider, configDir });
   }
 
-  sessionSetAccount(sessionId: string, accountId: string): Promise<Session> {
-    return invoke<Session>("session_set_account", { sessionId, accountId });
-  }
-
   private batchHandlers = new Map<string, Set<(payload: unknown) => void>>();
   private batchListener?: { active: boolean; pending: Promise<() => void> };
 

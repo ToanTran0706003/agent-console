@@ -2671,30 +2671,6 @@ export class FakeApi implements Api {
     pending.resolve(structuredClone(this.seed.accounts));
   }
 
-  /**
-   * The core's `switch_session_account`: chat sessions with an agent only, an account of the session's provider; the agent
-   * ends (the session sleeps), and the session says the next message starts a new conversation. The same account is no change.
-   */
-  async sessionSetAccount(sessionId: string, accountId: string): Promise<Session> {
-    this.log("sessionSetAccount", sessionId, accountId);
-    const session = this.sessionById(sessionId);
-    const account = this.accountById(accountId);
-    if (session.mode !== "chat" || session.agent === "blank") throw new Error("[invalid] only a chat session with an agent has an account");
-    if (account.provider !== session.agent) throw new Error("[invalid] the account belongs to another agent");
-    const current = session.account_id ?? this.seed.accounts.find(a => a.provider === account.provider && a.is_default)?.id ?? null;
-    if (current === accountId) return structuredClone(session);
-    for (const other of this.seed.accounts) if (other.provider === account.provider) other.is_default = other.id === accountId;
-    if (["starting", "working", "needs_permission", "waiting_input"].includes(session.state)) session.state = "sleeping";
-    session.account_id = accountId;
-    session.updated_at = new Date().toISOString();
-    const items = (this.seed.transcripts[sessionId] ??= []);
-    const item: TranscriptItem = { seq: (items.at(-1)?.seq ?? 0) + 1, at: session.updated_at, event: { type: "notice", text: "notice.account_switched" } };
-    items.push(item);
-    this.emit("transcript-appended", { session_id: sessionId, item: structuredClone(item) });
-    this.emit("session-changed", structuredClone(session));
-    return structuredClone(session);
-  }
-
   on<E extends EventName>(event: E, handler: (payload: EventPayload[E]) => void): () => void {
     const handlers = this.listeners.get(event) ?? new Set();
     this.listeners.set(event, handlers);

@@ -317,6 +317,25 @@ fn every_cli_spawn_is_in_the_account_matrix() {
     );
 }
 
+// S-AC-8: there is no per-session account. Nothing moves one session to another account: no core operation, no
+// `SessionService::set_account`, no command.
+#[test]
+fn no_per_session_account_remains() {
+    let found = lines_where(|code| {
+        [
+            "switch_session_account",
+            "set_account(",
+            "session_set_account",
+        ]
+        .iter()
+        .any(|p| code.contains(p))
+    });
+    assert!(
+        found.is_empty(),
+        "a session can still be moved to another account: {found:?}"
+    );
+}
+
 // S-VI-8
 #[test]
 fn notice_keys_are_translated() {

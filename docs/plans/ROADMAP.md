@@ -662,7 +662,7 @@ Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi tài khoản chưa
 - [x] M30-T02 Lịch sử dùng chung: thư mục lịch sử của mọi tài khoản là junction vào `~/.claude` và `~/.codex`, `history.jsonl` là hard link, tệp đăng nhập giữ riêng, gộp thư mục cũ không ghi đè, Gỡ tài khoản không bao giờ đi theo liên kết (R+U)
 - [x] M30-T03a Một môi trường tài khoản cho mọi agent và trình trợ giúp (tiêu đề, lời nhắn đầu, commit message, sổ ticket); cài đặt khởi chạy không được chuyển tài khoản được quản lý; ma trận CLI giả (R)
 - [x] M30-T03b Tab terminal, phiên Terminal trống và shell của phiên chat theo lựa chọn tài khoản: môi trường và trình bọc `claude`/`codex` cho PowerShell, cmd và Git Bash, đọc lại lựa chọn mỗi lần chạy (R)
-- [ ] M30-T03c Bỏ đổi tài khoản theo từng phiên (UI, IPC, core); `sessions.account_id` chỉ ghi tài khoản của lần chạy cuối, DB cũ vẫn mở được (R+U)
+- [x] M30-T03c Bỏ đổi tài khoản theo từng phiên (UI, IPC, core); `sessions.account_id` chỉ ghi tài khoản của lần chạy cuối, DB cũ vẫn mở được (R+U)
 - [ ] M30-T04a Đổi tài khoản giữ hội thoại: phiên rảnh tiếp tục bằng `--resume` trên tài khoản mới, transcript ghi "Đang dùng <tài khoản>"; chat đang giữa lượt làm xong lượt trên tài khoản cũ (R)
 - [ ] M30-T04b Terminal Claude đang chạy: hộp thoại "Đã chuyển sang <tài khoản>" với Giữ nguyên / Khởi động lại (tiếp tục hội thoại tại chỗ), cài đặt Hỏi / Khởi động lại / Giữ (mặc định Hỏi) (R+U)
 - [ ] M30-T04c Terminal Codex đang chạy giữ tài khoản cũ: chip, dòng trên thanh trạng thái, Khởi động lại tiếp tục đúng hội thoại Codex (R+U)

@@ -709,48 +709,6 @@ impl Core {
         Ok(auth::check(provider, config_dir, program.as_deref()))
     }
 
-    /// Moves a chat session to another account of its provider (S-AC-8). The agent ends now when it runs; the next message
-    /// starts it again on the new account, as a new conversation: neither CLI can resume across login folders.
-    pub fn switch_session_account(&self, id: &str, account_id: &str) -> Result<Session> {
-        let session = self.sessions.get(id)?;
-        let provider = match (session.mode, session.agent) {
-            (SessionMode::Chat, model::AgentKind::Claude) => model::Provider::Claude,
-            (SessionMode::Chat, model::AgentKind::Codex) => model::Provider::Codex,
-            _ => {
-                return Err(CoreError::Invalid(
-                    "only a chat session with an agent has an account".into(),
-                ))
-            }
-        };
-        let account = self.accounts.get(account_id)?;
-        if account.provider != provider {
-            return Err(CoreError::Invalid(
-                "the account belongs to another agent".into(),
-            ));
-        }
-        let current = match &session.account_id {
-            Some(current) => Some(current.clone()),
-            None => match self.chat.launch_account(id) {
-                Some(bound) => bound,
-                None => self.accounts.default_for(provider)?.map(|a| a.id),
-            },
-        };
-        if current.as_deref() == Some(account_id) {
-            return Ok(session);
-        }
-        self.chat.sleep_then(id, || {
-            self.accounts.select(provider, Some(account_id))?;
-            self.sessions.set_account(id, account_id)?;
-            self.sessions.append_event(
-                id,
-                agents::event::AgentEvent::Notice {
-                    text: "notice.account_switched".into(),
-                },
-            )?;
-            self.sessions.get(id)
-        })
-    }
-
     /// Moves a chat session to the agent or account the user confirmed, with the brief as confirmed (S-SW-1, S-SW-4).
     pub fn switch_agent(
         &self,

@@ -127,7 +127,6 @@ fn main() {
             commands::auth::auth_status,
             commands::auth::open_login_url,
             commands::auth::open_docs_url,
-            commands::auth::session_set_account,
             commands::app::app_info,
             commands::app::ui_pong,
             commands::app::app_restart,
