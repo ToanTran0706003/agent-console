@@ -672,6 +672,8 @@ pub struct BranchPlan {
     pub checked_out_at: Option<String>,
     /// The first of `branch`, `branch-2`, `branch-3`… that does not exist: what "New branch" takes when no name is typed.
     pub free_name: String,
+    /// For a remote-only branch (`origin/x`): the local branch Create works on (`x`). None for a local or a new branch.
+    pub local_branch: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
