@@ -340,6 +340,12 @@ limit (Claude: the `result` text; Codex: `turn.error.message`). The runtime keep
 user's Stop while something is queued (T07); lifted by a message the user sends, Steer now, `session_queue_resume` and
 Clear all. While it is set, the turn's end sends nothing.
 
+*M31 (T03a):* `Exited` gains `#[serde(default)] stderr_tail: Option<String>` (S-CH-8): the last lines the agent wrote on
+stderr, at most `STDERR_TAIL_MAX_CHARS` (8192) characters, from a whole line where it can
+(`agents/process.rs`, `StderrTail`; `LineProcess::spawn_with_tail`). Only on an exit with a code other than 0 that the
+app did not cause: a clean exit, and an end the app asked for (`kill_tree`: Stop's forced end, Sleep, quit), carry none.
+The tail is shown to the user and never logged above debug.
+
 Persistence rule: every event except `AssistantDelta` and `RateLimit` is appended to `transcript`; `RateLimit` updates `usage_snapshots`.
 
 ### 5.2 Handle

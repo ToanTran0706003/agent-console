@@ -520,11 +520,11 @@ test("hint line per state", async () => {
   const wait = await renderChat("s-wait");
   expect(document.querySelector(".cstate")).toBeNull();
   wait.unmount();
-  // an error says what it was, in the language of the interface
+  // an error says what it was, in the language of the interface: here the newest problem, the agent's exit (S-CH-8)
   const api = new FakeApi();
   const err = await renderChat("s-a2", { api });
   await act(() => useTranscript.getState().fetch(api, "s-a2"));
-  expect(screen.getByText("Agent gặp lỗi · Gửi tin nhắn để thử lại")).toBeInTheDocument();
+  expect(screen.getByText("Tiến trình đã thoát (mã 3) · Gửi tin nhắn để thử lại")).toBeInTheDocument();
   err.unmount();
 });
 

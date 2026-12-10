@@ -3356,6 +3356,7 @@ mod tests {
                 Inbound::Event(AgentEvent::Exited {
                     code: Some(0),
                     run_id: None,
+                    stderr_tail: None,
                 }),
             );
         }

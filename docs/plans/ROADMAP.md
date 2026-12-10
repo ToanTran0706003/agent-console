@@ -677,7 +677,7 @@ Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi các chức năng 
 - [x] M31-T01 Số liệu hạn mức Claude đọc mọi khung trong `unifiedWindows` (5 giờ, 7 ngày); số thấp mới thay số cao cũ (R)
 - [x] M31-T02a Hết hạn mức được giữ trên phiên (`limit_json`) cùng lời của CLI; thông báo ghi "Đã hết hạn mức" thay cho "Đã xong lượt"; Codex dùng API key không còn báo lỗi mỗi lần khởi chạy (R)
 - [x] M31-T02b Hàng đợi tạm dừng sau khi hết hạn mức hoặc lượt gặp lỗi và nói lý do, nút Gửi tiếp; dòng hết hạn mức trong chat với giờ có lại (R+U)
-- [ ] M31-T03a Lỗi kèm các dòng stderr cuối của agent (tối đa 8192 ký tự) (R+U)
+- [x] M31-T03a Lỗi kèm các dòng stderr cuối của agent (tối đa 8192 ký tự) (R+U)
 - [ ] M31-T03b Cuộc trò chuyện đã lưu bị mất thì nói rõ, nút Bắt đầu cuộc trò chuyện mới; hai phép thử thật không tốn token (R+U)
 - [x] M31-T04 Phiên Terminal Claude làm tiếp cuộc trò chuyện ở mọi đường: đánh thức, đóng rồi mở lại tab, Khởi động lại, sau khi khởi động lại ứng dụng (dựa trên M30-T04a) (R)
 - [x] M31-T05 Cửa sổ ở phía sau, thu nhỏ hay ẩn vào khay thì lượt xong của phiên đang mở vẫn là chưa đọc và có thông báo (R)

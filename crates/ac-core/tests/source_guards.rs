@@ -297,6 +297,7 @@ fn every_cli_spawn_is_in_the_account_matrix() {
                 "pty_program(",
                 "LineProcess::spawn(",
                 "LineProcess::spawn_removing_env(",
+                "LineProcess::spawn_with_tail(",
             ]
             .iter()
             .any(|p| code.contains(p))

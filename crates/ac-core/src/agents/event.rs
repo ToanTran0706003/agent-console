@@ -230,6 +230,11 @@ pub enum AgentEvent {
         #[serde(default)]
         #[ts(optional = nullable)]
         run_id: Option<String>,
+        /// S-CH-8: the last lines the agent wrote on stderr (`STDERR_TAIL_MAX_CHARS` at most), on an exit with a code
+        /// other than 0 that the app did not cause. Shown to the user, never logged above debug.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        stderr_tail: Option<String>,
     },
     /// Read-only preview of an unreadable transcript row (S-CH-15).
     Unknown {
