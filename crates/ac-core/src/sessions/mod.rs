@@ -1586,6 +1586,19 @@ impl SessionService {
         Ok(())
     }
 
+    /// S-CH-19: forgets the session's conversation, so its agent starts a new one. Only the user's "Start a new
+    /// conversation" calls it (`Core::new_conversation`): the app never forgets a conversation by itself.
+    pub(crate) fn clear_agent_ref(&self, id: &str) -> Result<()> {
+        let changed = self
+            .db
+            .conn()
+            .execute("UPDATE sessions SET agent_ref = NULL WHERE id = ?1", [id])?;
+        if changed == 0 {
+            return Err(CoreError::NotFound(id.into()));
+        }
+        Ok(())
+    }
+
     /// S-SW-11: keeps the limit that stopped the current agent's turn in `sessions.limit_json` (`None`: the next turn
     /// started), and announces the session when that changed.
     pub(crate) fn set_limit(

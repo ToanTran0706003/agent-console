@@ -297,6 +297,32 @@ test("a_failed_exit_shows_the_agents_last_words", () => {
   expect(screen.getByText("Tiến trình đã thoát (mã 1)").closest(".tr-sys")).toHaveClass("err");
 });
 
+// S-CH-19: a missing conversation is one red row that says what happened and offers "Start a new conversation"; the
+// exit of that run is part of it. Once a new conversation started, the old row offers nothing more.
+test("a_missing_conversation_row_starts_a_new_one", async () => {
+  const items = [
+    userItem("hi"),
+    item({ type: "conversation_missing", agent_ref: "abc" }),
+    item({ type: "exited", code: 1, stderr_tail: "No conversation found with session ID: abc" }),
+  ];
+  const api = new FakeApi();
+  api.seed.transcripts["s-run"] = [...items];
+  const start = vi.spyOn(api, "sessionNewConversation");
+  const { user } = renderWithApi(<Transcript sessionId="s-run" />, api);
+  off = wireStores(api);
+  act(() => useTranscript.getState().load("s-run", items));
+  const row = screen.getByText("The saved conversation was not found").closest(".tr-sys") as HTMLElement;
+  expect(row).toHaveClass("err");
+  expect(within(row).getByText(/^The agent cannot continue it\./)).toBeInTheDocument();
+  expect(screen.queryByText("Process exited (code 1)")).toBeNull();
+  await user.click(within(row).getByRole("button", { name: "Start a new conversation" }));
+  expect(start).toHaveBeenCalledWith("s-run");
+  expect(await screen.findByText("New conversation started. The agent does not remember the messages above.")).toBeInTheDocument();
+  expect(within(row).queryByRole("button")).toBeNull();
+  act(() => setLanguage("vi"));
+  expect(within(row).getByText("Không tìm thấy cuộc trò chuyện đã lưu")).toBeInTheDocument();
+});
+
 test("team app closed notice renders Vietnamese text", () => {
   setLanguage("vi");
   show([item({ type: "notice", text: "notice.team_app_closed" })]);

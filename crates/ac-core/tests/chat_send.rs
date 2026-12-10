@@ -845,6 +845,77 @@ async fn an_exit_the_app_caused_carries_no_stderr() {
     );
 }
 
+/// The conversations the transcript names as missing (S-CH-19), oldest first.
+fn missing(t: &Harness) -> Vec<String> {
+    ac_core::testing::transcript_items(&t.core.sessions, &t.session.id)
+        .into_iter()
+        .filter_map(|i| match i.event {
+            AgentEvent::ConversationMissing { agent_ref } => Some(agent_ref),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The arguments of the agent's last start.
+fn args(t: &Harness) -> Vec<String> {
+    serde_json::from_str(&std::fs::read_to_string(&t.args).unwrap()).unwrap()
+}
+
+// S-CH-19: a chat whose saved conversation is gone names it and keeps it until the user starts a new conversation,
+// which starts the agent without --resume. The same words from a run that resumed nothing, or that resumed another
+// conversation, name nothing.
+#[tokio::test]
+async fn a_missing_conversation_offers_a_new_one() {
+    // every start of the agent prints the refusal for "abc" on stderr and ends at once (code 3)
+    let t = setup_with(
+        "limits/claude-limit-rejected.jsonl",
+        false,
+        true,
+        &[(
+            "AC_FAKE_STDERR",
+            "No conversation found with session ID: abc",
+        )],
+    );
+    let id = t.session.id.clone();
+    let state = || t.core.sessions.get(&id).unwrap().state;
+    // the first start resumes nothing: the words are only the exit's
+    wait_until(|| exits(&t).len() == 1).await;
+    wait_until(|| state() == SessionState::Error).await;
+    assert!(missing(&t).is_empty(), "{:?}", missing(&t));
+
+    // another conversation: nothing is missing, and it is kept
+    t.core.sessions.set_agent_ref(&id, "abd").unwrap();
+    let _ = t.core.chat.send(&id, "first", vec![], false);
+    wait_until(|| exits(&t).len() == 2).await;
+    assert!(args(&t).windows(2).any(|a| a == ["--resume", "abd"]));
+    assert!(missing(&t).is_empty(), "{:?}", missing(&t));
+    assert_eq!(t.core.sessions.agent_ref(&id).unwrap().as_deref(), Some("abd"));
+
+    // the conversation the CLI names
+    t.core.sessions.set_agent_ref(&id, "abc").unwrap();
+    let _ = t.core.chat.send(&id, "second", vec![], false);
+    wait_until(|| exits(&t).len() == 3).await;
+    assert!(args(&t).windows(2).any(|a| a == ["--resume", "abc"]));
+    assert_eq!(missing(&t), ["abc"]);
+    wait_until(|| state() == SessionState::Error).await;
+    // never by itself: the conversation stays until the user starts a new one
+    assert_eq!(t.core.sessions.agent_ref(&id).unwrap().as_deref(), Some("abc"));
+
+    t.core.new_conversation(&id).unwrap();
+    assert_eq!(t.core.sessions.agent_ref(&id).unwrap(), None);
+    assert!(
+        ac_core::testing::transcript_items(&t.core.sessions, &id)
+            .iter()
+            .any(|i| matches!(&i.event, AgentEvent::Notice { text } if text == "notice.conversation_new")),
+        "no notice"
+    );
+    // the agent starts again, fresh; its same words name nothing now
+    wait_until(|| exits(&t).len() == 4).await;
+    assert!(!args(&t).iter().any(|a| a == "--resume"), "{:?}", args(&t));
+    assert_eq!(missing(&t), ["abc"]);
+    assert_eq!(t.core.sessions.agent_ref(&id).unwrap(), None);
+}
+
 #[tokio::test]
 async fn queue_send_now_removes_only_the_selected_message() {
     let t = setup("claude-steer.jsonl", false, false);

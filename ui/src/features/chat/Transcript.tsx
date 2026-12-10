@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ErrorBoundary } from "../../app/ErrorBoundary";
 import type { AgentEvent } from "../../bindings/AgentEvent";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
@@ -13,7 +13,8 @@ import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { Icon } from "../../ui/Icon";
 import { ErrorState } from "../../ui/ErrorState";
 import { Tooltip } from "../../ui/Tooltip";
-import { agentError, foldSubagentRuns, foldTurns, groupIncremental, noticeText, type Block, type GroupCache, type TaskBlock } from "./group";
+import { agentError, foldSubagentRuns, foldTurns, groupIncremental, missingIsCurrent, noticeText, type Block, type GroupCache, type TaskBlock } from "./group";
+import { NewConversationButton } from "./HintLine";
 import { MessageBubble } from "./MessageBubble";
 import { PendingSend } from "./PendingSend";
 import { PermissionCard } from "./PermissionCard";
@@ -50,14 +51,28 @@ function Thinking(props: { summary: string | null }) {
   );
 }
 
-/** One system line: a notice, an exit, or (`bad`) an error. */
-function Line(props: { text: string; bad?: boolean; detail?: string | null }) {
+/** One system line: a notice, an exit, or (`bad`) an error; `children` under it (S-CH-19's explanation and action). */
+function Line(props: { text: string; bad?: boolean; detail?: string | null; children?: ReactNode }) {
   return (
     <div className={`tr-sys${props.bad ? " err" : ""}`}>
       <span>{props.text}</span>
       {props.detail ? <div className="raw-detail" translate="no">{props.detail}</div> : null}
+      {props.children}
     </div>
   );
+}
+
+/**
+ * S-CH-19: the saved conversation is gone. "Start a new conversation" only while it is still the session's (no agent
+ * started and no new conversation since): an old row must never forget a conversation that came after it.
+ */
+function MissingConversation({ sessionId, seq }: { sessionId: string; seq: number }) {
+  const t = useT();
+  const current = useTranscript(s => missingIsCurrent(s.bySession[sessionId], seq));
+  return <Line text={t("m31t03b.missingTitle")} bad>
+    <span className="tr-sys-note">{t("m31t03b.missingText")}</span>
+    {current ? <NewConversationButton sessionId={sessionId} className="tr-sys-action" /> : null}
+  </Line>;
 }
 
 /**
@@ -113,6 +128,8 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
     }
     case "limit":
       return block.item.event.type === "limit_reached" ? <Line text={limitText(block.item.event, t)} bad detail={block.item.event.message} /> : null;
+    case "missing":
+      return <MissingConversation sessionId={sessionId} seq={block.item.seq} />;
     case "unknown":
       return block.item.event.type === "unknown" ? <UnknownRow raw={block.item.event.raw} /> : null;
     case "tools":

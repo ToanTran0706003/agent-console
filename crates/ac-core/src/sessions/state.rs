@@ -69,11 +69,11 @@ pub fn next_state(current: SessionState, ev: &StateInput) -> SessionState {
             WaitingInput
         }
         (Starting | Working | NeedsPermission, StateInput::UserStopped) => WaitingInput,
-        (state, StateInput::Agent(AgentEvent::Error { .. }))
-            if state != Exited && state != Disconnected =>
-        {
-            Error
-        }
+        // S-CH-19: a conversation the agent could not resume is an error too
+        (
+            state,
+            StateInput::Agent(AgentEvent::Error { .. } | AgentEvent::ConversationMissing { .. }),
+        ) if state != Exited && state != Disconnected => Error,
         (Error, StateInput::UserSent) => Working,
         (Sleeping, StateInput::Woke) => Starting,
         (state, StateInput::ProcessExited { code, terminal }) if state != Sleeping => {

@@ -265,6 +265,13 @@ pub async fn session_agent_restart(app: AppHandle, id: String) -> Result<Session
     blocking(move || core.chat.restart(&id)).await
 }
 
+/// S-CH-19: "Start a new conversation": forgets the chat's saved conversation and starts its agent fresh.
+#[tauri::command]
+pub async fn session_new_conversation(app: AppHandle, id: String) -> Result<Session, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.new_conversation(&id)).await
+}
+
 #[tauri::command]
 pub async fn session_queue_list(app: AppHandle, id: String) -> Result<Vec<QueuedMessage>, String> {
     let core = state::core(&app)?;

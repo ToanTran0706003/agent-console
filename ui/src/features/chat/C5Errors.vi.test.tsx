@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { AgentEvent } from "../../bindings/AgentEvent";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
@@ -116,4 +116,23 @@ test("the_error_hint_names_a_failed_exit", async () => {
   expectVietnameseProse();
   act(() => setLanguage("en"));
   expect(hint).toHaveTextContent("Process exited (code 1) · Send a message to retry");
+});
+
+// S-CH-19: when the newest problem is a missing conversation (with the exit of that run after it), the Error hint names
+// it and offers a new conversation instead of Restart, which would resume the same missing one.
+test("the_hint_offers_a_new_conversation", async () => {
+  setLanguage("vi");
+  const { container, api, user } = await renderErrors("", { type: "conversation_missing", agent_ref: "abc" });
+  act(() => useTranscript.getState().append("s-a2", { seq: 2, at: "t", event: { type: "exited", code: 1, stderr_tail: "No conversation found with session ID: abc" } }));
+  const start = vi.spyOn(api, "sessionNewConversation");
+  const hint = container.querySelector(".cstate") as HTMLElement;
+  expect(hint).toHaveTextContent("Không tìm thấy cuộc trò chuyện đã lưu");
+  expect(hint).not.toHaveTextContent("Tiến trình đã thoát");
+  expect(within(hint).queryByRole("button", { name: "Khởi động lại" })).toBeNull();
+  expectVietnameseProse();
+  expect(within(hint).getByRole("button", { name: "Bắt đầu cuộc trò chuyện mới" })).toBeInTheDocument();
+  act(() => setLanguage("en"));
+  expect(hint).toHaveTextContent("The saved conversation was not found");
+  await user.click(within(hint).getByRole("button", { name: "Start a new conversation" }));
+  expect(start).toHaveBeenCalledWith("s-a2");
 });

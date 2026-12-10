@@ -23,6 +23,8 @@ pub struct CodexParseState {
     pub thread_id: Option<String>,
     pub active_turn: Option<String>,
     pub pending_rate_read: Option<u64>,
+    /// S-CH-19: the id of the thread request (2) and the thread it resumes, if any, until its reply comes.
+    pending_thread: Option<(u64, Option<String>)>,
     items: HashMap<String, Value>,
     subagents: HashMap<String, CodexSubagent>,
     turn_in: u64,
@@ -216,7 +218,22 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
             return vec![Inbound::Models(models)];
         }
         let rate_read = st.pending_rate_read.is_some() && id.as_u64() == st.pending_rate_read;
-        if rate_read && v.get("error").is_some() {
+        // S-CH-19: the reply to the thread request, and the thread it resumed if any
+        let resumed = match st.pending_thread.take() {
+            Some((thread_request, resumed)) if id.as_u64() == Some(thread_request) => resumed,
+            pending => {
+                st.pending_thread = pending;
+                None
+            }
+        };
+        let missing = resumed.filter(|thread| {
+            v["error"]["message"].as_str().is_some_and(|message| {
+                message.ends_with(&format!("no rollout found for thread id {thread}"))
+            })
+        });
+        if let Some(agent_ref) = missing {
+            out.push(AgentEvent::ConversationMissing { agent_ref });
+        } else if rate_read && v.get("error").is_some() {
             // An API-key account is refused the rate-limit read at every start: that is not the session's error. It is
             // known by its request id, not its text, which no recording has (PROTOCOLS "Usage limits").
             st.pending_rate_read = None;
@@ -1005,6 +1022,8 @@ impl CodexHandle {
     ) -> Result<CodexHandle> {
         let state = Arc::new(Mutex::new(CodexParseState {
             pending_rate_read: Some(3),
+            // `thread/start` or `thread/resume` is the second request, after `initialize`
+            pending_thread: Some((2, opts.resume_ref.clone())),
             ..Default::default()
         }));
         // The reader also replies to server requests. Hold this lock through
@@ -1423,6 +1442,54 @@ mod tests {
         };
         assert!(is_error(&parse_line(&refusal(2), &mut st)));
         assert_eq!(st.pending_rate_read, Some(3));
+    }
+
+    // S-CH-19: only the reply to the thread request that names the thread it resumed is a missing conversation. Anything
+    // looser would forget a conversation that still exists.
+    #[test]
+    fn codex_resume_of_a_missing_thread_is_named() {
+        let reply = |id: u64, message: &str| {
+            json!({"id":id,"error":{"code":-32600,"message":message}}).to_string()
+        };
+        let resuming = |thread: Option<&str>| CodexParseState {
+            pending_thread: Some((2, thread.map(Into::into))),
+            ..Default::default()
+        };
+        for message in [
+            "no rollout found for thread id t-1",
+            "failed to load rollout: no rollout found for thread id t-1",
+        ] {
+            let mut st = resuming(Some("t-1"));
+            assert_eq!(
+                parse_line(&reply(2, message), &mut st),
+                vec![Inbound::Event(AgentEvent::ConversationMissing {
+                    agent_ref: "t-1".into()
+                })],
+                "{message}"
+            );
+            assert_eq!(st.pending_thread, None);
+        }
+        // A new thread (nothing resumed), another thread, other words, another request, or no thread request: an Error.
+        for (mut st, id, message) in [
+            (resuming(None), 2, "no rollout found for thread id t-1"),
+            (resuming(Some("t-1")), 2, "no rollout found for thread id t-12"),
+            (resuming(Some("t-1")), 2, "no rollout found for thread id xt-1"),
+            (resuming(Some("t-1")), 2, "thread t-1 is archived"),
+            (resuming(Some("t-1")), 4, "no rollout found for thread id t-1"),
+            (
+                CodexParseState::default(),
+                2,
+                "no rollout found for thread id t-1",
+            ),
+        ] {
+            assert_eq!(
+                parse_line(&reply(id, message), &mut st),
+                vec![Inbound::Event(AgentEvent::Error {
+                    message: message.into()
+                })],
+                "{id} {message}"
+            );
+        }
     }
 
     fn replay(name: &str, st: &mut CodexParseState) -> Vec<Inbound> {

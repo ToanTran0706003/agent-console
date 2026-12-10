@@ -24,6 +24,45 @@ pub struct ClaudeParseState {
     limit: Option<(AgentEvent, Option<i64>)>,
     /// Epoch seconds that stand for now, for tests; `None` is the system clock.
     clock: Option<i64>,
+    /// S-CH-19: the conversation this run resumes (`SpawnOptions::resume_ref`), the only one it may name as missing.
+    resume_ref: Option<String>,
+}
+
+/// S-CH-19: one whole line of `text`, trimmed at the end, is exactly Claude's refusal to resume `agent_ref`
+/// (PROTOCOLS "Missing conversation"). Any other text, another id, or the words inside a longer line: false.
+pub(crate) fn missing_conversation(text: &str, agent_ref: &str) -> bool {
+    text.lines().any(|line| {
+        line.trim_end()
+            .strip_prefix("No conversation found with session ID: ")
+            == Some(agent_ref)
+    })
+}
+
+/// What the end of the agent's process adds: its `Exited`, whose stderr tail only an exit with a code other than 0
+/// carries (S-CH-8), and before it `ConversationMissing` when that tail refuses the conversation this run resumed
+/// (S-CH-19).
+fn exit_events(
+    code: Option<i32>,
+    stderr_tail: Option<String>,
+    resume_ref: Option<&str>,
+) -> Vec<AgentEvent> {
+    let stderr_tail = stderr_tail.filter(|_| code != Some(0));
+    let missing = resume_ref.filter(|agent_ref| {
+        stderr_tail
+            .as_deref()
+            .is_some_and(|tail| missing_conversation(tail, agent_ref))
+    });
+    missing
+        .map(|agent_ref| AgentEvent::ConversationMissing {
+            agent_ref: agent_ref.into(),
+        })
+        .into_iter()
+        .chain([AgentEvent::Exited {
+            code,
+            run_id: None,
+            stderr_tail,
+        }])
+        .collect()
 }
 
 /// The model a Claude limit window covers (PROTOCOLS "Usage limits", per model): the CLI's own labels only. Every other
@@ -459,12 +498,30 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                 output_tokens: usage["output_tokens"].as_u64(),
                 cost_usd: v["total_cost_usd"].as_f64(),
             });
+            // S-CH-19 (CEO decision 2): a `result` before any `init` whose `errors` refuse the conversation this run
+            // resumes names it instead of an error.
+            let missing = st
+                .resume_ref
+                .as_deref()
+                .filter(|agent_ref| {
+                    st.session_id.is_none()
+                        && v["errors"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str)
+                            .any(|error| missing_conversation(error, agent_ref))
+                })
+                .map(str::to_owned);
             // Interrupted tool execution has no result text; it completes the turn without an error.
-            failed = !limited
-                && v["is_error"] == true
-                && !(v["subtype"] == "error_during_execution"
-                    && v["result"].as_str().is_none_or(str::is_empty));
-            if failed {
+            failed = missing.is_some()
+                || (!limited
+                    && v["is_error"] == true
+                    && !(v["subtype"] == "error_during_execution"
+                        && v["result"].as_str().is_none_or(str::is_empty)));
+            if let Some(agent_ref) = missing {
+                out.push(AgentEvent::ConversationMissing { agent_ref });
+            } else if failed {
                 let message = v["result"]
                     .as_str()
                     .filter(|s| !s.is_empty())
@@ -819,7 +876,11 @@ impl ClaudeHandle {
         let exited = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let exit_flag = exited.clone();
         let exit_initialized = initialized.clone();
-        let mut state = ClaudeParseState::default();
+        let resume_ref = opts.resume_ref.clone();
+        let mut state = ClaudeParseState {
+            resume_ref: opts.resume_ref.clone(),
+            ..Default::default()
+        };
         let reader_inbound = on_inbound.clone();
         let mut args = spawn_args(&opts, team_worker);
         args.extend(extra_args);
@@ -885,12 +946,9 @@ impl ClaudeHandle {
                 // under the lock, so a wait that checks the flag cannot miss this
                 drop(exit_initialized.0.lock().unwrap());
                 exit_initialized.1.notify_all();
-                on_inbound(Inbound::Event(AgentEvent::Exited {
-                    code,
-                    run_id: None,
-                    // S-CH-8: a clean exit carries none
-                    stderr_tail: stderr_tail.filter(|_| code != Some(0)),
-                }))
+                for event in exit_events(code, stderr_tail, resume_ref.as_deref()) {
+                    on_inbound(Inbound::Event(event));
+                }
             }),
         )?;
         process.write_line(&encode_initialize("init-1"))?;
@@ -1914,6 +1972,123 @@ mod tests {
             "{out:?}"
         );
     }
+
+    // S-CH-19: only the whole line that names the resumed conversation is the refusal. Anything looser would forget a
+    // conversation that still exists.
+    #[test]
+    fn claude_missing_conversation_line_is_exact() {
+        let line = "No conversation found with session ID: abc";
+        assert!(missing_conversation(line, "abc"));
+        assert!(missing_conversation(
+            &format!("warning: a plugin did not load\r\n{line}\r\n"),
+            "abc"
+        ));
+        assert!(missing_conversation(&format!("{line}  \n"), "abc"));
+        for (text, id) in [
+            (line, "abd"),
+            (line, "ab"),
+            ("No conversation found with session ID: abcd", "abc"),
+            ("Error: No conversation found with session ID: abc", "abc"),
+            ("No conversation found with session ID: abc (retrying)", "abc"),
+            ("Invalid API key · Please run /login", "abc"),
+            ("", "abc"),
+        ] {
+            assert!(!missing_conversation(text, id), "{text:?} for {id:?}");
+        }
+    }
+
+    // S-CH-19 (CEO decision 2): Claude may name the missing conversation in a startup `result`'s `errors` instead of on
+    // stderr. Only before any `init`, only for the conversation this run resumes, and only with the exact line.
+    #[test]
+    fn claude_startup_result_naming_the_missing_conversation_is_not_an_error() {
+        let result = |error: &str| {
+            json!({"type":"result","is_error":true,"duration_ms":0,"errors":[error]}).to_string()
+        };
+        let resuming = |id: Option<&str>| ClaudeParseState {
+            resume_ref: id.map(Into::into),
+            ..Default::default()
+        };
+        let errors = |out: &[Inbound]| {
+            out.iter()
+                .filter(|i| matches!(i, Inbound::Event(AgentEvent::Error { .. })))
+                .count()
+        };
+        let missing = |out: &[Inbound]| {
+            out.iter()
+                .filter_map(|i| match i {
+                    Inbound::Event(AgentEvent::ConversationMissing { agent_ref }) => {
+                        Some(agent_ref.clone())
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let out = parse_line(
+            &result("No conversation found with session ID: abc"),
+            &mut resuming(Some("abc")),
+        );
+        assert_eq!(missing(&out), ["abc"], "{out:?}");
+        assert_eq!(errors(&out), 0, "{out:?}");
+        // the queue is held before the turn's end could send it (S-CH-20)
+        assert!(out.contains(&Inbound::TurnFailed), "{out:?}");
+
+        // Another id, another error, no resume, or a conversation that started: an Error as before.
+        let mut started = resuming(Some("abc"));
+        parse_line(
+            r#"{"type":"system","subtype":"init","session_id":"abc"}"#,
+            &mut started,
+        );
+        for (error, mut st) in [
+            ("No conversation found with session ID: abd", resuming(Some("abc"))),
+            ("Invalid API key · Please run /login", resuming(Some("abc"))),
+            ("No conversation found with session ID: abc", resuming(None)),
+            ("No conversation found with session ID: abc", started),
+        ] {
+            let out = parse_line(&result(error), &mut st);
+            assert!(missing(&out).is_empty(), "{error}: {out:?}");
+            assert_eq!(errors(&out), 1, "{error}: {out:?}");
+        }
+    }
+
+    // S-CH-19, S-CH-8: a failed exit whose stderr names the resumed conversation adds `ConversationMissing` before the
+    // `Exited`. A clean exit, another id, other words or a run that resumed nothing name nothing.
+    #[test]
+    fn claude_exit_names_only_the_resumed_conversation() {
+        let words = "No conversation found with session ID: abc";
+        let exited = |code: Option<i32>, tail: Option<&str>| AgentEvent::Exited {
+            code,
+            run_id: None,
+            stderr_tail: tail.map(Into::into),
+        };
+        assert_eq!(
+            exit_events(Some(1), Some(words.into()), Some("abc")),
+            [
+                AgentEvent::ConversationMissing {
+                    agent_ref: "abc".into()
+                },
+                exited(Some(1), Some(words)),
+            ]
+        );
+        for (code, tail, resume, expected) in [
+            (Some(0), Some(words), Some("abc"), exited(Some(0), None)),
+            (Some(1), Some(words), Some("abd"), exited(Some(1), Some(words))),
+            (Some(1), Some(words), None, exited(Some(1), Some(words))),
+            (
+                Some(1),
+                Some("Invalid API key"),
+                Some("abc"),
+                exited(Some(1), Some("Invalid API key")),
+            ),
+            (Some(1), None, Some("abc"), exited(Some(1), None)),
+        ] {
+            assert_eq!(
+                exit_events(code, tail.map(Into::into), resume),
+                [expected],
+                "{code:?} {tail:?} {resume:?}"
+            );
+        }
+    }
+
     #[test]
     fn stream_deltas_use_message_id() {
         let mut st = Default::default();

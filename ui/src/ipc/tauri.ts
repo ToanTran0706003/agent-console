@@ -487,6 +487,10 @@ export class TauriApi implements Api {
     return invoke<Session>("session_wake", { id });
   }
 
+  sessionNewConversation(id: string): Promise<Session> {
+    return invoke<Session>("session_new_conversation", { id });
+  }
+
   sessionReconnect(id: string): Promise<void> {
     return invoke<void>("session_reconnect", { id });
   }

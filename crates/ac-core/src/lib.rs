@@ -1017,6 +1017,22 @@ impl Core {
         }
     }
 
+    /// S-CH-19: "Start a new conversation". Ends the chat's agent if it runs, forgets its conversation, says so in the
+    /// transcript and starts the agent again as Restart does. Only the user's choice calls it: the app never forgets a
+    /// conversation by itself. A terminal session is Invalid.
+    pub fn new_conversation(&self, id: &str) -> Result<Session> {
+        self.chat.restart_with(id, || {
+            self.sessions.clear_agent_ref(id)?;
+            self.sessions.append_event(
+                id,
+                agents::event::AgentEvent::Notice {
+                    text: "notice.conversation_new".into(),
+                },
+            )?;
+            Ok(())
+        })
+    }
+
     /// Starts it again: a chat session resumes its agent conversation, a terminal session gets a new PTY.
     pub fn wake_session(&self, id: &str) -> Result<Session> {
         let session = self.sessions.get(id)?;

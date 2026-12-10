@@ -854,6 +854,16 @@ impl ChatRuntime {
 
     /// Ends the agent at once and starts it again on the same conversation (S-RS-6: Khởi động lại).
     pub fn restart(&self, id: &str) -> Result<Session> {
+        self.restart_with(id, || Ok(()))
+    }
+
+    /// `restart`, with `between` run once the agent has ended and before it starts again: "Start a new conversation"
+    /// forgets the conversation there (S-CH-19), so nothing of the old agent can record it again.
+    pub(crate) fn restart_with(
+        &self,
+        id: &str,
+        between: impl FnOnce() -> Result<()>,
+    ) -> Result<Session> {
         let session = self.sessions()?.get(id)?;
         if session.mode != crate::model::SessionMode::Chat || session.agent == AgentKind::Blank {
             return Err(CoreError::Invalid(
@@ -868,6 +878,7 @@ impl ChatRuntime {
             .generation
             .clone();
         self.end_now(id, &generation, None, false)?;
+        between()?;
         self.wake(id)
     }
 
@@ -2397,9 +2408,14 @@ impl ChatRuntime {
                 | (Inbound::Event(AgentEvent::SessionStarted { .. }), AgentKind::Codex) => {
                     Some(true)
                 }
-                (Inbound::Event(AgentEvent::Exited { .. } | AgentEvent::Error { .. }), _) => {
-                    Some(false)
-                }
+                (
+                    Inbound::Event(
+                        AgentEvent::Exited { .. }
+                        | AgentEvent::Error { .. }
+                        | AgentEvent::ConversationMissing { .. },
+                    ),
+                    _,
+                ) => Some(false),
                 _ => None,
             };
             if exited {
@@ -2409,7 +2425,16 @@ impl ChatRuntime {
                 // the turn Stop asked to end has ended: no forced end (S-RS-6)
                 state.stopping = false;
             }
-            self.on_inbound(id, inbound, state.usage_account.as_deref());
+            // S-CH-19: a missing conversation is recorded once its agent has ended (below)
+            let missing = match inbound {
+                Inbound::Event(event @ AgentEvent::ConversationMissing { .. }) => {
+                    Some((event, state.usage_account.clone()))
+                }
+                inbound => {
+                    self.on_inbound(id, inbound, state.usage_account.as_deref());
+                    None
+                }
+            };
             // the agent spoke: its session is not stalled any more (S-RS-7)
             if let Ok(sessions) = self.sessions() {
                 sessions.set_stalled(id, None);
@@ -2419,6 +2444,15 @@ impl ChatRuntime {
                 agent.ready.notify_all();
             }
             drop(state);
+            if let Some((event, usage_account)) = missing {
+                // The agent cannot go on: Codex stays up after a refused `thread/resume`, and a send waiting for its
+                // thread then fails at once (UNSENT) instead of after 30 s. Nothing more of this run is recorded.
+                // `end_now` leaves the session Sleeping and the row then makes it Error: one change to Error, one toast.
+                if let Err(error) = self.end_now(id, generation, None, false) {
+                    tracing::warn!(%id, %error, "cannot end the agent of a missing conversation");
+                }
+                self.on_inbound(id, Inbound::Event(event), usage_account.as_deref());
+            }
             if initialized {
                 self.protocol_write(id, generation, true);
             }
@@ -2532,8 +2566,12 @@ impl ChatRuntime {
                         // S-CH-20: and the queue waits for the user
                         sessions.set_queue_hold(session_id, Some(QueueHold::Limit));
                     }
-                    // S-CH-20: an error in the middle of a turn holds the queue too
-                    if matches!(event, AgentEvent::Error { .. }) {
+                    // S-CH-20: an error in the middle of a turn holds the queue too, and so does a missing conversation
+                    // (S-CH-19): a queued message would only meet it again
+                    if matches!(
+                        event,
+                        AgentEvent::Error { .. } | AgentEvent::ConversationMissing { .. }
+                    ) {
                         sessions.set_queue_hold(session_id, Some(QueueHold::Failed));
                     }
                     sessions.append_event(session_id, event)?;

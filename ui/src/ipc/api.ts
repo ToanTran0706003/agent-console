@@ -311,6 +311,8 @@ export interface Api {
   sessionSleep(id: string): Promise<Session>;
   /** Starts the session again (a chat session resumes its conversation) and resolves with it, now `starting`. Rejects, leaving it as it was, when the process cannot start. */
   sessionWake(id: string): Promise<Session>;
+  /** S-CH-19: "Start a new conversation" on a chat whose saved conversation is gone. The agent ends if it runs, the conversation is forgotten, the transcript says so and the agent starts again without it. Resolves with the session. */
+  sessionNewConversation(id: string): Promise<Session>;
   sessionReconnect(id: string): Promise<void>;
   hostQuickTerminal(id: string, cols: number, rows: number, onData: (data: string) => void): Promise<string>;
   /** Branches of one repo for the Create dialog: the default branch first, then local, then remote-only. */

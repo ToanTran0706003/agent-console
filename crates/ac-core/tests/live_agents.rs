@@ -638,3 +638,88 @@ fn live_codex_model_list() {
     assert!(!models.is_empty());
     println!("codex: model/list answered {} models", models.len());
 }
+
+/// S-CH-19: starts the real agent on a conversation that does not exist (a random UUID) and sends nothing: both CLIs
+/// refuse the resume before any request to a model. The agent's events until it names the conversation, within 60 s.
+fn resume_missing(kind: AgentKind) -> (String, Vec<AgentEvent>) {
+    let repo = TestRepo::new();
+    let missing = uuid::Uuid::new_v4().to_string();
+    let (tx, rx) = mpsc::channel();
+    let mut agent = spawn_agent(
+        kind,
+        SpawnOptions {
+            session_id: "live".into(),
+            cwd: repo.path.clone(),
+            resume_ref: Some(missing.clone()),
+            model: None,
+            effort: None,
+            fast: None,
+            program: None,
+            env: Vec::new(),
+            env_remove: Vec::new(),
+            permission_mode: Default::default(),
+        },
+        Arc::new(move |inbound| {
+            let _ = tx.send(inbound);
+        }),
+    )
+    .expect("the CLI starts: is it installed and on PATH?");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut events = Vec::new();
+    loop {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(Inbound::Event(event)) => {
+                let named = matches!(&event, AgentEvent::ConversationMissing { agent_ref } if *agent_ref == missing);
+                events.push(event);
+                if named {
+                    break;
+                }
+            }
+            Ok(_) => {}
+            Err(_) => {
+                agent.shutdown();
+                panic!("{kind:?}: the missing conversation was not named within 60 s; events: {events:#?}");
+            }
+        }
+    }
+    agent.shutdown();
+    (missing, events)
+}
+
+// S-CH-19 (CEO decision 2): Claude names a missing conversation on stderr at its exit or in a startup `result`; the
+// probe says which.
+#[test]
+#[ignore = "needs AC_LIVE=1 and a logged-in CLI"]
+fn live_claude_resume_of_a_missing_conversation_is_named() {
+    if !live() {
+        return;
+    }
+    let (missing, events) = resume_missing(AgentKind::Claude);
+    // the startup `result` ends a turn first; the exit's stderr comes with no turn
+    let path = if events
+        .iter()
+        .any(|e| matches!(e, AgentEvent::TurnCompleted { .. }))
+    {
+        "a startup result's errors"
+    } else {
+        "stderr at its exit"
+    };
+    println!("claude: {missing} named as missing, from {path}; events: {events:?}");
+}
+
+// S-CH-19
+#[test]
+#[ignore = "needs AC_LIVE=1 and a logged-in CLI"]
+fn live_codex_resume_of_a_missing_thread_is_named() {
+    if !live() {
+        return;
+    }
+    let (missing, events) = resume_missing(AgentKind::Codex);
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Error { .. })),
+        "codex: an Error beside the missing thread: {events:?}"
+    );
+    println!("codex: {missing} named as missing; events: {events:?}");
+}

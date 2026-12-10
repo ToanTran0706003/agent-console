@@ -223,6 +223,11 @@ pub enum AgentEvent {
     Error {
         message: String,
     },
+    /// S-CH-19: the agent could not resume this conversation; it is gone (PROTOCOLS "Missing conversation"). The session
+    /// keeps `agent_ref` until the user starts a new conversation (`Core::new_conversation`).
+    ConversationMissing {
+        agent_ref: String,
+    },
     Exited {
         code: Option<i32>,
         /// The launch that ended (see `session_started.run_id`): an old process's exit can be stored after its

@@ -2303,6 +2303,14 @@ export class FakeApi implements Api {
     return woke;
   }
 
+  /** The core's `Core::new_conversation` (S-CH-19): the transcript says the conversation is new, and the agent waits for a message. */
+  async sessionNewConversation(id: string): Promise<Session> {
+    this.log("sessionNewConversation", id);
+    this.sessionById(id);
+    this.appendItem(id, { type: "notice", text: "notice.conversation_new" });
+    return this.moveTo(id, "waiting_input");
+  }
+
   /** Explicitly reattaches an offline remote terminal; it never creates a session or worktree. */
   async sessionReconnect(id: string): Promise<void> {
     this.log("sessionReconnect", id);

@@ -638,6 +638,16 @@ button.turn-fold-toggle { cursor: pointer; }
   font-size: 11px;
   text-align: start; /* a block of several lines (an agent's stderr) reads from the left, centred as a whole */
 }
+/* S-CH-19: the missing conversation's explanation is prose under the red title, and its action follows */
+.tr-sys.err > .tr-sys-note {
+  color: var(--muted-foreground);
+}
+.tr-sys > .tr-sys-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
 .tr-unknown-details {
   color: var(--muted-foreground);
 }

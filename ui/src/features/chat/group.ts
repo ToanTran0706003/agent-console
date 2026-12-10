@@ -149,7 +149,7 @@ export type TeamBlock = { kind: "team"; item: TranscriptItem; end: TranscriptIte
 /** S-CH-2: a finished turn's line under its prompt, with its receipt, and whether the work it folds is open. */
 export type FoldBlock = { kind: "fold"; receipt: ReceiptBlock; open: boolean; folds: number };
 /** What the transcript shows, in order: one block per bubble, line or card. */
-export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error" | "limit" | "unknown"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock | TaskBlock | TaskGroupBlock | ReceiptBlock | TeamBlock | FoldBlock;
+export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error" | "limit" | "missing" | "unknown"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock | TaskBlock | TaskGroupBlock | ReceiptBlock | TeamBlock | FoldBlock;
 
 /** The work of a finished turn: tool runs, thinking, and the agent's text before its answer. */
 const FOLDS = new Set<Block["kind"]>(["tools", "thinking", "assistant"]);
@@ -364,6 +364,8 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
           tasks.delete(task.id);
           running.delete(task.id);
         }
+        // S-CH-19: the exit of a run whose conversation was missing is part of that row
+        if (endsMissing(items, index)) break;
         // fall through to show the process exit as a notice
       }
       case "notice":
@@ -375,6 +377,10 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
       case "limit_reached":
         // S-SW-11: the turn the usage limit stopped says so, with when it comes back
         push({ kind: "limit", item });
+        break;
+      case "conversation_missing":
+        // S-CH-19: the saved conversation is gone; the row offers a new one
+        push({ kind: "missing", item });
         break;
       case "unknown":
         // Show the row in place while leaving the current tool run and turn state intact.
@@ -556,6 +562,33 @@ export function pendingRequestId(items: TranscriptItem[] | undefined): string | 
     else if (e.type === "permission_requested" && !answered.has(e.request_id)) return e.request_id;
   }
   return undefined;
+}
+
+/**
+ * S-CH-19: whether the `exited` at `index` ends a run whose conversation was missing: walking back, a
+ * `conversation_missing` comes before any `session_started` or earlier exit (a run that could not resume started none).
+ */
+export function endsMissing(items: TranscriptItem[], index: number): boolean {
+  for (let i = index - 1; i >= 0; i--) {
+    const type = items[i]!.event.type;
+    if (type === "conversation_missing") return true;
+    if (type === "session_started" || type === "exited") return false;
+  }
+  return false;
+}
+
+/**
+ * S-CH-19: whether the missing conversation at `seq` is still the session's newest word on its conversation: no agent
+ * started, no new conversation and no newer missing one since. Only then may its button forget the conversation.
+ */
+export function missingIsCurrent(items: TranscriptItem[] | undefined, seq: number): boolean {
+  for (let i = (items?.length ?? 0) - 1; i >= 0; i--) {
+    const { seq: at, event } = items![i]!;
+    if (at <= seq) return true;
+    if (event.type === "session_started" || event.type === "conversation_missing"
+      || (event.type === "notice" && event.text === "notice.conversation_new")) return false;
+  }
+  return true;
 }
 
 /** A notice that starts with `notice.` is an i18n key; any other notice text is shown as it is. */

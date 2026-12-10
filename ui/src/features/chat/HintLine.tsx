@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { Session } from "../../bindings/Session";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
@@ -7,22 +8,33 @@ import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useTranscript } from "../../state/transcript";
-import { agentError } from "./group";
+import { agentError, endsMissing, missingIsCurrent } from "./group";
 import { callLabel } from "./ToolRunGroup";
 import { flash } from "../../ui/flash";
-import { Icon } from "../../ui/Icon";
+import { Icon, type IconName } from "../../ui/Icon";
 import { StateGlyph } from "../../ui/StateGlyph";
 import "./composer.css";
 import "./chat.css";
 
-/** The title of the newest problem of a transcript (S-CH-8): an error, or an exit with a code other than 0. */
-function lastError(items: TranscriptItem[] | undefined, t: ReturnType<typeof useT>): string {
+/**
+ * The newest problem of a transcript (S-CH-8, S-CH-19): an error, an exit with a code other than 0, or a missing
+ * conversation, whose run's exit is part of it.
+ */
+function lastProblem(items: TranscriptItem[] | undefined): TranscriptItem | undefined {
   for (let i = (items?.length ?? 0) - 1; i >= 0; i--) {
     const event = items![i]!.event;
-    if (event.type === "error") return agentError(event.message, t).title;
-    if (event.type === "exited" && event.code !== 0) {
-      return event.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: String(event.code) });
-    }
+    if (event.type === "error" || event.type === "conversation_missing") return items![i];
+    if (event.type === "exited" && event.code !== 0 && !endsMissing(items!, i)) return items![i];
+  }
+  return undefined;
+}
+
+/** The title of that problem. */
+function problemTitle(problem: TranscriptItem | undefined, t: ReturnType<typeof useT>): string {
+  const event = problem?.event;
+  if (event?.type === "error") return agentError(event.message, t).title;
+  if (event?.type === "exited") {
+    return event.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: String(event.code) });
   }
   return agentError("", t).title;
 }
@@ -46,21 +58,38 @@ export function HintLine(props: { sessionId: string; kind?: "keys" | "state" }) 
   if (props.kind === "keys" || (!props.kind && state === "working")) return <Hint tone="work">{t(enterQueues ? "hint.working" : "hint.working.steer")}</Hint>;
   if (state === "needs_permission") return <Hint tone="attention">{t("hint.permission")}</Hint>;
   if (state === "error") {
-    return <Hint tone="fail">{t("hint.error", { message: lastError(items, t) })}<RestartButton sessionId={props.sessionId} /></Hint>;
+    const problem = lastProblem(items);
+    // S-CH-19: Restart would resume the same missing conversation
+    if (problem?.event.type === "conversation_missing" && missingIsCurrent(items, problem.seq)) {
+      return <Hint tone="fail">{t("m31t03b.missingTitle")}<NewConversationButton sessionId={props.sessionId} className="cstate-restart" /></Hint>;
+    }
+    return <Hint tone="fail">{t("hint.error", { message: problemTitle(problem, t) })}<RestartButton sessionId={props.sessionId} /></Hint>;
   }
   return null;
+}
+
+/** A session action in an error notice: busy while it runs; the session it answers goes in the store, a failure flashes. */
+function SessionAction(props: { run: () => Promise<Session>; icon: IconName; label: string; className: string }) {
+  const [busy, setBusy] = useState(false);
+  return <button type="button" className={`btn btn-outline btn-xs ${props.className}`} disabled={busy} aria-busy={busy} onClick={() => {
+    setBusy(true);
+    void props.run().then(session => useSessions.getState().upsert(session), e => flash(describeError(e)))
+      .finally(() => setBusy(false));
+  }}><Icon name={props.icon} size={12} />{props.label}</button>;
 }
 
 /** M22-T01n: the Restart the session header had, in the error notice where the error shows (it wakes the agent again). */
 function RestartButton({ sessionId }: { sessionId: string }) {
   const t = useT();
   const api = useApi();
-  const [busy, setBusy] = useState(false);
-  return <button type="button" className="btn btn-outline btn-xs cstate-restart" disabled={busy} aria-busy={busy} onClick={() => {
-    setBusy(true);
-    void api.sessionWake(sessionId).then(session => useSessions.getState().upsert(session), e => flash(describeError(e)))
-      .finally(() => setBusy(false));
-  }}><Icon name="refresh" size={12} />{t("a2a.restart")}</button>;
+  return <SessionAction run={() => api.sessionWake(sessionId)} icon="refresh" label={t("a2a.restart")} className="cstate-restart" />;
+}
+
+/** S-CH-19: "Start a new conversation": the missing conversation is forgotten and the agent starts fresh. */
+export function NewConversationButton({ sessionId, className }: { sessionId: string; className: string }) {
+  const t = useT();
+  const api = useApi();
+  return <SessionAction run={() => api.sessionNewConversation(sessionId)} icon="plus" label={t("m31t03b.startNew")} className={className} />;
 }
 
 /** Only completed transcript items change the tool selection; clock ticks stay inside ToolClock. */
