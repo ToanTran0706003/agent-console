@@ -333,6 +333,12 @@ pub enum AgentEvent {
 limit (Claude: the `result` text; Codex: `turn.error.message`). The runtime keeps the limit on the session
 (`sessions.limit_json`) from that event until the next turn starts, and the turn's toast is `NotifyKind::Limit`.
 
+*M31 (T02b):* `Inbound::TurnFailed` comes right before the `TurnCompleted` of a turn that failed (Claude: an error
+`result` that is neither a limit nor the interrupted shape; Codex: a `failed` turn that is not a limit).
+`Session.queue_hold: Option<QueueHold>` (`limit` | `failed`, memory only) is why the queue waits (S-CH-20): set by
+`LimitReached`, `TurnFailed`, an `Error` and an exit other than 0 that the app did not cause; lifted by a message the
+user sends, Steer now, `session_queue_resume` and Clear all. While it is set, the turn's end sends nothing.
+
 Persistence rule: every event except `AssistantDelta` and `RateLimit` is appended to `transcript`; `RateLimit` updates `usage_snapshots`.
 
 ### 5.2 Handle
@@ -395,6 +401,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `ssh_aliases` | – | `Vec<String>` (the `Host` names of `~/.ssh/config` only: no wildcard, no `Include`; `[]` when there is no file) | M11-T14 |
 | `accounts_list` / `account_remove` / `account_set_default` | … | `Vec<Account>` | M4 |
 | `account_rename` / `account_add_isolated` | `id, label` / `provider, label` | `Vec<Account>` (the new account is the provider's one with that label) | M10 |
+| `account_switch_answer` | `ask_id, restart: Vec<String>, always_restart: bool` | `()`. The answer to the `account-switch-ask` of that id: the listed sessions in `restart` restart in place (the terminal's sleep, not a user stop, then its start, which resumes, S-AC-16); none is Keep as is. `always_restart` ("Don't ask again") sets `accounts.running_claude` to `restart`. An ask a newer Claude switch replaced, or one answered already, is `NotFound` and changes nothing (`Core::account_switch_answer`) | M30-T04b |
 | `auth_status` | `provider, config_dir: Option<String>` | `AuthStatus { state, method, email, plan }` (S-AC-5; starts the CLI, off the async workers). `config_dir` is `None` (System default) or a listed account's folder of `provider`; any other folder is `NotFound` and starts nothing (`Core::auth_status`, S-AC-14) | M10, M30-T01a |
 | `sessions_list` | – | `Vec<Session>` | M2 |
 | `session_create` | `input: CreateSessionInput` | `Session` | M2 |
@@ -415,6 +422,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `term_running_work` | `tab_id` | `bool` (asked before the tab closes: its shell's job holds a process beside the shell, or cannot be read; `false` when no shell runs) | M27-T02 |
 | `session_send` | `id, text, attachments: Vec<String>, steer: bool` | `SendOutcome` (`Sent` \| `Queued { queued: QueuedMessage }`) | M4 |
 | `session_queue_list` / `session_queue_remove` / `session_queue_send_now` / `session_queue_clear` | `id`, `queued_id` | `Vec<QueuedMessage>` | M4 |
+| `session_queue_resume` | `id` | `Vec<QueuedMessage>` | M31 |
 | `session_stop` | `id` | `()` | M4 |
 | `session_permission` | `id, request_id, decision: PermissionDecision` | `()` | M4 |
 | `session_sleep` / `session_wake` | `id` | `Session` | M4 |
@@ -452,6 +460,7 @@ and the table below lists each name and payload. The UI listens once and dispatc
 | `queue-changed` | `{ session_id, items: Vec<QueuedMessage> }` | queue edited or drained |
 | `usage-changed` | `UsageSnapshot` | new rate-limit info |
 | `projects-changed` | `Vec<Project>` | project list changed |
+| `account-switch-ask` | `SwitchAsk { id, account_label: Option<String>, sessions: Vec<SwitchAskSession { session_id, title, resumes }> }` | a Claude switch left running local Claude terminal sessions (team members excepted) on another account and `accounts.running_claude` is `ask` (S-AC-16). `account_label` is the new choice (`None`: System default); `resumes` is whether the restart finds the conversation. Never merged by the bridge; a newer switch replaces the question. |
 | `term-ended` | `{ tab_id, code: Option<i32> }` | a terminal tab's shell ended, once per shell. The bridge preserves each exit and the window ignores exits for tabs it no longer has. |
 | `pty-lost` | `{ subscription: u32 }` | a chunk of a terminal's output did not reach the view (its channel send failed): that subscription ended, once; the view opens again (S-RS-4) |
 | `window-visible` | `bool` | Main window visibility changes: false on minimise or successful tray hide, true on restore or tray show (including a second launch); deduplicated across resize, focus and tray hooks (S-BG-8). |
@@ -597,7 +606,7 @@ An amendment, binding like §9. The agent's own commands come from the agent; th
 
 - **The app does not log anyone in.** `LoginService::account_login` runs the CLI's own sign-in hidden, only in a folder `AccountService::ensure_owned` accepts (S-AC-14), with the account's variable set last; a re-auth goes through a temporary folder (S-AC-4). `auth::check` then asks who is logged in (`claude auth status`; Codex `account/read` with `login status` as the fallback). The UI re-reads a login's status on opening Settings › Accounts, and when the welcome flow opens; it never polls.
 - **One resolver for the CLIs.** `proc::cli_argv` / `proc::cli` start a bare `claude` / `codex` the way the agent does (through `cmd.exe /D /C` on Windows); `health::detect_system`, `auth` and `login` use it. `proc::kill_tree` ends a child with what it started.
-- **One choice.** Selecting an account (status bar, palette, Settings) goes through `Core::select_account`, and every launch reads it (S-AC-2). There is no per-session account (S-AC-8).
+- **One choice.** Selecting an account (status bar, palette, Settings) goes through `Core::select_account`, and every launch reads it (S-AC-2). A switch releases idle chats and asks about running Claude terminals (S-AC-16). There is no per-session account (S-AC-8).
 - **First run.** `Settings.onboarding_done` (off on a new install). `Core::open` turns it on when the install already has a project or an account (S-OB-2). The welcome dialog shows while it is off, and "Run setup again" in Settings › Accounts opens the same dialog at any time.
 - **Accounts made by the app** live under `<data_dir>/accounts/<provider>-<id>`; `account_remove` deletes that folder (`accounts::forget_folder`), and only a folder directly under that root. Its history folders are junctions into System default's folder (`account_history`, S-AC-15); `forget_folder` unlinks them before it deletes.
 - **Terminals follow the choice** (S-AC-2): `<data_dir>/shell` holds `current-claude` / `current-codex` (the selected folder's name under `accounts/`, empty for System default) and `bin/` with the `claude` / `codex` wrappers for cmd, PowerShell and Git Bash. A local shell gets `bin/` first on PATH and the `TERMPLEX_*` variables (`shell_wrappers::shell_env`); the wrapper reads the pointer at each run, and a folder the user set in the shell wins. Every change of `is_default` rewrites the pointers.

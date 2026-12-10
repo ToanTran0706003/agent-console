@@ -30,7 +30,8 @@ import { PROJECT_COLORS } from "../features/sidebar/colors";
 /** Settings blocks as Rust defaults them (S-SE-2). Each settings package replaces its own entry with its defaults. */
 export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
   "terminal" | "network" | "agents_launch" | "chat" | "appearance" | "statusbar" | "notifications" | "general"
-  | "quick_commands" | "source_control" | "worktree" | "cleanup" | "usage" | "shortcuts" | "background" | "team" | "hosts_ops"> = {
+  | "quick_commands" | "source_control" | "worktree" | "cleanup" | "usage" | "shortcuts" | "background" | "team" | "hosts_ops"
+  | "accounts"> = {
   hosts_ops: { auto_reconnect: true, watchdog: {
     rules: [{ RamMb: 6144 }, { CpuPctFor: { pct: 350, secs: 120 } },
       { CompilerCount: { names: ["cc1", "cc1plus", "clang", "rustc", "javac", "dotnet"], max: 6 } }],
@@ -74,6 +75,7 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
   },
   cleanup: { enabled: null, merged: false, unchanged: false, inactive: false, inactive_days: 30, keep_when: "any_local_files", pinned: [], runs: [], confirmed_rules_hash: null, confirmed_session_ids: [] },
   usage: { claude_enabled: false, codex_enabled: false, scope: "this_app", range: "d30", session_search: false },
+  accounts: { running_claude: "ask" },
 };
 
 

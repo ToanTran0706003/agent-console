@@ -532,6 +532,11 @@ pub struct Session {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub stalled_since: Option<String>,
+    /// S-CH-20: why queued messages wait instead of going at the turn's end. Memory only: the app's next start holds
+    /// nothing, and a message the user sends, Steer now, Resume or Clear all lifts it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub queue_hold: Option<QueueHold>,
     /// S-SW-*: the session's switch, limit and scheduled send (ARCHITECTURE §17.3); empty for a session that never
     /// switched.
     #[serde(default)]
@@ -764,6 +769,15 @@ pub struct QueuedMessage {
     pub attachments: Vec<String>,
 }
 
+/// Why the queue is not sending (S-CH-20): the last turn hit a usage limit, or failed (an error or a crash).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum QueueHold {
+    Limit,
+    Failed,
+}
+
 /// A slash command an agent offers (S-CH-10): an entry of the `commands` in the reply of Claude Code to its `initialize`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -914,6 +928,9 @@ pub struct Settings {
     pub usage: crate::settings_blocks::UsageSettings,
     #[serde(default)]
     pub shortcuts: crate::settings_blocks::ShortcutsSettings,
+    /// Settings › Accounts (S-AC-16).
+    #[serde(default)]
+    pub accounts: crate::settings_blocks::AccountsSettings,
     pub default_branch_prefix: BranchPrefix,
     pub language: Language,
     pub theme: Theme,
@@ -961,6 +978,7 @@ impl Default for Settings {
             cleanup: Default::default(),
             usage: Default::default(),
             shortcuts: Default::default(),
+            accounts: Default::default(),
             orca_import_enabled: true,
             default_branch_prefix: BranchPrefix::GitUsername,
             language: Language::Vi,
@@ -1048,6 +1066,9 @@ pub struct SettingsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub shortcuts: Option<crate::settings_blocks::ShortcutsSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub accounts: Option<crate::settings_blocks::AccountsSettings>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub default_branch_prefix: Option<BranchPrefix>,
@@ -1168,6 +1189,9 @@ impl Settings {
         }
         if let Some(v) = p.shortcuts {
             self.shortcuts = v;
+        }
+        if let Some(v) = p.accounts {
+            self.accounts = v;
         }
         if let Some(v) = p.orca_import_enabled {
             self.orca_import_enabled = v;

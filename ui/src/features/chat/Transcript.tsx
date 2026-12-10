@@ -1,7 +1,8 @@
 import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ErrorBoundary } from "../../app/ErrorBoundary";
+import type { AgentEvent } from "../../bindings/AgentEvent";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
-import { useT } from "../../i18n";
+import { useT, type Key } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { useTranscript } from "../../state/transcript";
@@ -23,6 +24,7 @@ import { Diff, ToolRunGroup } from "./ToolRunGroup";
 import { TurnFold, TurnReceipt } from "./TurnReceipt";
 import { UnknownRow } from "./UnknownRow";
 import { TeamEventRow } from "../team/TeamEventRow";
+import { resetOf } from "../statusbar/chips";
 import "./chat.css";
 
 const NONE: TranscriptItem[] = [];
@@ -56,6 +58,19 @@ function Line(props: { text: string; bad?: boolean; detail?: string | null }) {
       {props.detail ? <div className="raw-detail" translate="no">{props.detail}</div> : null}
     </div>
   );
+}
+
+/**
+ * S-SW-11: "5-hour usage limit reached · back at 14:30". The model when the CLI names one, else the window, and the
+ * reset as of when the row is drawn (ponytail: not redrawn as the clock passes it; a timer if that matters).
+ */
+function limitText(e: Extract<AgentEvent, { type: "limit_reached" }>, t: ReturnType<typeof useT>): string {
+  const key = `status.window.${e.window}` as Key;
+  const window = e.window === null ? null : t(key) === key ? e.window : t(key);
+  const title = e.model !== null ? t("m31t02b.limitModel", { model: e.model })
+    : window !== null ? t("m31t02b.limitWindow", { window }) : t("m31t02b.limit");
+  const reset = resetOf(e.resets_at, new Date());
+  return `${title} · ${reset === null ? t("m31t02b.resetUnknown") : reset.past ? t("m31t02b.backNow") : t("m31t02b.backAt", { time: reset.time })}`;
 }
 
 // memo: a streamed token re-renders the transcript; an unchanged block must not parse its markdown again
@@ -93,6 +108,8 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
       const { title, detail } = agentError(block.item.event.message, t);
       return <Line text={title} bad detail={detail} />;
     }
+    case "limit":
+      return block.item.event.type === "limit_reached" ? <Line text={limitText(block.item.event, t)} bad detail={block.item.event.message} /> : null;
     case "unknown":
       return block.item.event.type === "unknown" ? <UnknownRow raw={block.item.event.raw} /> : null;
     case "tools":

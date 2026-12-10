@@ -64,6 +64,27 @@ pub enum CoreEvent {
     },
     /// A team's queue, spawn requests or worker count changed (S-TEAM-8): the lead's whole view.
     TeamChanged(crate::team::TeamView),
+    /// After a Claude switch, the running Claude terminals still on the old account, to ask about (S-AC-16).
+    AccountSwitchAsk(SwitchAsk),
+}
+
+/// "Switched to <account>" (S-AC-16): one question per switch; a newer switch replaces it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct SwitchAsk {
+    pub id: String,
+    /// The new choice; `None` is System default.
+    pub account_label: Option<String>,
+    pub sessions: Vec<SwitchAskSession>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct SwitchAskSession {
+    pub session_id: String,
+    pub title: String,
+    /// A restart continues its conversation; otherwise it starts a new one.
+    pub resumes: bool,
 }
 
 impl CoreEvent {
@@ -86,6 +107,7 @@ impl CoreEvent {
             CoreEvent::TermEnded { .. } => "term-ended",
             CoreEvent::ModelsChanged { .. } => "models-changed",
             CoreEvent::TeamChanged(_) => "team-changed",
+            CoreEvent::AccountSwitchAsk(_) => "account-switch-ask",
         }
     }
 
@@ -127,6 +149,7 @@ impl CoreEvent {
                 serde_json::json!({ "session_id": session_id, "models": models })
             }
             CoreEvent::TeamChanged(view) => to_json(view),
+            CoreEvent::AccountSwitchAsk(ask) => to_json(ask),
         }
     }
 }

@@ -531,7 +531,7 @@ pub fn queue_resume(&self, id: &str) -> Result<Vec<QueuedMessage>>;
 | `m31t02b.resume` | Resume | Gửi tiếp |
 | `m31t02b.resumeTip` | Send the first queued message now | Gửi ngay tin nhắn đầu tiên đang chờ |
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `a_limit_holds_the_queue` (`chat_send.rs`, cites S-CH-20 and S-SW-11).
     - Setup: the harness on `limits/claude-limit-rejected.jsonl`, with one message queued while the turn runs (the
       interrupt gate of `chat_send.rs:52`).
@@ -554,12 +554,25 @@ pub fn queue_resume(&self, id: &str) -> Result<Vec<QueuedMessage>>;
     - `the_held_queue_says_why_and_resumes` (`QueueCards.test.tsx`): both holds, the Resume call on FakeApi, and the
       plain header without a hold.
     - RED: nothing renders `limit_reached`, and the header has no hold.
-- [ ] **Step:** see each fail, then implement. Run `export_bindings`.
-- [ ] **Step:** in the same commit, put the SPEC wording (Appendix A: S-CH-6, S-CH-20, S-SW-11 and the §23 note) and the
+- [x] **Step:** see each fail, then implement. Run `export_bindings`.
+- [x] **Step:** in the same commit, put the SPEC wording (Appendix A: S-CH-6, S-CH-20, S-SW-11 and the §23 note) and the
   ARCHITECTURE §6.1 row for `session_queue_resume`. Run `node scripts/traceability.mjs --check`.
-- [ ] **Step:** screenshots of the limit row and both held headers, light and dark.
-- [ ] **Verify:** the named tests, `npm --prefix ui test -- src/features/chat/QueueCards.test.tsx src/features/chat/Transcript.test.tsx`,
+- [x] **Step:** screenshots of the limit row and both held headers, light and dark.
+- [x] **Verify:** the named tests, `npm --prefix ui test -- src/features/chat/QueueCards.test.tsx src/features/chat/Transcript.test.tsx`,
   typecheck, and the full check in CI.
+  - Done as written, with these notes.
+    - The hold is set in `on_inbound` (which `on_agent_callback` calls before a `TurnCompleted` starts the drain), for
+      `LimitReached`, `TurnFailed` and `Error`. An exit other than 0 holds only when the app did not cause it: the
+      same test that makes it Error (not while the session is Sleeping, not while the app quits).
+    - `drain_queued` checks the hold after M30-T04a's `release_after_turn`, so an off-account chat still stops at its
+      turn's end; Resume or the user's message then starts it on the new choice.
+    - A message of the user's own lifts the hold at its turn's start, before the first byte (the turn may end before
+      the write returns), and also when a maintenance backlog queues it, so that it still goes.
+    - SPEC: S-CH-6's sentence and S-CH-20 leave out Stop and its example; T07 adds them with Stop's hold.
+    - Outside the list: `Session { .. }` literals (`db/sessions.rs`, a test in `sessions/terminal.rs`, tests in
+      `src-tauri/src/{bridge,notify}.rs`), the `Inbound` matches of `agents/fixtures.rs` and
+      `tests/live_agents.rs`, and `team/mod.rs`'s `failed_adapter_wait`, which now sees `TurnFailed` first.
+      `TRACEABILITY.md` is regenerated.
 
 ### Task M31-T03a (R+U): The agent's last stderr lines in the error
 
@@ -779,7 +792,7 @@ merges `main` in before review.
 - **Release text, handed to M30-T06:** "A Codex terminal session starts a new conversation after it restarts; a Codex
   chat keeps its conversation."
 
-- [ ] **Failing tests** (`terminal_resume.rs`, each cites S-TM-7). Setup for each:
+- [x] **Failing tests** (`terminal_resume.rs`, each cites S-TM-7). Setup for each:
   - a test Core with `claude_path` set to the fake agent and `AC_FAKE_ARGS_LOG`;
   - a primary folder from `set_primary_for_test` (M30-T01a);
   - a local Claude terminal session, its first start's args read, and `projects/x/<id>.jsonl` written into the store.
@@ -801,8 +814,15 @@ merges `main` in before review.
     4. Write the mutation's output in the PR.
     Any test that fails without the mutation has found a path M30-T04a misses. Fix that path in `terminal.rs` in this
     task.
-- [ ] **Step:** in the same commit, put S-TM-7 (Appendix A) and PROTOCOLS `:295` (Appendix B), and fix the comment.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test terminal_resume`, and the full check in CI.
+- [x] **Step:** in the same commit, put S-TM-7 (Appendix A) and PROTOCOLS `:295` (Appendix B), and fix the comment.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test terminal_resume`, and the full check in CI.
+
+> Done (10/12/2026). No gap: every path reaches M30-T04a's start (`start_locked`), so `terminal.rs` is unchanged. The
+> four tests pass on `main` with M30-T04a. With its `--resume` branch removed from `terminal_command` (the mutation),
+> each fails at the same assertion, `the start must resume <id>: []` (4 failed); with the branch back, 4 passed. The tab
+> test closes the tab as the window does (`session_sleep`, then `tabs_close`) and opens it again before the wake. The
+> store is both System default's folder (`open_with_primaries`) and the launch's `CLAUDE_CONFIG_DIR`, so the machine's
+> own folder never counts. The release sentence for Codex is in M30-T06's Known limits step (`M30-accounts.md`).
 
 ### Task M31-T05 (R): Away from the window counts as away
 

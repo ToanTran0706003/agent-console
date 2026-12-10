@@ -4,6 +4,7 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { useQueue } from "../../state/queue";
+import { useSessions } from "../../state/sessions";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
@@ -18,13 +19,15 @@ const preview = (m: QueuedMessage) => (m.text !== "" ? m.text : m.attachments.ma
 /**
  * The messages that wait for the running turn to end (S-CH-6), as dashed cards above the box: send one now into the
  * turn, take it back to edit it, delete it, or clear them all. Every command answers with the queue as it is, which
- * replaces what the store has. Nothing shows while the queue is empty.
+ * replaces what the store has. Nothing shows while the queue is empty. A held queue (S-CH-20: the last turn hit a usage
+ * limit or failed) says why in its header and offers Resume, which sends the first message now.
  */
 export function QueueCards(props: { sessionId: string; onEdit: (text: string, attachments: string[]) => void }) {
   const { sessionId: id, onEdit } = props;
   const t = useT();
   const api = useApi();
   const items = useQueue(s => s.bySession[id]) ?? NONE;
+  const hold = useSessions(s => s.byId[id]?.queue_hold);
 
   // a queue outlives the app: what waits from before a restart is on the core's side
   useEffect(() => {
@@ -49,12 +52,16 @@ export function QueueCards(props: { sessionId: string; onEdit: (text: string, at
     <div className="qcards">
       <div className="qch">
         <span>
-          <Icon name="clock" size={14} />
-          {t("queue.header", { n: items.length })}
+          <Icon name={hold ? "pause" : "clock"} size={14} />
+          {t(hold === "limit" ? "m31t02b.heldLimit" : hold === "failed" ? "m31t02b.heldFailed" : "queue.header", { n: items.length })}
         </span>
         <button type="button" className="btn btn-ghost btn-xs qlink" onClick={() => void apply(api.sessionQueueClear(id))}>
           {t("queue.clear")}
         </button>
+        {hold ? <Tooltip content={t("m31t02b.resumeTip")}><button type="button" className="btn btn-default btn-xs" onClick={() => void apply(api.sessionQueueResume(id))}>
+          <Icon name="play" size={12} />
+          {t("m31t02b.resume")}
+        </button></Tooltip> : null}
       </div>
       {items.map(m => (
         <div className="qc" key={m.id}>

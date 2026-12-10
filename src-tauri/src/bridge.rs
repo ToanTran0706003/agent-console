@@ -106,7 +106,9 @@ fn merge_key(ev: &CoreEvent) -> Option<(&'static str, String)> {
         | CoreEvent::SessionRemoved { .. }
         | CoreEvent::TranscriptAppended { .. }
         | CoreEvent::AssistantDelta { .. }
-        | CoreEvent::TermEnded { .. } => return None,
+        | CoreEvent::TermEnded { .. }
+        // each question is answered by its own id (S-AC-16)
+        | CoreEvent::AccountSwitchAsk(_) => return None,
     };
     Some((ev.name(), key))
 }
@@ -403,6 +405,7 @@ mod tests {
             reconnect: None,
             watchdog_frozen: None,
             stalled_since: None,
+            queue_hold: None,
             fast: None,
             switch: Default::default(),
             team: None,

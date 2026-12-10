@@ -627,6 +627,10 @@ export class TauriApi implements Api {
     return invoke<Account[]>("account_select", { provider, id });
   }
 
+  accountSwitchAnswer(askId: string, restart: string[], alwaysRestart: boolean): Promise<void> {
+    return invoke<void>("account_switch_answer", { askId, restart, alwaysRestart });
+  }
+
   accountLogin(provider: Provider, accountId: string | null, requestId: string, onUrl: (url: string) => void): Promise<Account[]> {
     const channel = new Channel<{ data: string }>();
     channel.onmessage = chunk => onUrl(chunk.data);
@@ -845,6 +849,10 @@ export class TauriApi implements Api {
 
   sessionQueueClear(id: string): Promise<QueuedMessage[]> {
     return invoke<QueuedMessage[]>("session_queue_clear", { id });
+  }
+
+  sessionQueueResume(id: string): Promise<QueuedMessage[]> {
+    return invoke<QueuedMessage[]>("session_queue_resume", { id });
   }
 
   sessionPermission(id: string, requestId: string, decision: PermissionDecision): Promise<void> {

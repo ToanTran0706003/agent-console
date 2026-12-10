@@ -70,6 +70,7 @@ fn session(row: &Row<'_>) -> rusqlite::Result<Session> {
         reconnect: None,
         watchdog_frozen: None,
         stalled_since: None,
+        queue_hold: None,
         fast: None,
         switch: super::agent_switch::switch_state(row, 36)?,
         team: match (

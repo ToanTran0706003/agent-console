@@ -1,0 +1,18 @@
+export default {
+  "accounts.switch.title": "Switched to {account}",
+  "accounts.switch.body": "These Claude terminals still use {previous}. Restart them to use {account}; each one continues its conversation.",
+  "accounts.switch.bodyOne": "This Claude terminal still uses {previous}. Restart it to use {account}; it continues its conversation.",
+  "accounts.switch.bodyFresh": "This Claude terminal still uses {previous}. Restart it to use {account}; it starts a new conversation.",
+  "accounts.switch.fresh": "Starts a new conversation",
+  "accounts.switch.list": "Claude terminals to restart",
+  "accounts.switch.dontAsk": "Don't ask again (restart automatically)",
+  "accounts.switch.dontAskHint": "You can change this in Settings > Accounts.",
+  "accounts.switch.keep": "Keep as is",
+  "accounts.switch.restartOne": "Restart session",
+  "accounts.switch.restartCount": "Restart {count} sessions",
+  "accounts.switch.setting": "When you switch accounts, running Claude terminals",
+  "accounts.switch.settingDescription": "Restart continues each terminal's conversation on the new account. Keep leaves them on the old one until you restart them.",
+  "accounts.switch.ask": "Ask",
+  "accounts.switch.restart": "Restart",
+  "accounts.switch.keepOption": "Keep",
+};

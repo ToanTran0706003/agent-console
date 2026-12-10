@@ -1,0 +1,18 @@
+export default {
+  "accounts.switch.title": "Đã chuyển sang {account}",
+  "accounts.switch.body": "Các terminal Claude này vẫn đang dùng {previous}. Khởi động lại để chuyển sang {account}; mỗi terminal tiếp tục cuộc trò chuyện của mình.",
+  "accounts.switch.bodyOne": "Terminal Claude này vẫn đang dùng {previous}. Khởi động lại để chuyển sang {account}; terminal tiếp tục cuộc trò chuyện của mình.",
+  "accounts.switch.bodyFresh": "Terminal Claude này vẫn đang dùng {previous}. Khởi động lại để chuyển sang {account}; terminal sẽ bắt đầu cuộc trò chuyện mới.",
+  "accounts.switch.fresh": "Bắt đầu cuộc trò chuyện mới",
+  "accounts.switch.list": "Các terminal Claude cần khởi động lại",
+  "accounts.switch.dontAsk": "Không hỏi lại (tự khởi động lại)",
+  "accounts.switch.dontAskHint": "Bạn có thể đổi lại trong Cài đặt > Tài khoản.",
+  "accounts.switch.keep": "Giữ nguyên",
+  "accounts.switch.restartOne": "Khởi động lại phiên",
+  "accounts.switch.restartCount": "Khởi động lại {count} phiên",
+  "accounts.switch.setting": "Khi bạn chuyển tài khoản, các terminal Claude đang chạy",
+  "accounts.switch.settingDescription": "Khởi động lại: mỗi terminal tiếp tục cuộc trò chuyện trên tài khoản mới. Giữ nguyên: chúng ở lại tài khoản cũ cho tới khi bạn khởi động lại.",
+  "accounts.switch.ask": "Hỏi",
+  "accounts.switch.restart": "Khởi động lại",
+  "accounts.switch.keepOption": "Giữ nguyên",
+};

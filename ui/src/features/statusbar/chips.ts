@@ -40,7 +40,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const words = (lang: UiLanguage) => (lang === "vi" ? vi : en);
 
 /** When a window resets: `null` without a usable time, `{ past: true }` when that moment has gone, else the clock time (`HH:mm` today, `dd/MM HH:mm` another day). */
-function resetOf(iso: string | null, now: Date): { past: true } | { past: false; time: string } | null {
+export function resetOf(iso: string | null, now: Date): { past: true } | { past: false; time: string } | null {
   if (iso === null) return null;
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return null;

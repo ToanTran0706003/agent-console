@@ -5,7 +5,7 @@ use std::time::Duration;
 use ac_core::agents::event::AgentEvent;
 use ac_core::events::{CoreEvent, RecordingSink};
 use ac_core::model::{
-    AddMode, AddProjectInput, CreateSessionInput, SendOutcome, Session, SessionState,
+    AddMode, AddProjectInput, CreateSessionInput, QueueHold, SendOutcome, Session, SessionState,
 };
 use ac_core::sessions::runtime::SessionRuntime;
 use ac_core::testing::{extend_sparse, temp_dir, TestDir, TestRepo};
@@ -144,6 +144,86 @@ fn log(t: &Harness) -> Vec<Value> {
         .lines()
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect()
+}
+
+/// Whether the agent's stdin got a user message with this text.
+fn got(t: &Harness, text: &str) -> bool {
+    log(t).iter().any(|v| v["message"]["content"] == text)
+}
+
+/// A refusal holds only until its reset time (PROTOCOLS "Usage limits" C2), and the recording's has passed: the replay
+/// moves it two hours ahead.
+fn reset_ahead(t: &Harness) {
+    let replay = t._data.path().join("replay.jsonl");
+    let ahead = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 2 * 3600;
+    std::fs::write(
+        &replay,
+        std::fs::read_to_string(&replay)
+            .unwrap()
+            .replace("1795159800", &ahead.to_string()),
+    )
+    .unwrap();
+}
+
+/// Rewrites the replay: `edit` changes its rows, then the interrupt gate goes right before the turn's `result`, so that a
+/// message can be queued while the turn runs (`interrupt` on the test handle lets the result out).
+fn gate_the_result(t: &Harness, edit: impl Fn(&mut Vec<Value>)) {
+    let replay = t._data.path().join("replay.jsonl");
+    let mut rows: Vec<Value> = std::fs::read_to_string(&replay)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    edit(&mut rows);
+    let at = rows
+        .iter()
+        .position(|r| r["msg"]["type"] == "result")
+        .expect("the turn has a result");
+    rows.insert(
+        at,
+        json!({"_dir":"host->cli","msg":{"type":"control_request","request":{"subtype":"interrupt"}}}),
+    );
+    std::fs::write(
+        &replay,
+        rows.iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+    .unwrap();
+}
+
+/// The `queue_hold` of every session-changed the window got for `id`, in order.
+fn holds(t: &Harness, id: &str) -> Vec<Option<QueueHold>> {
+    t.sink
+        .events()
+        .into_iter()
+        .filter_map(|e| match e {
+            CoreEvent::SessionChanged(s) if s.id == id => Some(s.queue_hold),
+            _ => None,
+        })
+        .collect()
+}
+
+/// "first" is sent, "later" is queued while that turn runs, then the turn's result comes out.
+fn first_then_later_queued(t: &Harness) {
+    let id = &t.session.id;
+    assert_eq!(
+        t.core.chat.send(id, "first", vec![], false).unwrap(),
+        SendOutcome::Sent
+    );
+    assert!(matches!(
+        t.core.chat.send(id, "later", vec![], false).unwrap(),
+        SendOutcome::Queued { .. }
+    ));
+    t.core
+        .chat
+        .with_test_handle(id, |_, h| h.interrupt())
+        .unwrap();
 }
 
 // S-CH-6
@@ -462,6 +542,79 @@ async fn process_crash_sets_error_and_keeps_queue() {
     assert_eq!(t.core.queue.list(&t.session.id).unwrap().len(), 1);
     assert_eq!(messages(&t), [("first".into(), false)]);
     assert!(!log(&t).iter().any(|v| v["message"]["content"] == "later"));
+    // S-CH-20: the crash holds the queue and says why
+    assert_eq!(
+        t.core.sessions.get(&t.session.id).unwrap().queue_hold,
+        Some(QueueHold::Failed)
+    );
+}
+
+// S-CH-20, S-SW-11: a message queued during a turn that hits the usage limit is not sent into it. The queue says why,
+// and Resume sends it.
+#[tokio::test]
+async fn a_limit_holds_the_queue() {
+    let t = setup("limits/claude-limit-rejected.jsonl", false, false);
+    reset_ahead(&t);
+    gate_the_result(&t, |_| {});
+    let id = t.session.id.clone();
+    first_then_later_queued(&t);
+    // The turn ends; then, unless the queue is held, its end sends "later".
+    wait_until(|| {
+        got(&t, "later")
+            || ac_core::testing::transcript_items(&t.core.sessions, &id)
+                .iter()
+                .any(|i| matches!(i.event, AgentEvent::TurnCompleted { .. }))
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!got(&t, "later"), "the queued text went into the limit");
+    assert_eq!(
+        t.core.sessions.get(&id).unwrap().state,
+        SessionState::WaitingInput
+    );
+    assert_eq!(t.core.queue.list(&id).unwrap().len(), 1);
+    assert_eq!(holds(&t, &id).last(), Some(&Some(QueueHold::Limit)));
+    // Resume: the hold goes and the first queued message is sent.
+    assert_eq!(t.core.chat.queue_resume(&id).unwrap(), []);
+    wait_until(|| got(&t, "later")).await;
+    assert_eq!(t.core.sessions.get(&id).unwrap().queue_hold, None);
+    assert_eq!(holds(&t, &id).last(), Some(&None));
+}
+
+// S-CH-20: a turn that failed holds the queue and the window hears why; a message the user sends lifts the hold.
+#[tokio::test]
+async fn a_failed_turn_holds_the_queue_and_says_so() {
+    let t = setup("limits/claude-limit-rejected.jsonl", false, false);
+    // The same turn with no refusal before it: its `result` is a plain failure.
+    gate_the_result(&t, |rows| {
+        rows.retain(|r| r["msg"]["type"] != "rate_limit_event");
+        for row in rows.iter_mut().filter(|r| r["msg"]["type"] == "result") {
+            row["msg"]["result"] = json!("API Error: 500");
+        }
+    });
+    let id = t.session.id.clone();
+    first_then_later_queued(&t);
+    wait_until(|| t.core.sessions.get(&id).unwrap().state == SessionState::Error).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        holds(&t, &id).contains(&Some(QueueHold::Failed)),
+        "the hold is announced: {:?}",
+        holds(&t, &id)
+    );
+    assert!(
+        !got(&t, "later"),
+        "the queued text went into the failed session"
+    );
+    assert_eq!(t.core.queue.list(&id).unwrap().len(), 1);
+    // A message of the user's own goes, and ends the hold.
+    assert_eq!(
+        t.core.chat.send(&id, "now", vec![], false).unwrap(),
+        SendOutcome::Sent
+    );
+    assert_eq!(t.core.sessions.get(&id).unwrap().queue_hold, None);
+    assert_eq!(holds(&t, &id).last(), Some(&None));
+    wait_until(|| got(&t, "now")).await;
+    assert!(!got(&t, "later"));
 }
 
 // S-SW-11: the limit that stopped a turn stays on the session, with the CLI's own words in the transcript, until the
@@ -469,21 +622,7 @@ async fn process_crash_sets_error_and_keeps_queue() {
 #[tokio::test]
 async fn a_limit_is_kept_on_the_session_until_the_next_turn() {
     let t = setup("limits/claude-limit-rejected.jsonl", false, false);
-    // A refusal holds only until its reset time (PROTOCOLS "Usage limits" C2), and the recording's has passed: the
-    // replay moves it two hours ahead.
-    let replay = t._data.path().join("replay.jsonl");
-    let ahead = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
-        + 2 * 3600;
-    std::fs::write(
-        &replay,
-        std::fs::read_to_string(&replay)
-            .unwrap()
-            .replace("1795159800", &ahead.to_string()),
-    )
-    .unwrap();
+    reset_ahead(&t);
     let id = t.session.id.clone();
     assert_eq!(
         t.core.chat.send(&id, "first", vec![], false).unwrap(),

@@ -149,7 +149,7 @@ export type TeamBlock = { kind: "team"; item: TranscriptItem; end: TranscriptIte
 /** S-CH-2: a finished turn's line under its prompt, with its receipt, and whether the work it folds is open. */
 export type FoldBlock = { kind: "fold"; receipt: ReceiptBlock; open: boolean; folds: number };
 /** What the transcript shows, in order: one block per bubble, line or card. */
-export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error" | "unknown"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock | TaskBlock | TaskGroupBlock | ReceiptBlock | TeamBlock | FoldBlock;
+export type Block = { kind: "user" | "assistant" | "thinking" | "notice" | "error" | "limit" | "unknown"; item: TranscriptItem } | ToolsBlock | PermissionBlock | QuestionBlock | TurnDiffBlock | TaskBlock | TaskGroupBlock | ReceiptBlock | TeamBlock | FoldBlock;
 
 /** The work of a finished turn: tool runs, thinking, and the agent's text before its answer. */
 const FOLDS = new Set<Block["kind"]>(["tools", "thinking", "assistant"]);
@@ -371,6 +371,10 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
         break;
       case "error":
         push({ kind: "error", item });
+        break;
+      case "limit_reached":
+        // S-SW-11: the turn the usage limit stopped says so, with when it comes back
+        push({ kind: "limit", item });
         break;
       case "unknown":
         // Show the row in place while leaving the current tool run and turn state intact.

@@ -117,6 +117,9 @@ pub struct Core {
     pub(crate) orca_sync: Mutex<()>,
     pub(crate) cleanup: cleanup::Scheduler,
     health_cache: health::HealthCache,
+    sink: Arc<dyn EventSink>,
+    /// The open "Switched to <account>" question: its id and the sessions it listed (S-AC-16).
+    switch_ask: Mutex<Option<(String, Vec<String>)>>,
 }
 
 impl Core {
@@ -481,7 +484,7 @@ impl Core {
             sessions.clone(),
             accounts.clone(),
             settings.clone(),
-            sink,
+            sink.clone(),
         ));
         sessions.recover_after_restart()?;
         // An install that already holds a project or an account is not on its first run (S-OB-2): the welcome flow is not for it.
@@ -528,6 +531,8 @@ impl Core {
             orca_root,
             orca_sync: Mutex::new(()),
             health_cache: Default::default(),
+            sink,
+            switch_ask: Mutex::new(None),
         };
         if let Err(error) = core.sync_orca_accounts() {
             tracing::warn!("could not sync Orca accounts: {error}");
@@ -663,7 +668,157 @@ impl Core {
                 }
             }
         }
+        if provider == model::Provider::Claude {
+            if let Err(error) = self.follow_claude_switch(id) {
+                tracing::warn!(%error, "running Claude terminals not moved to the new account");
+            }
+        }
         Ok(accounts)
+    }
+
+    /// S-AC-16: the running local Claude terminal sessions whose last launch was not on `current`, team members left out
+    /// (they follow their team), as Settings › Accounts says: asked about in one question (which replaces an unanswered
+    /// one), restarted, or kept.
+    fn follow_claude_switch(&self, current: Option<&str>) -> Result<()> {
+        let mut ask = self
+            .switch_ask
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *ask = None;
+        let running: Vec<Session> = self
+            .sessions
+            .list()?
+            .into_iter()
+            .filter(|s| {
+                s.agent == model::AgentKind::Claude
+                    && s.mode == SessionMode::Terminal
+                    && s.host_id == "local"
+                    && s.team.is_none()
+                    && s.account_id.as_deref() != current
+                    && self.terminal.is_running(&s.id)
+            })
+            .collect();
+        if running.is_empty() {
+            return Ok(());
+        }
+        match self.settings.get()?.accounts.running_claude {
+            settings_blocks::RunningSwitch::Keep => Ok(()),
+            settings_blocks::RunningSwitch::Restart => {
+                drop(ask);
+                self.restart_in_place(running.iter().map(|s| s.id.as_str()))
+            }
+            settings_blocks::RunningSwitch::Ask => {
+                let account = self.accounts.current(model::Provider::Claude)?;
+                // where the restart's launch looks for the conversation, as the terminal's start does (T04a); a launch
+                // the account refuses finds none, and the question is still asked
+                let folder = accounts::agent_env(
+                    &self.settings.get()?,
+                    model::AgentKind::Claude,
+                    account.as_ref(),
+                )
+                .ok()
+                .and_then(|env| {
+                    env.iter()
+                        .rev()
+                        .find(|(name, _)| name.eq_ignore_ascii_case("CLAUDE_CONFIG_DIR"))
+                        .map(|(_, dir)| PathBuf::from(dir))
+                        .or_else(|| self.accounts.primary_dir(model::Provider::Claude).ok())
+                });
+                let mut sessions = Vec::new();
+                for session in &running {
+                    let resumes = match (self.sessions.agent_ref(&session.id)?, &folder) {
+                        (Some(conversation), Some(folder)) => {
+                            account_history::claude_transcript_exists(folder, &conversation)
+                        }
+                        _ => false,
+                    };
+                    sessions.push(events::SwitchAskSession {
+                        session_id: session.id.clone(),
+                        title: session.title.clone(),
+                        resumes,
+                    });
+                }
+                let question = events::SwitchAsk {
+                    id: ids::new_id(),
+                    account_label: account.map(|a| a.label),
+                    sessions,
+                };
+                *ask = Some((
+                    question.id.clone(),
+                    running.into_iter().map(|s| s.id).collect(),
+                ));
+                drop(ask);
+                self.sink
+                    .emit(events::CoreEvent::AccountSwitchAsk(question));
+                Ok(())
+            }
+        }
+    }
+
+    /// Restart in place (S-AC-16): each terminal that still runs sleeps, not as a stop by the user, then starts again; the
+    /// start reads the choice and resumes the conversation (T04a). One that fails does not keep the others on the old
+    /// account: the first error is returned after all of them.
+    fn restart_in_place<'a>(&self, ids: impl IntoIterator<Item = &'a str>) -> Result<()> {
+        let mut first = None;
+        for id in ids {
+            if !self.terminal.is_running(id) {
+                continue;
+            }
+            let restarted = self.terminal.sleep_automatically(id).and_then(|()| {
+                // ponytail: polls the PTY's end (the kill ends its process tree in the background); an exit signal if it
+                // matters
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                while self.pty.is_alive(id) && std::time::Instant::now() < deadline {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                self.wake_session(id).map(|_| ())
+            });
+            if let Err(error) = restarted {
+                tracing::warn!(%id, %error, "terminal not restarted on the new account");
+                first.get_or_insert(error);
+            }
+        }
+        first.map_or(Ok(()), Err)
+    }
+
+    /// The answer to "Switched to <account>" (S-AC-16): the sessions of `restart` it listed restart in place (none: Keep as
+    /// is), and `always_restart` ("Don't ask again") saves Restart. A question a newer switch replaced, or one answered
+    /// already, is `NotFound` and changes nothing.
+    pub fn account_switch_answer(
+        &self,
+        ask_id: &str,
+        restart: Vec<String>,
+        always_restart: bool,
+    ) -> Result<()> {
+        let listed = {
+            let mut ask = self
+                .switch_ask
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            match ask.take() {
+                Some((id, listed)) if id == ask_id => listed,
+                open => {
+                    *ask = open;
+                    return Err(CoreError::NotFound(format!(
+                        "account switch question {ask_id}"
+                    )));
+                }
+            }
+        };
+        if always_restart {
+            self.settings.set(model::SettingsPatch {
+                accounts: Some(settings_blocks::AccountsSettings {
+                    running_claude: settings_blocks::RunningSwitch::Restart,
+                }),
+                ..Default::default()
+            })?;
+        }
+        self.restart_in_place(
+            restart
+                .iter()
+                .filter(|id| listed.contains(id))
+                .map(String::as_str),
+        )
     }
 
     /// Links the history of every account folder Termplex made into System default's folder (S-AC-15). Imported folders
