@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use ac_core::agents::event::AgentEvent;
@@ -29,6 +29,11 @@ impl Drop for Harness {
 }
 
 fn setup(fixture: &str, auto: bool, crash: bool) -> Harness {
+    setup_with(fixture, auto, crash, &[])
+}
+
+/// `setup`, with `extra` in the fake's environment from the session's first start on.
+fn setup_with(fixture: &str, auto: bool, crash: bool, extra: &[(&str, &str)]) -> Harness {
     let data = temp_dir();
     let sink = RecordingSink::new();
     let core = Core::open(data.path(), sink.clone()).unwrap();
@@ -94,6 +99,7 @@ fn setup(fixture: &str, auto: bool, crash: bool) -> Harness {
     if crash {
         env.push(("AC_FAKE_CRASH_AFTER".into(), crash_after.to_string()));
     }
+    env.extend(extra.iter().map(|(k, v)| ((*k).into(), (*v).into())));
     core.chat.set_test_program(
         ac_core::model::AgentKind::Claude,
         env!("CARGO_BIN_EXE_fake-agent").into(),
@@ -718,6 +724,125 @@ async fn a_limit_is_kept_on_the_session_until_the_next_turn() {
     )));
     assert!(t.core.sessions.get(&id).unwrap().switch.limit.is_none());
     wait_until(|| log(&t).iter().any(|v| v["message"]["content"] == "again")).await;
+}
+
+/// The `code` and `stderr_tail` of every exit in the transcript of `t`'s session.
+fn exits(t: &Harness) -> Vec<(Option<i32>, Option<String>)> {
+    ac_core::testing::transcript_items(&t.core.sessions, &t.session.id)
+        .into_iter()
+        .filter_map(|i| match i.event {
+            AgentEvent::Exited {
+                code, stderr_tail, ..
+            } => Some((code, stderr_tail)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Every line logged at info level or above in this test binary, as text, from the first call on.
+fn loud_log() -> Arc<Mutex<Vec<String>>> {
+    struct Loud(Arc<Mutex<Vec<String>>>);
+    struct Text<'a>(&'a mut String);
+    impl tracing::field::Visit for Text<'_> {
+        fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+            self.0.push_str(&format!("{}={value:?} ", field.name()));
+        }
+    }
+    impl tracing::Subscriber for Loud {
+        fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+            *metadata.level() <= tracing::Level::INFO
+        }
+        fn new_span(&self, span: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+            let mut text = String::new();
+            span.record(&mut Text(&mut text));
+            self.0.lock().unwrap().push(text);
+            tracing::span::Id::from_u64(1)
+        }
+        fn record(&self, _: &tracing::span::Id, values: &tracing::span::Record<'_>) {
+            let mut text = String::new();
+            values.record(&mut Text(&mut text));
+            self.0.lock().unwrap().push(text);
+        }
+        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+        fn event(&self, event: &tracing::Event<'_>) {
+            let mut text = String::new();
+            event.record(&mut Text(&mut text));
+            self.0.lock().unwrap().push(text);
+        }
+        fn enter(&self, _: &tracing::span::Id) {}
+        fn exit(&self, _: &tracing::span::Id) {}
+    }
+    static LOUD: OnceLock<Arc<Mutex<Vec<String>>>> = OnceLock::new();
+    LOUD.get_or_init(|| {
+        let lines = Arc::default();
+        tracing::subscriber::set_global_default(Loud(Arc::clone(&lines)))
+            .expect("no other log subscriber in this test binary");
+        lines
+    })
+    .clone()
+}
+
+// S-CH-8: an agent that ends at start shows what it printed on stderr under its exit. That text is the user's to see:
+// it never reaches the log above debug.
+#[tokio::test]
+async fn a_crash_shows_what_the_agent_printed() {
+    let loud = loud_log();
+    // the session's agent starts with it and ends at once (code 3)
+    let t = setup_with(
+        "limits/claude-limit-rejected.jsonl",
+        false,
+        true,
+        &[("AC_FAKE_STDERR", "config broken: bad key")],
+    );
+    wait_until(|| !exits(&t).is_empty()).await;
+    let exits = exits(&t);
+    assert_eq!(exits.len(), 1, "{exits:?}");
+    assert_eq!(exits[0].0, Some(3));
+    assert!(
+        exits[0]
+            .1
+            .as_deref()
+            .is_some_and(|tail| tail.contains("config broken: bad key")),
+        "the exit carries what the agent printed: {exits:?}"
+    );
+    wait_until(|| t.core.sessions.get(&t.session.id).unwrap().state == SessionState::Error).await;
+    let loud = loud.lock().unwrap();
+    assert!(
+        !loud.iter().any(|line| line.contains("config broken")),
+        "the stderr tail was logged above debug: {loud:?}"
+    );
+}
+
+// S-CH-8, S-RS-6: an exit the app caused (Stop ends an agent that does not end its turn) is not the agent's failure: it
+// carries no stderr, so it stays a plain line.
+#[tokio::test]
+async fn an_exit_the_app_caused_carries_no_stderr() {
+    let t = setup_with(
+        "limits/claude-limit-rejected.jsonl",
+        false,
+        false,
+        // after its `init` (the second line) the agent neither writes nor reads: Stop has to end it
+        &[
+            ("AC_FAKE_STDERR", "warning: a plugin did not load"),
+            ("AC_FAKE_HANG_AFTER", "2"),
+        ],
+    );
+    t.core.chat.set_stop_grace(Duration::from_millis(300));
+    let id = t.session.id.clone();
+    assert_eq!(
+        t.core.chat.send(&id, "first", vec![], false).unwrap(),
+        SendOutcome::Sent
+    );
+    wait_until(|| t.core.sessions.agent_ref(&id).unwrap().is_some()).await;
+    t.core.chat.interrupt(&id).unwrap();
+    wait_until(|| !exits(&t).is_empty()).await;
+    let exits = exits(&t);
+    assert!(
+        exits
+            .iter()
+            .all(|(code, tail)| *code != Some(0) && tail.is_none()),
+        "the app's own end shows the agent's stderr: {exits:?}"
+    );
 }
 
 #[tokio::test]

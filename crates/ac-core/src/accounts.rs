@@ -508,7 +508,8 @@ impl AccountService {
         Ok(())
     }
 
-    /// Commit the CLI identity and Codex selection together, only after a successful sign-in.
+    /// Commit the CLI identity and Codex selection together, only after a successful sign-in, and never a second row for
+    /// the same person (S-AC-3).
     pub fn add_authenticated(
         &self,
         provider: Provider,
@@ -519,14 +520,20 @@ impl AccountService {
         let mut conn = self.db.conn();
         let tx = conn.transaction()?;
         let provider_key = provider_name(provider);
-        if provider == Provider::Claude {
-            let duplicate: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE provider = ?1 AND lower(label) = lower(?2) AND organization IS ?3)", params![provider_key, email, organization], |r| r.get(0))?;
-            if duplicate {
-                return Err(CoreError::coded(
+        // S-AC-3: the same e-mail (any case) in the same organization or workspace is an account already added; the
+        // caller deletes the new folder, and a refused Codex add leaves the selection as it was
+        let duplicate: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE provider = ?1 AND lower(label) = lower(?2) AND organization IS ?3)", params![provider_key, email, organization], |r| r.get(0))?;
+        if duplicate {
+            return Err(match provider {
+                Provider::Claude => CoreError::coded(
                     ErrorCode::ClaudeAccountExists,
                     "This Claude account is already added.",
-                ));
-            }
+                ),
+                Provider::Codex => CoreError::coded(
+                    ErrorCode::CodexAccountExists,
+                    "This Codex account is already added.",
+                ),
+            });
         }
         let account = Account {
             id: new_id(),

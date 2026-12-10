@@ -5,6 +5,14 @@
 .account-error { border-color: var(--destructive); color: var(--destructive-text); }
 .account-link { margin-top: var(--space-2); background: var(--muted); }
 .account-link p { margin: 0 0 var(--space-2); }
+/* S-AC-7, as the reference app's sign-in prompt: the link in a mono chip that ends in an ellipsis, Copy link and Open beside
+   it; under it Claude's code field and Continue on one row. */
+.account-link-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.account-link-url { flex: 1; min-width: 0; padding: var(--space-1) var(--space-1h); border-radius: var(--radius-sm); background: var(--field); font: 400 11px/16px var(--font-mono); overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.account-link-row > .btn { flex: none; }
+.account-link-row > .input { flex: 1; min-width: 0; }
+.account-code { margin-top: var(--space-2); }
+.account-code .account-error { margin-top: var(--space-2); }
 .account-spinner { display: inline-block; flex: none; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: var(--radius-full); animation: account-spin 800ms linear infinite; }
 @keyframes account-spin { to { transform: rotate(360deg); } }
 .accounts-setup { border-top: 1px solid var(--border); padding-top: var(--space-3); }

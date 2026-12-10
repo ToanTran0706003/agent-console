@@ -630,7 +630,7 @@ Exited { code: Option<i32>, #[serde(default)] run_id: Option<String>,
 - **Fake.** `AC_FAKE_STDERR=<text>` writes `<text>` and a newline to stderr before anything else, also before
   `AC_FAKE_CRASH_AFTER=0` exits.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `stderr_tail_keeps_the_last_8192_characters` (`process.rs` unit).
     - Setup: 20 KB of lines pushed.
     - Expected: the text is at most 8192 characters, and it ends with the last line, whole.
@@ -644,9 +644,26 @@ Exited { code: Option<i32>, #[serde(default)] run_id: Option<String>,
     - `the_error_hint_names_a_failed_exit` (`C5Errors.vi.test.tsx`, which renders `HintLine`): state error, only an `exited` row
       with code 1.
     - RED: the row has no detail, and the hint has no title.
-- [ ] **Step:** see each fail, then implement. Run `export_bindings`. Put the S-CH-8 wording (Appendix A).
-- [ ] **Verify:** the named tests, `npm --prefix ui test -- src/features/chat/Transcript.test.tsx src/features/chat/C5Errors.vi.test.tsx`,
+- [x] **Step:** see each fail, then implement. Run `export_bindings`. Put the S-CH-8 wording (Appendix A).
+- [x] **Verify:** the named tests, `npm --prefix ui test -- src/features/chat/Transcript.test.tsx src/features/chat/C5Errors.vi.test.tsx`,
   typecheck, and the full check in CI.
+  - Done as written, with these notes.
+    - `spawn_with_tail` also takes `env_remove`, after `env`: M30-T05a's chat spawns call `spawn_removing_env`, so the
+      tail variant carries its list. `spawn_removing_env` is `spawn_with_tail` dropping the tail, and `spawn` is
+      unchanged. The source guard `every_cli_spawn_is_in_the_account_matrix` also looks for the new name.
+    - An end the app asked for carries no tail. `LineProcess::kill_tree` and `ProcessKiller::kill_tree` mark a running
+      agent as ended by the app. Stop's forced end goes through `taskkill` and exits with code 1, so without the mark
+      its plain "Process exited (code 1)" turned red with whatever the agent had printed
+      (`an_exit_the_app_caused_carries_no_stderr`). Sleep and quit close the job, which ended the fake with code 0 in
+      the tests.
+    - The secret rule is tested: `a_crash_shows_what_the_agent_printed` records every log line at info level and above
+      in its test binary and fails when the stderr text is among them. Logging the tail at info once made it fail.
+    - The agent starts when its session is created, so `setup_with` (`chat_send.rs`) puts `AC_FAKE_STDERR` in the
+      fake's environment from that first start.
+    - SPEC S-CH-8 also says that an end the app caused shows no stderr.
+    - Outside the list: `crates/ac-core/tests/source_guards.rs` (the guard line above), ARCHITECTURE §5.1 (Appendix B
+      names T03a), `TRACEABILITY.md`, which is regenerated, and `ui/src/features/chat/Composer.test.tsx`: the fake's
+      `s-a2` ends with an error and then an exit with code 3, so its hint now names the exit, the newest problem.
 
 ### Task M31-T03b (R+U): A missing conversation is named; Start a new conversation
 

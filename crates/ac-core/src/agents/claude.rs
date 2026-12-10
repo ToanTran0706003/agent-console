@@ -829,7 +829,7 @@ impl ClaudeHandle {
             .as_deref()
             .unwrap_or_else(|| std::path::Path::new("claude"));
         let program = crate::proc::find_cli(program)?;
-        let process = super::process::LineProcess::spawn_removing_env(
+        let process = super::process::LineProcess::spawn_with_tail(
             &program,
             &args,
             &opts.cwd,
@@ -880,12 +880,17 @@ impl ClaudeHandle {
                     reader_inbound(inbound);
                 }
             }),
-            Box::new(move |code| {
+            Box::new(move |code, stderr_tail| {
                 exit_flag.store(true, std::sync::atomic::Ordering::Release);
                 // under the lock, so a wait that checks the flag cannot miss this
                 drop(exit_initialized.0.lock().unwrap());
                 exit_initialized.1.notify_all();
-                on_inbound(Inbound::Event(AgentEvent::Exited { code, run_id: None }))
+                on_inbound(Inbound::Event(AgentEvent::Exited {
+                    code,
+                    run_id: None,
+                    // S-CH-8: a clean exit carries none
+                    stderr_tail: stderr_tail.filter(|_| code != Some(0)),
+                }))
             }),
         )?;
         process.write_line(&encode_initialize("init-1"))?;

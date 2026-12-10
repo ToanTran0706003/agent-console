@@ -33,6 +33,7 @@ export default {
   "error.code.branch_prefix_required": "Hãy nhập tiền tố tên nhánh",
   "error.code.branch_prefix_unsafe_characters": "Tiền tố tên nhánh có ký tự không được phép",
   "error.code.claude_account_exists": "Tài khoản Claude này đã tồn tại",
+  "error.code.codex_account_exists": "Tài khoản Codex này đã tồn tại",
   "error.code.cli_missing": "Không tìm thấy công cụ dòng lệnh của agent",
   "error.code.codex_recipe_unsupported": "Codex chưa hỗ trợ mẫu lệnh này",
   "error.code.commit_message_empty": "Hãy nhập nội dung commit",

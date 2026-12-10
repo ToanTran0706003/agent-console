@@ -91,6 +91,16 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
   next to the model shows how much of the context window is used. Hover over the ring or Tab to it to see the
   tokens used out of the window, such as 108.7k/400k. Send and Stop are round. The host, folder, and branch appear
   below the card. When the composer is narrow, the buttons wrap.
+- **Accounts work across everything you start.** Add several Claude and Codex accounts in Settings › Accounts and pick
+  one per provider: chat and terminal sessions, `claude` or `codex` typed in a terminal tab, team workers and the
+  helpers that write titles and commit messages all use it. The accounts Termplex adds share one conversation history
+  per provider. After a switch, a chat continues its conversation on the new account with your next message; a running
+  Claude terminal asks whether to restart on the new account, continuing its conversation, or keep the old one (Settings
+  › Accounts can decide for you); a running Codex terminal shows **On <old account>** with **Restart**, which continues
+  its conversation on the new account. Signing in and signing in again happen in a temporary folder, so a failed
+  sign-in leaves an account's login as it was. Claude's sign-in shows its link and takes the code its page shows when
+  the browser cannot come back, and an account that is already added is refused. A session refused because its account
+  is signed out offers **Sign in again**. Termplex never logs you out of Claude or Codex.
 - **Three fixes for remote hosts (SSH, WSL).** Quick Terminal on a remote host opens your login shell in tmux; the host
   check reads the Claude and Codex sign-in and blocks only a session of an agent that is signed out, never a Blank
   Terminal; the free disk space of a WSL host is read on the drive that holds the distro.
@@ -116,6 +126,8 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
 
 - Terminal sessions on remote hosts (WSL, SSH and Docker containers) and terminal tabs in a WSL worktree are
   experimental in 0.3.0: they passed the automated tests but have not yet been run on a real host. Please report problems in the repository's Issues.
+- Remote sessions (WSL, SSH, Docker) use the host's own Claude and Codex login; the account you pick in Termplex
+  applies on this computer only.
 
 ## Known limits
 
@@ -138,6 +150,13 @@ No GitHub sign-in is needed. See [Install](../README.md#install) for SmartScreen
 - Chat sessions start Claude Code without its folder-trust prompt, so a repository's own Claude Code settings, hooks and
   MCP servers load when a Chat session starts. Open only repositories you trust. The **Trust workspace** switch is not
   applied yet.
+- An API key or token in Termplex's own environment (such as `ANTHROPIC_API_KEY`) applies to System default only;
+  Settings › Accounts names it when it is set.
+- An imported account, or an account folder on another drive, keeps its own conversation history instead of sharing it.
+- After `/clear` in a Claude terminal, a later account switch cannot continue the conversation that `/clear` started.
+- A terminal tab in a WSL worktree does not follow the account choice; it uses the distro's own login.
+- A Codex terminal session starts a new conversation after it restarts, unless you restarted it from an account switch;
+  a Codex chat keeps its conversation.
 
 ## Build
 
@@ -216,6 +235,9 @@ Run these checks in the installed Termplex using a throwaway local Git repositor
     shell on the distro in the worktree's folder, and its tooltip says **Terminal 1 · Ubuntu** (your distro's name).
     Ctrl+C stops a running command. With the distro shut down (`wsl --terminate <distro>`), a new terminal tab says the
     distro is stopped and **Start distro** opens it.
+26. With two Claude accounts, switch accounts while a chat is idle and a Claude terminal runs: the chat continues the
+    conversation on the new account, the terminal asks Keep or Restart, and `claude auth status` in a terminal tab
+    shows the new account.
 
 **Hang drill on the separate smoke build:** deliberately hang the real window, wait for the hung-window
 dialog, choose **Reload window / Tải lại cửa sổ**, and verify the window returns with every session still running.

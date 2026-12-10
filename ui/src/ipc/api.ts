@@ -395,6 +395,11 @@ export interface Api {
    * the core made (S-AC-14). New accounts are committed only after a successful identity read.
    */
   accountLogin(provider: Provider, accountId: string | null, requestId: string, onUrl: (url: string) => void): Promise<Account[]>;
+  /**
+   * S-AC-7: the code Claude's sign-in page shows when the browser cannot come back, written to the running Claude sign-in
+   * of `requestId` (trimmed; one line of at most 512 characters). `not_found` when none is waiting. Never logged or kept.
+   */
+  accountLoginCode(requestId: string, code: string): Promise<void>;
   accountLoginCancel(requestId: string): Promise<void>;
   openLoginUrl(url: string): Promise<void>;
   /** S-SE-4: only the two allow-listed install-docs URLs; anything else is rejected by the backend. */

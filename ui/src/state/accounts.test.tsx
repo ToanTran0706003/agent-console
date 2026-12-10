@@ -1,9 +1,15 @@
+import { act, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { deliver } from "../features/chat/send";
 import { setLanguage } from "../i18n";
 import { FakeApi } from "../ipc/fake";
+import { mkSession } from "../test/factories";
 import { renderWithApi } from "../test/render";
-import { useFlash } from "../ui/flash";
+import { Flash, useFlash } from "../ui/flash";
 import { accountDetail, accountDisplayLabel, useAccounts } from "./accounts";
+import { useSessions } from "./sessions";
+import { useUi } from "./ui";
+import { useUnsent } from "./unsent";
 
 // S-GL-13
 test.each([
@@ -90,6 +96,31 @@ test("a_reauth_as_another_person_says_who_signed_in", async () => {
     expect(useFlash.getState().messages.at(-1)).toMatchObject({ text: said, code: "reauth_other_account" });
     expect(api.seed.accounts).toEqual([expect.objectContaining({ label: "ada@example.com", config_dir: "C:\\fake\\accounts\\claude-work", organization: "Work" })]);
   }
+});
+
+// S-AC-17: a chat send refused because its account is signed out offers that account's Sign in again in the error. It
+// opens Settings › Accounts at the provider and starts the account row's own sign-in. The account is the session's
+// provider's choice, so the same e-mail on the other provider is never signed in instead.
+test("a_signed_out_chat_send_offers_sign_in_again", async () => {
+  setLanguage("en");
+  const api = new FakeApi();
+  api.seed.accounts = [
+    { id: "cl", provider: "claude", label: "ada@example.com", config_dir: "C:\\fake\\accounts\\claude-cl", is_default: true },
+    { id: "cx-home", provider: "codex", label: "ada@example.com", config_dir: "C:\\fake\\accounts\\codex-home", is_default: false, organization: "Home" },
+    { id: "cx-work", provider: "codex", label: "ada@example.com", config_dir: "C:\\fake\\accounts\\codex-work", is_default: true, organization: "Work" },
+  ];
+  api.sessions.push(mkSession({ id: "cx-chat", agent: "codex", mode: "chat" }));
+  const { user } = renderWithApi(<Flash />, api);
+  await useAccounts.getState().load();
+  await useSessions.getState().load(api);
+  api.failNext("sessionSend", "[account_signed_out] ada@example.com: Sign in to this account again.");
+  useUnsent.getState().beginSend("cx-chat", { text: "hello", attachments: [] }, false, null, "transcript");
+  await act(() => deliver(api, "cx-chat"));
+  await user.click(await screen.findByRole("button", { name: "Sign in again" }));
+  expect(api.calls.filter(c => c.name === "accountLogin").map(c => c.args.slice(0, 2))).toEqual([["codex", "cx-work"]]);
+  expect(useAccounts.getState().pending.codex?.accountId).toBe("cx-work");
+  expect(useUi.getState()).toMatchObject({ view: "settings", settingsSection: "accounts" });
+  expect(useAccounts.getState().targetProvider).toBe("codex");
 });
 
 // S-AC-4

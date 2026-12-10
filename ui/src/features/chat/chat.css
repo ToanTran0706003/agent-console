@@ -636,7 +636,7 @@ button.turn-fold-toggle { cursor: pointer; }
 .tr-sys > .raw-detail {
   max-width: 100%;
   font-size: 11px;
-  text-align: center;
+  text-align: start; /* a block of several lines (an agent's stderr) reads from the left, centred as a whole */
 }
 .tr-unknown-details {
   color: var(--muted-foreground);
