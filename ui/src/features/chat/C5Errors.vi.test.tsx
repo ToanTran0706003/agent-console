@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
+import type { AgentEvent } from "../../bindings/AgentEvent";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { useSessions } from "../../state/sessions";
@@ -12,11 +13,11 @@ import { Transcript } from "./Transcript";
 const ENGLISH = /\b(the|is|was|its|it's|could|not|has|have|been|this|that|with|from|your|you|please|failed|stopped|lost|reported|reached|usage|limit|connection|error)\b/i;
 const CLI_MISSING = "Không tìm thấy CLI của agent. Hãy cài, hoặc chọn đường dẫn trong Cài đặt > Agent.";
 
-async function renderErrors(message: string) {
+async function renderErrors(message: string, event: AgentEvent = { type: "error", message }) {
   const api = new FakeApi();
   const session = api.sessions.find(s => s.id === "s-a2")!;
   session.state = "error";
-  api.seed.transcripts[session.id] = [{ seq: 1, at: "t", event: { type: "error", message } }];
+  api.seed.transcripts[session.id] = [{ seq: 1, at: "t", event }];
   const peek = await api.sessionPeek(session.id);
   const view = renderWithApi(<>
     <section data-testid="chat-errors"><Transcript sessionId={session.id} /><HintLine sessionId={session.id} /></section>
@@ -100,4 +101,19 @@ test("en agent error uses the translated retry hint", async () => {
   setLanguage("en");
   const { container } = await renderErrors("API Error: Connection error.");
   expect(container.querySelector(".cstate")).toHaveTextContent("The agent hit an error · Send a message to retry");
+});
+
+// S-CH-8: a session in Error whose newest problem is an exit with a code other than 0 names that exit in the hint, with
+// Restart; what the agent printed stays in the transcript, apart from the translated text.
+test("the_error_hint_names_a_failed_exit", async () => {
+  setLanguage("vi");
+  const words = "error: unknown option '--bad-flag'";
+  const { container } = await renderErrors("", { type: "exited", code: 1, stderr_tail: words });
+  const hint = container.querySelector(".cstate") as HTMLElement;
+  expect(hint).toHaveTextContent("Tiến trình đã thoát (mã 1) · Gửi tin nhắn để thử lại");
+  expect(hint).not.toHaveTextContent(words);
+  expect(within(hint).getByRole("button", { name: "Khởi động lại" })).toBeInTheDocument();
+  expectVietnameseProse();
+  act(() => setLanguage("en"));
+  expect(hint).toHaveTextContent("Process exited (code 1) · Send a message to retry");
 });

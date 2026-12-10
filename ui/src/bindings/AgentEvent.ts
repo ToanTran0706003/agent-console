@@ -23,4 +23,9 @@ message?: string, } | { "type": "agent_switched", from: AgentKind, to: AgentKind
  * The launch that ended (see `session_started.run_id`): an old process's exit can be stored after its
  * replacement started, so it ends only the tasks of its own run.
  */
-run_id?: string | null, } | { "type": "unknown", raw: string, };
+run_id?: string | null, 
+/**
+ * S-CH-8: the last lines the agent wrote on stderr (`STDERR_TAIL_MAX_CHARS` at most), on an exit with a code
+ * other than 0 that the app did not cause. Shown to the user, never logged above debug.
+ */
+stderr_tail?: string, } | { "type": "unknown", raw: string, };

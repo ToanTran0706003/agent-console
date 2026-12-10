@@ -94,6 +94,10 @@ fn write_env_json(path: &str) -> io::Result<()> {
 }
 
 fn run() -> Result<i32, Box<dyn std::error::Error>> {
+    // AC_FAKE_STDERR (S-CH-8): what the agent says on stderr before anything else, also before AC_FAKE_CRASH_AFTER=0
+    if let Ok(text) = std::env::var("AC_FAKE_STDERR") {
+        eprintln!("{text}");
+    }
     // S-SE-12: chat also uses -p, but its output format is stream-json.
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args
