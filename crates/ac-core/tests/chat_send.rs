@@ -617,6 +617,51 @@ async fn a_failed_turn_holds_the_queue_and_says_so() {
     assert!(!got(&t, "later"));
 }
 
+// S-CH-20, S-RS-6: Stop ends the turn, and the turn's end does not send what was queued during it. The queue says why,
+// and Resume sends it.
+#[tokio::test]
+async fn stop_holds_the_queue() {
+    let t = setup("claude-steer.jsonl", false, false);
+    let id = t.session.id.clone();
+    assert_eq!(
+        t.core.chat.send(&id, "first", vec![], false).unwrap(),
+        SendOutcome::Sent
+    );
+    // The turn runs (the agent waits at the gate), so the next message is queued and Stop reaches the turn.
+    wait_until(|| {
+        ac_core::testing::transcript_items(&t.core.sessions, &id)
+            .iter()
+            .any(|i| matches!(i.event, AgentEvent::ToolStarted { .. }))
+    })
+    .await;
+    assert!(matches!(
+        t.core.chat.send(&id, "later", vec![], false).unwrap(),
+        SendOutcome::Queued { .. }
+    ));
+    t.core.chat.interrupt(&id).unwrap();
+    // The turn ends; then, unless the queue is held, its end sends "later".
+    wait_until(|| {
+        got(&t, "later")
+            || ac_core::testing::transcript_items(&t.core.sessions, &id)
+                .iter()
+                .any(|i| matches!(i.event, AgentEvent::TurnCompleted { .. }))
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!got(&t, "later"), "the queued text went out after Stop");
+    assert_eq!(t.core.queue.list(&id).unwrap().len(), 1);
+    assert_eq!(
+        t.core.sessions.get(&id).unwrap().queue_hold,
+        Some(QueueHold::Stopped)
+    );
+    assert!(holds(&t, &id).contains(&Some(QueueHold::Stopped)));
+    // Resume: the hold goes and the first queued message is sent.
+    assert_eq!(t.core.chat.queue_resume(&id).unwrap(), []);
+    wait_until(|| got(&t, "later")).await;
+    assert_eq!(t.core.sessions.get(&id).unwrap().queue_hold, None);
+    assert_eq!(holds(&t, &id).last(), Some(&None));
+}
+
 // S-SW-11: the limit that stopped a turn stays on the session, with the CLI's own words in the transcript, until the
 // next turn starts.
 #[tokio::test]

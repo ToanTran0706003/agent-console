@@ -769,13 +769,15 @@ pub struct QueuedMessage {
     pub attachments: Vec<String>,
 }
 
-/// Why the queue is not sending (S-CH-20): the last turn hit a usage limit, or failed (an error or a crash).
+/// Why the queue is not sending (S-CH-20): the last turn hit a usage limit, failed (an error or a crash), or the user
+/// pressed Stop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum QueueHold {
     Limit,
     Failed,
+    Stopped,
 }
 
 /// A slash command an agent offers (S-CH-10): an entry of the `commands` in the reply of Claude Code to its `initialize`.

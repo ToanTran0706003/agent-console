@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import type { QueueHold } from "../../bindings/QueueHold";
 import type { QueuedMessage } from "../../bindings/QueuedMessage";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
@@ -13,6 +14,13 @@ import "./composer.css";
 
 const NONE: QueuedMessage[] = [];
 
+/** The header of a held queue (S-CH-20), by why it waits. */
+const HELD: Record<QueueHold, string> = {
+  limit: "m31t02b.heldLimit",
+  failed: "m31t02b.heldFailed",
+  stopped: "m31t07.heldStopped",
+};
+
 /** What a queued message shows: its text, or the names of its files when it has none. */
 const preview = (m: QueuedMessage) => (m.text !== "" ? m.text : m.attachments.map(baseName).join(", "));
 
@@ -20,7 +28,8 @@ const preview = (m: QueuedMessage) => (m.text !== "" ? m.text : m.attachments.ma
  * The messages that wait for the running turn to end (S-CH-6), as dashed cards above the box: send one now into the
  * turn, take it back to edit it, delete it, or clear them all. Every command answers with the queue as it is, which
  * replaces what the store has. Nothing shows while the queue is empty. A held queue (S-CH-20: the last turn hit a usage
- * limit or failed) says why in its header and offers Resume, which sends the first message now.
+ * limit or failed, or the user pressed Stop) says why in its header and offers Resume, which sends the first message
+ * now.
  */
 export function QueueCards(props: { sessionId: string; onEdit: (text: string, attachments: string[]) => void }) {
   const { sessionId: id, onEdit } = props;
@@ -53,7 +62,7 @@ export function QueueCards(props: { sessionId: string; onEdit: (text: string, at
       <div className="qch">
         <span>
           <Icon name={hold ? "pause" : "clock"} size={14} />
-          {t(hold === "limit" ? "m31t02b.heldLimit" : hold === "failed" ? "m31t02b.heldFailed" : "queue.header", { n: items.length })}
+          {t(hold ? HELD[hold] : "queue.header", { n: items.length })}
         </span>
         <button type="button" className="btn btn-ghost btn-xs qlink" onClick={() => void apply(api.sessionQueueClear(id))}>
           {t("queue.clear")}

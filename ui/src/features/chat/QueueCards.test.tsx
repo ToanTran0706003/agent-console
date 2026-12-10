@@ -27,8 +27,8 @@ async function shown(hold?: QueueHold) {
 }
 const cards = () => [...document.querySelectorAll(".qc .qt")].map(e => e.textContent);
 
-// S-CH-20: a held queue says why and offers Resume, which sends the first message and ends the hold; Clear all stays.
-// Without a hold the header is the usual one, with no Resume.
+// S-CH-20: a held queue says why (a limit, a failed turn, Stop) and offers Resume, which sends the first message and
+// ends the hold; Clear all stays. Without a hold the header is the usual one, with no Resume.
 test("the_held_queue_says_why_and_resumes", async () => {
   const { api, user, unmount } = await shown("limit");
   expect(await screen.findByText("2 queued, paused: usage limit reached")).toBeInTheDocument();
@@ -48,6 +48,15 @@ test("the_held_queue_says_why_and_resumes", async () => {
   expect(screen.getByRole("button", { name: "Gửi tiếp" })).toBeInTheDocument();
   act(() => setLanguage("en"));
   failed.unmount();
+  off?.();
+
+  const stopped = await shown("stopped");
+  expect(await screen.findByText("2 queued, paused: you stopped the turn")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Resume" })).toBeInTheDocument();
+  act(() => setLanguage("vi"));
+  expect(screen.getByText("2 tin nhắn đang chờ, đã tạm dừng vì bạn đã dừng lượt")).toBeInTheDocument();
+  act(() => setLanguage("en"));
+  stopped.unmount();
   off?.();
 
   await shown();
