@@ -181,7 +181,7 @@ mod tests {
 
     // S-AC-1 S-ST-1
     #[test]
-    fn orca_virtual_system_default_usage_needs_no_account_record() {
+    fn virtual_system_default_usage_needs_no_account_record() {
         let sink = RecordingSink::new();
         let db = Arc::new(Db::open_in_memory().unwrap());
         let u = UsageTracker::new(db.clone(), sink);

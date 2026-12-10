@@ -221,6 +221,8 @@ test("a remote-only branch says it works on a local branch that tracks it", asyn
   expect(box).toHaveTextContent("Works on the local branch feature, which tracks origin/feature.");
   expect(box).not.toHaveTextContent("New commits go on this branch.");
   expect(existing).toHaveAccessibleDescription("Works on the local branch feature, which tracks origin/feature.");
+  // the footer preview names the branch the session works on, not the remote one
+  expect(document.querySelector(".cw-preview .prompt-branch")).toHaveTextContent(/^feature$/);
   await submit(user);
   expect(lastCreate(api)).toMatchObject({ branch: "origin/feature" });
 });
