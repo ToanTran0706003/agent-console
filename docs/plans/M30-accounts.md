@@ -1235,24 +1235,30 @@ the host's own login.
 **Files:** `docs/RELEASE.md`, `README.md` (only if a line there says how accounts work: today `README.md:78` says the
 CLIs run "signed in with your own accounts", which stays true), this plan and ROADMAP.
 
-- [ ] **Step:** Release scope gets one bullet, "Accounts work across everything you start", covering:
+- [x] **Step:** Release scope gets one bullet, "Accounts work across everything you start", covering:
   - one choice per provider, used by chat, terminals, `claude` / `codex` typed in a terminal tab, workers and helpers;
   - history shared across accounts;
   - a switch continues the conversation, asks about running Claude terminals, and marks running Codex terminals;
   - re-sign-in through a temporary folder;
   - Termplex never logs you out.
-- [ ] **Step:** the Experimental section (`docs/RELEASE.md:115-118`) adds: "Remote sessions (WSL, SSH, Docker) use the
+- [x] **Step:** the Experimental section (`docs/RELEASE.md:115-118`) adds: "Remote sessions (WSL, SSH, Docker) use the
   host's own Claude and Codex login; the account you pick in Termplex applies on this computer only."
-- [ ] **Step:** Known limits add:
+- [x] **Step:** Known limits add:
   - an API key in Termplex's environment applies to System default only;
   - a terminal's `/clear` starts a conversation that a later switch cannot resume;
   - a WSL tab does not follow the account choice;
   - from M31-T04 (CEO decision 1 of M31): "A Codex terminal session starts a new conversation after it restarts; a Codex
     chat keeps its conversation."
-- [ ] **Step:** the smoke checklist (`docs/RELEASE.md:180-221`) adds one step: "With two Claude accounts, switch
+- [x] **Step:** the smoke checklist (`docs/RELEASE.md:180-221`) adds one step: "With two Claude accounts, switch
   accounts while a chat is idle and a Claude terminal runs: the chat continues the conversation on the new account,
   the terminal asks Keep or Restart, and `claude auth status` in a terminal tab shows the new account."
-- [ ] **Verify:** `git diff --check`, and `node scripts/check-version.mjs` if the release text is version-checked.
+- [x] **Verify:** `git diff --check`, and `node scripts/check-version.mjs` if the release text is version-checked.
+  - Done with these notes. The Codex terminal limit says what T04c built: a Codex terminal restarted from an account
+    switch continues its conversation (S-AC-16), any other restart starts a new one. The scope bullet also names what
+    T05b added (Claude's link and pasted code, an account already added is refused, Sign in again on a refused launch).
+    Known limits also say that an imported account or a folder on another drive keeps its own history (S-AC-15), and
+    the `/clear` limit uses the plan's words, as the restart may continue the conversation from before `/clear`.
+    `check-version.mjs` passes; it does not read the release text.
 
 ### Task M30-T07a (R): Fake-CLI matrix and tripwire in CI
 
