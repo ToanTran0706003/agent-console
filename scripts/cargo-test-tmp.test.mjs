@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { leftovers, removeRunRoot, runExitCode, sameFolder, testTmpRoot } from './cargo-test-tmp.mjs';
+import { cargoEnv, homeProblems, leftovers, removeRunRoot, runExitCode, sameFolder, testTmpRoot } from './cargo-test-tmp.mjs';
 
 test('leftover_entries_fail_the_run', () => {
   const root = resolve('test-tmp', 'run-fake');
@@ -67,4 +67,61 @@ test('test_temp_root_is_outside_the_checkout', () => {
   // Under target/ it would sit inside the repo, and "not a checkout" tests would see the repo above them.
   const root = testTmpRoot(resolve('sys-tmp'));
   assert.equal(root, join(resolve('sys-tmp'), 'agent-console-tests', 'test-tmp'));
+});
+
+// S-AC-14: cargo runs the tests with a home folder of their own, under the run folder, and without the variables that
+// name a login folder or override a Claude login. Cargo, rustup and git keep the folders of the real home, pinned first.
+test('cargo_tests_run_with_a_home_of_their_own', () => {
+  const runRoot = resolve('sys-tmp', 'run-fake');
+  const realHome = resolve('real-home');
+  const env = cargoEnv({
+    USERPROFILE: realHome,
+    HOME: realHome,
+    Path: 'kept',
+    CARGO_TARGET_DIR: 'kept',
+    RUSTUP_HOME: resolve('toolchains'),
+    CLAUDE_CONFIG_DIR: resolve('real-home', 'claude-folder'),
+    codex_home: resolve('real-home', 'codex-folder'),
+    ANTHROPIC_API_KEY: 'x',
+    ANTHROPIC_AUTH_TOKEN: 'x',
+    CLAUDE_CODE_OAUTH_TOKEN: 'x',
+    AWS_BEARER_TOKEN_BEDROCK: 'x',
+  }, runRoot, realHome);
+  const home = join(runRoot, 'home');
+  assert.equal(env.USERPROFILE, home);
+  assert.equal(env.HOME, home);
+  for (const temp of ['TMP', 'TEMP', 'TMPDIR']) assert.equal(env[temp], runRoot);
+  // pinned first: set ones stay, unset ones are where the real home has them
+  assert.equal(env.RUSTUP_HOME, resolve('toolchains'));
+  assert.equal(env.CARGO_HOME, join(realHome, '.cargo'));
+  assert.equal(env.GIT_CONFIG_GLOBAL, join(realHome, '.gitconfig'));
+  assert.equal(env.Path, 'kept');
+  assert.equal(env.CARGO_TARGET_DIR, 'kept');
+  // Windows names are case-insensitive: no spelling of these is passed on
+  const names = Object.keys(env).map((name) => name.toUpperCase());
+  for (const gone of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN',
+    'CLAUDE_CODE_OAUTH_TOKEN', 'AWS_BEARER_TOKEN_BEDROCK']) {
+    assert.ok(!names.includes(gone), gone);
+  }
+  assert.equal(names.filter((name) => name === 'USERPROFILE').length, 1);
+});
+
+// S-AC-14: a System default login folder that a test left in the run's own home fails the run, and is named.
+test('a_primary_folder_in_the_test_home_fails_the_run', () => {
+  const home = join(resolve('test-tmp', 'run-fake'), 'home');
+  const present = [join(home, '.claude'), join(home, '.claude.json'), join(home, '.codex')];
+  const looked = [];
+  const found = homeProblems(home, {
+    lstatSync: (path) => {
+      looked.push(path);
+      if (present.includes(path)) return {};
+      throw Object.assign(new Error('absent'), { code: 'ENOENT' });
+    },
+  });
+  assert.deepEqual(found, present);
+  assert.ok(looked.every((path) => path.startsWith(home)), 'it looks only inside the home of the run');
+  assert.equal(runExitCode(0, [], found), 1);
+  assert.equal(runExitCode(37, [], found), 37);
+  assert.deepEqual(homeProblems(home, { lstatSync: () => { throw Object.assign(new Error('absent'), { code: 'ENOENT' }); } }), []);
+  assert.equal(runExitCode(0, [], []), 0);
 });

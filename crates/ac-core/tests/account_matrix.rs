@@ -1,7 +1,8 @@
 //! S-AC-2: one account choice per provider drives every process Termplex starts. Each row of the matrix starts a spawn
 //! path on the fake agent (`fake-agent`, never a real CLI); the fake agent writes `AC_FAKE_ENV_JSON`, the login folders it
 //! was started on, and each cell checks that the folder is the column's. The folders are temp folders the test made, and
-//! nothing reads or writes them.
+//! nothing reads or writes them. Every row runs in System default and on managed accounts A and B, and every path that
+//! keeps a conversation has a switch row: launched on one choice, then again on the next, it must resume (S-AC-16).
 #![cfg(windows)]
 
 use std::{
@@ -14,7 +15,7 @@ use ac_core::{
     events::RecordingSink,
     ledger::DEFAULT_LEDGER_TEMPLATE,
     model::*,
-    settings_blocks::{source_control::RecipeAgent, TeamSettings},
+    settings_blocks::{source_control::RecipeAgent, AccountsSettings, RunningSwitch, TeamSettings},
     team::mcp::{CreateWorkerArgs, TeamOps},
     testing::{temp_dir, TestDir, TestRepo},
     Core,
@@ -32,9 +33,13 @@ const SPAWN_PATHS: &[(&str, &[Row])] = &[
             Row::ChatRestart,
             Row::ChatWake,
             Row::TeamWorker,
+            Row::WorkerWake,
         ],
     ),
-    ("crates/ac-core/src/agents/codex.rs", &[Row::ChatCodex]),
+    (
+        "crates/ac-core/src/agents/codex.rs",
+        &[Row::ChatCodex, Row::CodexChatWake],
+    ),
     (
         "crates/ac-core/src/sessions/terminal.rs",
         &[
@@ -42,6 +47,9 @@ const SPAWN_PATHS: &[(&str, &[Row])] = &[
             Row::TerminalCodex,
             Row::PlusInWorktree,
             Row::TerminalWake,
+            Row::TerminalRestart,
+            Row::CodexTerminalRestart,
+            Row::PlusWake,
         ],
     ),
     (
@@ -52,7 +60,7 @@ const SPAWN_PATHS: &[(&str, &[Row])] = &[
     // `claude` / `codex` typed in a terminal: the wrapper runs the CLI this file finds (M30-T03b)
     (
         "crates/ac-core/src/shell_wrappers.rs",
-        &[Row::TerminalTab, Row::ChatShell],
+        &[Row::TerminalTab, Row::ChatShell, Row::GitBashTab],
     ),
     // the status check of one account's folder (`auth::check`)
     ("crates/ac-core/src/auth.rs", &[]),
@@ -79,10 +87,22 @@ enum Row {
     TerminalTab,
     /// `claude` typed in a chat session's shell (the default shell), through the wrapper
     ChatShell,
+    /// `claude` typed in a Git Bash tab, through the sh wrapper; skipped, with a note, where Git Bash is not installed
+    GitBashTab,
+    /// a Codex chat's next message after a switch: `thread/resume` of the thread its first launch made
+    CodexChatWake,
+    /// a Claude terminal session that runs when the choice moves, restarted in place by the switch (S-AC-16)
+    TerminalRestart,
+    /// a Codex terminal session restarted on the new choice (`Core::restart_on_choice`): `resume <thread>`
+    CodexTerminalRestart,
+    /// a "+" terminal in an existing worktree, slept and started again on the new choice
+    PlusWake,
+    /// the user's next message to a team worker after a switch
+    WorkerWake,
 }
 
 /// The rows of `account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice`: a shell runs on, then switches.
-const SHELL_ROWS: [Row; 2] = [Row::TerminalTab, Row::ChatShell];
+const SHELL_ROWS: [Row; 3] = [Row::TerminalTab, Row::ChatShell, Row::GitBashTab];
 
 const ROWS: [Row; 12] = [
     Row::ChatClaude,
@@ -100,7 +120,17 @@ const ROWS: [Row; 12] = [
 ];
 
 /// The rows that launch twice, on another choice and then on the column's: what a switch does to a conversation (S-AC-16).
-const SWITCH_ROWS: [Row; 3] = [Row::ChatRestart, Row::ChatWake, Row::TerminalWake];
+/// One for each path that keeps a conversation; the helpers and a CLI typed in a shell keep none.
+const SWITCH_ROWS: [Row; 8] = [
+    Row::ChatRestart,
+    Row::ChatWake,
+    Row::CodexChatWake,
+    Row::TerminalWake,
+    Row::TerminalRestart,
+    Row::CodexTerminalRestart,
+    Row::PlusWake,
+    Row::WorkerWake,
+];
 
 /// The conversation the first launch of a chat row made (the fake agent reports none of its own).
 const CONVERSATION: &str = "conversation-of-the-first-launch";
@@ -108,7 +138,10 @@ const CONVERSATION: &str = "conversation-of-the-first-launch";
 impl Row {
     fn provider(self) -> Provider {
         match self {
-            Row::ChatCodex | Row::TerminalCodex => Provider::Codex,
+            Row::ChatCodex
+            | Row::TerminalCodex
+            | Row::CodexChatWake
+            | Row::CodexTerminalRestart => Provider::Codex,
             _ => Provider::Claude,
         }
     }
@@ -154,8 +187,12 @@ struct Matrix {
     env_json: PathBuf,
     /// The fake agent's arguments (`AC_FAKE_ARGS_LOG`), as `env_json`.
     args_json: PathBuf,
+    /// What the Codex fake agents read on their input (`AC_FAKE_LOG`): a Codex chat asks for its thread there.
+    codex_input: PathBuf,
     /// The conversation a switch row's first launch made: what its second launch resumes when history is shared.
     first_conversation: std::cell::RefCell<Option<String>>,
+    /// The thread request (`thread/start` or `thread/resume`) of a Codex chat's launch after a switch.
+    thread_request: std::cell::RefCell<Option<Value>>,
     /// Every launch of the next rows must be refused: a short wait that must find no fake agent (S-AC-17).
     refusing: std::cell::Cell<bool>,
     /// What the row's last launch answered (its `Result`, as text), for a refusal's code.
@@ -242,6 +279,18 @@ impl Matrix {
             folder("logins", "system-codex"),
         ];
         std::fs::write(data.path().join("gate.jsonl"), GATE).unwrap();
+        // what Codex answers a chat that resumes its thread: the recorded turn, asked for with `thread/resume`
+        let turn = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/protocol/codex-app-server-turn.jsonl"),
+        )
+        .unwrap();
+        let start = r#""method": "thread/start""#;
+        assert_eq!(turn.matches(start).count(), 1);
+        std::fs::write(
+            data.path().join("codex-resume.jsonl"),
+            turn.replace(start, r#""method": "thread/resume""#),
+        )
+        .unwrap();
         let fake = env!("CARGO_BIN_EXE_fake-agent").to_owned();
         let mut source_control = core.settings.get().unwrap().source_control;
         source_control.ai_enabled = true;
@@ -267,7 +316,9 @@ impl Matrix {
         let matrix = Matrix {
             env_json: data.path().join("env.json"),
             args_json: data.path().join("args.json"),
+            codex_input: data.path().join("codex-input.jsonl"),
             first_conversation: Default::default(),
+            thread_request: Default::default(),
             refusing: Default::default(),
             outcome: Default::default(),
             core,
@@ -357,6 +408,10 @@ impl Matrix {
             "CODEX_HOME",
             &self.system[1],
         );
+        launch.codex.env.push((
+            "AC_FAKE_LOG".to_owned(),
+            self.codex_input.to_string_lossy().into_owned(),
+        ));
         self.core
             .settings
             .set(SettingsPatch {
@@ -520,17 +575,151 @@ impl Matrix {
                 }
                 launch
             }
-            Row::TerminalWake => {
+            Row::CodexChatWake => {
+                // The agent started on another choice and made a thread; after the switch its next message resumes it.
+                self.choose(column.before(), false);
+                let asked = self.thread_requests().len();
+                let session = self.session(false, AgentKind::Codex, SessionMode::Chat, &name);
+                self.core
+                    .chat
+                    .send(&session.id, "hello", vec![], false)
+                    .unwrap();
+                assert!(self.launched().is_some(), "{name}: the first start");
+                self.take_args();
+                // the thread the agent reported, which the session records
+                wait_for(
+                    || self.agent_ref(&session.id).is_some(),
+                    "the first launch's thread is recorded",
+                );
+                self.first_conversation
+                    .replace(self.agent_ref(&session.id));
+                self.stop(&session.id);
+                self.choose(column, overridden);
+                self.codex_fixture(&self.data.path().join("codex-resume.jsonl"));
+                let again = self
+                    .core
+                    .chat
+                    .send(&session.id, "again", vec![], false)
+                    .map(|_| ());
+                let launch = self.wait_unless(overridden);
+                if launch.is_some() {
+                    wait_for(
+                        || self.thread_requests().len() > asked + 1,
+                        "the thread request after the switch",
+                    );
+                    self.thread_request
+                        .replace(self.thread_requests().get(asked + 1).cloned());
+                }
+                eprintln!("{name}: {again:?}");
+                self.outcome.replace(format!("{again:?}"));
+                self.stop(&session.id);
+                launch
+            }
+            Row::TerminalRestart => {
                 self.choose(column.before(), false);
                 let session = self.session(false, AgentKind::Claude, SessionMode::Terminal, &name);
                 assert!(self.launched().is_some(), "{name}: the first start");
+                let first = value_of(&self.take_args(), "--session-id");
+                self.claude_transcript(first.as_deref());
+                self.first_conversation.replace(first);
+                self.choose(column, overridden);
+                // the switch itself restarts the running terminal in place (Settings > Accounts: Restart)
+                self.running_claude(RunningSwitch::Restart);
+                let again = self.core.select_account(
+                    Provider::Claude,
+                    self.account(Provider::Claude, column).map(|a| a.id.as_str()),
+                );
+                self.running_claude(RunningSwitch::Ask);
+                let launch = self.wait_unless(overridden);
+                let again = again.map(|_| ());
+                eprintln!("{name}: {again:?}");
+                self.outcome.replace(format!("{again:?}"));
+                self.stop(&session.id);
+                launch
+            }
+            Row::CodexTerminalRestart => {
+                self.choose(column.before(), false);
+                let session = self.session(false, AgentKind::Codex, SessionMode::Terminal, &name);
+                assert!(self.launched().is_some(), "{name}: the first start");
+                self.take_args();
+                // the thread Codex wrote into the store for this folder, after its start
+                let thread = format!("019a9c20-1234-7000-8000-00000000000{}", column as u8);
+                self.codex_rollout(&format!("{row:?}-{column:?}"), &thread, &session.cwd);
+                self.first_conversation.replace(Some(thread));
+                self.choose(column, overridden);
+                let again = self.core.restart_on_choice(&session.id);
+                let launch = self.wait_unless(overridden);
+                let again = again.map(|s| s.state);
+                eprintln!("{name}: {again:?}");
+                self.outcome.replace(format!("{again:?}"));
+                self.stop(&session.id);
+                launch
+            }
+            Row::WorkerWake => {
+                self.choose(column.before(), false);
+                let lead = self.create(CreateSessionInput {
+                    project_id: self.repo_project.id.clone(),
+                    team: Some(true),
+                    name: Some(name.clone()),
+                    agent: AgentKind::Claude,
+                    ..Default::default()
+                });
+                // the lead starts with its session: its report goes first
+                assert!(self.launched().is_some(), "{name}: the lead's start");
+                self.take_args();
+                self.core
+                    .team
+                    .create_worker(
+                        &lead.id,
+                        CreateWorkerArgs {
+                            title: "Matrix".into(),
+                            agent: AgentKind::Claude,
+                            task: "Report the login folder.".into(),
+                            edit: false,
+                        },
+                    )
+                    .unwrap();
+                assert!(self.launched().is_some(), "{name}: the worker's first start");
+                self.take_args();
+                let worker = self
+                    .core
+                    .sessions
+                    .list()
+                    .unwrap()
+                    .into_iter()
+                    .find(|s| {
+                        matches!(&s.team, Some(TeamRole::Worker { lead_id }) if *lead_id == lead.id)
+                    })
+                    .expect("the worker's session");
+                // the conversation the worker's agent reported on its first launch
+                self.core
+                    .sessions
+                    .set_agent_ref(&worker.id, CONVERSATION)
+                    .unwrap();
+                self.first_conversation.replace(Some(CONVERSATION.into()));
+                self.stop(&worker.id);
+                self.choose(column, overridden);
+                let again = self
+                    .core
+                    .chat
+                    .send(&worker.id, "again", vec![], false)
+                    .map(|_| ());
+                let launch = self.wait_unless(overridden);
+                eprintln!("{name}: {again:?}");
+                self.outcome.replace(format!("{again:?}"));
+                let _ = self.core.team.stop_all(&lead.id);
+                launch
+            }
+            Row::TerminalWake | Row::PlusWake => {
+                self.choose(column.before(), false);
+                let session = match row {
+                    Row::PlusWake => self.plus(&name).unwrap(),
+                    _ => self.session(false, AgentKind::Claude, SessionMode::Terminal, &name),
+                };
+                assert!(self.launched().is_some(), "{name}: the first start");
                 // the conversation the first start named, and its transcript as the CLI writes it into the store
                 let first = value_of(&self.take_args(), "--session-id");
-                if let Some(id) = &first {
-                    let transcript = self.system[0].join("projects").join("matrix");
-                    std::fs::create_dir_all(&transcript).unwrap();
-                    std::fs::write(transcript.join(format!("{id}.jsonl")), "{}\n").unwrap();
-                }
+                self.claude_transcript(first.as_deref());
                 self.first_conversation.replace(first);
                 self.stop(&session.id);
                 // a sleep does not wait for the PTY to end; a start before then is refused
@@ -548,15 +737,7 @@ impl Matrix {
                 launch
             }
             Row::PlusInWorktree => {
-                // "+" in the worktree of a session that is already there
-                let first = self.session(true, AgentKind::Blank, SessionMode::Chat, &name);
-                let created = self.core.create_session(CreateSessionInput {
-                    project_id: self.repo_project.id.clone(),
-                    worktree_id: first.worktree.as_ref().map(|w| w.id.clone()),
-                    agent: AgentKind::Claude,
-                    mode: SessionMode::Terminal,
-                    ..Default::default()
-                });
+                let created = self.plus(&name);
                 let launch = self.wait_unless(overridden);
                 // a terminal's start that fails is told in its transcript
                 self.outcome.replace(match &created {
@@ -637,9 +818,99 @@ impl Matrix {
                     10
                 }))
             }
-            Row::TerminalTab | Row::ChatShell => {
+            Row::TerminalTab | Row::ChatShell | Row::GitBashTab => {
                 unreachable!("{row:?} runs in account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice")
             }
+        }
+    }
+
+    /// "+" in the worktree of a session that is already there: a Claude terminal session.
+    fn plus(&self, name: &str) -> ac_core::error::Result<Session> {
+        let first = self.session(true, AgentKind::Blank, SessionMode::Chat, name);
+        self.core.create_session(CreateSessionInput {
+            project_id: self.repo_project.id.clone(),
+            worktree_id: first.worktree.as_ref().map(|w| w.id.clone()),
+            agent: AgentKind::Claude,
+            mode: SessionMode::Terminal,
+            ..Default::default()
+        })
+    }
+
+    fn agent_ref(&self, id: &str) -> Option<String> {
+        self.core.sessions.agent_ref(id).unwrap()
+    }
+
+    /// Every `thread/start` and `thread/resume` request the Codex fake agents were sent, in order.
+    fn thread_requests(&self) -> Vec<Value> {
+        std::fs::read_to_string(&self.codex_input)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|request| {
+                matches!(
+                    request["method"].as_str(),
+                    Some("thread/start" | "thread/resume")
+                )
+            })
+            .collect()
+    }
+
+    /// A Claude conversation's transcript as the CLI writes it into the store (System default's folder).
+    fn claude_transcript(&self, id: Option<&str>) {
+        if let Some(id) = id {
+            let dir = self.system[0].join("projects").join("matrix");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(format!("{id}.jsonl")), "{}\n").unwrap();
+        }
+    }
+
+    /// A Codex rollout as the CLI writes it into the store: its first line names the thread and its folder.
+    fn codex_rollout(&self, name: &str, thread: &str, cwd: &str) {
+        let dir = self.system[1].join("sessions").join("2026").join("12").join("10");
+        std::fs::create_dir_all(&dir).unwrap();
+        let meta = serde_json::json!({"type": "session_meta", "payload": {"id": thread, "cwd": cwd}});
+        std::fs::write(dir.join(format!("rollout-{name}.jsonl")), format!("{meta}\n{{}}\n")).unwrap();
+    }
+
+    /// The recording the next Codex launches replay (until the next `choose`).
+    fn codex_fixture(&self, fixture: &Path) {
+        let mut launch = self.core.settings.get().unwrap().agents_launch;
+        for (name, value) in &mut launch.codex.env {
+            if name == "AC_FAKE_FIXTURE" {
+                *value = fixture.to_string_lossy().into_owned();
+            }
+        }
+        self.core
+            .settings
+            .set(SettingsPatch {
+                agents_launch: Some(launch),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+
+    /// What a Claude switch does to running Claude terminals (Settings > Accounts).
+    fn running_claude(&self, running_claude: RunningSwitch) {
+        self.core
+            .settings
+            .set(SettingsPatch {
+                accounts: Some(AccountsSettings { running_claude }),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+
+    /// The conversation the switch row's second launch resumed: Claude's `--resume <id>`, a Codex terminal's
+    /// `resume <thread>`, a Codex chat's `thread/resume` request. `None`: it started a new one.
+    fn resumed(&self, row: Row) -> Option<String> {
+        match row {
+            Row::CodexChatWake => self
+                .thread_request
+                .take()
+                .filter(|request| request["method"] == "thread/resume")
+                .and_then(|request| request["params"]["threadId"].as_str().map(str::to_owned)),
+            Row::CodexTerminalRestart => value_of(&self.take_args(), "resume"),
+            _ => value_of(&self.take_args(), "--resume"),
         }
     }
 
@@ -729,11 +1000,12 @@ fn account_matrix_every_agent_and_helper_uses_the_choice() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-// S-AC-16: with every account's history shared into System default's folder, a launch after a switch (a chat's restart,
-// a chat's wake, a Claude terminal's next start) runs on the new choice and resumes the conversation of the launch before
-// it, whichever column it comes from.
+// S-AC-16: with every account's history shared into System default's folder, a launch after a switch runs on the new
+// choice and resumes the conversation of the launch before it, whichever column it comes from, on every path that keeps
+// one: a Claude chat's restart and wake, a Codex chat's wake (`thread/resume`), a Claude terminal's wake and its restart
+// by the switch, a Codex terminal's restart (`resume <thread>`), a "+" terminal's wake and a team worker's wake.
 #[test]
-fn account_matrix_a_launch_after_a_switch_resumes_the_conversation() {
+fn account_matrix_switch_rows_resume_on_every_path() {
     let m = Matrix::new();
     m.core
         .accounts
@@ -746,25 +1018,29 @@ fn account_matrix_a_launch_after_a_switch_resumes_the_conversation() {
     for column in COLUMNS {
         for row in SWITCH_ROWS {
             m.choose(column, false);
-            let want = m.expected(Provider::Claude, column);
+            let provider = row.provider();
+            let want = m.expected(provider, column);
             let Some(env) = m.run(row, column, false) else {
-                wrong.push(format!("{row:?} on {column:?}: no fake agent started"));
+                wrong.push(format!(
+                    "{row:?} on {column:?}: no fake agent started ({})",
+                    m.outcome.borrow()
+                ));
                 continue;
             };
-            if env["claude"].as_str() != Some(want.as_str()) {
+            if env[variable(provider)].as_str() != Some(want.as_str()) {
                 wrong.push(format!(
                     "{row:?} on {column:?}: on {}, want {want:?}",
-                    env["claude"]
+                    env[variable(provider)]
                 ));
             }
-            let args = m.take_args();
+            let resumed = m.resumed(row);
             match m.first_conversation.borrow().as_deref() {
                 None => wrong.push(format!(
                     "{row:?} on {column:?}: the first launch named no conversation"
                 )),
-                Some(id) if !args.windows(2).any(|pair| pair == ["--resume", id]) => wrong.push(
-                    format!("{row:?} on {column:?}: {args:?}, want --resume {id}"),
-                ),
+                Some(id) if resumed.as_deref() != Some(id) => wrong.push(format!(
+                    "{row:?} on {column:?}: resumed {resumed:?}, want {id}"
+                )),
                 Some(_) => {}
             }
         }
@@ -798,15 +1074,41 @@ fn the_choice_is_read_at_each_launch_not_from_the_session_row() {
 enum ShellKind {
     Cmd,
     PowerShell,
+    /// Git Bash: it finds the sh wrapper `claude`, not `claude.cmd`, and gets paths with `/`
+    Bash,
 }
 
 impl ShellKind {
-    /// Names the fake agent's report file in the shell, for what is typed after it.
+    /// Names the fake agent's report file in the shell, for what is typed after it. Git Bash keeps no history file, so
+    /// it writes nothing into the home folder.
     fn set_report(self, file: &Path) -> String {
         match self {
             ShellKind::Cmd => format!("set \"AC_FAKE_ENV_JSON={}\"\r", file.display()),
             ShellKind::PowerShell => format!("$env:AC_FAKE_ENV_JSON = '{}'\r", file.display()),
+            ShellKind::Bash => format!(
+                "unset HISTFILE; export AC_FAKE_ENV_JSON='{}'\r",
+                slashed(file)
+            ),
         }
+    }
+
+    /// The wrapper this shell must find first: the batch file, or Git Bash's sh file beside it.
+    fn wrapper(self, bin: &Path) -> PathBuf {
+        match self {
+            ShellKind::Bash => bin.join("claude"),
+            _ => bin.join("claude.cmd"),
+        }
+    }
+
+    /// The program the shell would run for `claude`, from what `locate` wrote. `where` also lists the sh wrapper beside
+    /// the batch one, which cmd never runs: a name with no extension of PATHEXT.
+    fn found(self, text: &str) -> &str {
+        let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+        match self {
+            ShellKind::Bash => lines.next(),
+            _ => lines.find(|line| Path::new(line).extension().is_some()),
+        }
+        .unwrap_or_default()
     }
 
     /// Writes where the shell finds `claude` into `probe` (written, then renamed into place).
@@ -822,8 +1124,17 @@ impl ShellKind {
                  -Destination '{0}'\r",
                 probe.display()
             ),
+            ShellKind::Bash => format!(
+                "cygpath -w \"$(command -v claude)\" > '{0}.partial' 2>&1; mv -f '{0}.partial' '{0}'\r",
+                slashed(probe)
+            ),
         }
     }
+}
+
+/// A Windows path as Git Bash takes it in a quoted word.
+fn slashed(path: &Path) -> String {
+    path.display().to_string().replace('\\', "/")
 }
 
 fn wait_for(mut done: impl FnMut() -> bool, what: &str) {
@@ -845,39 +1156,46 @@ fn wait_for_file(file: &Path, what: &str) -> String {
     }
 }
 
-// S-AC-2 (M30-T03b): `claude` typed in a terminal tab (cmd) and in a chat session's shell (the default shell, PowerShell)
-// runs through Termplex's wrapper on the choice, read again at each run: on A, then on B after `select_account`, in the
-// same shells. Each shell must find the wrapper first before anything is typed, so no other `claude` ever starts here.
+// S-AC-2 (M30-T03b): `claude` typed in a terminal tab (cmd), in a Git Bash tab and in a chat session's shell (the default
+// shell, PowerShell) runs through Termplex's wrapper on the choice, read again at each run: on A, then on B after
+// `select_account`, in the same shells. Each shell must find the wrapper first before anything is typed, so no other
+// `claude` ever starts here. Where Git Bash is not installed its row is skipped, and the test says so.
 #[test]
 fn account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice() {
     let m = Matrix::new();
     m.choose(Column::A, false);
     let session = m.session(false, AgentKind::Claude, SessionMode::Chat, "shells");
-    let tab = m
-        .core
-        .tabs_open(TabTarget {
-            session_id: session.id.clone(),
-            kind: TabKind::Terminal,
-            target: None,
-            shell: Some("cmd".into()),
-        })
-        .unwrap()
-        .tabs
-        .last()
-        .unwrap()
-        .id
-        .clone();
-    m.core
-        .term_open(&tab, 200, 30, Box::new(|_| true), Box::new(|| {}))
-        .unwrap();
+    let tab = |shell: &str| -> ac_core::error::Result<String> {
+        let id = m
+            .core
+            .tabs_open(TabTarget {
+                session_id: session.id.clone(),
+                kind: TabKind::Terminal,
+                target: None,
+                shell: Some(shell.into()),
+            })?
+            .tabs
+            .last()
+            .unwrap()
+            .id
+            .clone();
+        m.core
+            .term_open(&id, 200, 30, Box::new(|_| true), Box::new(|| {}))?;
+        Ok(id)
+    };
+    let cmd = tab("cmd").unwrap();
+    // a tab names an installed shell only
+    let git_bash = tab("git-bash")
+        .inspect_err(|error| eprintln!("skipped: the GitBashTab row, Git Bash is not installed ({error})"))
+        .ok();
     m.core.terminal.open_shell(&session, 200, 30).unwrap();
     let chat_shell = ac_core::sessions::terminal::terminal_key(&session);
     type Write<'a> = Box<dyn Fn(&str) + 'a>;
-    let shells: [(Row, ShellKind, Write); 2] = [
+    let mut shells: Vec<(Row, ShellKind, Write)> = vec![
         (
             Row::TerminalTab,
             ShellKind::Cmd,
-            Box::new(|line| m.core.term_write(&tab, line).unwrap()),
+            Box::new(|line| m.core.term_write(&cmd, line).unwrap()),
         ),
         (
             Row::ChatShell,
@@ -885,26 +1203,24 @@ fn account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice() {
             Box::new(|line| m.core.pty.write(&chat_shell, line).unwrap()),
         ),
     ];
-    let wrapper = m.data.path().join("shell").join("bin").join("claude.cmd");
-    // the same file, whatever spelling the shell reports it in (a temp folder may reach the test as an 8.3 short name)
-    let is_wrapper = |found: &str| {
-        let wrapper = std::fs::canonicalize(&wrapper).unwrap();
-        std::fs::canonicalize(found).is_ok_and(|found| found == wrapper)
-    };
+    if let Some(git_bash) = &git_bash {
+        shells.push((
+            Row::GitBashTab,
+            ShellKind::Bash,
+            Box::new(|line| m.core.term_write(git_bash, line).unwrap()),
+        ));
+    }
+    let bin = m.data.path().join("shell").join("bin");
     for (row, kind, write) in &shells {
         assert!(SHELL_ROWS.contains(row));
         write(&kind.set_report(&m.env_json));
         let probe = m.data.path().join(format!("{row:?}.where"));
         write(&kind.locate(&probe));
         let found = wait_for_file(&probe, &format!("{row:?}: where `claude` is"));
-        // `where` also lists the sh wrapper beside it, which cmd never runs: a name with no extension of PATHEXT
-        let first = found
-            .lines()
-            .map(str::trim)
-            .find(|line| Path::new(line).extension().is_some())
-            .unwrap_or_default();
+        // the same file, whatever spelling the shell reports it in (a temp folder may reach the test as an 8.3 short name)
+        let wrapper = std::fs::canonicalize(kind.wrapper(&bin)).unwrap();
         assert!(
-            is_wrapper(first),
+            std::fs::canonicalize(kind.found(&found)).is_ok_and(|found| found == wrapper),
             "{row:?}: the shell finds `claude` at {found:?}, not Termplex's wrapper {wrapper:?}"
         );
     }
@@ -936,7 +1252,7 @@ fn account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice() {
 // S-AC-2: the list the source guard compares with names each row once.
 #[test]
 fn every_row_has_a_spawn_path() {
-    for row in ROWS.into_iter().chain(SHELL_ROWS) {
+    for row in ROWS.into_iter().chain(SHELL_ROWS).chain(SWITCH_ROWS) {
         assert_eq!(
             SPAWN_PATHS
                 .iter()

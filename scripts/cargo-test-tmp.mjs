@@ -52,6 +52,14 @@ export function testTmpRoot(systemTmp) {
   return join(systemTmp, "agent-console-tests", "test-tmp");
 }
 
+export function cargoEnv(env, runRoot) {
+  return { ...env, TMP: runRoot, TEMP: runRoot, TMPDIR: runRoot };
+}
+
+export function homeProblems() {
+  return [];
+}
+
 function main(args) {
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const testTmp = testTmpRoot(os.tmpdir());
@@ -61,7 +69,7 @@ function main(args) {
   const created = fs.statSync(runRoot, { bigint: true });
   const cargo = spawnSync("cargo", ["test", "--workspace", "--all-features", ...args], {
     cwd: repo,
-    env: { ...process.env, TMP: runRoot, TEMP: runRoot, TMPDIR: runRoot },
+    env: cargoEnv(process.env, runRoot),
     stdio: "inherit",
     windowsHide: true,
   });

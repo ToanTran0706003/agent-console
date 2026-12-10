@@ -323,6 +323,52 @@ fn every_cli_spawn_is_in_the_account_matrix() {
     );
 }
 
+// S-AC-14: System default's login folders are found in one place, `AccountService::primary_dir` (`accounts.rs`), which a
+// testing build answers only for a folder the test named. No other shipped file reads the home folder (`USERPROFILE`,
+// `HOME`, a `home_dir()`) and names `.claude`, `.claude.json` or `.codex`, so no other code can reach the real ones; the
+// two that need System default's folder ask `primary_dir`.
+#[test]
+fn home_folders_resolve_in_one_place() {
+    const ONE_PLACE: &str = "crates/ac-core/src/accounts.rs";
+    let reads_home =
+        regex::Regex::new(r#"var(_os)?\(\s*"(USERPROFILE|HOME)"\s*\)|home_dir\("#).unwrap();
+    // a string that names one of the folders: ".codex", "~/.claude", ".claude.json"
+    let names_folder = regex::Regex::new(r#""[^"]*\.(claude|codex)\b[^"]*""#).unwrap();
+    let (mut reading, mut naming) = (BTreeSet::new(), BTreeSet::new());
+    for (file, _, line) in shipped_lines() {
+        let code = line.split("//").next().unwrap_or("");
+        if reads_home.is_match(code) {
+            reading.insert(file.clone());
+        }
+        if names_folder.is_match(code) {
+            naming.insert(file);
+        }
+    }
+    assert!(
+        reading.contains(ONE_PLACE) && naming.contains(ONE_PLACE),
+        "the guard must find the one place: {reading:?} {naming:?}"
+    );
+    let elsewhere: Vec<_> = reading
+        .intersection(&naming)
+        .filter(|file| *file != ONE_PLACE)
+        .collect();
+    assert!(
+        elsewhere.is_empty(),
+        "these files find a CLI folder from the home folder themselves; ask AccountService::primary_dir: {elsewhere:?}"
+    );
+    for file in [
+        "crates/ac-core/src/team/mod.rs",
+        "crates/ac-core/src/usage_analytics.rs",
+    ] {
+        assert!(
+            shipped_lines()
+                .iter()
+                .any(|(f, _, line)| f == file && line.contains("primary_dir(")),
+            "{file} finds System default's folder through primary_dir"
+        );
+    }
+}
+
 // S-AC-8: there is no per-session account. Nothing moves one session to another account: no core operation, no
 // `SessionService::set_account`, no command.
 #[test]
