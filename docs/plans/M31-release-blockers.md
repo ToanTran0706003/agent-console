@@ -968,7 +968,7 @@ code is today"). A user who pressed Stop wanted the agent to stop, not to start 
 - en: "{n} queued, paused: you stopped the turn"
 - vi: "{n} tin nhắn đang chờ, đã tạm dừng vì bạn đã dừng lượt"
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `stop_holds_the_queue` (`chat_send.rs`, cites S-CH-20 and S-RS-6).
     - Setup: `claude-steer.jsonl`. Send "first", then queue "later", then `core.chat.interrupt(id)`.
     - Expected: the turn ends, and the stdin log never gets "later". The queue holds it, and `queue_hold` is
@@ -976,8 +976,18 @@ code is today"). A user who pressed Stop wanted the agent to stop, not to start 
     - RED: today "later" goes out after the Stop.
   - UI: `the_held_queue_says_why_and_resumes` (`QueueCards.test.tsx`) gets the Stopped case. RED: the key does not
     exist.
-- [ ] **Step:** see each fail, then implement. Run `export_bindings`. Put the S-CH-20 Stop sentence (Appendix A).
-- [ ] **Verify:** the named tests, the UI test file, typecheck, and the full check in CI.
+- [x] **Step:** see each fail, then implement. Run `export_bindings`. Put the S-CH-20 Stop sentence (Appendix A).
+- [x] **Verify:** the named tests, the UI test file, typecheck, and the full check in CI.
+  - Done as written, with these notes.
+    - The hold is set at the top of `interrupt`, before either path (the interrupt asked of the agent, and
+      `force_stop`), when the queue is not empty. Only the Stop command calls `interrupt`: a steer is a send, and the
+      test handle's interrupt does not go through it.
+    - `stop_holds_the_queue` waits for the turn's first tool card before it queues and stops, so that Stop reaches
+      the running turn.
+    - SPEC: S-CH-6's sentence gets "or Stop" too, which T02b left out.
+    - Outside the list: ARCHITECTURE §5.1 (it lists the hold's values), and `TRACEABILITY.md` is regenerated.
+    - Left as it is: the FakeApi's `sessionStop` still sends the next queued message, and its turn end does not look at
+      a hold (`ui/src/ipc/fake.ts` is outside the list). The screenshots put the core's state after Stop on the fake.
 
 ### Task M31-T08 (R): A normal quit is not a failure
 

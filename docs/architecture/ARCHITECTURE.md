@@ -335,9 +335,10 @@ limit (Claude: the `result` text; Codex: `turn.error.message`). The runtime keep
 
 *M31 (T02b):* `Inbound::TurnFailed` comes right before the `TurnCompleted` of a turn that failed (Claude: an error
 `result` that is neither a limit nor the interrupted shape; Codex: a `failed` turn that is not a limit).
-`Session.queue_hold: Option<QueueHold>` (`limit` | `failed`, memory only) is why the queue waits (S-CH-20): set by
-`LimitReached`, `TurnFailed`, an `Error` and an exit other than 0 that the app did not cause; lifted by a message the
-user sends, Steer now, `session_queue_resume` and Clear all. While it is set, the turn's end sends nothing.
+`Session.queue_hold: Option<QueueHold>` (`limit` | `failed` | `stopped`, memory only) is why the queue waits
+(S-CH-20): set by `LimitReached`, `TurnFailed`, an `Error`, an exit other than 0 that the app did not cause, and the
+user's Stop while something is queued (T07); lifted by a message the user sends, Steer now, `session_queue_resume` and
+Clear all. While it is set, the turn's end sends nothing.
 
 Persistence rule: every event except `AssistantDelta` and `RateLimit` is appended to `transcript`; `RateLimit` updates `usage_snapshots`.
 
