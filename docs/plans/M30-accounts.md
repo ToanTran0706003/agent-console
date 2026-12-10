@@ -1178,7 +1178,9 @@ CLIs run "signed in with your own accounts", which stays true), this plan and RO
 - [ ] **Step:** Known limits add:
   - an API key in Termplex's environment applies to System default only;
   - a terminal's `/clear` starts a conversation that a later switch cannot resume;
-  - a WSL tab does not follow the account choice.
+  - a WSL tab does not follow the account choice;
+  - from M31-T04 (CEO decision 1 of M31): "A Codex terminal session starts a new conversation after it restarts; a Codex
+    chat keeps its conversation."
 - [ ] **Step:** the smoke checklist (`docs/RELEASE.md:180-221`) adds one step: "With two Claude accounts, switch
   accounts while a chat is idle and a Claude terminal runs: the chat continues the conversation on the new account,
   the terminal asks Keep or Restart, and `claude auth status` in a terminal tab shows the new account."

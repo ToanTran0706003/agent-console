@@ -292,7 +292,7 @@ PTY via `portable-pty`, cwd = worktree path, account env as above, `TERM=xterm-2
 
 | Agent | Command |
 |---|---|
-| Claude | `claude` (`--resume <agent_ref>` when waking a session that has one) |
+| Claude | `claude --session-id <id>` at the first start; `--resume <agent_ref>` at every later start when the conversation is on disk (M30-T04a) |
 | Codex | `codex` (`resume --last` is not used: sessions are per worktree, so start fresh) |
 | Blank | the user's shell: `pwsh.exe` if found on PATH, else `powershell.exe` |
 
