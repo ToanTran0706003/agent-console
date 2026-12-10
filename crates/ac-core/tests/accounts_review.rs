@@ -177,12 +177,22 @@ fn orca_migrates_legacy_system_records_and_session_references() {
     assert_eq!(account, None);
 }
 
-// S-AC-2 S-AC-9
+// S-AC-2 S-AC-9 S-AC-16
+#[cfg(windows)]
 #[tokio::test]
 async fn orca_global_selection_changes_future_launches_but_not_running_agents() {
     let data = ac_core::testing::temp_dir();
     let repo = TestRepo::new();
-    let core = Core::open(data.path(), RecordingSink::new()).unwrap();
+    // System default's folders are temp folders, and a's and b's history is shared into them (S-AC-15)
+    let stores = ac_core::testing::temp_dir();
+    let primaries = [
+        (Provider::Claude, stores.path().join("claude")),
+        (Provider::Codex, stores.path().join("codex")),
+    ];
+    for (_, store) in &primaries {
+        std::fs::create_dir_all(store).unwrap();
+    }
+    let core = Core::open_with_primaries(data.path(), RecordingSink::new(), &primaries).unwrap();
     let project = core
         .projects
         .add(AddProjectInput {
@@ -200,18 +210,37 @@ async fn orca_global_selection_changes_future_launches_but_not_running_agents() 
         .accounts
         .add_isolated(Provider::Claude, "b@example.com", &root)
         .unwrap();
+    core.share_account_history().unwrap();
+    let args = data.path().join("args.json");
     core.chat.set_test_program(
         AgentKind::Claude,
         env!("CARGO_BIN_EXE_fake-agent").into(),
-        vec![(
-            "AC_FAKE_FIXTURE".into(),
-            concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../fixtures/protocol/claude-steer.jsonl"
-            )
-            .into(),
-        )],
+        vec![
+            (
+                "AC_FAKE_FIXTURE".into(),
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../fixtures/protocol/claude-steer.jsonl"
+                )
+                .into(),
+            ),
+            ("AC_FAKE_ARGS_LOG".into(), args.to_string_lossy().into()),
+        ],
     );
+    // what the next fake agent was started with; taken away, so the next launch is told from it
+    let take_args = || async {
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while !args.exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the fake agent wrote its arguments");
+        let taken: Vec<String> =
+            serde_json::from_str(&std::fs::read_to_string(&args).unwrap()).unwrap();
+        std::fs::remove_file(&args).unwrap();
+        taken
+    };
     core.accounts.select(Provider::Claude, Some(&a.id)).unwrap();
     let first = core
         .create_session(CreateSessionInput {
@@ -220,6 +249,15 @@ async fn orca_global_selection_changes_future_launches_but_not_running_agents() 
         })
         .unwrap();
     core.chat.send(&first.id, "first", vec![], false).unwrap();
+    take_args().await;
+    // the conversation the agent made on a (the replay's `system` `init`)
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while core.sessions.agent_ref(&first.id).unwrap().is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the agent reported its conversation");
     assert_eq!(
         core.sessions.get(&first.id).unwrap().account_id.as_deref(),
         Some(a.id.as_str())
@@ -237,16 +275,24 @@ async fn orca_global_selection_changes_future_launches_but_not_running_agents() 
         })
         .unwrap();
     core.chat.send(&second.id, "second", vec![], false).unwrap();
+    take_args().await;
     assert_eq!(
         core.sessions.get(&second.id).unwrap().account_id.as_deref(),
         Some(b.id.as_str())
     );
-    // Waking an existing session is also a new launch: the current provider selection wins.
+    // Waking an existing session is also a new launch: the current provider selection wins, and the conversation made on
+    // a goes on there (S-AC-16).
     core.chat.sleep(&first.id).unwrap();
     core.chat.wake(&first.id).unwrap();
     assert_eq!(
         core.sessions.get(&first.id).unwrap().account_id.as_deref(),
         Some(b.id.as_str())
+    );
+    let woke = take_args().await;
+    assert!(
+        woke.windows(2)
+            .any(|pair| pair == ["--resume", "dea5d827-b15d-46c1-b66e-e9856b5b3f8f"]),
+        "the wake on b must resume the conversation made on a: {woke:?}"
     );
     core.accounts.select(Provider::Claude, None).unwrap();
     core.chat.sleep(&first.id).unwrap();
@@ -455,4 +501,400 @@ fn removal_refuses_send_wake_and_terminal_launch_on_the_leaving_account() {
     );
     removed.unwrap();
     assert!(core.accounts.get(&account.id).is_err());
+}
+
+/// The set-up of the S-AC-16 tests: System default's folders are temp folders (the history stores), a folder project, and
+/// two Claude accounts a and b made under `<data>/accounts`, whose history is shared into the store when `shared`.
+struct Switch {
+    core: Core,
+    store: std::path::PathBuf,
+    project: Project,
+    a: Account,
+    b: Account,
+    dir: ac_core::testing::TestDir,
+}
+
+impl Drop for Switch {
+    fn drop(&mut self) {
+        self.core.shutdown();
+    }
+}
+
+/// The fake agent's one-turn replay: no permission asked, the turn ends with its result.
+const ONE_TURN: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../fixtures/protocol/claude-partial.jsonl"
+);
+/// The conversation the replay reports (`system` `init`).
+const ONE_TURN_CONVERSATION: &str = "ebf02a05-4f53-4020-a708-5c7589d6700f";
+
+impl Switch {
+    fn new(shared: bool) -> Switch {
+        let dir = ac_core::testing::temp_dir();
+        let store = dir.path().join("primary-claude");
+        let codex_store = dir.path().join("primary-codex");
+        let project_dir = dir.path().join("project");
+        for folder in [&store, &codex_store, &project_dir] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let core = Core::open_with_primaries(
+            &dir.path().join("data"),
+            RecordingSink::new(),
+            &[
+                (Provider::Claude, store.clone()),
+                (Provider::Codex, codex_store),
+            ],
+        )
+        .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: project_dir.to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let root = dir.path().join("data").join("accounts");
+        let a = core
+            .accounts
+            .add_isolated(Provider::Claude, "a@example.com", &root)
+            .unwrap();
+        let b = core
+            .accounts
+            .add_isolated(Provider::Claude, "b@example.com", &root)
+            .unwrap();
+        if shared {
+            core.share_account_history().unwrap();
+        }
+        Switch {
+            core,
+            store,
+            project,
+            a,
+            b,
+            dir,
+        }
+    }
+
+    /// The fake agent for the next chat launches, with `env` beside the one-turn replay.
+    fn agent(&self, env: &[(&str, &std::path::Path)]) {
+        let mut all = vec![("AC_FAKE_FIXTURE".to_owned(), ONE_TURN.to_owned())];
+        all.extend(
+            env.iter()
+                .map(|(name, value)| (name.to_string(), value.to_string_lossy().into_owned())),
+        );
+        self.core.chat.set_test_program(
+            AgentKind::Claude,
+            env!("CARGO_BIN_EXE_fake-agent").into(),
+            all,
+        );
+    }
+
+    fn session(&self, name: &str, mode: SessionMode) -> Session {
+        self.core
+            .create_session(CreateSessionInput {
+                project_id: self.project.id.clone(),
+                name: Some(name.into()),
+                agent: AgentKind::Claude,
+                mode,
+                ..Default::default()
+            })
+            .unwrap()
+    }
+
+    fn file(&self, name: &str) -> std::path::PathBuf {
+        self.dir.path().join(name)
+    }
+
+    /// Sleeps a terminal session and waits for its PTY to end, which a sleep does not wait for.
+    fn sleep_terminal(&self, id: &str) {
+        self.core.sleep_session(id).unwrap();
+        wait_until("the terminal's PTY ended", || !self.core.pty.is_alive(id));
+    }
+
+    fn notices(&self, id: &str) -> Vec<String> {
+        ac_core::testing::transcript_items(&self.core.sessions, id)
+            .into_iter()
+            .filter_map(|item| match item.event {
+                ac_core::agents::event::AgentEvent::Notice { text } => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while !done() {
+        assert!(std::time::Instant::now() < deadline, "never: {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The arguments the fake agent was started with (`AC_FAKE_ARGS_LOG`); the file is taken away.
+fn take_args(file: &std::path::Path) -> Vec<String> {
+    wait_until("the fake agent wrote its arguments", || file.exists());
+    let args = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    std::fs::remove_file(file).unwrap();
+    args
+}
+
+fn has_pair(args: &[String], flag: &str, value: &str) -> bool {
+    args.windows(2)
+        .any(|pair| pair[0] == flag && pair[1] == value)
+}
+
+fn value_of(args: &[String], flag: &str) -> Option<String> {
+    args.windows(2)
+        .find(|pair| pair[0] == flag)
+        .map(|pair| pair[1].clone())
+}
+
+/// A chat on a: its first turn ran there and it sleeps, with the conversation named `conversation-made-on-a`.
+fn chat_made_on_a(s: &Switch) -> Session {
+    s.agent(&[("AC_FAKE_LOOP", std::path::Path::new("1"))]);
+    s.core
+        .select_account(Provider::Claude, Some(&s.a.id))
+        .unwrap();
+    let session = s.session("made on a", SessionMode::Chat);
+    s.core
+        .chat
+        .send(&session.id, "first", vec![], false)
+        .unwrap();
+    wait_until("the first turn ended", || {
+        s.core.sessions.get(&session.id).unwrap().state == SessionState::WaitingInput
+    });
+    s.core.chat.sleep(&session.id).unwrap();
+    s.core
+        .sessions
+        .set_agent_ref(&session.id, "conversation-made-on-a")
+        .unwrap();
+    assert_eq!(
+        s.core
+            .sessions
+            .get(&session.id)
+            .unwrap()
+            .account_id
+            .as_deref(),
+        Some(s.a.id.as_str())
+    );
+    session
+}
+
+// S-AC-16: audit proof 1's set-up with both accounts sharing their history. A sleeping chat made its conversation on a;
+// the choice moves to b; its wake starts on b, resuming that conversation, and the transcript says "Now on b". The CLI
+// rewrote b's prompt history (`history.jsonl`) apart from the store's: b still sees the conversations.
+#[cfg(windows)]
+#[test]
+fn a_wake_on_another_account_resumes_and_says_so() {
+    let s = Switch::new(true);
+    let session = chat_made_on_a(&s);
+    s.core
+        .select_account(Provider::Claude, Some(&s.b.id))
+        .unwrap();
+    let prompts = std::path::Path::new(s.b.config_dir.as_deref().unwrap()).join("history.jsonl");
+    std::fs::remove_file(&prompts).unwrap();
+    std::fs::write(
+        &prompts, "{}
+",
+    )
+    .unwrap();
+    let args = s.file("wake.args.json");
+    s.agent(&[
+        ("AC_FAKE_LOOP", std::path::Path::new("1")),
+        ("AC_FAKE_ARGS_LOG", &args),
+    ]);
+    s.core.chat.wake(&session.id).unwrap();
+    let args = take_args(&args);
+    assert!(
+        has_pair(&args, "--resume", "conversation-made-on-a"),
+        "the wake on b must resume the conversation made on a: {args:?}"
+    );
+    assert_eq!(
+        s.core
+            .sessions
+            .get(&session.id)
+            .unwrap()
+            .account_id
+            .as_deref(),
+        Some(s.b.id.as_str())
+    );
+    assert!(
+        s.notices(&session.id)
+            .contains(&"notice.account_now|b@example.com".to_owned()),
+        "the transcript must say Now on b: {:?}",
+        s.notices(&session.id)
+    );
+}
+
+// S-AC-16: the same wake when the accounts keep their own history: b cannot see the conversation, so the agent starts a
+// new one, and the transcript says why.
+#[test]
+fn a_wake_on_an_unshared_account_starts_fresh_and_says_so() {
+    let s = Switch::new(false);
+    let session = chat_made_on_a(&s);
+    s.core
+        .select_account(Provider::Claude, Some(&s.b.id))
+        .unwrap();
+    let args = s.file("wake.args.json");
+    s.agent(&[
+        ("AC_FAKE_LOOP", std::path::Path::new("1")),
+        ("AC_FAKE_ARGS_LOG", &args),
+    ]);
+    s.core.chat.wake(&session.id).unwrap();
+    let args = take_args(&args);
+    assert!(
+        !args.iter().any(|arg| arg == "--resume"),
+        "b cannot see a's conversation: {args:?}"
+    );
+    assert!(
+        s.notices(&session.id)
+            .contains(&"notice.account_fresh|b@example.com".to_owned()),
+        "the transcript must say the agent starts fresh on b: {:?}",
+        s.notices(&session.id)
+    );
+}
+
+// S-AC-16: selecting another account ends the agent of an idle chat on the old one at once; a chat in the middle of a
+// turn (its agent reads nothing until the gate opens) finishes that turn on the old account, then its agent ends. The
+// next message of each starts it on the new account, resuming its conversation.
+#[cfg(windows)]
+#[test]
+fn selecting_another_account_stops_idle_chats_only() {
+    let s = Switch::new(true);
+    let one = std::path::Path::new("1");
+    s.core
+        .select_account(Provider::Claude, Some(&s.a.id))
+        .unwrap();
+    s.agent(&[("AC_FAKE_LOOP", one)]);
+    let idle = s.session("idle", SessionMode::Chat);
+    s.core.chat.send(&idle.id, "first", vec![], false).unwrap();
+    wait_until("the idle chat's turn ended", || {
+        s.core.sessions.get(&idle.id).unwrap().state == SessionState::WaitingInput
+    });
+    let gate = s.file("busy.gate");
+    s.agent(&[("AC_FAKE_LOOP", one), ("AC_FAKE_STDIN_GATE", &gate)]);
+    let busy = s.session("busy", SessionMode::Chat);
+    s.core.chat.send(&busy.id, "first", vec![], false).unwrap();
+    wait_until("the busy chat's agent holds its turn", || gate.exists());
+    assert_eq!(
+        s.core.sessions.get(&busy.id).unwrap().state,
+        SessionState::Working
+    );
+    s.core
+        .select_account(Provider::Claude, Some(&s.b.id))
+        .unwrap();
+    assert!(
+        !s.core.chat.is_running(&idle.id),
+        "an idle chat on the old account must end its agent"
+    );
+    assert!(
+        s.core.chat.is_running(&busy.id),
+        "a chat in the middle of a turn must finish it on the old account"
+    );
+    std::fs::write(gate.with_extension("release"), "release").unwrap();
+    wait_until("the busy chat's agent ended after its turn", || {
+        !s.core.chat.is_running(&busy.id)
+    });
+    assert_eq!(
+        s.core.sessions.get(&busy.id).unwrap().state,
+        SessionState::Sleeping
+    );
+    for session in [&idle, &busy] {
+        let args = s.file(&format!("{}.args.json", session.title));
+        s.agent(&[("AC_FAKE_LOOP", one), ("AC_FAKE_ARGS_LOG", &args)]);
+        s.core
+            .chat
+            .send(&session.id, "again", vec![], false)
+            .unwrap();
+        let args = take_args(&args);
+        assert!(
+            has_pair(&args, "--resume", ONE_TURN_CONVERSATION),
+            "{} must resume its conversation on b: {args:?}",
+            session.title
+        );
+        assert_eq!(
+            s.core
+                .sessions
+                .get(&session.id)
+                .unwrap()
+                .account_id
+                .as_deref(),
+            Some(s.b.id.as_str())
+        );
+    }
+}
+
+// S-AC-16: a local Claude terminal session starts with a conversation id Termplex chose and records it; its next start
+// resumes that conversation when the store has its transcript, and starts a new one under a new id when it does not.
+#[test]
+fn a_claude_terminal_records_its_conversation_and_resumes_it() {
+    let s = Switch::new(false);
+    let gate = s.file("gate.jsonl");
+    std::fs::write(
+        &gate,
+        r#"{"_dir":"host->cli","msg":{"type":"control_request","request":{"subtype":"interrupt"}}}"#,
+    )
+    .unwrap();
+    let args = s.file("terminal.args.json");
+    let mut launch = s.core.settings.get().unwrap().agents_launch;
+    launch.claude.env = vec![
+        (
+            "AC_FAKE_FIXTURE".into(),
+            gate.to_string_lossy().into_owned(),
+        ),
+        (
+            "AC_FAKE_ARGS_LOG".into(),
+            args.to_string_lossy().into_owned(),
+        ),
+        // System default's folder, named here: the machine's own CLAUDE_CONFIG_DIR never reaches the fake agent
+        (
+            "CLAUDE_CONFIG_DIR".into(),
+            s.store.to_string_lossy().into_owned(),
+        ),
+    ];
+    s.core
+        .settings
+        .set(SettingsPatch {
+            claude_path: Some(Some(env!("CARGO_BIN_EXE_fake-agent").into())),
+            agents_launch: Some(launch),
+            ..Default::default()
+        })
+        .unwrap();
+    let session = s.session("terminal", SessionMode::Terminal);
+    let first = take_args(&args);
+    let id = value_of(&first, "--session-id")
+        .unwrap_or_else(|| panic!("the first start must name its conversation: {first:?}"));
+    assert_eq!(
+        s.core.sessions.agent_ref(&session.id).unwrap().as_deref(),
+        Some(id.as_str())
+    );
+    // the CLI wrote the conversation's transcript into the store
+    let transcript = s
+        .store
+        .join("projects")
+        .join("x")
+        .join(format!("{id}.jsonl"));
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    std::fs::write(&transcript, "{}\n").unwrap();
+    s.sleep_terminal(&session.id);
+    s.core.wake_session(&session.id).unwrap();
+    let again = take_args(&args);
+    assert!(has_pair(&again, "--resume", &id), "{again:?}");
+    assert!(!again.iter().any(|arg| arg == "--session-id"), "{again:?}");
+    // no transcript: a new conversation under a new id
+    std::fs::remove_file(&transcript).unwrap();
+    s.sleep_terminal(&session.id);
+    s.core.wake_session(&session.id).unwrap();
+    let fresh = take_args(&args);
+    let new = value_of(&fresh, "--session-id").unwrap_or_else(|| {
+        panic!("a start with no transcript names a new conversation: {fresh:?}")
+    });
+    assert_ne!(new, id);
+    assert!(!fresh.iter().any(|arg| arg == "--resume"), "{fresh:?}");
+    assert_eq!(
+        s.core.sessions.agent_ref(&session.id).unwrap().as_deref(),
+        Some(new.as_str())
+    );
+    s.core.sleep_session(&session.id).unwrap();
 }

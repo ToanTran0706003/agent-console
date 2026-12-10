@@ -198,6 +198,17 @@ impl EventSink for SessionEvents {
     }
 }
 
+/// What a launch did to the session's conversation (S-AC-16), told by `bind_launch_account`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchBind {
+    /// The launch is on the account of the session's last one.
+    Same,
+    /// It is on another account and the conversation, if there is one, goes on there.
+    Resumes,
+    /// It is on another account that cannot see the conversation: a new one starts.
+    Fresh,
+}
+
 pub struct SessionService {
     pub(crate) db: Arc<Db>,
     sink: SessionEvents,
@@ -338,8 +349,15 @@ impl RuntimeReporter for SessionService {
         }
         Ok(Some(runtime::RemoteTerminalContext { host, repo }))
     }
-    fn bind_account(&self, session_id: &str, account_id: Option<&str>) -> Result<()> {
-        self.bind_launch_account(session_id, account_id)
+    fn bind_account(
+        &self,
+        session_id: &str,
+        account: Option<&crate::model::Account>,
+    ) -> Result<()> {
+        self.bind_launch(session_id, account).map(drop)
+    }
+    fn set_agent_ref(&self, session_id: &str, agent_ref: &str) -> Result<()> {
+        SessionService::set_agent_ref(self, session_id, agent_ref)
     }
     fn agent_ref(&self, session_id: &str) -> Result<Option<String>> {
         SessionService::agent_ref(self, session_id)
@@ -1550,18 +1568,69 @@ impl SessionService {
             .ok_or_else(|| CoreError::NotFound(id.into()))
     }
 
-    /// Snapshot the global choice at launch, clearing resume only when the login folder changed.
-    pub fn bind_launch_account(&self, id: &str, account_id: Option<&str>) -> Result<()> {
-        let changed = {
+    /// Records a launch on `account` (the provider's choice, S-AC-2): `bind_launch_account`, with `shared` told by the
+    /// core's accounts. A service made without a Core (a unit test) knows no shared history.
+    pub(crate) fn bind_launch(
+        &self,
+        id: &str,
+        account: Option<&crate::model::Account>,
+    ) -> Result<LaunchBind> {
+        let before = self.get(id)?.account_id;
+        let shared = self.accounts.get().is_some_and(|accounts| {
+            crate::account_history::launch_shares(accounts, before.as_deref(), account)
+        });
+        self.bind_launch_account(id, account, shared)
+    }
+
+    /// Records the launch account. Keeps agent_ref when the old and the new account both use the shared history (System
+    /// default counts as shared); otherwise clears it and says so. Writes the notices below when the account changed
+    /// (S-AC-16): "Now on <account>", or that the agent starts fresh. A session with no conversation yet (a first launch)
+    /// gets no notice: nothing goes on, and nothing is lost.
+    pub fn bind_launch_account(
+        &self,
+        id: &str,
+        account: Option<&crate::model::Account>,
+        shared: bool,
+    ) -> Result<LaunchBind> {
+        use rusqlite::OptionalExtension;
+        let account_id = account.map(|a| a.id.as_str());
+        let (bind, conversation, session) = {
             let conn = self.db.conn();
-            if conn.execute("UPDATE sessions SET account_id = ?2, agent_ref = NULL, updated_at = ?3 WHERE id = ?1 AND account_id IS NOT ?2", rusqlite::params![id, account_id, now_rfc3339()])? == 0 {
-                None
-            } else { Some(queries::get(&conn, id)?) }
+            let (before, conversation): (Option<String>, Option<String>) = conn
+                .query_row(
+                    "SELECT account_id, agent_ref FROM sessions WHERE id = ?1",
+                    [id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?
+                .ok_or_else(|| CoreError::NotFound(id.into()))?;
+            if before.as_deref() == account_id {
+                return Ok(LaunchBind::Same);
+            }
+            conn.execute(
+                "UPDATE sessions SET account_id = ?2, agent_ref = CASE WHEN ?3 THEN agent_ref END, updated_at = ?4 WHERE id = ?1",
+                rusqlite::params![id, account_id, shared, now_rfc3339()],
+            )?;
+            let bind = if shared {
+                LaunchBind::Resumes
+            } else {
+                LaunchBind::Fresh
+            };
+            (bind, conversation, queries::get(&conn, id)?)
         };
-        if let Some(session) = changed {
-            self.sink.emit(CoreEvent::SessionChanged(session));
+        self.sink.emit(CoreEvent::SessionChanged(session));
+        if conversation.is_some() {
+            let text = match (bind, account) {
+                (LaunchBind::Fresh, Some(account)) => {
+                    format!("notice.account_fresh|{}", account.label)
+                }
+                (LaunchBind::Fresh, None) => "notice.account_fresh_system".into(),
+                (_, Some(account)) => format!("notice.account_now|{}", account.label),
+                (_, None) => "notice.account_now_system".into(),
+            };
+            self.append_event(id, AgentEvent::Notice { text })?;
         }
-        Ok(())
+        Ok(bind)
     }
 
     pub fn session_set_limits(

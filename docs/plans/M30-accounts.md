@@ -857,7 +857,7 @@ pub fn claude_transcript_exists(store: &Path, id: &str) -> bool;
     the one before `/clear`. This is named in Risks.
 - §23 is not built, so its account rules only get the status note of Appendix A.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `a_wake_on_another_account_resumes_and_says_so` (`accounts_review.rs`, cites S-AC-16). Uses audit proof 1's setup,
     with both accounts shared. Expected: the args have `--resume conversation-made-on-a`, and the transcript has
     `notice.account_now|b@example.com`. RED: no `--resume`, and no notice.
@@ -868,7 +868,26 @@ pub fn claude_transcript_exists(store: &Path, id: &str) -> bool;
     with `projects/x/<id>.jsonl` in the store, the start has `--resume <id>`. Without the file, a new `--session-id`.
     RED: no `--session-id`.
   - Matrix rows: wake, restart and terminal start after a switch, with the expected args.
-- [ ] **Verify:** the named tests, `--test account_matrix`, and the full check in CI.
+- [x] **Verify:** the named tests, `--test account_matrix`, and the full check in CI.
+  - Done as written, with these notes. `SessionService::bind_launch` gives `bind_launch_account` its `shared`: the last
+    launch's account and this one both keep their conversations in the store (System default does; an account removed
+    since counts too, since S-AC-9 cleared the conversations of an unshared one). The chat start and the terminal start
+    both go through it. "Shared" here means the history folders are junctions into the store; Claude's `history.jsonl`
+    (the prompt history, which the CLI may rewrite apart from the store's) does not decide a resume.
+  - A notice is written only when the session had a conversation: a first launch gets none. A fourth key,
+    `notice.account_fresh_system`, covers the fresh start on System default after an unshared account, which the three
+    keys above did not.
+  - `RuntimeReporter` (`sessions/runtime.rs`, outside the list): `bind_account` takes the account and it gains
+    `set_agent_ref`, since the terminal reaches the session row only through it. `source_control_g1.rs` follows the new
+    `bind_launch_account` signature.
+  - `terminal_command` takes `ClaudeConversation` (`Resume` / `New`) instead of a resume reference. The transcript is
+    looked for in the folder the launch runs in: its `CLAUDE_CONFIG_DIR` (the account's, or the launch settings' on
+    System default), else System default's; for a shared account that is the store.
+  - A chat released at the end of its turn sends the queue's first message at once, which starts it on the new choice.
+  - The matrix has a `TerminalWake` row, the launch settings log the fake agent's arguments, and
+    `account_matrix_a_launch_after_a_switch_resumes_the_conversation` checks the restart, wake and terminal rows on
+    shared accounts. `orca_global_selection_changes_future_launches_but_not_running_agents` shares a and b and expects
+    `--resume`; it is Windows-only now, as sharing is.
 
 ### Task M30-T04b (R+U): Running Claude terminals: "Switched to <account>"
 

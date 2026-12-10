@@ -36,7 +36,12 @@ const SPAWN_PATHS: &[(&str, &[Row])] = &[
     ("crates/ac-core/src/agents/codex.rs", &[Row::ChatCodex]),
     (
         "crates/ac-core/src/sessions/terminal.rs",
-        &[Row::TerminalClaude, Row::TerminalCodex, Row::PlusInWorktree],
+        &[
+            Row::TerminalClaude,
+            Row::TerminalCodex,
+            Row::PlusInWorktree,
+            Row::TerminalWake,
+        ],
     ),
     (
         "crates/ac-core/src/commit_message.rs",
@@ -67,6 +72,8 @@ enum Row {
     FirstPrompt,
     CommitMessage,
     LedgerDraft,
+    /// a Claude terminal session started on another choice, then slept and started again on this one (S-AC-16)
+    TerminalWake,
     /// `claude` typed in a terminal tab (cmd), through the wrapper
     TerminalTab,
     /// `claude` typed in a chat session's shell (the default shell), through the wrapper
@@ -76,7 +83,7 @@ enum Row {
 /// The rows of `account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice`: a shell runs on, then switches.
 const SHELL_ROWS: [Row; 2] = [Row::TerminalTab, Row::ChatShell];
 
-const ROWS: [Row; 11] = [
+const ROWS: [Row; 12] = [
     Row::ChatClaude,
     Row::ChatCodex,
     Row::ChatRestart,
@@ -88,7 +95,14 @@ const ROWS: [Row; 11] = [
     Row::FirstPrompt,
     Row::CommitMessage,
     Row::LedgerDraft,
+    Row::TerminalWake,
 ];
+
+/// The rows that launch twice, on another choice and then on the column's: what a switch does to a conversation (S-AC-16).
+const SWITCH_ROWS: [Row; 3] = [Row::ChatRestart, Row::ChatWake, Row::TerminalWake];
+
+/// The conversation the first launch of a chat row made (the fake agent reports none of its own).
+const CONVERSATION: &str = "conversation-of-the-first-launch";
 
 impl Row {
     fn provider(self) -> Provider {
@@ -137,6 +151,10 @@ struct Matrix {
     folder_project: Project,
     repo_project: Project,
     env_json: PathBuf,
+    /// The fake agent's arguments (`AC_FAKE_ARGS_LOG`), as `env_json`.
+    args_json: PathBuf,
+    /// The conversation a switch row's first launch made: what its second launch resumes when history is shared.
+    first_conversation: std::cell::RefCell<Option<String>>,
     /// The launch settings' own login folders: what System default runs on here.
     system: [PathBuf; 2],
     claude: [Account; 2],
@@ -244,6 +262,8 @@ impl Matrix {
         core.team.set_confirm_wait(Duration::from_secs(5));
         let matrix = Matrix {
             env_json: data.path().join("env.json"),
+            args_json: data.path().join("args.json"),
+            first_conversation: Default::default(),
             core,
             folder_project,
             repo_project,
@@ -302,6 +322,10 @@ impl Matrix {
                 (
                     "AC_FAKE_ENV_JSON".to_owned(),
                     self.env_json.to_string_lossy().into_owned(),
+                ),
+                (
+                    "AC_FAKE_ARGS_LOG".to_owned(),
+                    self.args_json.to_string_lossy().into_owned(),
                 ),
             ];
             if folders {
@@ -365,6 +389,13 @@ impl Matrix {
         self.take_launch(Duration::from_secs(20))
     }
 
+    /// The arguments of the agent that just started (a helper writes none): taken away, as `take_launch`.
+    fn take_args(&self) -> Vec<String> {
+        let text = wait_for_file(&self.args_json, "the fake agent's arguments");
+        std::fs::remove_file(&self.args_json).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
     fn block_on<T>(&self, future: impl std::future::Future<Output = T>) -> T {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -402,6 +433,8 @@ impl Matrix {
             if overridden { " overridden" } else { "" }
         );
         let _ = std::fs::remove_file(&self.env_json);
+        let _ = std::fs::remove_file(&self.args_json);
+        self.first_conversation.replace(None);
         match row {
             Row::ChatClaude | Row::ChatCodex => {
                 let agent = match row {
@@ -425,6 +458,13 @@ impl Matrix {
                     .unwrap();
                 let first = self.launched();
                 assert!(first.is_some(), "{name}: the first start");
+                self.take_args();
+                // the conversation the agent reported on the first launch
+                self.core
+                    .sessions
+                    .set_agent_ref(&session.id, CONVERSATION)
+                    .unwrap();
+                self.first_conversation.replace(Some(CONVERSATION.into()));
                 self.choose(column, overridden);
                 let again = if row == Row::ChatRestart {
                     self.core.chat.restart(&session.id).map(|_| ())
@@ -456,6 +496,31 @@ impl Matrix {
                 if let Ok(session) = created {
                     self.stop(&session.id);
                 }
+                launch
+            }
+            Row::TerminalWake => {
+                self.choose(column.before(), false);
+                let session = self.session(false, AgentKind::Claude, SessionMode::Terminal, &name);
+                assert!(self.launched().is_some(), "{name}: the first start");
+                // the conversation the first start named, and its transcript as the CLI writes it into the store
+                let first = value_of(&self.take_args(), "--session-id");
+                if let Some(id) = &first {
+                    let transcript = self.system[0].join("projects").join("matrix");
+                    std::fs::create_dir_all(&transcript).unwrap();
+                    std::fs::write(transcript.join(format!("{id}.jsonl")), "{}\n").unwrap();
+                }
+                self.first_conversation.replace(first);
+                self.stop(&session.id);
+                // a sleep does not wait for the PTY to end; a start before then is refused
+                wait_for(
+                    || !self.core.pty.is_alive(&session.id),
+                    "the terminal's PTY ended",
+                );
+                self.choose(column, overridden);
+                let again = self.core.wake_session(&session.id);
+                let launch = self.wait_unless(overridden);
+                eprintln!("{name}: {:?}", again.map(|s| s.state));
+                self.stop(&session.id);
                 launch
             }
             Row::PlusInWorktree => {
@@ -509,7 +574,7 @@ impl Matrix {
                 let other = self.account(Provider::Claude, column.other()).unwrap();
                 self.core
                     .sessions
-                    .bind_launch_account(&session.id, Some(&other.id))
+                    .bind_launch_account(&session.id, Some(other), false)
                     .unwrap();
                 match row {
                     Row::FirstPrompt => {
@@ -553,6 +618,12 @@ impl Drop for Matrix {
     fn drop(&mut self) {
         self.core.shutdown();
     }
+}
+
+fn value_of(args: &[String], flag: &str) -> Option<String> {
+    args.windows(2)
+        .find(|pair| pair[0] == flag)
+        .map(|pair| pair[1].clone())
 }
 
 fn variable(provider: Provider) -> &'static str {
@@ -605,6 +676,49 @@ fn account_matrix_every_agent_and_helper_uses_the_choice() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+// S-AC-16: with every account's history shared into System default's folder, a launch after a switch (a chat's restart,
+// a chat's wake, a Claude terminal's next start) runs on the new choice and resumes the conversation of the launch before
+// it, whichever column it comes from.
+#[test]
+fn account_matrix_a_launch_after_a_switch_resumes_the_conversation() {
+    let m = Matrix::new();
+    m.core
+        .accounts
+        .set_primary_for_test(Provider::Claude, m.system[0].clone());
+    m.core
+        .accounts
+        .set_primary_for_test(Provider::Codex, m.system[1].clone());
+    m.core.share_account_history().unwrap();
+    let mut wrong = Vec::new();
+    for column in COLUMNS {
+        for row in SWITCH_ROWS {
+            m.choose(column, false);
+            let want = m.expected(Provider::Claude, column);
+            let Some(env) = m.run(row, column, false) else {
+                wrong.push(format!("{row:?} on {column:?}: no fake agent started"));
+                continue;
+            };
+            if env["claude"].as_str() != Some(want.as_str()) {
+                wrong.push(format!(
+                    "{row:?} on {column:?}: on {}, want {want:?}",
+                    env["claude"]
+                ));
+            }
+            let args = m.take_args();
+            match m.first_conversation.borrow().as_deref() {
+                None => wrong.push(format!(
+                    "{row:?} on {column:?}: the first launch named no conversation"
+                )),
+                Some(id) if !args.windows(2).any(|pair| pair == ["--resume", id]) => wrong.push(
+                    format!("{row:?} on {column:?}: {args:?}, want --resume {id}"),
+                ),
+                Some(_) => {}
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 // S-AC-2: audit proof 3's setup. The session row names B (its last launch), the choice is A: the next start is on A.
 #[test]
 fn the_choice_is_read_at_each_launch_not_from_the_session_row() {
@@ -613,7 +727,7 @@ fn the_choice_is_read_at_each_launch_not_from_the_session_row() {
     let session = m.session(false, AgentKind::Claude, SessionMode::Chat, "row on B");
     m.core
         .sessions
-        .bind_launch_account(&session.id, Some(&m.claude[1].id))
+        .bind_launch_account(&session.id, Some(&m.claude[1]), false)
         .unwrap();
     m.core
         .chat
@@ -656,6 +770,14 @@ impl ShellKind {
                 probe.display()
             ),
         }
+    }
+}
+
+fn wait_for(mut done: impl FnMut() -> bool, what: &str) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !done() {
+        assert!(Instant::now() < deadline, "never: {what}");
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 

@@ -18,7 +18,7 @@ use std::{collections::HashSet, io::Write};
 
 use crate::{
     accounts::{self, AccountService},
-    model::Provider,
+    model::{Account, Provider},
     CoreError, Result,
 };
 
@@ -124,18 +124,75 @@ pub fn share(provider: Provider, account_dir: &Path, store: &Path) -> Result<Sha
     }
 }
 
-/// Every history folder of the account is a junction to the store's (and for Claude the file is one hard-linked file).
-pub fn is_shared(provider: Provider, account_dir: &Path, store: &Path) -> bool {
+/// `<store>/projects/*/<id>.jsonl` exists (one level, no read of the file): a Claude conversation the store holds. An id
+/// that is not a plain name (letters, digits, `-`) finds nothing.
+pub fn claude_transcript_exists(store: &Path, id: &str) -> bool {
+    let plain = !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    let file = format!("{id}.jsonl");
+    plain
+        && std::fs::read_dir(store.join("projects")).is_ok_and(|projects| {
+            projects
+                .flatten()
+                .any(|project| project.path().join(&file).is_file())
+        })
+}
+
+/// Whether a launch on `account` (`None`: System default) keeps its conversations in its provider's store: System default
+/// is the store, and a managed account is when its history folders are junctions into it (S-AC-15).
+fn uses_store(accounts: &AccountService, account: Option<&Account>) -> bool {
+    let Some(account) = account else {
+        return true;
+    };
+    account.config_dir.as_deref().is_some_and(|dir| {
+        accounts
+            .primary_dir(account.provider)
+            .is_ok_and(|store| conversations_shared(account.provider, Path::new(dir), &store))
+    })
+}
+
+/// Every history folder of the account is a junction to the store's: the account sees the store's conversations,
+/// whatever became of Claude's `history.jsonl` (the prompt history, which the CLI may rewrite apart from the store's).
+fn conversations_shared(provider: Provider, account_dir: &Path, store: &Path) -> bool {
     #[cfg(windows)]
     {
         history_dirs(provider).iter().all(|name| {
             let mine = account_dir.join(name);
             matches!(kind(&mine), Ok(Kind::Junction)) && same_path(&mine, &store.join(name))
-        }) && (provider != Provider::Claude
-            || same_file(
-                &account_dir.join(CLAUDE_HISTORY_FILE),
-                &store.join(CLAUDE_HISTORY_FILE),
-            ))
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (provider, account_dir, store);
+        false
+    }
+}
+
+/// Whether a launch on `account` sees the conversation of the session's last launch, which was on `before` (an account id;
+/// `None`: System default): both keep their conversations in the store (S-AC-16). An account removed since counts as one,
+/// since removing an unshared account cleared its sessions' conversations (S-AC-9).
+pub(crate) fn launch_shares(
+    accounts: &AccountService,
+    before: Option<&str>,
+    account: Option<&Account>,
+) -> bool {
+    let before = match before.map(|id| accounts.get(id)) {
+        None | Some(Err(CoreError::NotFound(_))) => true,
+        Some(Ok(before)) => uses_store(accounts, Some(&before)),
+        Some(Err(_)) => false,
+    };
+    before && uses_store(accounts, account)
+}
+
+/// Every history folder of the account is a junction to the store's (and for Claude the file is one hard-linked file).
+pub fn is_shared(provider: Provider, account_dir: &Path, store: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        conversations_shared(provider, account_dir, store)
+            && (provider != Provider::Claude
+                || same_file(
+                    &account_dir.join(CLAUDE_HISTORY_FILE),
+                    &store.join(CLAUDE_HISTORY_FILE),
+                ))
     }
     #[cfg(not(windows))]
     {

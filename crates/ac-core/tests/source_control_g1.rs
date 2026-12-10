@@ -542,7 +542,7 @@ fn g1_branch_recipe_runs_on_the_choice_not_the_session_account() {
             .unwrap();
         if session_provider.is_some() {
             core.sessions
-                .bind_launch_account(&s.id, Some(&account.id))
+                .bind_launch_account(&s.id, Some(&account), false)
                 .unwrap();
         }
         fake_agent(&core, &s, json!({"result":"account-name"}));
