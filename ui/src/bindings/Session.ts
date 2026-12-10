@@ -2,6 +2,7 @@
 import type { AgentKind } from "./AgentKind";
 import type { ContextUsage } from "./ContextUsage";
 import type { PermissionMode } from "./PermissionMode";
+import type { QueueHold } from "./QueueHold";
 import type { ReconnectPlan } from "./ReconnectPlan";
 import type { SessionLimits } from "./SessionLimits";
 import type { SessionMode } from "./SessionMode";
@@ -26,6 +27,11 @@ fast?: boolean, context_usage: ContextUsage | null, cost_usd: number | null, tea
  * only; its next output, a stop, a sleep or an exit clears it.
  */
 stalled_since?: string, 
+/**
+ * S-CH-20: why queued messages wait instead of going at the turn's end. Memory only: the app's next start holds
+ * nothing, and a message the user sends, Steer now, Resume or Clear all lifts it.
+ */
+queue_hold?: QueueHold, 
 /**
  * S-SW-*: the session's switch, limit and scheduled send (ARCHITECTURE §17.3); empty for a session that never
  * switched.

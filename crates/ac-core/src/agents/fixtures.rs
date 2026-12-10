@@ -47,6 +47,7 @@ pub fn kind_name(inbound: &super::Inbound) -> &'static str {
         Inbound::ModelChanged(_) => "model_changed",
         Inbound::EffortChanged(_) => "effort_changed",
         Inbound::FastChanged(_) => "fast_changed",
+        Inbound::TurnFailed => "turn_failed",
         Inbound::Event(event) => match event {
             AgentEvent::SessionStarted { .. } => "session_started",
             AgentEvent::UserMessage { .. } => "user_message",

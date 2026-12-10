@@ -10113,9 +10113,11 @@ enabled = false
 
     fn failed_adapter_wait(frame: Vec<crate::agents::Inbound>) {
         use crate::agents::Inbound;
+        // S-CH-20: the adapter says the turn failed right before it ends
         assert!(matches!(
             frame.as_slice(),
             [
+                Inbound::TurnFailed,
                 Inbound::Event(AgentEvent::TurnCompleted { .. }),
                 Inbound::Event(AgentEvent::Error { .. })
             ]
@@ -10138,7 +10140,7 @@ enabled = false
         let mut early = None;
         for (index, event) in frame.into_iter().enumerate() {
             r.core.chat.test_inbound(&worker.id, event);
-            if index == 0 {
+            if index == 1 {
                 let start = Instant::now();
                 early = received.recv_timeout(Duration::from_millis(50)).ok();
                 std::thread::sleep(Duration::from_millis(50).saturating_sub(start.elapsed()));

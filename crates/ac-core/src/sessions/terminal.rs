@@ -8480,6 +8480,7 @@ echo "$T_ALT $T_MODE"
             reconnect: None,
             watchdog_frozen: None,
             stalled_since: None,
+            queue_hold: None,
             fast: None,
             switch: Default::default(),
             id: id.into(),

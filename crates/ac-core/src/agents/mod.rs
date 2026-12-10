@@ -174,6 +174,19 @@ pub enum Inbound {
     EffortChanged(Option<String>),
     /// Claude confirmed a Fast change (S-MD-1).
     FastChanged(bool),
+    /// S-CH-20: the turn failed. Sent right before that turn's `TurnCompleted`, so the queue is held before the turn's
+    /// end would send it. Not for a usage limit (that is `LimitReached`) and not for an interrupted turn.
+    TurnFailed,
+}
+
+/// S-CH-20: puts `Inbound::TurnFailed` right before the turn's `TurnCompleted`, so the queue is held before that end
+/// would send it.
+fn turn_failed(inbound: &mut Vec<Inbound>) {
+    let end = inbound
+        .iter()
+        .position(|i| matches!(i, Inbound::Event(event::AgentEvent::TurnCompleted { .. })))
+        .unwrap_or(inbound.len());
+    inbound.insert(end, Inbound::TurnFailed);
 }
 
 #[derive(Debug, Clone, PartialEq)]

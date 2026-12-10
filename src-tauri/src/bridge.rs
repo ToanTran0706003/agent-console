@@ -403,6 +403,7 @@ mod tests {
             reconnect: None,
             watchdog_frozen: None,
             stalled_since: None,
+            queue_hold: None,
             fast: None,
             switch: Default::default(),
             team: None,

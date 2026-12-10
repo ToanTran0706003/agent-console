@@ -289,6 +289,16 @@ pub async fn session_queue_clear(app: AppHandle, id: String) -> Result<Vec<Queue
     blocking(move || core.chat.queue_clear(&id)).await
 }
 
+/// S-CH-20: Resume on a held queue: the hold ends and the first queued message is sent now.
+#[tauri::command]
+pub async fn session_queue_resume(
+    app: AppHandle,
+    id: String,
+) -> Result<Vec<QueuedMessage>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.chat.queue_resume(&id)).await
+}
+
 /// The user's answer to a permission request. Rejects with "This request was already answered" when the request is
 /// gone: answered already, or auto-denied at its deadline.
 #[tauri::command]

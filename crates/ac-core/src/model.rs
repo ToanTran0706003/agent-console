@@ -532,6 +532,11 @@ pub struct Session {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub stalled_since: Option<String>,
+    /// S-CH-20: why queued messages wait instead of going at the turn's end. Memory only: the app's next start holds
+    /// nothing, and a message the user sends, Steer now, Resume or Clear all lifts it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub queue_hold: Option<QueueHold>,
     /// S-SW-*: the session's switch, limit and scheduled send (ARCHITECTURE §17.3); empty for a session that never
     /// switched.
     #[serde(default)]
@@ -762,6 +767,15 @@ pub struct QueuedMessage {
     pub position: i64,
     pub text: String,
     pub attachments: Vec<String>,
+}
+
+/// Why the queue is not sending (S-CH-20): the last turn hit a usage limit, or failed (an error or a crash).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum QueueHold {
+    Limit,
+    Failed,
 }
 
 /// A slash command an agent offers (S-CH-10): an entry of the `commands` in the reply of Claude Code to its `initialize`.

@@ -14,8 +14,8 @@ use crate::error::ErrorCode;
 use crate::events::{CoreEvent, EventSink};
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
-    Account, AgentCommand, AgentKind, AgentModel, PermissionMode, Provider, QueuedMessage,
-    SendOutcome, Session, SessionState, TeamRole, TranscriptItem,
+    Account, AgentCommand, AgentKind, AgentModel, PermissionMode, Provider, QueueHold,
+    QueuedMessage, SendOutcome, Session, SessionState, TeamRole, TranscriptItem,
 };
 use crate::settings::SettingsService;
 use crate::team::TeamService;
@@ -1067,6 +1067,8 @@ impl ChatRuntime {
             gate(Delivery::Queue(self.queue.list(id)?.len()))?;
             let queued = self.queue.push(id, text, &attachments)?;
             self.emit_queue(id)?;
+            // S-CH-20: a message of the user's own ends a hold, so that the drain below may send it
+            sessions.set_queue_hold(id, None);
             if self.is_running(id) {
                 if let Some(runtime) = self.weak_self.upgrade() {
                     runtime.retry_held(id);
@@ -1181,6 +1183,10 @@ impl ChatRuntime {
             // same reason; a turn the limit stops again sets it again. A failure only leaves it shown longer.
             if let Err(error) = sessions.set_limit(id, None) {
                 tracing::warn!(%id, %error, "cannot clear the kept limit");
+            }
+            // S-CH-20: a message of the user's own ends a hold, before the first byte: its turn may end at once
+            if queue_delivery.is_none() {
+                sessions.set_queue_hold(id, None);
             }
         }
         let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1322,6 +1328,8 @@ impl ChatRuntime {
             .find(|m| m.id == queued_id)
             .ok_or_else(|| CoreError::NotFound(format!("queued message {queued_id}")))?;
         let saved_team_message = self.queue.is_team_message(queued_id)?;
+        // S-CH-20: Steer now (and Resume) ends a hold, before the first byte: the turn may end at once
+        self.sessions()?.set_queue_hold(id, None);
         // Explicit Send now may wake; restore has already refused inactive runtimes above.
         // A spawn failure handed nothing to an agent and must remain retryable.
         if !restoring && !self.is_running(id) {
@@ -1374,6 +1382,15 @@ impl ChatRuntime {
         self.emit_queue(id)
     }
 
+    /// S-CH-20: Resume on a held queue. Lifts the hold, then sends the first queued message the way Steer now does.
+    pub fn queue_resume(&self, id: &str) -> Result<Vec<QueuedMessage>> {
+        self.sessions()?.set_queue_hold(id, None);
+        match self.queue.list(id)?.into_iter().next() {
+            Some(first) => self.queue_send_now(id, &first.id),
+            None => self.emit_queue(id),
+        }
+    }
+
     /// Empties the session's queue (the UI's Clear all) and announces it.
     pub fn queue_clear(&self, id: &str) -> Result<Vec<QueuedMessage>> {
         let agent = self.agent(id);
@@ -1382,6 +1399,8 @@ impl ChatRuntime {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         self.queue.clear(id)?;
+        // S-CH-20: nothing waits, so nothing is held
+        self.sessions()?.set_queue_hold(id, None);
         self.emit_queue(id)
     }
 
@@ -1569,6 +1588,12 @@ impl ChatRuntime {
                     Some(generation) => runtime.release_after_turn(&agent, &id, generation)?,
                     None => false,
                 };
+                // S-CH-20: after a limit, a failed turn or a crash nothing is sent until the user acts. (A release above
+                // still ends its agent: Resume or the user's message starts it on the choice.)
+                if runtime.sessions()?.queue_hold(&id).is_some() {
+                    tracing::debug!(%id, "queue held");
+                    return Ok(());
+                }
                 let mut head = runtime.queue.list(&id)?.into_iter().next();
                 // A marked plain message was handed off already: only its recording is retried, never the send. A marked
                 // team message stays uncertain (T10): never sent again by itself.
@@ -2462,6 +2487,10 @@ impl ChatRuntime {
                     if !self.shutting_down.load(Ordering::Acquire)
                         && sessions.get(session_id)?.state != SessionState::Sleeping
                     {
+                        // S-CH-20: a crash holds the queue (an exit the app caused leaves the session Sleeping)
+                        if code != Some(0) {
+                            sessions.set_queue_hold(session_id, Some(QueueHold::Failed));
+                        }
                         sessions.set_state_input(
                             session_id,
                             StateInput::ProcessExited {
@@ -2493,6 +2522,12 @@ impl ChatRuntime {
                             observed_at: now_rfc3339(),
                         };
                         sessions.set_limit(session_id, Some(&hit))?;
+                        // S-CH-20: and the queue waits for the user
+                        sessions.set_queue_hold(session_id, Some(QueueHold::Limit));
+                    }
+                    // S-CH-20: an error in the middle of a turn holds the queue too
+                    if matches!(event, AgentEvent::Error { .. }) {
+                        sessions.set_queue_hold(session_id, Some(QueueHold::Failed));
                     }
                     sessions.append_event(session_id, event)?;
                 }
@@ -2554,6 +2589,10 @@ impl ChatRuntime {
                 }
                 Inbound::FastChanged(fast) => {
                     sessions.set_fast(session_id, Some(fast))?;
+                }
+                // S-CH-20: before the `TurnCompleted` that follows starts the drain
+                Inbound::TurnFailed => {
+                    sessions.set_queue_hold(session_id, Some(QueueHold::Failed));
                 }
                 Inbound::Commands(commands) => {
                     self.commands

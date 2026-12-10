@@ -847,6 +847,10 @@ export class TauriApi implements Api {
     return invoke<QueuedMessage[]>("session_queue_clear", { id });
   }
 
+  sessionQueueResume(id: string): Promise<QueuedMessage[]> {
+    return invoke<QueuedMessage[]>("session_queue_resume", { id });
+  }
+
   sessionPermission(id: string, requestId: string, decision: PermissionDecision): Promise<void> {
     return invoke<void>("session_permission", { id, requestId, decision });
   }
