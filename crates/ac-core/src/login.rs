@@ -918,13 +918,7 @@ impl LoginService {
             })
             .ok_or_else(|| CoreError::NotFound("no Claude sign-in is waiting for a code".into()))?;
         // one write of the whole line, outside the locks: a sign-in that ends meanwhile closes its input regardless
-        (&*input).write_all(
-            format!(
-                "{code}
-"
-            )
-            .as_bytes(),
-        )?;
+        (&*input).write_all(format!("{code}\n").as_bytes())?;
         Ok(())
     }
 
