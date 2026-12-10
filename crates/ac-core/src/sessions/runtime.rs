@@ -61,7 +61,16 @@ pub trait RuntimeReporter: Send + Sync {
     fn remote_terminal(&self, _session: &Session) -> Result<Option<RemoteTerminalContext>> {
         Ok(None)
     }
-    fn bind_account(&self, _session_id: &str, _account_id: Option<&str>) -> Result<()> {
+    /// Records a launch on `account` (`None`: System default) as the session's last (S-AC-16).
+    fn bind_account(
+        &self,
+        _session_id: &str,
+        _account: Option<&crate::model::Account>,
+    ) -> Result<()> {
+        Ok(())
+    }
+    /// Records the conversation a local Claude terminal starts under the id Termplex chose (S-AC-16).
+    fn set_agent_ref(&self, _session_id: &str, _agent_ref: &str) -> Result<()> {
         Ok(())
     }
     fn agent_ref(&self, _session_id: &str) -> Result<Option<String>> {

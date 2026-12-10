@@ -641,12 +641,29 @@ impl Core {
     /// The one way the window changes the selection (status bar, palette, Settings). It updates the rows and then writes
     /// the pointer files that `claude` / `codex` typed in a terminal read (S-AC-2). The other changes of `is_default` (a
     /// Codex account added, an import adopted, a removal) write them too, in `AccountService`.
+    ///
+    /// Then every chat of the provider, team leads and workers too, moves to it (S-AC-16): an idle one ends its agent, and
+    /// its next message starts it on the new account, resuming the conversation; one in a turn ends after that turn. A
+    /// chat that cannot be released is logged: the selection stands.
     pub fn select_account(
         &self,
         provider: model::Provider,
         id: Option<&str>,
     ) -> Result<Vec<model::Account>> {
-        self.accounts.select(provider, id)
+        let accounts = self.accounts.select(provider, id)?;
+        for session in self.sessions.list()? {
+            let of_provider = match session.agent {
+                model::AgentKind::Claude => provider == model::Provider::Claude,
+                model::AgentKind::Codex => provider == model::Provider::Codex,
+                model::AgentKind::Blank => false,
+            };
+            if session.mode == SessionMode::Chat && of_provider {
+                if let Err(error) = self.chat.release_off_account(&session.id, id) {
+                    tracing::warn!(id = %session.id, %error, "chat not moved to the new account");
+                }
+            }
+        }
+        Ok(accounts)
     }
 
     /// Links the history of every account folder Termplex made into System default's folder (S-AC-15). Imported folders

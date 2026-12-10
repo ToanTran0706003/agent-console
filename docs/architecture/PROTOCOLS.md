@@ -333,7 +333,7 @@ Measured on Windows 11 with throw-away login folders under `%TEMP%` (deleted aft
 
 **Windows.** Codex from npm is `codex.cmd`, which `CreateProcess("codex")` does not find. Version checks, status checks and the sign-in go through `cmd.exe /D /C codex …` (`proc::cli_argv`); a path from Settings is started as it is. Killing `cmd.exe` alone leaves `codex.exe` running and holding port 1455: every stop ends the tree (`taskkill /T /F`: `proc::kill_tree`, `PtyManager::kill`). Before this the About page and the first-run check reported Codex as missing on a machine that had it.
 
-**No resume across login folders.** A conversation made under account A, resumed under account B: Claude `--resume <id>` answers `No conversation found with session ID: …`, Codex `thread/resume` answers `no rollout found for thread id …`. So a session cannot change account and keep its conversation: S-AC-8 clears the session's `agent_ref`, and the UI says "starts a new conversation" before it does.
+**Resume across login folders.** When each login folder keeps its own history, a conversation made under account A and resumed under account B fails: Claude `--resume <id>` answers `No conversation found with session ID: …`, and Codex `thread/resume` answers `no rollout found for thread id …`. Since M30 the history folders are shared (S-AC-15), so the conversation is found. An account whose folder is not shared still starts fresh, and the transcript says so (S-AC-16).
 
 **Every session follows the selection.** A launch reads the provider's selection (S-AC-2) and records it in `sessions.account_id`; nothing pins a session to an account. Removing an account clears `agent_ref` only of sessions whose conversation was in an unshared folder.
 

@@ -1293,9 +1293,17 @@ fn model_words(agent: AgentKind, model: Option<&str>, effort: Option<&str>) -> V
     }
 }
 
+/// The conversation a local Claude terminal starts with (S-AC-16): its own, resumed, or a new one under the id Termplex
+/// chose, so that a later start can resume it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaudeConversation<'a> {
+    Resume(&'a str),
+    New(&'a str),
+}
+
 pub fn terminal_command(
     agent: AgentKind,
-    resume_ref: Option<&str>,
+    conversation: Option<ClaudeConversation<'_>>,
     model: Option<&str>,
     effort: Option<&str>,
     team: Option<&TerminalTeamArgs>,
@@ -1305,11 +1313,10 @@ pub fn terminal_command(
     let mut args = model_words(agent, model, effort);
     let program = match agent {
         AgentKind::Claude => {
-            args.extend(
-                resume_ref
-                    .into_iter()
-                    .flat_map(|r| ["--resume".into(), r.into()]),
-            );
+            args.extend(conversation.into_iter().flat_map(|c| match c {
+                ClaudeConversation::Resume(id) => ["--resume".to_owned(), id.to_owned()],
+                ClaudeConversation::New(id) => ["--session-id".to_owned(), id.to_owned()],
+            }));
             "claude".into()
         }
         AgentKind::Codex => "codex".into(),
@@ -4051,15 +4058,40 @@ impl TerminalRuntime {
                 })?,
             };
             // Before the launch is recorded: a refused one keeps the session's account and conversation.
-            crate::accounts::agent_env(&settings, session.agent, account.as_ref())?;
+            let env = crate::accounts::agent_env(&settings, session.agent, account.as_ref())?;
             if let Some(reporter) = reporter.as_ref() {
-                reporter.bind_account(&session.id, account.as_ref().map(|a| a.id.as_str()))?;
+                reporter.bind_account(&session.id, account.as_ref())?;
             }
-            let resume_ref = reporter
-                .as_ref()
-                .map(|r| r.agent_ref(&session.id))
-                .transpose()?
-                .flatten();
+            // S-AC-16: a local Claude terminal names its conversation, so that its next start resumes it. `--resume` only
+            // when the folder it runs in (its CLAUDE_CONFIG_DIR, else System default's) holds that conversation's
+            // transcript; otherwise a new conversation under a new id, recorded before the start.
+            let new_id;
+            let conversation = match (session.agent, reporter.as_ref()) {
+                (AgentKind::Claude, Some(reporter)) => {
+                    let folder = env
+                        .iter()
+                        .rev()
+                        .find(|(name, _)| name.eq_ignore_ascii_case("CLAUDE_CONFIG_DIR"))
+                        .map(|(_, dir)| PathBuf::from(dir))
+                        .or_else(|| self.accounts.get()?.primary_dir(Provider::Claude).ok());
+                    match reporter.agent_ref(&session.id)? {
+                        Some(id)
+                            if folder.as_deref().is_some_and(|folder| {
+                                crate::account_history::claude_transcript_exists(folder, &id)
+                            }) =>
+                        {
+                            new_id = id;
+                            Some(ClaudeConversation::Resume(&new_id))
+                        }
+                        _ => {
+                            new_id = crate::ids::new_id();
+                            reporter.set_agent_ref(&session.id, &new_id)?;
+                            Some(ClaudeConversation::New(&new_id))
+                        }
+                    }
+                }
+                _ => None,
+            };
             let team = if session.team.is_some() {
                 self.team()
                     .ok_or_else(|| {
@@ -4082,7 +4114,7 @@ impl TerminalRuntime {
                 session,
                 &settings,
                 account.as_ref(),
-                resume_ref.as_deref(),
+                conversation,
                 team.as_ref(),
                 // a testing build takes no CLI from PATH unless the test asks for it (S-AC-14)
                 |program: &str| crate::proc::find_cli(program).ok(),
@@ -4330,14 +4362,14 @@ fn pty_spec(
     session: &Session,
     settings: &crate::model::Settings,
     account: Option<&Account>,
-    resume_ref: Option<&str>,
+    conversation: Option<ClaudeConversation<'_>>,
     team: Option<&TerminalTeamArgs>,
     resolve: impl Fn(&str) -> Option<PathBuf>,
     shell_env: Vec<(String, String)>,
 ) -> Result<PtySpec> {
     let (program, args) = terminal_command(
         session.agent,
-        resume_ref,
+        conversation,
         session.model.as_deref(),
         session.effort.as_deref(),
         team,
@@ -7490,7 +7522,7 @@ echo "$T_ALT $T_MODE"
             unlocked: Mutex<bool>,
         }
         impl RuntimeReporter for Probe {
-            fn bind_account(&self, _: &str, _: Option<&str>) -> Result<()> {
+            fn bind_account(&self, _: &str, _: Option<&crate::model::Account>) -> Result<()> {
                 *self.unlocked.lock().unwrap() =
                     self.runtime.upgrade().unwrap().trackers.try_lock().is_ok();
                 Err(CoreError::Process("stop after preparation probe".into()))
@@ -8277,9 +8309,14 @@ echo "$T_ALT $T_MODE"
     #[test]
     fn non_team_terminal_command_unchanged() {
         assert_eq!(
-            terminal_command(AgentKind::Claude, Some("resume"), None, None, None, |_| {
-                true
-            }),
+            terminal_command(
+                AgentKind::Claude,
+                Some(ClaudeConversation::Resume("resume")),
+                None,
+                None,
+                None,
+                |_| { true }
+            ),
             ("claude".into(), vec!["--resume".into(), "resume".into()])
         );
         assert_eq!(
@@ -8602,11 +8639,37 @@ echo "$T_ALT $T_MODE"
             ("claude".into(), vec![])
         );
         assert_eq!(
-            terminal_command(AgentKind::Claude, Some("abc"), None, None, None, |_| true),
+            terminal_command(
+                AgentKind::Claude,
+                Some(ClaudeConversation::Resume("abc")),
+                None,
+                None,
+                None,
+                |_| true
+            ),
             ("claude".into(), vec!["--resume".into(), "abc".into()])
         );
+        // S-AC-16: a new conversation under the id Termplex chose
         assert_eq!(
-            terminal_command(AgentKind::Codex, Some("abc"), None, None, None, |_| true),
+            terminal_command(
+                AgentKind::Claude,
+                Some(ClaudeConversation::New("abc")),
+                None,
+                None,
+                None,
+                |_| true
+            ),
+            ("claude".into(), vec!["--session-id".into(), "abc".into()])
+        );
+        assert_eq!(
+            terminal_command(
+                AgentKind::Codex,
+                Some(ClaudeConversation::Resume("abc")),
+                None,
+                None,
+                None,
+                |_| true
+            ),
             ("codex".into(), vec![])
         );
         assert_eq!(
