@@ -189,6 +189,16 @@ pub async fn session_wake(app: AppHandle, id: String) -> Result<Session, String>
     blocking(move || core.wake_session(&id)).await
 }
 
+/// S-AC-16: a running Codex terminal restarts on the Codex choice, continuing its Codex conversation.
+#[tauri::command]
+pub async fn session_restart_on_choice(
+    app: AppHandle,
+    session_id: String,
+) -> Result<Session, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.restart_on_choice(&session_id)).await
+}
+
 #[tauri::command]
 pub async fn session_reconnect(app: AppHandle, id: String) -> Result<(), String> {
     let core = state::core(&app)?;

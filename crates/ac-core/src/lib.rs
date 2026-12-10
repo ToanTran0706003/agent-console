@@ -711,19 +711,11 @@ impl Core {
                 let account = self.accounts.current(model::Provider::Claude)?;
                 // where the restart's launch looks for the conversation, as the terminal's start does (T04a); a launch
                 // the account refuses finds none, and the question is still asked
-                let folder = accounts::agent_env(
+                let folder = self.launch_folder(
                     &self.settings.get()?,
-                    model::AgentKind::Claude,
+                    model::Provider::Claude,
                     account.as_ref(),
-                )
-                .ok()
-                .and_then(|env| {
-                    env.iter()
-                        .rev()
-                        .find(|(name, _)| name.eq_ignore_ascii_case("CLAUDE_CONFIG_DIR"))
-                        .map(|(_, dir)| PathBuf::from(dir))
-                        .or_else(|| self.accounts.primary_dir(model::Provider::Claude).ok())
-                });
+                );
                 let mut sessions = Vec::new();
                 for session in &running {
                     let resumes = match (self.sessions.agent_ref(&session.id)?, &folder) {
@@ -819,6 +811,102 @@ impl Core {
                 .filter(|id| listed.contains(id))
                 .map(String::as_str),
         )
+    }
+
+    /// The folder a launch of `provider` on `account` runs in: the CLAUDE_CONFIG_DIR / CODEX_HOME of its environment (the
+    /// account's, or the launch settings' on System default), else System default's. `None` when the account refuses the
+    /// launch.
+    fn launch_folder(
+        &self,
+        settings: &model::Settings,
+        provider: model::Provider,
+        account: Option<&model::Account>,
+    ) -> Option<PathBuf> {
+        let (agent, variable) = match provider {
+            model::Provider::Claude => (model::AgentKind::Claude, "CLAUDE_CONFIG_DIR"),
+            model::Provider::Codex => (model::AgentKind::Codex, "CODEX_HOME"),
+        };
+        let env = accounts::agent_env(settings, agent, account).ok()?;
+        env.iter()
+            .rev()
+            .find(|(name, _)| name.eq_ignore_ascii_case(variable))
+            .map(|(_, dir)| PathBuf::from(dir))
+            .or_else(|| self.accounts.primary_dir(provider).ok())
+    }
+
+    /// Codex terminal: find and record the thread, then sleep and start with `codex resume <thread>`. It starts fresh, with
+    /// a notice, when no thread is found.
+    ///
+    /// S-AC-16: the thread is the newest rollout of the session's folder written since its PTY started that no other live
+    /// session holds, looked for in the folder the restart's launch uses (`codex_thread::find_thread`). When none is found
+    /// it keeps a thread recorded before (the one its run resumed). Team members are refused, as they are never asked
+    /// about a Claude switch either; a session that no longer runs is returned as it is.
+    pub fn restart_on_choice(&self, session_id: &str) -> Result<Session> {
+        let session = self.sessions.get(session_id)?;
+        if session.agent != model::AgentKind::Codex
+            || session.mode != SessionMode::Terminal
+            || session.host_id != "local"
+            || session.team.is_some()
+        {
+            return Err(CoreError::Invalid(
+                "only a local Codex terminal session restarts on the Codex choice".into(),
+            ));
+        }
+        let Some(since) = self
+            .pty
+            .list()
+            .into_iter()
+            .find(|pty| pty.id == session.id)
+            .and_then(|pty| chrono::DateTime::parse_from_rfc3339(&pty.started_at).ok())
+            .map(std::time::SystemTime::from)
+        else {
+            return Ok(session);
+        };
+        {
+            // two restarts never claim the same thread
+            static FINDING: Mutex<()> = Mutex::new(());
+            let _finding = FINDING.lock().unwrap_or_else(PoisonError::into_inner);
+            let account = self.accounts.current(model::Provider::Codex)?;
+            let mut taken = Vec::new();
+            for other in self.sessions.list()? {
+                if other.id != session.id
+                    && !matches!(
+                        other.state,
+                        model::SessionState::Exited | model::SessionState::Error
+                    )
+                {
+                    taken.extend(self.sessions.agent_ref(&other.id)?);
+                }
+            }
+            let thread = self
+                .launch_folder(
+                    &self.settings.get()?,
+                    model::Provider::Codex,
+                    account.as_ref(),
+                )
+                .and_then(|folder| {
+                    sessions::codex_thread::find_thread(
+                        &folder,
+                        Path::new(&session.cwd),
+                        since,
+                        &taken,
+                    )
+                });
+            match thread {
+                Some(thread) => self.sessions.set_agent_ref(&session.id, &thread)?,
+                None if self.sessions.agent_ref(&session.id)?.is_none() => {
+                    let text = match &account {
+                        Some(account) => format!("notice.codex_fresh|{}", account.label),
+                        None => "notice.codex_fresh_system".into(),
+                    };
+                    self.sessions
+                        .append_event(&session.id, agents::event::AgentEvent::Notice { text })?;
+                }
+                None => {}
+            }
+        }
+        self.restart_in_place([session_id])?;
+        self.sessions.get(session_id)
     }
 
     /// Links the history of every account folder Termplex made into System default's folder (S-AC-15). Imported folders

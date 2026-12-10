@@ -6,18 +6,22 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type ITerminalOptions } from "@xterm/xterm";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { create } from "zustand";
+import type { Account } from "../../bindings/Account";
 import type { Gpu } from "../../bindings/Gpu";
 import type { Session } from "../../bindings/Session";
 import type { TabRef } from "../../bindings/TabRef";
 import type { TerminalSettings } from "../../bindings/TerminalSettings";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
+import type { Api } from "../../ipc/api";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useSettingsBlock } from "../settings/useSettingsBlock";
 import { resetters } from "../../state/registry";
+import { accountDisplayLabel, useAccounts } from "../../state/accounts";
 import { useHosts } from "../../state/hosts";
+import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useTranscript } from "../../state/transcript";
 import { useUi } from "../../state/ui";
@@ -25,6 +29,7 @@ import { shellRestarted, shellTyped, useShellExits } from "../tabs/terminalShell
 import { flash } from "../../ui/flash";
 import { composing, useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
+import { Menu } from "../../ui/Menu";
 import { PromptLine, usePromptLocation } from "../../ui/PromptLine";
 import { StateGlyph } from "../../ui/StateGlyph";
 import { FOCUSABLE } from "../../ui/Modal";
@@ -195,6 +200,88 @@ function ReconnectNotice({ session }: { session: Session }) {
     <button type="button" className="btn btn-default btn-sm" onClick={() => void api.sessionReconnect(session.id).catch(fail)}>{t("ub24.retryNow")}</button>
     <button type="button" className="btn btn-ghost btn-sm" onClick={() => void api.sessionReconnectStop(session.id).catch(fail)}>{t("ub24.stopRetry")}</button>
   </div>;
+}
+
+/** S-AC-16: the Codex terminals kept on their account ("Keep old account"), each for the Codex choice it was kept against. */
+const useKeptCodex = create<ReadonlySet<string>>(() => new Set());
+resetters.push(() => useKeptCodex.setState(new Set(), true));
+const keptKey = (id: string, choice: string | null) => `${id}|${choice ?? ""}`;
+
+/** The selected Codex account's id, `null` for System default. */
+const codexChoice = (accounts: Account[]) => accounts.find(a => a.provider === "codex" && a.is_default)?.id ?? null;
+
+/**
+ * S-AC-16: a running local Codex terminal whose last launch was not on the Codex choice; it keeps that account until it
+ * restarts. Team members are left out, as they are for a Claude switch.
+ */
+function staleCodex(session: Session, choice: string | null): boolean {
+  return session.agent === "codex" && session.mode === "terminal" && session.host_id === "local" && !session.team
+    && runs(session.state) && session.account_id !== choice;
+}
+
+function codexLabel(id: string | null, accounts: Account[], t: ReturnType<typeof useT>): string {
+  const account = id === null ? undefined : accounts.find(a => a.id === id);
+  return account ? accountDisplayLabel(account, accounts) : t("accounts.system");
+}
+
+/**
+ * Restarts each on the Codex choice, one after another so that two never claim one thread, and keeps the session it
+ * answers; a failure is shown and the rest go on.
+ */
+export async function restartOnChoice(api: Api, ids: string[]): Promise<void> {
+  for (const id of ids) {
+    await api.sessionRestartOnChoice(id).then(session => useSessions.getState().upsert(session), e => flash(describeError(e)));
+  }
+}
+
+/** The stale Codex terminals the status bar counts: those not kept on their account. */
+export function useStaleCodex(): Session[] {
+  const byId = useSessions(s => s.byId);
+  const accounts = useAccounts(s => s.list);
+  const loaded = useAccounts(s => s.loaded);
+  const kept = useKeptCodex();
+  return useMemo(() => {
+    const choice = codexChoice(accounts);
+    return loaded ? Object.values(byId).filter(s => staleCodex(s, choice) && !kept.has(keptKey(s.id, choice))) : [];
+  }, [byId, accounts, loaded, kept]);
+}
+
+/**
+ * "On <old account>" in the line of a stale Codex terminal (S-AC-16). It opens the reference app's restart notice
+ * (CodexRestartChip.tsx): Keep old account takes it out of the status bar's count, Restart moves it to the choice.
+ */
+export function CodexRestartChip({ session }: { session: Session }) {
+  const t = useT();
+  const api = useApi();
+  const accounts = useAccounts(s => s.list);
+  const loaded = useAccounts(s => s.loaded);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const choice = codexChoice(accounts);
+  if (!loaded || !staleCodex(session, choice)) return null;
+  const previous = codexLabel(session.account_id, accounts, t);
+  const close = () => setAnchor(null);
+  return <>
+    <button type="button" className="btn btn-ghost btn-xs" aria-haspopup="dialog" aria-expanded={!!anchor}
+      onClick={e => { const target = e.currentTarget; setAnchor(open => (open ? null : target)); }}>
+      <Icon name="codex" size={12} />{t("accounts.codexRestart.chip", { account: previous })}<Icon name="chevd" size={12} />
+    </button>
+    {anchor && <Menu role="dialog" className="term-account-menu" anchor={anchor} placement="above" align="end"
+      label={t("accounts.codexRestart.title", { account: previous })} onClose={close} items={[{ kind: "custom", node: <>
+        <div className="term-exit-text">
+          <div className="term-exit-title">{t("accounts.codexRestart.title", { account: previous })}</div>
+          <div className="term-exit-body">{t("accounts.codexRestart.body", { account: codexLabel(choice, accounts, t) })}</div>
+        </div>
+        <div className="term-exit-actions">
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => {
+            useKeptCodex.setState(new Set(useKeptCodex.getState()).add(keptKey(session.id, choice)), true);
+            close();
+          }}>{t("accounts.codexRestart.keep")}</button>
+          <button type="button" className="btn btn-default btn-sm" onClick={() => { close(); void restartOnChoice(api, [session.id]); }}>
+            <Icon name="refresh" size={12} />{t("accounts.codexRestart.restart")}
+          </button>
+        </div>
+      </> }]} />}
+  </>;
 }
 
 export function TerminalView({ session, tab, hidden = false }: { session: Session; tab?: TabRef; hidden?: boolean }) {
@@ -992,9 +1079,9 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
             </> : notice.kind === "exit" ? <button type="button" className="btn btn-default btn-sm" onClick={restart}>{t("terminal.restart")}</button>
               : notice.kind === "open" ? <button type="button" className="btn btn-default btn-sm" onClick={retryOpen}>{t("error.retry")}</button> : null}
           </div>
-            : <button type="button" className="term-line-find btn btn-ghost btn-sm" aria-label={t("terminal.findLabel")} onClick={openFind}>
+            : <>{!tab && <CodexRestartChip session={session} />}<button type="button" className="term-line-find btn btn-ghost btn-sm" aria-label={t("terminal.findLabel")} onClick={openFind}>
               <Icon name="search" size={12} /><span>{t("look10.find")}</span><kbd className="kbd">Ctrl+F</kbd>
-            </button>} />
+            </button></>} />
       </div>
     </div>
   );

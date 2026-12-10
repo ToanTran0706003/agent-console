@@ -1018,16 +1018,39 @@ pub fn restart_on_choice(&self, session_id: &str) -> Result<Session>;
 - `terminal_command` for Codex adds `resume <id>` when `resume_ref` is set. Today that only happens after
   `restart_on_choice` recorded it. A later wake then resumes too.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `find_thread_picks_this_folders_newest_unclaimed_rollout` (`codex_thread.rs`). Covers another `cwd`, an older file,
     a claimed id, and a broken first line. RED: there is no `find_thread`.
   - `restart_on_choice_resumes_the_codex_thread_on_the_new_account`, cites S-AC-16. Expected args `["resume", <id>]`,
     and the env on B. RED: Codex never resumes.
   - `a_codex_terminal_without_a_thread_restarts_fresh_with_a_notice`.
   - UI: `a_stale_codex_terminal_shows_the_chip_and_the_status_line`.
-- [ ] **Step:** screenshots of the chip and the status line, light and dark.
-- [ ] **Verify:** the named tests, `npm --prefix ui test -- src/features/statusbar/StatusBar.accounts.test.tsx`,
+- [x] **Step:** screenshots of the chip and the status line, light and dark.
+- [x] **Verify:** the named tests, `npm --prefix ui test -- src/features/statusbar/StatusBar.accounts.test.tsx`,
   typecheck, and the full check in CI.
+  - Done as written, with these notes. `terminal_command` takes the thread as `ClaudeConversation::Resume` (Codex has no
+    `New`: it chooses its own ids), with Codex's options before `resume`, as on a remote host. Only
+    `restart_on_choice` records a local Codex terminal's `agent_ref`.
+  - `find_thread` looks in the folder the restart's launch uses (its `CODEX_HOME`, else System default's), so the
+    thread of an old account that does not share its history is not found. Folders compare after `canonicalize`
+    (Windows without case), the id must be a UUID, and a first line over 1 MiB is not read. The resume test also writes
+    a newer rollout of another worktree, which is never taken.
+  - When no thread is found and the session has one recorded (the thread its run resumed, whose rollout may not have
+    changed since), it keeps that one. With none, the notice is `notice.codex_fresh|<label>` or
+    `notice.codex_fresh_system`: `bind_launch_account` writes none for a session that had no conversation.
+  - Team members' terminals are left out by the window and refused by the core, as for a Claude switch. A lock keeps
+    two restarts from claiming one thread, and "Restart all" restarts them one after another. Known limit: two Codex
+    terminals in one folder share the newest-rollout rule, so the first to restart takes the newest thread written
+    since it started.
+  - The chip sits in the terminal's own line (its prompt line), before Find, and opens a `Menu` dialog in the exit
+    card's type, as the composer's model chip opens its `Menu`. Focus goes to "Keep old account", never to Restart, as
+    in the reference app. "Keep old account" takes the session out of the status bar's count for that choice, as the
+    reference app's dismissed notices; the chip stays, since it says which account the terminal runs on.
+  - With one session the status bar's button says "Restart"; with more, "Restart all". The window keeps the session
+    the command answers.
+  - Outside the list: `crates/ac-core/src/sessions/mod.rs` (the module line), `ui/src/features/terminal/terminal.css`
+    and `ui/src/features/statusbar/statusbar.css` (the card's width, the line's warning text), ARCHITECTURE (the IPC
+    row and §11's Codex part, Appendix A), and the generated TRACEABILITY.md.
 
 ### Task M30-T05a (R+U): Launch guards and the API key
 

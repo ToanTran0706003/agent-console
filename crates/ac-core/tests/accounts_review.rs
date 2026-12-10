@@ -707,6 +707,93 @@ impl Switch {
             })
             .collect()
     }
+
+    /// Two Codex accounts made under `<data>/accounts`; their history is not shared yet.
+    fn codex_accounts(&self) -> (Account, Account) {
+        let root = self.dir.path().join("data").join("accounts");
+        let add = |label: &str| {
+            self.core
+                .accounts
+                .add_isolated(Provider::Codex, label, &root)
+                .unwrap()
+        };
+        (add("ca@example.com"), add("cb@example.com"))
+    }
+
+    /// A Codex terminal session running on the current Codex choice. It starts the fake agent, which waits for input and
+    /// writes its arguments into `args` and its CODEX_HOME into `env` (`AC_FAKE_ENV_JSON`, which reads CODEX_HOME alone).
+    fn codex_terminal(&self, name: &str, args: &std::path::Path, env: &std::path::Path) -> Session {
+        let gate = self.file("gate.jsonl");
+        std::fs::write(
+            &gate,
+            r#"{"_dir":"host->cli","msg":{"type":"control_request","request":{"subtype":"interrupt"}}}"#,
+        )
+        .unwrap();
+        let mut launch = self.core.settings.get().unwrap().agents_launch;
+        launch.codex.env = [
+            ("AC_FAKE_FIXTURE", gate.as_path()),
+            ("AC_FAKE_ARGS_LOG", args),
+            ("AC_FAKE_ENV_JSON", env),
+        ]
+        .map(|(name, value)| (name.into(), value.to_string_lossy().into_owned()))
+        .into();
+        self.core
+            .settings
+            .set(SettingsPatch {
+                codex_path: Some(Some(env!("CARGO_BIN_EXE_fake-agent").into())),
+                agents_launch: Some(launch),
+                ..Default::default()
+            })
+            .unwrap();
+        let session = self
+            .core
+            .create_session(CreateSessionInput {
+                project_id: self.project.id.clone(),
+                name: Some(name.into()),
+                agent: AgentKind::Codex,
+                mode: SessionMode::Terminal,
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(self.core.pty.is_alive(&session.id), "{name} runs");
+        session
+    }
+
+    /// A rollout as Codex writes it under `home`: its first line is the session_meta of thread `id` in folder `cwd`.
+    /// Modified `at`.
+    fn rollout(
+        &self,
+        home: &std::path::Path,
+        name: &str,
+        id: &str,
+        cwd: &std::path::Path,
+        at: std::time::SystemTime,
+    ) {
+        let file = home
+            .join("sessions")
+            .join("2026")
+            .join("12")
+            .join("10")
+            .join(format!("rollout-{name}.jsonl"));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let meta = serde_json::json!({"type": "session_meta", "payload": {"id": id, "cwd": cwd}});
+        std::fs::write(&file, format!("{meta}\n{{}}\n")).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+    }
+}
+
+/// The CODEX_HOME the fake agent was started with (`AC_FAKE_ENV_JSON`); the file is taken away.
+fn take_codex_home(file: &std::path::Path) -> Option<String> {
+    wait_until("the fake agent wrote its environment", || file.exists());
+    let env: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    std::fs::remove_file(file).unwrap();
+    env["codex"].as_str().map(str::to_owned)
 }
 
 fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
@@ -1201,4 +1288,119 @@ fn team_members_are_never_listed() {
     let ask = s.asks().pop().expect("a question");
     let listed: Vec<_> = ask.sessions.iter().map(|x| x.session_id.as_str()).collect();
     assert_eq!(listed, [alone.id.as_str()]);
+}
+
+/// The thread a Codex terminal runs, as its rollout names it, and a newer one of another worktree.
+const CODEX_THREAD: &str = "019a9c20-1234-7000-8000-12345678abcd";
+const OTHER_WORKTREE_THREAD: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+
+// S-AC-16: a running Codex terminal keeps its account when the Codex choice changes. Its restart on the choice records the
+// thread it runs (the newest rollout of its own folder written since it started; another worktree's newer one is never
+// taken) and starts `codex resume <thread>` on the new account, and its transcript says "Now on <account>". Its next wake
+// resumes the same thread.
+#[cfg(windows)]
+#[test]
+fn restart_on_choice_resumes_the_codex_thread_on_the_new_account() {
+    let s = Switch::new(false);
+    let (a, b) = s.codex_accounts();
+    s.core.share_account_history().unwrap();
+    s.core.select_account(Provider::Codex, Some(&a.id)).unwrap();
+    let (args, env) = (s.file("codex.args.json"), s.file("codex.env.json"));
+    let session = s.codex_terminal("codex", &args, &env);
+    let first = take_args(&args);
+    assert!(!first.iter().any(|arg| arg == "resume"), "{first:?}");
+    assert_eq!(take_codex_home(&env), a.config_dir);
+    // Codex wrote its rollout into the shared store, and another worktree's Codex a newer one
+    let store = s.dir.path().join("primary-codex");
+    let now = std::time::SystemTime::now();
+    s.rollout(
+        &store,
+        "mine",
+        CODEX_THREAD,
+        std::path::Path::new(&session.cwd),
+        now,
+    );
+    s.rollout(
+        &store,
+        "other-worktree",
+        OTHER_WORKTREE_THREAD,
+        &s.file("other-worktree"),
+        now + Duration::from_secs(5),
+    );
+    let running = s.pty_of(&session.id);
+    s.core.select_account(Provider::Codex, Some(&b.id)).unwrap();
+    assert_eq!(
+        s.pty_of(&session.id),
+        running,
+        "a switch keeps a running Codex terminal"
+    );
+    assert_eq!(s.account_of(&session.id).as_deref(), Some(a.id.as_str()));
+    let restarted = s.core.restart_on_choice(&session.id).unwrap();
+    assert_eq!(take_args(&args), ["resume", CODEX_THREAD]);
+    assert_eq!(take_codex_home(&env), b.config_dir);
+    assert_eq!(restarted.account_id.as_deref(), Some(b.id.as_str()));
+    assert!(s.core.pty.is_alive(&session.id), "restarted in place");
+    assert_eq!(
+        s.core.sessions.agent_ref(&session.id).unwrap().as_deref(),
+        Some(CODEX_THREAD)
+    );
+    let notices = s.notices(&session.id);
+    assert!(
+        notices.contains(&"notice.account_now|cb@example.com".to_owned()),
+        "{notices:?}"
+    );
+    s.sleep_terminal(&session.id);
+    s.core.wake_session(&session.id).unwrap();
+    assert_eq!(
+        take_args(&args),
+        ["resume", CODEX_THREAD],
+        "a later wake resumes it too"
+    );
+    s.core.sleep_session(&session.id).unwrap();
+}
+
+// S-AC-16: a Codex terminal whose thread is not found in the folder its next launch uses (there, only another worktree's
+// rollout and one of its own folder from before it started) restarts on the new account with a new conversation, and its
+// transcript says why.
+#[test]
+fn a_codex_terminal_without_a_thread_restarts_fresh_with_a_notice() {
+    let s = Switch::new(false);
+    let (a, b) = s.codex_accounts();
+    s.core.select_account(Provider::Codex, Some(&a.id)).unwrap();
+    let (args, env) = (s.file("codex.args.json"), s.file("codex.env.json"));
+    let session = s.codex_terminal("codex", &args, &env);
+    take_args(&args);
+    take_codex_home(&env);
+    let home = std::path::PathBuf::from(b.config_dir.as_deref().unwrap());
+    let now = std::time::SystemTime::now();
+    s.rollout(
+        &home,
+        "other-worktree",
+        OTHER_WORKTREE_THREAD,
+        &s.file("other-worktree"),
+        now,
+    );
+    s.rollout(
+        &home,
+        "before-it-started",
+        CODEX_THREAD,
+        std::path::Path::new(&session.cwd),
+        now - Duration::from_secs(3600),
+    );
+    s.core.select_account(Provider::Codex, Some(&b.id)).unwrap();
+    let restarted = s.core.restart_on_choice(&session.id).unwrap();
+    let again = take_args(&args);
+    assert!(
+        !again.iter().any(|arg| arg == "resume"),
+        "a new conversation: {again:?}"
+    );
+    assert_eq!(take_codex_home(&env), b.config_dir);
+    assert_eq!(restarted.account_id.as_deref(), Some(b.id.as_str()));
+    assert_eq!(s.core.sessions.agent_ref(&session.id).unwrap(), None);
+    let notices = s.notices(&session.id);
+    assert!(
+        notices.contains(&"notice.codex_fresh|cb@example.com".to_owned()),
+        "{notices:?}"
+    );
+    s.core.sleep_session(&session.id).unwrap();
 }

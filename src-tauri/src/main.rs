@@ -122,6 +122,7 @@ fn main() {
             commands::accounts::account_set_default,
             commands::accounts::account_select,
             commands::accounts::account_switch_answer,
+            commands::sessions::session_restart_on_choice,
             commands::accounts::account_login,
             commands::accounts::account_login_cancel,
             commands::accounts::account_add_isolated,

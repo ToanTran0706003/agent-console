@@ -16,6 +16,7 @@ import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { StateGlyph } from "../../ui/StateGlyph";
 import { NeedsQueue } from "../needs/NeedsQueue";
+import { restartOnChoice, useStaleCodex } from "../terminal/TerminalView";
 import { providerChip, sessionCounts } from "./chips";
 import { UsagePopover } from "./UsagePopover";
 import { MonitorChips } from "./MonitorChips";
@@ -49,6 +50,9 @@ export function StatusBar() {
   const chips = useMemo(() => providerChip(Object.values(byKey)), [byKey]);
   const requests = useTeam(s => s.pending);
   const counts = useMemo(() => sessionCounts(Object.values(byId), requests), [byId, requests]);
+  // S-AC-16: the running Codex terminals still on the previous Codex account
+  const stale = useStaleCodex();
+  const [restarting, setRestarting] = useState(false);
   const awakeValue = t(`status.p8.awake.${mode}`);
   const awakeLabel = t("status.p8.awakeLabel", { value: awakeValue });
 
@@ -93,6 +97,16 @@ export function StatusBar() {
             </Tooltip>
           );
         })}
+        {stale.length > 0 && <>
+          <span className="sbi sbi-stale" role="status">
+            <Icon name="alert" size={12} />
+            {t(stale.length === 1 ? "accounts.codexRestart.statusOne" : "accounts.codexRestart.statusMany", { count: stale.length })}
+          </span>
+          <button type="button" className="btn btn-ghost btn-xs sbi" disabled={restarting} aria-busy={restarting} onClick={() => {
+            setRestarting(true);
+            void restartOnChoice(api, stale.map(s => s.id)).finally(() => setRestarting(false));
+          }}>{t(stale.length === 1 ? "accounts.codexRestart.restart" : "accounts.codexRestart.restartAll")}</button>
+        </>}
       </div>
       <div className="sp" />
       <div className="slot" data-slot="right">
