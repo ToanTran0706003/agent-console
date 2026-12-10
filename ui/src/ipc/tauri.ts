@@ -631,6 +631,10 @@ export class TauriApi implements Api {
     return invoke<void>("account_switch_answer", { askId, restart, alwaysRestart });
   }
 
+  sessionRestartOnChoice(sessionId: string): Promise<Session> {
+    return invoke<Session>("session_restart_on_choice", { sessionId });
+  }
+
   accountLogin(provider: Provider, accountId: string | null, requestId: string, onUrl: (url: string) => void): Promise<Account[]> {
     const channel = new Channel<{ data: string }>();
     channel.onmessage = chunk => onUrl(chunk.data);

@@ -1294,7 +1294,8 @@ fn model_words(agent: AgentKind, model: Option<&str>, effort: Option<&str>) -> V
 }
 
 /// The conversation a local Claude terminal starts with (S-AC-16): its own, resumed, or a new one under the id Termplex
-/// chose, so that a later start can resume it.
+/// chose, so that a later start can resume it. A Codex terminal takes only `Resume`, with the thread its restart on the
+/// choice recorded (`codex resume <thread>`): Codex chooses its own ids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClaudeConversation<'a> {
     Resume(&'a str),
@@ -1319,7 +1320,13 @@ pub fn terminal_command(
             }));
             "claude".into()
         }
-        AgentKind::Codex => "codex".into(),
+        AgentKind::Codex => {
+            // its options before the `resume` subcommand, as on a remote host
+            if let Some(ClaudeConversation::Resume(id)) = conversation {
+                args.extend(["resume".to_owned(), id.to_owned()]);
+            }
+            "codex".into()
+        }
         AgentKind::Blank => super::hooks::spawn::shell(which),
     };
     if let Some(team) = team {
@@ -4090,6 +4097,14 @@ impl TerminalRuntime {
                         }
                     }
                 }
+                // S-AC-16: the thread `Core::restart_on_choice` recorded, which `bind_account` kept for this launch
+                (AgentKind::Codex, Some(reporter)) => match reporter.agent_ref(&session.id)? {
+                    Some(id) => {
+                        new_id = id;
+                        Some(ClaudeConversation::Resume(&new_id))
+                    }
+                    None => None,
+                },
                 _ => None,
             };
             let team = if session.team.is_some() {
@@ -8662,10 +8677,35 @@ echo "$T_ALT $T_MODE"
             ),
             ("claude".into(), vec!["--session-id".into(), "abc".into()])
         );
+        // S-AC-16: a Codex terminal resumes the thread its restart on the choice recorded; Codex picks its own ids
         assert_eq!(
             terminal_command(
                 AgentKind::Codex,
                 Some(ClaudeConversation::Resume("abc")),
+                None,
+                None,
+                None,
+                |_| true
+            ),
+            ("codex".into(), vec!["resume".into(), "abc".into()])
+        );
+        // its options before the `resume` subcommand, as on a remote host
+        assert_eq!(
+            terminal_command(
+                AgentKind::Codex,
+                Some(ClaudeConversation::Resume("abc")),
+                Some("gpt-5"),
+                None,
+                None,
+                |_| true
+            )
+            .1,
+            ["-m", "gpt-5", "resume", "abc"]
+        );
+        assert_eq!(
+            terminal_command(
+                AgentKind::Codex,
+                Some(ClaudeConversation::New("abc")),
                 None,
                 None,
                 None,

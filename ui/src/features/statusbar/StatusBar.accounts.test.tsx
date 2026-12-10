@@ -1,10 +1,13 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { useUi } from "../../state/ui";
 import { useAccounts } from "../../state/accounts";
+import { useSessions } from "../../state/sessions";
+import { mkSession } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
+import { CodexRestartChip } from "../terminal/TerminalView";
 import { StatusBar } from "./StatusBar";
 
 beforeEach(() => setLanguage("en"));
@@ -64,4 +67,59 @@ test("signed-out Claude appears in its own group with inline Sign in", async () 
   expect(screen.queryByRole("menuitemradio", { name: "work@example.com" })).toBeNull();
   await user.click(screen.getByRole("menuitem", { name: "Sign in" }));
   expect(api.calls.find(c => c.name === "accountLogin")?.args.slice(0, 2)).toEqual(["claude", "work"]);
+});
+
+/** The chip of a terminal session's view, as the session list has the session now. */
+function Chip({ id }: { id: string }) {
+  const session = useSessions(s => s.byId[id]);
+  return session ? <CodexRestartChip session={session} /> : null;
+}
+
+// S-AC-16: a running local Codex terminal whose last launch was not on the Codex choice keeps that account. Its terminal
+// shows "On <old account>", which opens the reference app's words with Keep old account and Restart, and the status bar
+// counts it, with Restart all. A Codex terminal on the choice, a sleeping one, a remote one, a team member's and a Claude
+// terminal are not counted. Keep old account takes it out of the count; Restart all and Restart restart on the choice.
+test("a_stale_codex_terminal_shows_the_chip_and_the_status_line", async () => {
+  const api = new FakeApi();
+  api.seed.accounts.push(
+    { id: "ca", provider: "codex", label: "ca@example.com", config_dir: "D:/ca", is_default: false },
+    { id: "cb", provider: "codex", label: "cb@example.com", config_dir: "D:/cb", is_default: true },
+  );
+  const codex = { agent: "codex", mode: "terminal", state: "waiting_input", host_id: "local", account_id: "ca" } as const;
+  api.sessions.splice(0, api.sessions.length,
+    mkSession({ ...codex, id: "on-a", title: "on a" }),
+    mkSession({ ...codex, id: "on-system", title: "on system", account_id: null, state: "working" }),
+    mkSession({ ...codex, id: "on-b", account_id: "cb" }),
+    mkSession({ ...codex, id: "asleep", state: "sleeping" }),
+    mkSession({ ...codex, id: "remote", host_id: "ssh:box" }),
+    mkSession({ ...codex, id: "worker", team: { role: "worker", lead_id: "on-b" } }),
+    mkSession({ ...codex, id: "claude", agent: "claude" }),
+  );
+  const { user } = renderWithApi(<><StatusBar /><Chip id="on-a" /><Chip id="on-b" /></>, api);
+  await act(async () => {
+    await useSessions.getState().load(api);
+    await useAccounts.getState().load();
+  });
+  const bar = screen.getByRole("contentinfo");
+  expect(await within(bar).findByText("2 Codex sessions are still on the previous account")).toBeInTheDocument();
+  expect(within(bar).getByRole("button", { name: "Restart all" })).toBeInTheDocument();
+  // one chip: "on-b" runs on the choice
+  expect(screen.getAllByRole("button", { name: /^On / })).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "On ca@example.com" }));
+  const card = screen.getByRole("dialog", { name: "Codex is still signed in as ca@example.com" });
+  expect(within(card).getByText("Restart this session to use cb@example.com. It stays on the previous account until you do.")).toBeInTheDocument();
+  await user.click(within(card).getByRole("button", { name: "Keep old account" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(await within(bar).findByText("1 Codex session is still on the previous account")).toBeInTheDocument();
+  // the chip still says where it runs
+  expect(screen.getByRole("button", { name: "On ca@example.com" })).toBeInTheDocument();
+  const restarts = () => api.calls.filter(c => c.name === "sessionRestartOnChoice").map(c => c.args);
+  expect(restarts()).toEqual([]);
+  await user.click(within(bar).getByRole("button", { name: "Restart" }));
+  await waitFor(() => expect(restarts()).toEqual([["on-system"]]));
+  await waitFor(() => expect(within(bar).queryByText(/still on the previous account/)).toBeNull());
+  await user.click(screen.getByRole("button", { name: "On ca@example.com" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Restart" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^On / })).toBeNull());
+  expect(restarts()).toEqual([["on-system"], ["on-a"]]);
 });

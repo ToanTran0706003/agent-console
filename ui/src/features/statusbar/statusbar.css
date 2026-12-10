@@ -41,6 +41,9 @@
 .statusbar .sbi:active { background: var(--active-fill); }
 .statusbar .sbi[aria-expanded="true"] { background: var(--hover-fill); }
 .statusbar .sbi:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ring); }
+/* M30-T04c: the stale Codex line is text, not a button; its warning is in the text, never a fill */
+.statusbar .sbi-stale { color: var(--status-warning-text); }
+.statusbar .sbi-stale:hover { background: transparent; }
 .sbi-percent {
   width: 4ch;
   flex: none;

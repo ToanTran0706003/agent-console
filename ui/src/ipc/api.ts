@@ -385,6 +385,12 @@ export interface Api {
    */
   accountSwitchAnswer(askId: string, restart: string[], alwaysRestart: boolean): Promise<void>;
   /**
+   * S-AC-16: a running local Codex terminal still on its earlier Codex account restarts on the current choice, continuing
+   * its Codex conversation (`codex resume <thread>`), or with a new one and a notice when its thread is not found. Resolves
+   * with the session.
+   */
+  sessionRestartOnChoice(sessionId: string): Promise<Session>;
+  /**
    * Hidden CLI login, the only sign-in: a new account's folder is made by the core, and "Sign in again" runs only in a folder
    * the core made (S-AC-14). New accounts are committed only after a successful identity read.
    */

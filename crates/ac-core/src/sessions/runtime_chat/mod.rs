@@ -1454,7 +1454,13 @@ impl ChatRuntime {
 
     /// Stop (S-RS-6): within `STOP_LOCK_WAIT` the turn is asked to end and has `STOP_GRACE` to do it; a session whose
     /// lock does not come that soon (a send waiting on an agent that does not answer) has its agent ended at once.
+    /// Only the user's Stop comes here; a steer is a send.
     pub fn interrupt(&self, id: &str) -> Result<()> {
+        // S-CH-20: what waits is held before the agent hears of the Stop, on both paths below.
+        if !self.queue.list(id)?.is_empty() {
+            self.sessions()?
+                .set_queue_hold(id, Some(QueueHold::Stopped));
+        }
         let agent = self.agent(id);
         let Some(_operation) = lock_within(&agent.operation, STOP_LOCK_WAIT) else {
             let generation = agent

@@ -1,4 +1,5 @@
 use crate::error::ErrorCode;
+pub mod codex_thread;
 pub(crate) mod hooks;
 pub mod peek;
 pub mod queue;

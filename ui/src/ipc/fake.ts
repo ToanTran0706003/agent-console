@@ -2630,6 +2630,18 @@ export class FakeApi implements Api {
     this.restartInPlace(restart.filter(id => ask.listed.includes(id)));
   }
 
+  /** Like the core: a running local Codex terminal (no team member) restarts on the Codex choice. The fake has no rollouts, so it keeps its thread. */
+  async sessionRestartOnChoice(sessionId: string): Promise<Session> {
+    this.log("sessionRestartOnChoice", sessionId);
+    const session = this.sessionById(sessionId);
+    if (session.agent !== "codex" || session.mode !== "terminal" || session.host_id !== "local" || session.team) {
+      throw new Error("[invalid] only a local Codex terminal session restarts on the Codex choice");
+    }
+    if (!this.teamRunning(session)) return structuredClone(session);
+    session.account_id = this.seed.accounts.find(a => a.provider === "codex" && a.is_default)?.id ?? null;
+    return this.moveTo(sessionId, "waiting_input");
+  }
+
   accountLogin(provider: Provider, accountId: string | null, requestId: string, onUrl: (url: string) => void): Promise<Account[]> {
     this.log("accountLogin", provider, accountId, requestId);
     if (accountId) this.accountById(accountId);
