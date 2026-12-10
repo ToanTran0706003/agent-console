@@ -26,6 +26,7 @@ const codes = {
   account_label_empty: true,
   account_provider_mismatch: true,
   account_removing: true,
+  account_signed_out: true,
   attachment_not_file: true,
   base_ref_missing: true,
   blank_session_has_no_agent: true,

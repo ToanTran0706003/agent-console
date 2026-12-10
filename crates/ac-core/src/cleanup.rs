@@ -1888,6 +1888,7 @@ mod tests {
                     args: vec!["/D".into(), "/Q".into()],
                     cwd: s.cwd.clone().into(),
                     env: vec![],
+                    env_remove: Vec::new(),
                     cols: 80,
                     rows: 24,
                 },

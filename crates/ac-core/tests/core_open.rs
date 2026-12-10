@@ -214,6 +214,8 @@ fn an_old_database_with_session_accounts_opens_and_follows_the_choice() {
         let account = |name: &str| {
             let folder = dir.path().join("accounts").join(name);
             std::fs::create_dir_all(&folder).unwrap();
+            // signed in: the launch guard finds the login file by name (S-AC-17); nothing reads it
+            std::fs::write(folder.join(".credentials.json"), "").unwrap();
             core.accounts
                 .add(Provider::Claude, name, Some(&folder.to_string_lossy()))
                 .unwrap()

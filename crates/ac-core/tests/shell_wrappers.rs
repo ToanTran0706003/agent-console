@@ -483,6 +483,8 @@ fn a_blank_terminal_session_gets_the_shell_env() {
         .unwrap();
     let folder = data.path().join("accounts").join("claude-a");
     std::fs::create_dir_all(&folder).unwrap();
+    // signed in: a selection needs the login file there (S-AC-17), which nothing reads
+    std::fs::write(folder.join(".credentials.json"), "").unwrap();
     let account = core
         .accounts
         .add(Provider::Claude, "a@example.test", Some(&path(&folder)))
@@ -549,4 +551,82 @@ fn a_blank_terminal_session_gets_the_shell_env() {
         std::fs::read_to_string(root.join("current-claude")).unwrap(),
         "claude-a"
     );
+}
+
+/// The Claude auth variables the fake agent says it was started with (names only).
+fn auth_vars(run: &Run) -> Vec<String> {
+    run.launch.as_ref().map_or_else(Vec::new, |launch| {
+        launch["auth_vars"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|name| name.as_str().map(str::to_owned))
+            .collect()
+    })
+}
+
+// S-AC-17: `claude` typed while a managed Claude account is selected runs without the four Claude auth variables, for that
+// one run: the shell still has them afterwards. System default keeps them (the user's own set-up), and so does `codex`.
+// The values are dummies and are never printed; only names are compared.
+#[test]
+fn wrapper_drops_the_api_key_for_a_managed_account() {
+    const AUTH: [&str; 4] = [
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "AWS_BEARER_TOKEN_BEDROCK",
+    ];
+    let w = Wrappers::new();
+    let with_keys = |provider: Provider, start: Option<&str>| {
+        let mut env = w.shell(provider, start);
+        env.extend(AUTH.iter().map(|name| (name.to_string(), "x".to_owned())));
+        env
+    };
+    let all: Vec<String> = AUTH.iter().map(|name| name.to_string()).collect();
+    let a = w.account(Provider::Claude, "claude-a");
+    let env = with_keys(Provider::Claude, a.config_dir.as_deref());
+    w.select(Provider::Claude, Some(&a));
+    // after the wrapper, in the same cmd: are the variables still the shell's?
+    let managed = w.run(
+        Provider::Claude,
+        &env,
+        "& if defined ANTHROPIC_API_KEY if defined AWS_BEARER_TOKEN_BEDROCK echo still-set 1>&2",
+    );
+    assert_eq!(folder_of(&managed, Provider::Claude), a.config_dir);
+    assert_eq!(auth_vars(&managed), Vec::<String>::new(), "managed claude");
+    assert!(
+        managed.stderr.contains("still-set"),
+        "the shell lost its variables: {}",
+        managed.stderr
+    );
+    w.select(Provider::Claude, None);
+    let system = w.run(Provider::Claude, &env, "");
+    assert!(system.launch.is_some(), "{}", system.stderr);
+    assert_eq!(auth_vars(&system), all, "System default");
+    let codex = w.account(Provider::Codex, "codex-a");
+    w.select(Provider::Codex, Some(&codex));
+    let run = w.run(
+        Provider::Codex,
+        &with_keys(Provider::Codex, codex.config_dir.as_deref()),
+        "",
+    );
+    assert_eq!(auth_vars(&run), all, "codex");
+    // the sh wrapper (Git Bash), when it is installed
+    let Some(bash) = git_bash() else {
+        eprintln!("sh part skipped: Git Bash (bash.exe) is not installed");
+        return;
+    };
+    for (account, want) in [(Some(&a), Vec::new()), (None, all.clone())] {
+        w.select(Provider::Claude, account);
+        let _ = std::fs::remove_file(w.env_json());
+        let mut command = ac_core::proc::cmd(&bash);
+        clean(&mut command);
+        command
+            .envs(env.iter().map(|(name, value)| (name, value)))
+            .args(["--noprofile", "--norc", "-c", "\"$0\" \"$@\""])
+            .arg(w.root.join("bin").join("claude"));
+        let run = finish(command, &w.env_json());
+        assert!(run.launch.is_some(), "sh: {}", run.stderr);
+        assert_eq!(auth_vars(&run), want, "sh on {:?}", account.map(|a| &a.id));
+    }
 }

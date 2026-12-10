@@ -797,6 +797,7 @@ mod tests {
                                 release.to_string_lossy().into_owned(),
                             ),
                         ],
+                        env_remove: Vec::new(),
                         cols: 80,
                         rows: 24,
                     }),

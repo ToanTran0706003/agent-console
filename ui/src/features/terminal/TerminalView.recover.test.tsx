@@ -132,8 +132,8 @@ test("failed_open_shows_inline_retry", async () => {
 // S-RS-4
 test("not_running_shows_inline_state", async () => {
   const { api, answers } = fakeWithAnswers();
-  // an owned remote session whose terminal is not running: there is nothing to attach to
-  const remote = terminalSession({ id: "s-remote", host_id: "wsl:Ubuntu", state: "sleeping" });
+  // an owned remote session whose terminal is not running: there is nothing to attach to (a sleeping one says Asleep, S-TM-3)
+  const remote = terminalSession({ id: "s-remote", host_id: "wsl:Ubuntu", state: "waiting_input" });
   api.sessions.push(remote);
   const { user } = renderWithApi(<TerminalView session={remote} />, api);
   await waitFor(() => expect(screen.queryByText("The terminal is not running.")).not.toBeNull());
@@ -169,4 +169,37 @@ test("not_running_gives_way_to_the_reconnect_card", async () => {
   await act(async () => {});
   expect(screen.getByText("Disconnected · reconnecting in 5 s")).not.toBeNull();
   expect(screen.queryByText("The terminal is not running.")).toBeNull();
+});
+
+// S-TM-3
+test("a_sleeping_terminal_says_asleep_and_wakes_on_click", async () => {
+  const { api, answers } = fakeWithAnswers();
+  const sleeping = terminalSession({ state: "sleeping" });
+  const { user, rerender } = renderWithApi(<TerminalView session={sleeping} />, api);
+  // the view shows the last screen the core kept, and says why nothing runs there
+  await waitFor(() => expect(answers).toHaveLength(1));
+  const line = await screen.findByText("Asleep");
+  expect(line.closest('[role="status"]')).not.toBeNull();
+  expect(screen.queryByText("The terminal is not running.")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Wake" }));
+  expect(api.calls.filter(c => c.name === "sessionWake").map(c => c.args)).toEqual([["s1"]]);
+  // the wake reaches the view as a new state, which opens it again on the new process
+  rerender(<TerminalView session={{ ...sleeping, state: "starting" }} />);
+  await waitFor(() => expect(answers).toHaveLength(2));
+  expect(screen.queryByText("Asleep")).toBeNull();
+});
+
+// S-TM-3
+test("an_exited_terminal_without_an_exit_row_offers_restart", async () => {
+  const { api, answers } = fakeWithAnswers();
+  // after the app restarted, an ended terminal session is Exited with no exit item in its transcript
+  const { user } = renderWithApi(<TerminalView session={terminalSession({ state: "exited" })} />, api);
+  await waitFor(() => expect(answers).toHaveLength(1));
+  const line = await screen.findByText("Exited");
+  expect(line.closest('[role="status"]')).not.toBeNull();
+  await user.click(screen.getByRole("button", { name: "Restart" }));
+  // Restart is the open that may start the terminal
+  await waitFor(() => expect(answers).toHaveLength(2));
+  expect(vi.mocked(api.ptyOpen).mock.calls.map(call => call[4])).toEqual([false, true]);
+  expect(screen.queryByText("Exited")).toBeNull();
 });

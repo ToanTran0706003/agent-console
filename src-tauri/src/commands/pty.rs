@@ -48,8 +48,9 @@ pub async fn pty_kill_all(app: AppHandle) -> Result<u32, String> {
     blocking(move || core.terminal.kill_all()).await
 }
 
-/// Attaches the Terminal tab to the session's PTY, starting it when none runs (this is also "Restart"). The
-/// backlog and then the live output arrive through `on_data`. A send that fails leaves the view out of step for good
+/// Attaches the Terminal tab to the session's PTY. A terminal session's process is never started by a view (S-TM-3): an
+/// ended one replays its last screen, and only `restart` ("Restart") runs `Core::restart_terminal` first. The backlog and then the live output arrive
+/// through `on_data`. A send that fails leaves the view out of step for good
 /// (the channel delivers in order): its subscription goes, and the window hears `pty-lost` with its number, once, so
 /// the view opens again (S-RS-4).
 #[tauri::command]
@@ -67,10 +68,11 @@ pub async fn pty_open(
     let (told, window) = (lost.clone(), app.clone());
     // spawning the shell or agent stays off the async workers
     blocking(move || {
-        let session = core.sessions.get(&session_id)?;
+        // S-TM-3: only Restart starts a terminal here; an open attaches, or replays the last screen of an ended one
         if restart == Some(true) {
-            core.terminal.restart_remote(&session)?;
+            core.restart_terminal(&session_id)?;
         }
+        let session = core.sessions.get(&session_id)?;
         let attached = core.terminal.attach(
             &session,
             cols,

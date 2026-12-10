@@ -165,7 +165,7 @@ export function SessionTabs() {
     <TabSwitcher />
     {menu && menuTab && <TabMenu tab={menuTab} anchor={menu.anchor} onClose={() => setMenu(null)} />}
     <BulkSleepDialogs source="tabs" />
-    {asking?.kind === "sleep" ? <SleepConfirm onClose={() => useClosing.setState({ asking: null })} onConfirm={() => { void sleepThenClose(asking.id); }} /> : null}
+    {asking?.kind === "sleep" ? <SleepConfirm text={asking.text && t(asking.text)} onClose={() => useClosing.setState({ asking: null })} onConfirm={() => { void sleepThenClose(asking.id); }} /> : null}
     {asking?.kind === "stop" ? <StopLead id={asking.id} /> : null}
     <CloseTerminalDialog />
   </>;

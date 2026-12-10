@@ -41,26 +41,14 @@ pub async fn account_select(
     id: Option<String>,
 ) -> Result<Vec<Account>, String> {
     let core = state::core(&app)?;
-    blocking(move || {
-        if provider == Provider::Claude {
-            if let Some(id) = id.as_deref() {
-                let account = core.accounts.get(id)?;
-                let settings = core.settings.get()?;
-                let status = ac_core::auth::check(
-                    provider,
-                    account.config_dir.as_deref(),
-                    settings.claude_path.as_deref(),
-                );
-                if status.state != ac_core::auth::AuthState::LoggedIn {
-                    return Err(ac_core::CoreError::Invalid(
-                        "Sign in to this Claude account again before selecting it.".into(),
-                    ));
-                }
-            }
-        }
-        core.select_account(provider, id.as_deref())
-    })
-    .await
+    blocking(move || core.select_account(provider, id.as_deref())).await
+}
+
+/// S-AC-17: the names of the Claude auth variables in the app's own environment (never their values).
+#[tauri::command]
+pub async fn accounts_env_warning(app: AppHandle) -> Result<Vec<String>, String> {
+    let core = state::core(&app)?;
+    Ok(core.accounts_env_warning())
 }
 
 /// The answer to "Switched to <account>" (S-AC-16): which listed terminals restart, and whether to restart from now on.
@@ -103,10 +91,4 @@ pub async fn account_login_cancel(app: AppHandle, request_id: String) -> Result<
 pub async fn account_remove(app: AppHandle, id: String) -> Result<Vec<Account>, String> {
     let core = state::core(&app)?;
     blocking(move || core.remove_account(&id)).await
-}
-
-#[tauri::command]
-pub async fn account_set_default(app: AppHandle, id: String) -> Result<Vec<Account>, String> {
-    let core = state::core(&app)?;
-    blocking(move || core.accounts.set_default(&id)).await
 }

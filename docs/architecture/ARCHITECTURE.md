@@ -400,7 +400,9 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `host_update` | `id, patch: HostPatch { enabled?, work_root? }` | `Host`. `work_root`: an absolute POSIX path of at most 4096 bytes with no `..` segment, no control character and not the root, or `null` to clear it. This computer takes no work folder and cannot be disabled. All of the patch or none of it | M11-T14 |
 | `host_remove` | `id` | `()`. Deletes the configured host row and closes its app-managed forwards. Refuses the local computer and hosts referenced by sessions or projects | M11-T21 |
 | `ssh_aliases` | – | `Vec<String>` (the `Host` names of `~/.ssh/config` only: no wildcard, no `Include`; `[]` when there is no file) | M11-T14 |
-| `accounts_list` / `account_remove` / `account_set_default` | … | `Vec<Account>` | M4 |
+| `accounts_list` / `account_remove` | … | `Vec<Account>` | M4 |
+| `account_select` | `provider, id: Option<String>` | `Vec<Account>`. The one way the selection changes (`Core::select_account`, S-AC-2); `None` is System default. A signed-out Claude or Codex account is `AccountSignedOut` and the selection stays (S-AC-17) | M30-T05a |
+| `accounts_env_warning` | – | `Vec<String>`: the names (never the values) of `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN` and `AWS_BEARER_TOKEN_BEDROCK` that the app's own environment has (`accounts::inherited_auth_vars`). Settings › Accounts › Claude warns about each (S-AC-17) | M30-T05a |
 | `account_rename` / `account_add_isolated` | `id, label` / `provider, label` | `Vec<Account>` (the new account is the provider's one with that label) | M10 |
 | `account_switch_answer` | `ask_id, restart: Vec<String>, always_restart: bool` | `()`. The answer to the `account-switch-ask` of that id: the listed sessions in `restart` restart in place (the terminal's sleep, not a user stop, then its start, which resumes, S-AC-16); none is Keep as is. `always_restart` ("Don't ask again") sets `accounts.running_claude` to `restart`. An ask a newer Claude switch replaced, or one answered already, is `NotFound` and changes nothing (`Core::account_switch_answer`) | M30-T04b |
 | `session_restart_on_choice` | `session_id` | `Session`. A running local Codex terminal (not a team member's) restarts in place on the Codex choice: the thread it runs (the newest rollout of its folder written since its PTY started that no other live session holds, in the folder the launch uses, `codex_thread::find_thread`) is recorded as `agent_ref`, then it starts with `codex resume <thread>`; with no thread it starts fresh and the transcript says so (S-AC-16, `Core::restart_on_choice`). Any other session is `Invalid`; one that no longer runs is returned as it is | M30-T04c |
@@ -428,7 +430,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `session_stop` | `id` | `()` | M4 |
 | `session_permission` | `id, request_id, decision: PermissionDecision` | `()` | M4 |
 | `session_sleep` / `session_wake` | `id` | `Session` | M4 |
-| `pty_open` | `session_id, cols, rows, on_data: Channel<PtyChunk>, restart: Option<bool>` | `PtyAttach { subscription: Option<u32> }` (`None`: an owned remote session that is not running; nothing to attach to) | M3, M21-T04a |
+| `pty_open` | `session_id, cols, rows, on_data: Channel<PtyChunk>, restart: Option<bool>` | `PtyAttach { subscription: Option<u32> }` (starts nothing; `restart: true` runs `Core::restart_terminal` first. A chat session's shell still opens on its first view, S-TM-2. `None`: nothing to attach to, an owned remote session that is not running or a terminal session with no PTY since the app started) | M3, M21-T04a, M31-T09 |
 | `pty_detach` | `session_id, subscription: u32` | `()`: ends that subscription only, never a newer view's; through the input route, no database | M21-T04a |
 | `pty_ack` | `session_id, subscription: u32, units: u32` | `()`: xterm parsed `units` more UTF-16 units of that subscription's output; a view owing `FLOW_HIGH` (512 Ki) holds the program until it owes less than `FLOW_LOW` (128 Ki), one silent for `ACK_TIMEOUT` (5 s) is lost (`pty-lost`); through the input route, no database | M21-T04b |
 | `pty_write` | `session_id, data: String` | `()` | M3 |
@@ -538,7 +540,7 @@ These are binding and override anything above that disagrees. They came from wri
 
 **PTY**
 - `PtyManager::open(key, spec, hooks)` plus `subscribe(key, on_data) -> backlog`, so output produced before the UI attaches is not lost.
-- `pty_open` attaches to a live PTY, or restarts an exited one.
+- `pty_open` attaches to a live PTY or replays the last screen of an ended one; only `restart` starts one.
 
 **Commands added or changed**
 

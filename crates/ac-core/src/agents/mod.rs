@@ -119,6 +119,8 @@ pub struct SpawnOptions {
     /// The whole environment the agent gets on top of Termplex's own: `accounts::agent_env` (S-AC-2), the launch
     /// settings with the account's login folder last.
     pub env: Vec<(String, String)>,
+    /// Names removed from the agent's environment after it is built: `accounts::agent_env_remove` (S-AC-17).
+    pub env_remove: Vec<String>,
     /// What the agent starts in (S-PM-1): the one the session had when it slept.
     pub permission_mode: PermissionMode,
 }

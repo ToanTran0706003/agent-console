@@ -155,14 +155,18 @@ pub fn check(provider: Provider, config_dir: Option<&str>, program: Option<&str>
     };
     match provider {
         Provider::Claude => {
+            let mut command = status_command(&program, ["auth", "status"], &env);
+            // a named folder's own login, as a managed launch sees it: an inherited key is not that login (S-AC-17)
+            if config_dir.is_some() {
+                for name in crate::accounts::CLAUDE_AUTH_VARS {
+                    command.env_remove(name);
+                }
+            }
             // the JSON is on stdout whatever the exit code
-            proc::run_capture(
-                status_command(&program, ["auth", "status"], &env),
-                CLI_TIMEOUT,
-            )
-            .map_or(AuthStatus::of(AuthState::Unknown), |out| {
-                parse_claude(&out.stdout)
-            })
+            proc::run_capture(command, CLI_TIMEOUT)
+                .map_or(AuthStatus::of(AuthState::Unknown), |out| {
+                    parse_claude(&out.stdout)
+                })
         }
         Provider::Codex => codex_account(&program, &env).unwrap_or_else(|| {
             // this one prints to stderr

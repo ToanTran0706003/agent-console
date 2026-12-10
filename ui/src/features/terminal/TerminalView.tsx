@@ -42,6 +42,7 @@ import "./terminal.css";
 type LineNotice =
   | { kind: "clear" }
   | { kind: "exit"; code: number | null; error: boolean }
+  | { kind: "asleep" }
   | { kind: "reconnect" }
   | { kind: "open"; problem: "not_running" | { title: string } }
   | { kind: "input"; error: unknown }
@@ -108,6 +109,9 @@ function drop(addon: { dispose(): void } | undefined) {
   }
 }
 
+/** The `restartedOver` of an ended session with no `exited` item (S-TM-3): no item has this seq. */
+const NO_EXIT = -1;
+
 /** The newest `exited` item of a transcript, or `null`. */
 function lastExit(items: TranscriptItem[] | undefined): { seq: number; code: number | null } | null {
   for (let i = (items?.length ?? 0) - 1; i >= 0; i--) {
@@ -143,7 +147,7 @@ const ACK_IDLE_MS = 1000;
 /** M27-T02: a key that only modifies the next one is not typing into a terminal tab's shell. */
 const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock"]);
 
-/** The session's PTY runs or is starting: an open attaches to it, where in any other state it would start one. */
+/** The session's PTY runs or is starting: an open attaches to it, where in any other state it only replays the last screen. */
 function runs(state: Session["state"]) {
   return state === "starting" || state === "waiting_input" || state === "working" || state === "needs_permission";
 }
@@ -586,6 +590,8 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
           },
           e => {
             if (lastOpen?.result === result) lastOpen = undefined;
+            // S-TM-3: a Restart that failed gives its line back, since only Restart starts the terminal again
+            if (restart && live && token === openToken.current) setRestartedOver(null);
             // The core words its errors in English; the cap is the one a user meets by design, so it is said in their language.
             const error = describeError(e);
             // M27-T08b: the core never boots a stopped distro for a terminal tab; the panel says so and offers the start
@@ -720,8 +726,8 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
     });
     // S-RS-4: the view opens again when it missed output: the core ended its subscription after a chunk did not reach it,
     // or events were dropped on their way to the window (S-RS-1). The backlog then replaces the screen. Only while the
-    // session runs (`previousState` holds the state last rendered): an open starts a PTY that is not running, so a resync
-    // must not wake a sleeping session or restart one that exited, whose banner has Restart for that.
+    // session runs (`previousState` holds the state last rendered): a stopped session's screen is its last one, which a
+    // resync has no reason to draw again (S-TM-3: an open never starts it; its line has Wake or Restart for that).
     // A terminal tab's shell runs until its end is told (M27-T02): one kept after its end waits for Restart.
     const reopenRunning = () => { if (tabId !== undefined ? !ended() : runs(previousState.current)) reopen(); };
     const offLost = api.on("pty-lost", ({ subscription: lost }) => {
@@ -951,16 +957,19 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
     : matches.resultIndex < 0 ? t(matches.resultCount >= FIND_LIMIT ? "terminal.findMore" : "terminal.findTotal", { n: matches.resultCount })
     : t(matches.resultCount >= FIND_LIMIT ? "terminal.findCountMore" : "terminal.findCount", { i: matches.resultIndex + 1, n: matches.resultCount });
 
-  // the session's state and its exit are the agent's, never a terminal tab's shell's (M27-T02)
-  const showExit = !tab && session.mode === "terminal" && (session.state === "exited" || session.state === "error") && exit !== null && exit.seq !== restartedOver;
+  // the session's state and its exit are the agent's, never a terminal tab's shell's (M27-T02). S-TM-3: an ended session
+  // says so with or without an exit item (after the app restarted there is none), and a sleeping one says it sleeps.
+  const showExit = !tab && session.mode === "terminal" && (session.state === "exited" || session.state === "error") && (exit?.seq ?? NO_EXIT) !== restartedOver;
+  const asleep = !tab && session.mode === "terminal" && session.state === "sleeping";
 
   // S-RS-4: the exit banner says it already, with its own Restart, when the program that ran there ended; so does the
   // reconnect card while it counts down to its next try, or offers Kết nối lại when there is none (M22-T01n)
   const reconnecting = !tab && ((session.state === "disconnected" && !!session.reconnect) || manualReconnect(session));
-  const shownProblem = openProblem === "not_running" && (showExit || reconnecting) ? null : openProblem;
+  const shownProblem = openProblem === "not_running" && (showExit || asleep || reconnecting) ? null : openProblem;
 
   const notice: LineNotice | null = clearArmed ? { kind: "clear" }
-    : showExit ? { kind: "exit", code: exit.code, error: session.state === "error" }
+    : showExit ? { kind: "exit", code: exit?.code ?? null, error: session.state === "error" }
+    : asleep ? { kind: "asleep" }
     : reconnecting ? { kind: "reconnect" }
     : shownProblem !== null ? { kind: "open", problem: shownProblem }
     : inputError ? { kind: "input", error: inputError.error }
@@ -981,12 +990,18 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
   }
 
   function restart() {
-    if (!exit) return;
-    setRestartedOver(exit.seq);
+    setRestartedOver(exit?.seq ?? NO_EXIT);
     // a clean screen, and no mode (mouse, alternate screen) left on by the program that died
     attached.current?.term.reset();
     void attached.current?.open(true);
     // the click left the focus on the button, and the next thing to do is type into the new shell
+    attached.current?.term.focus();
+  }
+
+  /** S-TM-3: Wake, as in the session menu; the new state opens the view again on the new process. */
+  function wake() {
+    void api.sessionWake(id).catch(e => flash(describeError(e)));
+    // the click left the focus on the button, which goes with the line
     attached.current?.term.focus();
   }
 
@@ -1067,9 +1082,10 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
       <div className="term-line">
         <PromptLine {...location} right={notice?.kind === "reconnect" ? <ReconnectNotice session={session} />
           : notice ? <div className={`term-line-note${(notice.kind === "exit" && notice.error) || (notice.kind === "open" && notice.problem !== "not_running") || notice.kind === "input" ? " bad" : ""}`} role="status">
-            {notice.kind === "exit" ? <StateGlyph visual={notice.error ? "fail" : "idle"} size={12} /> : null}
+            {notice.kind === "exit" || notice.kind === "asleep" ? <StateGlyph visual={notice.kind === "exit" && notice.error ? "fail" : "idle"} size={12} /> : null}
             <span>{notice.kind === "clear" ? t("ub24.clearArmed")
               : notice.kind === "exit" ? notice.code === null ? t("look10.exited") : t("look10.exitedCode", { code: String(notice.code) })
+              : notice.kind === "asleep" ? t("m31t09.asleep")
               : notice.kind === "open" ? notice.problem === "not_running" ? t("rs04.notRunning") : t("rs04.openFailed", { title: notice.problem.title })
               : notice.kind === "input" ? t("rs03.inputFailed", { title: describeError(notice.error).title })
               : t("ub23.frozenBanner")}</span>
@@ -1077,6 +1093,7 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
               <button type="button" className="btn btn-destructive btn-sm" onClick={pressClear}>{t("ub24.clear")}</button>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setClearArmed(false); attached.current?.term.focus(); }}>{t("ub24.cancel")}</button>
             </> : notice.kind === "exit" ? <button type="button" className="btn btn-default btn-sm" onClick={restart}>{t("terminal.restart")}</button>
+              : notice.kind === "asleep" ? <button type="button" className="btn btn-default btn-sm" onClick={wake}>{t("menu.wake")}</button>
               : notice.kind === "open" ? <button type="button" className="btn btn-default btn-sm" onClick={retryOpen}>{t("error.retry")}</button> : null}
           </div>
             : <>{!tab && <CodexRestartChip session={session} />}<button type="button" className="term-line-find btn btn-ghost btn-sm" aria-label={t("terminal.findLabel")} onClick={openFind}>

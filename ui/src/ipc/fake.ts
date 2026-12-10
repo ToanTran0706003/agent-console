@@ -948,6 +948,8 @@ export class FakeApi implements Api {
   private nextPtySubscription = 1;
   private ptyInfos = new Map<string, PtyInfo>();
   knownCommands = new Set(["code", "cursor"]);
+  /** S-AC-17: the Claude auth variable names `accountsEnvWarning` answers (none by default). */
+  envWarning: string[] = [];
   private nextProjectId = 1;
   private nextSessionId = 1;
   private teamBudgets = new Map<string, number>();
@@ -2568,24 +2570,24 @@ export class FakeApi implements Api {
     return structuredClone(this.seed.accounts);
   }
 
-  /** Select without rewriting snapshots of running sessions. */
-  async accountSetDefault(id: string): Promise<Account[]> {
-    this.log("accountSetDefault", id);
-    const account = this.accountById(id);
-    for (const other of this.seed.accounts) if (other.provider === account.provider) other.is_default = other.id === id;
-    return structuredClone(this.seed.accounts);
-  }
-
+  /** As the core (S-AC-17): a signed-out account of either provider is refused. The fake has no login files, so a Claude
+   * account counts as signed out unless its status says logged in, and a Codex one only when its status says logged out. */
   async accountSelect(provider: Provider, id: string | null): Promise<Account[]> {
     this.log("accountSelect", provider, id);
     if (id !== null) {
       const account = this.accountById(id);
       if (account.provider !== provider) throw new Error("[account_provider_mismatch] the account belongs to another provider");
-      if (provider === "claude" && this.seed.auth[statusKey(provider, account.config_dir)]?.state !== "logged_in") throw new Error("[invalid] Sign in to this Claude account again before selecting it.");
+      const state = this.seed.auth[statusKey(provider, account.config_dir)]?.state;
+      if (provider === "claude" ? state !== "logged_in" : state === "logged_out") throw new Error("[account_signed_out] Sign in to this account again before selecting it.");
     }
     for (const account of this.seed.accounts) if (account.provider === provider) account.is_default = account.id === id;
     if (provider === "claude") this.followClaudeSwitch(id);
     return structuredClone(this.seed.accounts);
+  }
+
+  async accountsEnvWarning(): Promise<string[]> {
+    this.log("accountsEnvWarning");
+    return [...this.envWarning];
   }
 
   /**

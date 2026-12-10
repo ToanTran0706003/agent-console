@@ -36,6 +36,14 @@ export function ProviderAccounts({ provider }: { provider: Provider }) {
   const [error, setError] = useState<string | DescribedError>("");
   const [copied, setCopied] = useState(false);
   useEffect(() => setCopied(false), [pending?.url]);
+  // S-AC-17: Claude auth variables in the app's own environment, by name; System default uses them, managed accounts do not
+  const [envWarning, setEnvWarning] = useState<string[]>([]);
+  useEffect(() => {
+    if (provider !== "claude") return;
+    let live = true;
+    void api.accountsEnvWarning().then(names => { if (live) setEnvWarning(names); }, () => {});
+    return () => { live = false; };
+  }, [api, provider]);
   const own = list.filter(a => a.provider === provider);
   const active = own.find(a => a.is_default);
   const system = status[statusKey(provider, null)];
@@ -66,6 +74,7 @@ export function ProviderAccounts({ provider }: { provider: Provider }) {
       </button>
     </div>}>
       {activeNeedsSignIn && <p role="alert" className="account-error">{t("accounts.codex.authWarning")}</p>}
+      {envWarning.map(name => <p key={name} role="alert" className="account-error">{t("accounts.claude.envWarning", { name })}</p>)}
       {!installed && <p className="account-error" role="alert">{t("onboarding.notInstalled")}</p>}
       {error && <div className="account-error" role="alert"><ErrorMessage error={error} /></div>}
       {provider === "codex" && pending?.url && <div className="account-link" role="status">
@@ -95,8 +104,9 @@ export function ProviderAccounts({ provider }: { provider: Provider }) {
         const detail = [accountDetail(a, own), needsReauth ? t("accounts.codex.outdated") : null, date].filter(Boolean).join(" · ");
         const again = t(provider === "claude" ? "accounts.signInAgain" : "accounts.reauthenticate");
         return <div key={a.id} data-testid={`account-${a.id}`} role="group" aria-label={email} className="settings-field account-row" data-active={a.is_default || undefined}>
-          <button type="button" className="account-select" disabled={disabled || (provider === "claude" && (needsSignIn || reading))} onClick={() => void run(() => useAccounts.getState().select(provider, a.id))}>
-            <span className="account-title">{email}</span><span className="settings-description">{provider === "claude" && needsSignIn ? t("accounts.signInNeeded") : detail}</span>
+          {/* S-AC-17: the core refuses a signed-out account of either provider */}
+          <button type="button" className="account-select" disabled={disabled || needsSignIn || (provider === "claude" && reading)} onClick={() => void run(() => useAccounts.getState().select(provider, a.id))}>
+            <span className="account-title">{email}</span><span className="settings-description">{needsSignIn && !needsReauth ? t("accounts.signInNeeded") : detail}</span>
           </button>
           <div className="account-actions">
             {/* a status beside real buttons: plain muted text with a glyph, never a filled chip (M20-T18) */}

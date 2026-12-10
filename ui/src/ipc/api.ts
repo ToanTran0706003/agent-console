@@ -375,10 +375,10 @@ export interface Api {
   syncOrcaAccounts(): Promise<OrcaImportStatus>;
   /** Removes an account and resolves with the list. Removing the selection falls back to System default. */
   accountRemove(id: string): Promise<Account[]>;
-  /** Makes the account its provider's default (exactly one per provider) and resolves with the list. */
-  accountSetDefault(id: string): Promise<Account[]>;
-  /** Global provider selection, null means the virtual System default. */
+  /** Global provider selection, null means the virtual System default. A signed-out account rejects with `account_signed_out` (S-AC-17). */
   accountSelect(provider: Provider, id: string | null): Promise<Account[]>;
+  /** S-AC-17: the names (never the values) of the Claude auth variables in the app's own environment. */
+  accountsEnvWarning(): Promise<string[]>;
   /**
    * The answer to "Switched to <account>" (S-AC-16): the listed sessions to restart in place (none: Keep as is), and
    * "Don't ask again", which saves Restart. An ask a newer switch replaced rejects with `not_found`.
