@@ -136,3 +136,5 @@
    type; the composer's model chip sizes its Menu the same way */
 .term-account-menu { width: 448px; min-width: 0; }
 .term-account-menu .menu-custom { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-2h); }
+/* a button in the card keeps its own icon colour: the menu mutes item icons (menu.css) */
+.term-account-menu .menu-custom .btn .i { color: inherit; }
