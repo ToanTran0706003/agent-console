@@ -181,6 +181,7 @@ export const pane = {
   entries: [
     { id: "accounts.import", titleKey: "accounts.import.label", descKey: "accounts.import.description", keywords: ["import", "login"] },
     { id: "accounts.claude", titleKey: "accounts.claude.accounts", keywords: ["login", "sign in", "default", "remove", "provider", "switch", "restart", "running terminals"] },
+    { id: "accounts.switch", titleKey: "accounts.switch.setting", descKey: "accounts.switch.settingDescription", keywords: ["switch", "restart", "keep", "running terminals", "claude"] },
     { id: "accounts.codex", titleKey: "accounts.codex.accounts", keywords: ["login", "sign in", "default", "remove", "provider"] },
     { id: "accounts.setup", titleKey: "settings.accounts.setupRow", descKey: "settings.accounts.setupDescription", keywords: ["welcome", "first run", "onboarding", "install", "tools"] },
   ],

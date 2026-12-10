@@ -82,8 +82,8 @@
 .account-switch-row { display: flex; align-items: center; gap: var(--space-1h); min-width: 0; height: 26px; padding-inline: var(--space-1h) var(--space-2h); border-radius: var(--radius-md); font-size: 12px; line-height: 16px; cursor: pointer; }
 .account-switch-row:hover { background: var(--sidebar-accent); }
 .account-switch-row > .i { flex: none; color: var(--muted-foreground); }
-.account-switch-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.account-switch-note { flex: none; max-width: 160px; overflow: hidden; color: var(--muted-foreground); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.account-switch-title { flex: 1; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+.account-switch-note { flex: none; min-width: 0; max-width: 160px; overflow-x: clip; color: var(--muted-foreground); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .account-switch-again { display: flex; align-items: flex-start; gap: var(--space-2h); min-width: 0; }
 .account-switch-again .checkbox { flex: none; margin-top: 2px; }
 .account-switch-again > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
