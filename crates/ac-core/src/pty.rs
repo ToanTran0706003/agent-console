@@ -1168,7 +1168,6 @@ impl PtyManager {
     }
 
     /// Whether the key has a terminal at all, running or ended.
-    #[cfg(test)]
     pub(crate) fn has(&self, key: &str) -> bool {
         self.entry(key).is_ok()
     }

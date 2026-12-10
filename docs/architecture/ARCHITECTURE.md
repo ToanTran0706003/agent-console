@@ -428,7 +428,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `session_stop` | `id` | `()` | M4 |
 | `session_permission` | `id, request_id, decision: PermissionDecision` | `()` | M4 |
 | `session_sleep` / `session_wake` | `id` | `Session` | M4 |
-| `pty_open` | `session_id, cols, rows, on_data: Channel<PtyChunk>, restart: Option<bool>` | `PtyAttach { subscription: Option<u32> }` (`None`: an owned remote session that is not running; nothing to attach to) | M3, M21-T04a |
+| `pty_open` | `session_id, cols, rows, on_data: Channel<PtyChunk>, restart: Option<bool>` | `PtyAttach { subscription: Option<u32> }` (starts nothing; `restart: true` runs `Core::restart_terminal` first. A chat session's shell still opens on its first view, S-TM-2. `None`: nothing to attach to, an owned remote session that is not running or a terminal session with no PTY since the app started) | M3, M21-T04a, M31-T09 |
 | `pty_detach` | `session_id, subscription: u32` | `()`: ends that subscription only, never a newer view's; through the input route, no database | M21-T04a |
 | `pty_ack` | `session_id, subscription: u32, units: u32` | `()`: xterm parsed `units` more UTF-16 units of that subscription's output; a view owing `FLOW_HIGH` (512 Ki) holds the program until it owes less than `FLOW_LOW` (128 Ki), one silent for `ACK_TIMEOUT` (5 s) is lost (`pty-lost`); through the input route, no database | M21-T04b |
 | `pty_write` | `session_id, data: String` | `()` | M3 |
@@ -538,7 +538,7 @@ These are binding and override anything above that disagrees. They came from wri
 
 **PTY**
 - `PtyManager::open(key, spec, hooks)` plus `subscribe(key, on_data) -> backlog`, so output produced before the UI attaches is not lost.
-- `pty_open` attaches to a live PTY, or restarts an exited one.
+- `pty_open` attaches to a live PTY or replays the last screen of an ended one; only `restart` starts one.
 
 **Commands added or changed**
 

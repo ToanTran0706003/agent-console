@@ -545,8 +545,11 @@ test("the chat view offers no sleep or wake; only a failed session offers restar
     unmount();
     return found;
   };
-  for (const id of ["s-run", "s-wait", "s-perm", "s-sleep", "s-exit", "s-start", "s-a3"]) expect(await offered(id), id).toEqual([]);
+  for (const id of ["s-run", "s-wait", "s-perm", "s-start", "s-a3"]) expect(await offered(id), id).toEqual([]);
   expect(await offered("s-a2")).toEqual(["restart"]); // error
+  // S-TM-3 (M31-T09): a terminal session's line under its last screen offers Wake while it sleeps, Restart once it ended
+  expect(await offered("s-sleep")).toEqual(["wake"]);
+  expect(await offered("s-exit")).toEqual(["restart"]);
 });
 
 test("a terminal session, and a blank one, have no message box: the agent is not a chat agent", async () => {

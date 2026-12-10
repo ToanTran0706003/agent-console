@@ -266,11 +266,6 @@ test("no banner while the process runs, even though an old exit item is in the t
   expect(screen.queryByText(/Process exited/)).toBeNull();
 });
 
-test("no banner for an exited session that has no exit item", () => {
-  renderWithApi(<TerminalView session={terminalSession({ state: "exited" })} />);
-  expect(screen.queryByText(/Process exited/)).toBeNull();
-});
-
 // S-TM-2 (no UI shows a chat session's shell since 17/11/2026; the core still opens one, and its end is never the agent's)
 test("a chat session's plain shell never shows the agent's exit as the shell's", () => {
   renderWithApi(<TerminalView session={mkSession({ id: "s1", mode: "chat", state: "error" })} />);

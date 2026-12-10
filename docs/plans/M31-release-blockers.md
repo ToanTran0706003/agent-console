@@ -1073,7 +1073,7 @@ pub fn restart_terminal(&self, id: &str) -> Result<()>;
 
 **Strings:** `m31t09.asleep`: en "Asleep", vi "Đang ngủ". The button reuses `menu.wake` ("Wake", "Đánh thức").
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `viewing_a_stopped_terminal_starts_nothing` (`terminal_runtime.rs`, cites S-TM-3).
     - Setup: a Blank terminal session, stopped and Error (as `attach_after_exit_restarts`).
     - Expected: `attach` leaves the PTY dead, the state Error, and the collector gets the old backlog. A Claude terminal
@@ -1085,10 +1085,27 @@ pub fn restart_terminal(&self, id: &str) -> Result<()>;
     - `a_sleeping_terminal_says_asleep_and_wakes_on_click`.
     - `an_exited_terminal_without_an_exit_row_offers_restart`.
     - RED: there is no asleep line, and no exit line without a row.
-- [ ] **Step:** see each fail, then implement. Put S-TM-3 (Appendix A) and the ARCHITECTURE rows (Appendix B).
-- [ ] **Step:** screenshots of the asleep line and the exit line without a code, light and dark.
-- [ ] **Verify:** `cargo test -p ac-core --all-features --test terminal_runtime`,
+- [x] **Step:** see each fail, then implement. Put S-TM-3 (Appendix A) and the ARCHITECTURE rows (Appendix B).
+- [x] **Step:** screenshots of the asleep line and the exit line without a code, light and dark.
+- [x] **Verify:** `cargo test -p ac-core --all-features --test terminal_runtime`,
   `npm --prefix ui test -- src/features/terminal/TerminalView.recover.test.tsx`, typecheck, and the full check in CI.
+
+> Done (10/12/2026).
+> - **Core.** `attach` starts no Terminal-mode session. It first waits on the session's operation, so a Wake or Restart
+>   under way finishes and the view attaches to its new PTY. Then it replays an ended PTY's backlog unresized (`pty.has`,
+>   no longer test-only) or answers `subscription: None`.
+> - `Core::restart_terminal` runs `restart_remote` for an owned remote session (`remote_worktree_repo`, what
+>   `remote_context` keys on) and `wake_session` for a local terminal session whose PTY is not alive. `pty_open` calls it
+>   for `restart` and reads the session after it.
+> - **View.** "Asleep · Wake" (`m31t09.asleep`, `menu.wake` → `sessionWake`), the exit line without an exit item, and
+>   `restart()` without one. A Restart whose open fails gives its line back, since only Restart starts the terminal now.
+> - **RED.** The core test failed on all five of its checks: `attach` started both the stopped terminal and the recovered
+>   Claude terminal. The UI tests found no "Asleep" and no "Exited". With `attach` fixed and `restart_terminal` still a
+>   no-op, `restart_after_exit_starts_again` failed at `is_alive`.
+> - **Reference app.** It wakes a slept pane when the pane is shown (`pane-pty-binding.ts:106`). This plan keeps the
+>   user's click (Review focus). Exited panes restart only from Restart there too (`TerminalProcessExitOverlay.tsx:48-51`).
+> - **Other tests changed.** `TerminalView.test.tsx` loses a test of the old rule. `TerminalView.look10.test.tsx` and
+>   `Composer.test.tsx` now expect the exit line without an exit item, and Wake / Restart in terminal sessions' views.
 
 ### Task M31-T10 (U): Closing a running agent's tab asks
 

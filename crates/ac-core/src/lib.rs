@@ -1011,6 +1011,20 @@ impl Core {
         }
     }
 
+    /// What `pty_open(restart = true)` runs before `attach` (S-TM-3): an owned remote session restarts as before
+    /// (`restart_remote`); a local terminal session whose PTY is not alive wakes, with Wake's launch guard and its
+    /// clearing of the user-stopped mark. Anything else: nothing.
+    pub fn restart_terminal(&self, id: &str) -> Result<()> {
+        let session = self.sessions.get(id)?;
+        if self.sessions.remote_worktree_repo(&session)?.is_some() {
+            return self.terminal.restart_remote(&session);
+        }
+        if session.mode == SessionMode::Terminal && !self.pty.is_alive(id) {
+            self.wake_session(id)?;
+        }
+        Ok(())
+    }
+
     /// The title bar's tabs as the last run left them (S-SH-4, M28-T06): every workspace with its tabs, and the open one.
     pub fn tabs_get(&self) -> Result<model::TabsState> {
         tabs::get(&self.db)

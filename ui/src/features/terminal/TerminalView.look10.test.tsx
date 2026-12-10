@@ -241,7 +241,12 @@ test.each(["open", "exit"])("one_notice_at_a_time_in_priority_order %s", async k
   const api = new FakeApi();
   api.failNext("ptyOpen", "[failed] open failed");
   renderWithApi(<TerminalView session={terminalSession({ state: kind === "exit" ? "error" : "working", watchdog_frozen: true })} />, api);
-  await screen.findByText(/The terminal could not be opened/);
+  // S-TM-3: an Error session says its exit at once, so there the open's failure is awaited without its words
+  if (kind === "open") await screen.findByText(/The terminal could not be opened/);
+  else {
+    await waitFor(() => expect(api.calls.some(c => c.name === "ptyOpen")).toBe(true));
+    await act(async () => {});
+  }
   if (kind === "exit") act(() => useTranscript.getState().load("s1", [exitItem(1, 1)]));
   expect(screen.getAllByRole("status")).toHaveLength(1);
   expect(screen.getByRole("status")).toHaveClass("term-line-note");

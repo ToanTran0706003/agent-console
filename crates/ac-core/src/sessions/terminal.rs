@@ -3448,10 +3448,12 @@ impl TerminalRuntime {
             .open(&terminal_key(session), spec, PtyHooks::none())
     }
 
-    /// What `pty_open` does: start the session's PTY when none is running (a terminal session after its exit, or
-    /// a chat session's shell on first use), fit it to the view, then give `on_data` the backlog followed by the
+    /// What `pty_open` does: fit the session's running PTY to the view, then give `on_data` the backlog followed by the
     /// live output, in that order. The view's subscription comes back; `on_lost` runs once if the view misses a chunk
-    /// (S-RS-4). An owned remote session that is not running starts nothing here: there is nothing to attach to.
+    /// (S-RS-4). A chat session's shell starts on its first view (S-TM-2). A terminal session whose PTY is not running
+    /// starts nothing (S-TM-3): the ended PTY's last screen is replayed as it was, unresized, and with none (after the app
+    /// restarted) there is nothing to attach to. Only Restart, Wake and the session menu start it (`Core::wake_session`).
+    /// An owned remote session that is not running starts nothing either.
     pub fn attach(
         &self,
         session: &Session,
@@ -3475,15 +3477,26 @@ impl TerminalRuntime {
                 // S-RS-4: nothing to attach to, and the view says so (before, the screen stayed blank)
                 return Ok(PtyAttach { subscription: None });
             }
-            let started = match session.mode {
-                SessionMode::Terminal => self.start(session),
-                SessionMode::Chat => self.open_shell(session, cols, rows),
-            };
-            // A view mounted twice in a row (React dev mode) asks twice: the loser only finds it running.
-            match started {
-                // As before T08a: any conflict (also a coded one, e.g. the account being removed) is the loser's case.
-                Err(error) if error.code().is_conflict() => {}
-                other => other?,
+            if session.mode == SessionMode::Terminal {
+                // S-TM-3: a start under way (Wake, Restart) holds the session's operation; the view waits for it and
+                // attaches to the PTY it started.
+                let operation = self.operation(&session.id);
+                let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+                if !self.pty.is_alive(&key) {
+                    if !self.pty.has(&key) {
+                        return Ok(PtyAttach { subscription: None });
+                    }
+                    return Ok(PtyAttach {
+                        subscription: Some(self.pty.watch_paced(&key, on_data, on_lost)?),
+                    });
+                }
+            } else {
+                // A view mounted twice in a row (React dev mode) asks twice: the loser only finds it running.
+                match self.open_shell(session, cols, rows) {
+                    // As before T08a: any conflict (also a coded one, e.g. the account being removed) is the loser's case.
+                    Err(error) if error.code().is_conflict() => {}
+                    other => other?,
+                }
             }
         }
         self.pty.resize(&key, cols, rows)?;

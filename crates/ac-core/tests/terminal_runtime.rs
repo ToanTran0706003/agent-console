@@ -884,9 +884,149 @@ fn chat_session_terminal_tab_is_a_shell_and_keeps_state() {
     assert!(t.core.sessions.open(&s.id, 0).unwrap().items.is_empty());
 }
 
-// S-TM-3
+// S-TM-3: viewing a terminal session whose process is not running starts nothing. A PTY that ended keeps its last screen,
+// which the view gets; a session recovered after the app restarted has no PTY, so there is nothing to attach to.
 #[test]
-fn attach_after_exit_restarts() {
+fn viewing_a_stopped_terminal_starts_nothing() {
+    // every expectation is checked, so a failure names all that went wrong
+    let mut wrong: Vec<&str> = Vec::new();
+    let t = test_core(true);
+    let s = create(&t, AgentKind::Blank, SessionMode::Terminal);
+    t.core
+        .terminal
+        .write(&s, "Write-Output ('last'+'-screen')\r\n")
+        .unwrap();
+    // a PowerShell can take well over 10 s to start on a loaded machine
+    wait_until(Duration::from_secs(30), || {
+        t.core
+            .pty
+            .backlog_tail(&s.id, 64 * 1024)
+            .is_some_and(|backlog| backlog.contains("last-screen"))
+    });
+    t.core.terminal.stop(&s.id).unwrap();
+    wait_until(Duration::from_secs(10), || !t.core.pty.is_alive(&s.id));
+    wait_until(Duration::from_secs(10), || {
+        t.core.sessions.get(&s.id).unwrap().state == SessionState::Error
+    });
+    let (out, on_data) = collector();
+    let attached = t
+        .core
+        .terminal
+        .attach(
+            &t.core.sessions.get(&s.id).unwrap(),
+            100,
+            30,
+            on_data,
+            Box::new(|| {}),
+        )
+        .unwrap();
+    if t.core.pty.is_alive(&s.id) {
+        wrong.push("viewing the stopped terminal started it");
+    }
+    if t.core.sessions.get(&s.id).unwrap().state != SessionState::Error {
+        wrong.push("viewing the stopped terminal changed its state");
+    }
+    if attached.subscription.is_none() || !out.lock().unwrap().contains("last-screen") {
+        wrong.push("the view did not get the stopped terminal's last screen");
+    }
+
+    // A Claude terminal after the app restarted: recovered as Exited, with no PTY at all.
+    let dir = ac_core::testing::temp_dir();
+    let store = dir.path().join("primary-claude");
+    let project_dir = dir.path().join("project");
+    for folder in [&store, &dir.path().join("primary-codex"), &project_dir] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    // a replay that keeps the fake agent running: it waits for an interrupt nobody sends
+    let fixture = dir.path().join("replay.jsonl");
+    std::fs::write(
+        &fixture,
+        r#"{"_dir":"host->cli","msg":{"type":"control_request","request":{"subtype":"interrupt"}}}"#,
+    )
+    .unwrap();
+    let args = dir.path().join("args.json");
+    // System default's folders are temp folders, and so is the folder Claude runs in: the machine's own never counts
+    let open = || {
+        Core::open_with_primaries(
+            &dir.path().join("data"),
+            RecordingSink::new(),
+            &[
+                (Provider::Claude, store.clone()),
+                (Provider::Codex, dir.path().join("primary-codex")),
+            ],
+        )
+        .unwrap()
+    };
+    let core = open();
+    let project = core
+        .projects
+        .add(AddProjectInput {
+            path: project_dir.to_string_lossy().into_owned(),
+            mode: AddMode::Folder,
+        })
+        .unwrap()
+        .remove(0);
+    let mut launch = core.settings.get().unwrap().agents_launch;
+    launch.claude.env = vec![
+        (
+            "AC_FAKE_FIXTURE".into(),
+            fixture.to_string_lossy().into_owned(),
+        ),
+        (
+            "AC_FAKE_ARGS_LOG".into(),
+            args.to_string_lossy().into_owned(),
+        ),
+        (
+            "CLAUDE_CONFIG_DIR".into(),
+            store.to_string_lossy().into_owned(),
+        ),
+    ];
+    core.settings
+        .set(SettingsPatch {
+            claude_path: Some(Some(env!("CARGO_BIN_EXE_fake-agent").into())),
+            agents_launch: Some(launch),
+            ..Default::default()
+        })
+        .unwrap();
+    let id = core
+        .create_session(CreateSessionInput {
+            project_id: project.id,
+            agent: AgentKind::Claude,
+            mode: SessionMode::Terminal,
+            ..Default::default()
+        })
+        .unwrap()
+        .id;
+    wait_until(Duration::from_secs(30), || args.exists());
+    std::fs::remove_file(&args).unwrap();
+    core.shutdown();
+    wait_until(Duration::from_secs(15), || !core.pty.is_alive(&id));
+    drop(core);
+    let core = open();
+    let recovered = core.sessions.get(&id).unwrap();
+    assert_eq!(recovered.state, SessionState::Exited);
+    let attached = core
+        .terminal
+        .attach(&recovered, 100, 30, Box::new(|_| true), Box::new(|| {}))
+        .unwrap();
+    if attached.subscription.is_some() {
+        wrong.push("the recovered terminal gave the view a subscription");
+    }
+    // the fake agent writes its arguments as it starts
+    std::thread::sleep(Duration::from_secs(2));
+    if args.exists() || core.pty.is_alive(&id) {
+        wrong.push("viewing the recovered terminal started its agent");
+    }
+    core.shutdown();
+    wait_until(Duration::from_secs(15), || !core.pty.is_alive(&id));
+    drop(core);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+// S-TM-3: Khởi động lại (`pty_open` with `restart`) starts a stopped terminal again: `Core::restart_terminal`, then the view
+// attaches to the new PTY.
+#[test]
+fn restart_after_exit_starts_again() {
     let t = test_core(true);
     let s = create(&t, AgentKind::Blank, SessionMode::Terminal);
     t.core.terminal.stop(&s.id).unwrap();
@@ -894,6 +1034,7 @@ fn attach_after_exit_restarts() {
     wait_until(Duration::from_secs(10), || {
         t.core.sessions.get(&s.id).unwrap().state == SessionState::Error
     });
+    t.core.restart_terminal(&s.id).unwrap();
     let (out, on_data) = collector();
     t.core
         .terminal
