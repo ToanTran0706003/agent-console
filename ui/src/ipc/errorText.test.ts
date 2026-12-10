@@ -38,6 +38,7 @@ const codes = {
   branch_prefix_unsafe_characters: true,
   claude_account_exists: true,
   cli_missing: true,
+  codex_account_exists: true,
   codex_recipe_unsupported: true,
   commit_message_empty: true,
   compaction_unavailable: true,

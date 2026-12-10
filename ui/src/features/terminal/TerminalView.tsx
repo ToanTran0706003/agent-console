@@ -19,7 +19,7 @@ import { describeError } from "../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useSettingsBlock } from "../settings/useSettingsBlock";
 import { resetters } from "../../state/registry";
-import { accountDisplayLabel, useAccounts } from "../../state/accounts";
+import { accountDisplayLabel, signInAgainFor, useAccounts } from "../../state/accounts";
 import { useHosts } from "../../state/hosts";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
@@ -234,7 +234,10 @@ function codexLabel(id: string | null, accounts: Account[], t: ReturnType<typeof
  */
 export async function restartOnChoice(api: Api, ids: string[]): Promise<void> {
   for (const id of ids) {
-    await api.sessionRestartOnChoice(id).then(session => useSessions.getState().upsert(session), e => flash(describeError(e)));
+    await api.sessionRestartOnChoice(id).then(session => useSessions.getState().upsert(session), e => {
+      const said = describeError(e);
+      flash(said, signInAgainFor(said, "codex"));
+    });
   }
 }
 
@@ -602,7 +605,8 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
             }
             const limit = /^Too many terminals open \(limit (\d+)\)/.exec(error.detail)?.[1];
             const said = limit ? { ...error, title: translate.current("terminal.tooMany", { n: limit }) } : error;
-            flash(said);
+            // S-AC-17: a start refused for a signed-out account offers its Sign in again
+            flash(said, signInAgainFor(said, session.agent));
             // S-RS-4: and in place, with a way to try again, as the toast goes after a few seconds
             if (live && token === openToken.current) setOpenProblem({ title: said.title });
           },
@@ -1000,7 +1004,10 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
 
   /** S-TM-3: Wake, as in the session menu; the new state opens the view again on the new process. */
   function wake() {
-    void api.sessionWake(id).catch(e => flash(describeError(e)));
+    void api.sessionWake(id).catch(e => {
+      const said = describeError(e);
+      flash(said, signInAgainFor(said, session.agent));
+    });
     // the click left the focus on the button, which goes with the line
     attached.current?.term.focus();
   }

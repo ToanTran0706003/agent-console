@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { Account } from "../bindings/Account";
+import type { AgentKind } from "../bindings/AgentKind";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AuthStatus } from "../bindings/AuthStatus";
@@ -12,6 +13,7 @@ import { statusKey } from "../ipc/seed";
 import { flash } from "../ui/flash";
 import { resetters } from "./registry";
 import { useSessions } from "./sessions";
+import { useUi } from "./ui";
 import { useUsage } from "./usage";
 
 export { statusKey };
@@ -64,6 +66,8 @@ type AccountsState = {
   refreshHealth(): Promise<void>;
   select(provider: Provider, id: string | null): Promise<void>;
   login(provider: Provider, accountId?: string): Promise<void>;
+  /** S-AC-7: the code Claude's sign-in page shows, to the provider's running sign-in. */
+  sendCode(provider: Provider, code: string): Promise<void>;
   cancel(provider: Provider): Promise<void>;
   remove(id: string): Promise<void>;
   reset(): void;
@@ -149,6 +153,10 @@ export const useAccounts = create<AccountsState>()((set, get) => ({
       });
     }
   },
+  sendCode: async (provider, code) => {
+    const pending = get().pending[provider];
+    if (pending) await currentApi().accountLoginCode(pending.requestId, code.trim());
+  },
   cancel: async provider => {
     const pending = get().pending[provider];
     if (pending) await currentApi().accountLoginCancel(pending.requestId);
@@ -162,3 +170,24 @@ export const useAccounts = create<AccountsState>()((set, get) => ({
   reset: () => set({ list: [], loaded: false, orcaImport: null, health: null, appInfo: null, status: {}, pending: {}, setupOpen: false, targetProvider: null }),
 }));
 resetters.push(() => useAccounts.getState().reset());
+
+/**
+ * S-AC-17: a launch of `agent` refused because its account is signed out ("<e-mail>: Sign in to this account again.")
+ * offers that account's Sign in again. It opens Settings › Accounts at the provider, where the sign-in shows its link and
+ * code field, and starts the account row's own sign-in. The account is the provider's choice, which every launch uses,
+ * found by its e-mail; the same e-mail of the other provider is never it. Any other error, or no such account, offers
+ * nothing.
+ */
+export function signInAgainFor(error: DescribedError, agent: AgentKind | undefined): { action?: { label: string; onClick(): void } } {
+  const email = error.code === "account_signed_out" ? /^(.+): Sign in to this account again\.$/.exec(error.detail)?.[1]?.toLowerCase() : undefined;
+  if (!email || (agent !== "claude" && agent !== "codex")) return {};
+  const same = useAccounts.getState().list.filter(a => a.provider === agent && a.label.toLowerCase() === email);
+  const account = same.find(a => a.is_default) ?? (same.length === 1 ? same[0] : undefined);
+  if (!account) return {};
+  return { action: { label: t("accounts.signInAgain"), onClick: () => {
+    useAccounts.setState({ targetProvider: account.provider });
+    useUi.getState().openSettings("accounts");
+    // its failure is flashed by login, as from the account's row
+    void useAccounts.getState().login(account.provider, account.id).catch(() => {});
+  } } };
+}

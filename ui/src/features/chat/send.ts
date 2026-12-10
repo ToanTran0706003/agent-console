@@ -2,7 +2,9 @@ import type { Api } from "../../ipc/api";
 import type { SendOutcome } from "../../bindings/SendOutcome";
 import { DeadlineError, withDeadline } from "../../ipc/deadline";
 import { describeError } from "../../ipc/errorText";
+import { signInAgainFor } from "../../state/accounts";
 import { useQueue } from "../../state/queue";
+import { useSessions } from "../../state/sessions";
 import { useUnsent, type Unsent } from "../../state/unsent";
 import { flash } from "../../ui/flash";
 
@@ -32,7 +34,11 @@ export async function deliver(api: Api, sessionId: string): Promise<void> {
     if (useUnsent.getState().finishSend(sessionId, draft, {
       text: now?.text ? `${draft.text}\n${now.text}` : draft.text,
       attachments: [...new Set([...draft.attachments, ...(now?.attachments ?? [])])],
-    })) flash(describeError(error));
+    })) {
+      // S-AC-17: a send refused for a signed-out account offers its Sign in again
+      const said = describeError(error);
+      flash(said, signInAgainFor(said, useSessions.getState().byId[sessionId]?.agent));
+    }
   };
   let answer: Promise<SendOutcome> | undefined;
   try {

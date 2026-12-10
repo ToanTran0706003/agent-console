@@ -38,6 +38,8 @@ pub enum ErrorCode {
     BranchPrefixUnsafeCharacters,
     ClaudeAccountExists,
     CliMissing,
+    // a Codex sign-in as an account already added: the same e-mail and workspace (S-AC-3)
+    CodexAccountExists,
     CodexRecipeUnsupported,
     CommitMessageEmpty,
     CompactionUnavailable,
@@ -203,6 +205,7 @@ impl ErrorCode {
                 | ErrorCode::AccountRemoving
                 | ErrorCode::AccountExists
                 | ErrorCode::ClaudeAccountExists
+                | ErrorCode::CodexAccountExists
                 | ErrorCode::HostAlreadyExists
                 | ErrorCode::HostInUse
                 | ErrorCode::SshKeyExists

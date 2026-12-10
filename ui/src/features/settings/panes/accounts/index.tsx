@@ -1,6 +1,6 @@
 import { ErrorMessage } from "../../../../ui/ErrorState";
 import type { SettingsPane } from "../../registry";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Account } from "../../../../bindings/Account";
 import type { Provider } from "../../../../bindings/Provider";
 import { useT } from "../../../../i18n";
@@ -77,13 +77,18 @@ export function ProviderAccounts({ provider }: { provider: Provider }) {
       {envWarning.map(name => <p key={name} role="alert" className="account-error">{t("accounts.claude.envWarning", { name })}</p>)}
       {!installed && <p className="account-error" role="alert">{t("onboarding.notInstalled")}</p>}
       {error && <div className="account-error" role="alert"><ErrorMessage error={error} /></div>}
-      {provider === "codex" && pending?.url && <div className="account-link" role="status">
-        <p>{t("accounts.codex.linkNotice")}</p>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
-          if (!navigator.clipboard) { setError(t("accounts.copyFailed")); return; }
-          void navigator.clipboard.writeText(pending.url!).then(() => setCopied(true), () => setError(t("accounts.copyFailed")));
-        }}>{t(copied ? "accounts.copied" : "accounts.copyLink")}</button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => void api.openLoginUrl(pending.url!).catch(e => setError(describeError(e)))}>{t("accounts.open")}</button>
+      {/* S-AC-7: each CLI's link as soon as it prints it; Claude also takes the code its page shows */}
+      {pending?.url && <div className="account-link">
+        <p role="status">{t(`accounts.${provider}.linkNotice`)}</p>
+        <div className="account-link-row">
+          <span className="account-link-url" translate="no">{pending.url}</span>
+          <button type="button" className="btn btn-outline btn-xs" onClick={() => {
+            if (!navigator.clipboard) { setError(t("accounts.copyFailed")); return; }
+            void navigator.clipboard.writeText(pending.url!).then(() => setCopied(true), () => setError(t("accounts.copyFailed")));
+          }}><Icon name={copied ? "check" : "copy"} size={12} />{t(copied ? "accounts.copied" : "accounts.copyLink")}</button>
+          <button type="button" className="btn btn-ghost btn-xs" onClick={() => void api.openLoginUrl(pending.url!).catch(e => setError(describeError(e)))}><Icon name="external-link" size={12} />{t("accounts.open")}</button>
+        </div>
+        {provider === "claude" && <PasteCode key={pending.requestId} provider={provider} />}
       </div>}
       <div className="settings-field account-row" data-active={!active || undefined}>
         <button type="button" className="account-select" disabled={disabled} onClick={() => void run(() => useAccounts.getState().select(provider, null))}>
@@ -127,6 +132,33 @@ export function ProviderAccounts({ provider }: { provider: Provider }) {
       <button type="button" className="btn btn-destructive" disabled={busy} onClick={() => void run(async () => { await useAccounts.getState().remove(removing.id); setRemoving(null); })}>{t("accounts.removeAccount")}</button>
     </>}><p className="ob-sub">{t(removing.source === "orca" ? "accounts.import.removeBody" : `accounts.${provider}.removeBody`)}</p>{error && <div role="alert" className="account-error"><ErrorMessage error={error} /></div>}</Modal>}
   </section>;
+}
+
+/** S-AC-7: the code Claude's page shows when the browser cannot come back, for the running sign-in; a new sign-in starts empty. */
+function PasteCode({ provider }: { provider: Provider }) {
+  const t = useT();
+  const hint = useId();
+  const [code, setCode] = useState("");
+  const [sending, setSending] = useState(false);
+  const [refusal, setRefusal] = useState<DescribedError | null>(null);
+  const trimmed = code.trim();
+  return <form className="account-code" onSubmit={e => {
+    e.preventDefault();
+    if (!trimmed || sending) return;
+    setSending(true); setRefusal(null);
+    void useAccounts.getState().sendCode(provider, trimmed)
+      .catch(error => setRefusal(withErrorTitle(describeError(error), t("accounts.pasteCodeFailed"))))
+      .finally(() => setSending(false));
+  }}>
+    <p id={hint}>{t("accounts.pasteCodeHint")}</p>
+    <div className="account-link-row">
+      <input className="input" aria-label={t("accounts.pasteCode")} placeholder={t("accounts.pasteCode")} aria-describedby={hint}
+        aria-invalid={refusal !== null || undefined} autoComplete="off" spellCheck={false} maxLength={512} value={code} disabled={sending}
+        onChange={e => { setCode(e.target.value); setRefusal(null); }} />
+      <button type="submit" className="btn btn-outline btn-sm" disabled={sending || !trimmed}>{t("accounts.pasteCodeSend")}</button>
+    </div>
+    {refusal && <div role="alert" className="account-error"><ErrorMessage error={refusal} /></div>}
+  </form>;
 }
 
 /** S-AC-16: what a Claude switch does to the running Claude terminals on the old account. */

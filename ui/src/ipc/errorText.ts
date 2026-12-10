@@ -34,6 +34,7 @@ const TITLES: Record<ErrorCode, Key> = {
   branch_prefix_unsafe_characters: "error.code.branch_prefix_unsafe_characters",
   claude_account_exists: "error.code.claude_account_exists",
   cli_missing: "error.code.cli_missing",
+  codex_account_exists: "error.code.codex_account_exists",
   codex_recipe_unsupported: "error.code.codex_recipe_unsupported",
   commit_message_empty: "error.code.commit_message_empty",
   compaction_unavailable: "error.code.compaction_unavailable",

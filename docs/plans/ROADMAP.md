@@ -667,7 +667,7 @@ Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi tài khoản chưa
 - [x] M30-T04b Terminal Claude đang chạy: hộp thoại "Đã chuyển sang <tài khoản>" với Giữ nguyên / Khởi động lại (tiếp tục hội thoại tại chỗ), cài đặt Hỏi / Khởi động lại / Giữ (mặc định Hỏi) (R+U)
 - [x] M30-T04c Terminal Codex đang chạy giữ tài khoản cũ: chip, dòng trên thanh trạng thái, Khởi động lại tiếp tục đúng hội thoại Codex (R+U)
 - [x] M30-T05a Chặn chạy nhầm tài khoản: kiểm tra đã đăng nhập trước mỗi lần chạy ("Đăng nhập lại tài khoản này"), không chọn được tài khoản đã đăng xuất, cảnh báo `ANTHROPIC_API_KEY` và gạt nó khỏi tài khoản được quản lý (R+U)
-- [ ] M30-T05b Hỗ trợ đăng nhập: liên kết đăng nhập Claude và ô dán mã, tài khoản Codex trùng email và workspace bị từ chối (R+U)
+- [x] M30-T05b Hỗ trợ đăng nhập: liên kết đăng nhập Claude và ô dán mã, tài khoản Codex trùng email và workspace bị từ chối (R+U)
 - [ ] M30-T06 Nội dung phát hành: tài khoản, phiên trên máy từ xa dùng đăng nhập của chính máy đó (thử nghiệm), giới hạn đã biết, một bước kiểm tay (D)
 - [ ] M30-T07a Ma trận CLI giả trong CI: mọi đường chạy × Mặc định của hệ thống / tài khoản A / tài khoản B, đổi tài khoản, tham số tiếp tục, trình bọc của tab; bẫy chứng minh test không ghi vào `~/.claude` và `~/.codex` (R)
 - [ ] M30-T07b Chạy thật với CLI thật trên thư mục dùng một lần, khi bạn có tài khoản thử; đăng nhập chính của bạn chỉ được hỏi trạng thái, kích thước và giờ sửa của tệp được ghi lại trước và sau (L)

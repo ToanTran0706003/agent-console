@@ -1188,15 +1188,42 @@ accountLoginCode(requestId: string, code: string): Promise<void>;
   `CodexAccountExists`. The new folder is deleted, and the selection is unchanged. Another workspace under the same
   e-mail is a new account, as S-AC-3 already says.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `claude_sign_in_shows_its_link_and_takes_a_pasted_code` (`tests/login.rs`, cites S-AC-7). The fake `claude.cmd`
     prints an OAuth link and waits for a line. The link reaches `on_url`, and the code written arrives as the fake's
     input. RED: stdin is null, and the Claude link is not parsed.
   - `a_second_codex_account_with_the_same_workspace_is_refused`, cites S-AC-3. RED: it is added and selected.
   - `the_same_codex_email_in_another_workspace_is_added`.
   - UI: `the_claude_sign_in_shows_the_link_and_a_paste_code_field`.
-- [ ] **Verify:** the named tests, `npm --prefix ui test -- src/features/settings/AccountsSection.login.test.tsx`,
+- [x] **Verify:** the named tests, `npm --prefix ui test -- src/features/settings/AccountsSection.login.test.tsx`,
   typecheck, and the full check in CI.
+  - Done as written, with these notes. The Claude link is parsed as the reference app's
+    `claude-pasted-code-login.ts:9-11,23-41` does (`claude.ai` / `claude.com`, `/oauth/authorize` or
+    `/cai/oauth/authorize`); the plan's citation `claude-sign-in-link.ts:7-13` is about when that app can catch the link.
+  - The Claude sign-in's input is held per request (`LoginService`'s pending entry) while the CLI runs and closed when
+    `run_hidden` returns, on an end, a cancel or a deadline. `account_login_code` writes outside the locks, so the end of
+    a sign-in never waits for a write. A code is trimmed first; an empty one is refused too.
+  - The link box shows the link itself in a mono chip with Copy link and Open, for both CLIs, as the reference app's
+    sign-in prompt does. Claude's Paste code field sits under it with Continue.
+  - `the_same_codex_email_in_another_workspace_is_added` passes before the change: it guards that the new refusal does
+    not take another workspace. `orca_hidden_codex_login_captures_url_selects_add_and_keeps_selection_on_reauth` added the
+    same e-mail and workspace twice; its second add is now in another workspace.
+  - Files outside the list: `crates/ac-core/src/error.rs` holds the code; its title is in `st08.{en,vi}.ts`, which lists
+    every code, `errorText.ts` maps it and `errorText.test.ts` has its row.
+  - **CEO addition (S-AC-17's Sign in again, which T05a left out).** A chat send or a terminal start refused with
+    `account_signed_out` shows its error as a toast, and the toast now offers Sign in again. It opens Settings › Accounts
+    at the provider, where the sign-in shows its link and code field, and starts the account row's own sign-in
+    (`useAccounts.login`). The refusal names only the e-mail, and one person often has a Claude and a Codex account with
+    the same e-mail, so the account is the session's provider's choice with that e-mail (`signInAgainFor` in
+    `ui/src/state/accounts.ts`). The places that show these errors pass their session's agent: the chat send
+    (`features/chat/send.ts`), the split view's send (`features/grid/GridPane.tsx`), the terminal's Restart, Wake and
+    Codex restart (`features/terminal/TerminalView.tsx`) and the session menu's Wake (`features/sidebar/SessionMenu.tsx`).
+    Tests: `a_signed_out_chat_send_offers_sign_in_again` (`ui/src/state/accounts.test.tsx`) and
+    `a_signed_out_terminal_wake_offers_sign_in_again` (`TerminalView.recover.test.tsx`).
+  - Not covered: a terminal session whose first start, at its creation, is refused records the refusal in its transcript
+    as text without the code (`sessions/mod.rs`, `AgentEvent::Error`), so no toast shows; the view says Exited, and its
+    Restart then shows the toast with Sign in again. The chat's hint line Wake (`HintLine.tsx`, another task's file) is
+    not wired either.
 
 ### Task M30-T06 (D): Release text
 

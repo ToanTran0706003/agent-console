@@ -80,6 +80,17 @@ pub async fn account_login(
     .await
 }
 
+/// S-AC-7: the code Claude's sign-in page shows, written to that running sign-in's input. Never logged or kept.
+#[tauri::command]
+pub async fn account_login_code(
+    app: AppHandle,
+    request_id: String,
+    code: String,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.login.account_login_code(&request_id, &code)).await
+}
+
 #[tauri::command]
 pub async fn account_login_cancel(app: AppHandle, request_id: String) -> Result<(), String> {
     state::core(&app)?.login.cancel_account_login(&request_id);
