@@ -1,3 +1,4 @@
+pub mod accounts;
 pub mod agents_launch;
 pub mod appearance;
 pub mod background;
@@ -17,6 +18,7 @@ pub mod terminal;
 pub mod usage;
 pub mod worktree;
 
+pub use accounts::{AccountsSettings, RunningSwitch};
 pub use agents_launch::AgentsLaunchSettings;
 pub use appearance::AppearanceSettings;
 pub use background::BackgroundSettings;

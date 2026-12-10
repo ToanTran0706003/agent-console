@@ -84,6 +84,7 @@ import type { HandoffPreview } from "../bindings/HandoffPreview";
 import type { SwitchAgentInput } from "../bindings/SwitchAgentInput";
 import type { SwitchResult } from "../bindings/SwitchResult";
 import type { SwitchTarget } from "../bindings/SwitchTarget";
+import type { SwitchAsk } from "../bindings/SwitchAsk";
 
 export type SavePathFilter = { name: string; extensions: string[] };
 
@@ -116,6 +117,8 @@ export type EventPayload = {
   "commands-changed": { session_id: string; commands: AgentCommand[] };
   "term-ended": { tab_id: string; code: number | null };
   "models-changed": { session_id: string; models: AgentModel[] };
+  /** S-AC-16: after a Claude switch, the running Claude terminals still on the old account; a newer one replaces it. */
+  "account-switch-ask": SwitchAsk;
 };
 export type EventName = keyof EventPayload;
 
@@ -376,6 +379,11 @@ export interface Api {
   accountSetDefault(id: string): Promise<Account[]>;
   /** Global provider selection, null means the virtual System default. */
   accountSelect(provider: Provider, id: string | null): Promise<Account[]>;
+  /**
+   * The answer to "Switched to <account>" (S-AC-16): the listed sessions to restart in place (none: Keep as is), and
+   * "Don't ask again", which saves Restart. An ask a newer switch replaced rejects with `not_found`.
+   */
+  accountSwitchAnswer(askId: string, restart: string[], alwaysRestart: boolean): Promise<void>;
   /**
    * Hidden CLI login, the only sign-in: a new account's folder is made by the core, and "Sign in again" runs only in a folder
    * the core made (S-AC-14). New accounts are committed only after a successful identity read.

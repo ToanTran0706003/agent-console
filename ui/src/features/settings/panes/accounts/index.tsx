@@ -15,6 +15,9 @@ import { Tooltip } from "../../../../ui/Tooltip";
 import { Switch } from "../../../../ui/Switch";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { SettingsRow } from "../../primitives/SettingsRow";
+import { Segmented } from "../../primitives/Segmented";
+import { useSettingsBlock } from "../../useSettingsBlock";
+import type { RunningSwitch } from "../../../../bindings/RunningSwitch";
 import { scrollWithin } from "../../scrollWithin";
 import type { SectionProps } from "../../controls";
 import "../../../accounts/accounts.css";
@@ -107,12 +110,28 @@ export function ProviderAccounts({ provider }: { provider: Provider }) {
           </div>
         </div>;
       })}
+      {provider === "claude" && <RunningSwitchRow />}
     </SettingsGroup>
     {removing && <Modal title={t(`accounts.${provider}.removeTitle`)} size="confirm" onClose={() => { if (!busy) setRemoving(null); }} footer={<>
       <button type="button" className="btn btn-outline" disabled={busy} onClick={() => setRemoving(null)}>{t("common.cancel")}</button>
       <button type="button" className="btn btn-destructive" disabled={busy} onClick={() => void run(async () => { await useAccounts.getState().remove(removing.id); setRemoving(null); })}>{t("accounts.removeAccount")}</button>
     </>}><p className="ob-sub">{t(removing.source === "orca" ? "accounts.import.removeBody" : `accounts.${provider}.removeBody`)}</p>{error && <div role="alert" className="account-error"><ErrorMessage error={error} /></div>}</Modal>}
   </section>;
+}
+
+/** S-AC-16: what a Claude switch does to the running Claude terminals on the old account. */
+function RunningSwitchRow() {
+  const t = useT();
+  const [block, setBlock] = useSettingsBlock("accounts");
+  const [error, setError] = useState<string | DescribedError>("");
+  const label = t("accounts.switch.setting");
+  return <SettingsRow id="accounts.switch" label={label} description={t("accounts.switch.settingDescription")} error={error}>
+    <Segmented<RunningSwitch> label={label} value={block.running_claude} options={[
+      { value: "ask", label: t("accounts.switch.ask") },
+      { value: "restart", label: t("accounts.switch.restart") },
+      { value: "keep", label: t("accounts.switch.keepOption") },
+    ]} onChange={running_claude => { setError(""); setBlock({ ...block, running_claude }).catch(e => setError(describeError(e))); }} />
+  </SettingsRow>;
 }
 
 export function AccountsSection({ visible }: SectionProps & { searching?: boolean }) {
@@ -161,7 +180,7 @@ export const pane = {
   titleKey: "settings.section.accounts", descKey: "settings.pane.accounts.description",
   entries: [
     { id: "accounts.import", titleKey: "accounts.import.label", descKey: "accounts.import.description", keywords: ["import", "login"] },
-    { id: "accounts.claude", titleKey: "accounts.claude.accounts", keywords: ["login", "sign in", "default", "remove", "provider"] },
+    { id: "accounts.claude", titleKey: "accounts.claude.accounts", keywords: ["login", "sign in", "default", "remove", "provider", "switch", "restart", "running terminals"] },
     { id: "accounts.codex", titleKey: "accounts.codex.accounts", keywords: ["login", "sign in", "default", "remove", "provider"] },
     { id: "accounts.setup", titleKey: "settings.accounts.setupRow", descKey: "settings.accounts.setupDescription", keywords: ["welcome", "first run", "onboarding", "install", "tools"] },
   ],

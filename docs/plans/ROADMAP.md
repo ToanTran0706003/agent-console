@@ -664,7 +664,7 @@ Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi tài khoản chưa
 - [x] M30-T03b Tab terminal, phiên Terminal trống và shell của phiên chat theo lựa chọn tài khoản: môi trường và trình bọc `claude`/`codex` cho PowerShell, cmd và Git Bash, đọc lại lựa chọn mỗi lần chạy (R)
 - [x] M30-T03c Bỏ đổi tài khoản theo từng phiên (UI, IPC, core); `sessions.account_id` chỉ ghi tài khoản của lần chạy cuối, DB cũ vẫn mở được (R+U)
 - [x] M30-T04a Đổi tài khoản giữ hội thoại: phiên rảnh tiếp tục bằng `--resume` trên tài khoản mới, transcript ghi "Đang dùng <tài khoản>"; chat đang giữa lượt làm xong lượt trên tài khoản cũ (R)
-- [ ] M30-T04b Terminal Claude đang chạy: hộp thoại "Đã chuyển sang <tài khoản>" với Giữ nguyên / Khởi động lại (tiếp tục hội thoại tại chỗ), cài đặt Hỏi / Khởi động lại / Giữ (mặc định Hỏi) (R+U)
+- [x] M30-T04b Terminal Claude đang chạy: hộp thoại "Đã chuyển sang <tài khoản>" với Giữ nguyên / Khởi động lại (tiếp tục hội thoại tại chỗ), cài đặt Hỏi / Khởi động lại / Giữ (mặc định Hỏi) (R+U)
 - [ ] M30-T04c Terminal Codex đang chạy giữ tài khoản cũ: chip, dòng trên thanh trạng thái, Khởi động lại tiếp tục đúng hội thoại Codex (R+U)
 - [ ] M30-T05a Chặn chạy nhầm tài khoản: kiểm tra đã đăng nhập trước mỗi lần chạy ("Đăng nhập lại tài khoản này"), không chọn được tài khoản đã đăng xuất, cảnh báo `ANTHROPIC_API_KEY` và gạt nó khỏi tài khoản được quản lý (R+U)
 - [ ] M30-T05b Hỗ trợ đăng nhập: liên kết đăng nhập Claude và ô dán mã, tài khoản Codex trùng email và workspace bị từ chối (R+U)

@@ -914,6 +914,9 @@ pub struct Settings {
     pub usage: crate::settings_blocks::UsageSettings,
     #[serde(default)]
     pub shortcuts: crate::settings_blocks::ShortcutsSettings,
+    /// Settings › Accounts (S-AC-16).
+    #[serde(default)]
+    pub accounts: crate::settings_blocks::AccountsSettings,
     pub default_branch_prefix: BranchPrefix,
     pub language: Language,
     pub theme: Theme,
@@ -961,6 +964,7 @@ impl Default for Settings {
             cleanup: Default::default(),
             usage: Default::default(),
             shortcuts: Default::default(),
+            accounts: Default::default(),
             orca_import_enabled: true,
             default_branch_prefix: BranchPrefix::GitUsername,
             language: Language::Vi,
@@ -1048,6 +1052,9 @@ pub struct SettingsPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub shortcuts: Option<crate::settings_blocks::ShortcutsSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub accounts: Option<crate::settings_blocks::AccountsSettings>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub default_branch_prefix: Option<BranchPrefix>,
@@ -1168,6 +1175,9 @@ impl Settings {
         }
         if let Some(v) = p.shortcuts {
             self.shortcuts = v;
+        }
+        if let Some(v) = p.accounts {
+            self.accounts = v;
         }
         if let Some(v) = p.orca_import_enabled {
             self.orca_import_enabled = v;

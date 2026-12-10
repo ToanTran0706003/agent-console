@@ -953,6 +953,8 @@ export class FakeApi implements Api {
   private teamBudgets = new Map<string, number>();
   private removedWorkerTokens = new Map<string, number>();
   private nextAccountId = 1;
+  /** The open "Switched to <account>" question: its id and the sessions it listed (S-AC-16). */
+  private switchAsk: { id: string; listed: string[] } | null = null;
   dbFailNext: DbError | null = null;
   dbLatencyMs = 0;
   dbHuge = false;
@@ -2582,7 +2584,50 @@ export class FakeApi implements Api {
       if (provider === "claude" && this.seed.auth[statusKey(provider, account.config_dir)]?.state !== "logged_in") throw new Error("[invalid] Sign in to this Claude account again before selecting it.");
     }
     for (const account of this.seed.accounts) if (account.provider === provider) account.is_default = account.id === id;
+    if (provider === "claude") this.followClaudeSwitch(id);
     return structuredClone(this.seed.accounts);
+  }
+
+  /**
+   * As the core (S-AC-16): the running local Claude terminals whose last launch was not on the new choice, team members
+   * left out, are asked about (replacing an unanswered question), restarted or kept, as Settings › Accounts says. The fake
+   * knows no transcripts, so each one resumes.
+   */
+  private followClaudeSwitch(current: string | null): void {
+    this.switchAsk = null;
+    const running = this.seed.sessions.filter(s => s.agent === "claude" && s.mode === "terminal" && !this.isRemoteTerminal(s)
+      && !s.team && s.account_id !== current && this.teamRunning(s));
+    if (!running.length) return;
+    const policy = this.seed.settings.accounts.running_claude;
+    if (policy === "restart") this.restartInPlace(running.map(s => s.id));
+    if (policy !== "ask") return;
+    const id = `ask-${crypto.randomUUID()}`;
+    this.switchAsk = { id, listed: running.map(s => s.id) };
+    const label = current === null ? null : this.accountById(current).label;
+    this.emit("account-switch-ask", { id, account_label: label, sessions: running.map(s => ({ session_id: s.id, title: s.title, resumes: true })) });
+  }
+
+  /** Restart in place: each listed terminal that still runs starts again on the current Claude choice. */
+  private restartInPlace(ids: string[]): void {
+    const current = this.seed.accounts.find(a => a.provider === "claude" && a.is_default)?.id ?? null;
+    for (const id of ids) {
+      const session = this.sessionById(id);
+      if (!this.teamRunning(session)) continue;
+      session.account_id = current;
+      this.moveTo(id, "waiting_input");
+    }
+  }
+
+  async accountSwitchAnswer(askId: string, restart: string[], alwaysRestart: boolean): Promise<void> {
+    this.log("accountSwitchAnswer", askId, restart, alwaysRestart);
+    const ask = this.switchAsk;
+    if (ask?.id !== askId) throw new Error(`[not_found] not found: account switch question ${askId}`);
+    this.switchAsk = null;
+    if (alwaysRestart) {
+      this.seed.settings.accounts = { running_claude: "restart" };
+      this.emit("settings-changed", structuredClone(this.seed.settings));
+    }
+    this.restartInPlace(restart.filter(id => ask.listed.includes(id)));
   }
 
   accountLogin(provider: Provider, accountId: string | null, requestId: string, onUrl: (url: string) => void): Promise<Account[]> {

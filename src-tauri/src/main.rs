@@ -121,6 +121,7 @@ fn main() {
             commands::accounts::account_remove,
             commands::accounts::account_set_default,
             commands::accounts::account_select,
+            commands::accounts::account_switch_answer,
             commands::accounts::account_login,
             commands::accounts::account_login_cancel,
             commands::accounts::account_add_isolated,

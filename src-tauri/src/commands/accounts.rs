@@ -63,6 +63,18 @@ pub async fn account_select(
     .await
 }
 
+/// The answer to "Switched to <account>" (S-AC-16): which listed terminals restart, and whether to restart from now on.
+#[tauri::command]
+pub async fn account_switch_answer(
+    app: AppHandle,
+    ask_id: String,
+    restart: Vec<String>,
+    always_restart: bool,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.account_switch_answer(&ask_id, restart, always_restart)).await
+}
+
 #[tauri::command]
 pub async fn account_login(
     app: AppHandle,

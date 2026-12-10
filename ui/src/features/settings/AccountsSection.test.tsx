@@ -149,3 +149,19 @@ it("hides the import toggle when Orca is absent and interpolates the app name", 
   expect(screen.getByText("Optional. Add accounts to switch quickly between Codex logins.")).toBeInTheDocument();
   expect(screen.queryByText(/\{app\}/)).toBeNull();
 });
+
+// S-AC-16: Settings › Accounts › Claude has the row that chooses what a switch does to running Claude terminals: Ask (the
+// default), Restart or Keep, saved as the accounts block. Codex has no such row.
+it("settings_accounts_running_switch_row", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="accounts" />);
+  const claude = await screen.findByRole("region", { name: "Claude" });
+  const choice = await within(claude).findByRole("radiogroup", { name: "When you switch accounts, running Claude terminals" });
+  expect(within(choice).getAllByRole("radio").map(radio => [radio.textContent, radio.getAttribute("aria-checked")])).toEqual([
+    ["Ask", "true"], ["Restart", "false"], ["Keep", "false"],
+  ]);
+  expect(choice.closest("[data-settings-row]")!.querySelector(".settings-description")).toHaveTextContent("Restart continues each terminal's conversation on the new account.");
+  await user.click(within(choice).getByRole("radio", { name: "Restart" }));
+  expect(api.calls).toContainEqual({ name: "settingsSet", args: [{ accounts: { running_claude: "restart" } }] });
+  await waitFor(() => expect(within(choice).getByRole("radio", { name: "Restart" })).toHaveAttribute("aria-checked", "true"));
+  expect(within(screen.getByRole("region", { name: "Codex" })).queryByRole("radiogroup")).toBeNull();
+});

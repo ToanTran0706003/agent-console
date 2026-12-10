@@ -950,16 +950,34 @@ accountSwitchAnswer(askId: string, restart: string[], alwaysRestart: boolean): P
 - **Settings › Accounts › Claude** gets the row "When you switch accounts, running Claude terminals", with Ask / Restart
   / Keep.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `a_claude_switch_asks_about_running_terminals_on_the_old_account` (core, cites S-AC-16). RED: there is no event.
   - `restart_answers_resume_in_place_and_keep_answers_nothing`, and
     `always_restart_sets_the_setting_and_a_stale_ask_is_refused`.
   - `team_members_are_never_listed`.
   - UI: `the_switch_dialog_lists_and_restarts_the_ticked_sessions` and `settings_accounts_running_switch_row`.
   - Fake: `fake_account_switch_ask_and_answer`.
-- [ ] **Step:** screenshots of the dialog with 1 and 3 sessions, light and dark, at 1536×816.
-- [ ] **Verify:** the named tests, `export_bindings`,
+- [x] **Step:** screenshots of the dialog with 1 and 3 sessions, light and dark, at 1536×816.
+- [x] **Verify:** the named tests, `export_bindings`,
   `npm --prefix ui test -- src/features/accounts/AccountSwitchDialog.test.tsx`, typecheck, and the full check in CI.
+  - Done as written, with these notes. The core tests are in `accounts_review.rs`, on T04a's `Switch` set-up; its
+    terminals take no `CLAUDE_CONFIG_DIR` in the launch settings, which a launch on a managed account refuses.
+  - The hint says "Settings > Accounts": S-VI-4 allows no `›` in a string, and the app writes settings paths with `>`.
+  - One terminal reads as one by key, not by plural rules (Vietnamese has no singular form): `accounts.switch.bodyOne`,
+    and `accounts.switch.bodyFresh` when it cannot resume. In the list, a session that cannot resume says "Starts a new
+    conversation", as the reference app's row reason does.
+  - The old account is not in `SwitchAsk`: the dialog names it from the listed sessions' `account_id` in the session
+    list, and joins the labels when they differ.
+  - Closing the dialog (Esc, backdrop) is Keep as is with "Don't ask again" as ticked, as the reference app's
+    `onOpenChange`. A refused answer (`not_found`: a newer switch replaced the question) closes it without a message.
+  - A Claude switch clears the open question even when it lists nothing. Restart in place skips a listed session that
+    no longer runs, and one failed restart does not stop the others; the start waits for the old PTY's end (at most
+    10 s).
+  - The fake lists the same sessions and says every one resumes (it has no transcripts).
+  - The out-of-scope line loses "terminal restart policy and"; "Codex stale-session overlay" goes with T04c.
+  - Outside the list: `ui/src/ipc/seed.ts` (the `accounts` block default, which the `Settings` type now needs),
+    `ui/src/features/accounts/accounts.css` (the dialog's list and checkbox row), and ARCHITECTURE §11's "One choice"
+    sentence (Appendix A, without T04c's Codex part).
 
 ### Task M30-T04c (R+U): Running Codex terminals: chip, banner, restart
 

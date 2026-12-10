@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use ac_core::{
     accounts::forget_folder,
-    events::{CoreEvent, EventSink, RecordingSink},
+    events::{CoreEvent, EventSink, RecordingSink, SwitchAsk, SwitchAskSession},
     model::*,
     sessions::runtime::{NoopRuntime, SessionRuntime},
     testing::TestRepo,
@@ -507,6 +507,7 @@ fn removal_refuses_send_wake_and_terminal_launch_on_the_leaving_account() {
 /// two Claude accounts a and b made under `<data>/accounts`, whose history is shared into the store when `shared`.
 struct Switch {
     core: Core,
+    sink: Arc<RecordingSink>,
     store: std::path::PathBuf,
     project: Project,
     a: Account,
@@ -537,9 +538,10 @@ impl Switch {
         for folder in [&store, &codex_store, &project_dir] {
             std::fs::create_dir_all(folder).unwrap();
         }
+        let sink = RecordingSink::new();
         let core = Core::open_with_primaries(
             &dir.path().join("data"),
-            RecordingSink::new(),
+            sink.clone(),
             &[
                 (Provider::Claude, store.clone()),
                 (Provider::Codex, codex_store),
@@ -568,6 +570,7 @@ impl Switch {
         }
         Switch {
             core,
+            sink,
             store,
             project,
             a,
@@ -610,6 +613,89 @@ impl Switch {
     fn sleep_terminal(&self, id: &str) {
         self.core.sleep_session(id).unwrap();
         wait_until("the terminal's PTY ended", || !self.core.pty.is_alive(id));
+    }
+
+    /// Claude terminal sessions start the fake agent, which waits for input and writes its arguments into `args`. No
+    /// CLAUDE_CONFIG_DIR: a launch on a managed account refuses one in the launch settings.
+    fn terminal_agent(&self, args: &std::path::Path) {
+        let gate = self.file("gate.jsonl");
+        std::fs::write(
+            &gate,
+            r#"{"_dir":"host->cli","msg":{"type":"control_request","request":{"subtype":"interrupt"}}}"#,
+        )
+        .unwrap();
+        let mut launch = self.core.settings.get().unwrap().agents_launch;
+        launch.claude.env = vec![
+            (
+                "AC_FAKE_FIXTURE".into(),
+                gate.to_string_lossy().into_owned(),
+            ),
+            (
+                "AC_FAKE_ARGS_LOG".into(),
+                args.to_string_lossy().into_owned(),
+            ),
+        ];
+        self.core
+            .settings
+            .set(SettingsPatch {
+                claude_path: Some(Some(env!("CARGO_BIN_EXE_fake-agent").into())),
+                agents_launch: Some(launch),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+
+    /// A Claude terminal session running on the current choice, and the conversation it started.
+    fn running_terminal(&self, name: &str) -> (Session, String) {
+        let args = self.file(&format!("{name}.args.json"));
+        self.terminal_agent(&args);
+        let session = self.session(name, SessionMode::Terminal);
+        let first = take_args(&args);
+        let id = value_of(&first, "--session-id")
+            .unwrap_or_else(|| panic!("{name} must name its conversation: {first:?}"));
+        assert!(self.core.pty.is_alive(&session.id), "{name} runs");
+        (session, id)
+    }
+
+    /// The CLI wrote the conversation's transcript into the store.
+    fn transcript(&self, conversation: &str) {
+        let file = self
+            .store
+            .join("projects")
+            .join("x")
+            .join(format!("{conversation}.jsonl"));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "{}\n").unwrap();
+    }
+
+    /// The terminal's process as it is now (a restart makes a new one), or `None` when none runs.
+    fn pty_of(&self, id: &str) -> Option<(Option<u32>, String)> {
+        self.core
+            .pty
+            .list()
+            .into_iter()
+            .find(|info| info.id == id)
+            .map(|info| (info.pid, info.started_at))
+    }
+
+    fn account_of(&self, id: &str) -> Option<String> {
+        self.core.sessions.get(id).unwrap().account_id
+    }
+
+    fn running_claude(&self) -> ac_core::settings_blocks::RunningSwitch {
+        self.core.settings.get().unwrap().accounts.running_claude
+    }
+
+    /// Every "Switched to <account>" question sent so far.
+    fn asks(&self) -> Vec<SwitchAsk> {
+        self.sink
+            .events()
+            .into_iter()
+            .filter_map(|event| match event {
+                CoreEvent::AccountSwitchAsk(ask) => Some(ask),
+                _ => None,
+            })
+            .collect()
     }
 
     fn notices(&self, id: &str) -> Vec<String> {
@@ -897,4 +983,222 @@ fn a_claude_terminal_records_its_conversation_and_resumes_it() {
         Some(new.as_str())
     );
     s.core.sleep_session(&session.id).unwrap();
+}
+
+// S-AC-16: after a Claude switch, the running local Claude terminals whose last launch was not on the new choice are
+// asked about in one question, which says for each whether its restart continues its conversation. A terminal already on
+// the new choice is not listed, and nothing restarts before the answer.
+#[cfg(windows)]
+#[test]
+fn a_claude_switch_asks_about_running_terminals_on_the_old_account() {
+    let s = Switch::new(true);
+    s.core
+        .select_account(Provider::Claude, Some(&s.b.id))
+        .unwrap();
+    let (on_b, _) = s.running_terminal("on b");
+    s.core
+        .select_account(Provider::Claude, Some(&s.a.id))
+        .unwrap();
+    let (kept, conversation) = s.running_terminal("kept");
+    let (fresh, _) = s.running_terminal("fresh");
+    s.transcript(&conversation);
+    let before = s.asks().len();
+    let running = [s.pty_of(&kept.id), s.pty_of(&fresh.id)];
+    s.core
+        .select_account(Provider::Claude, Some(&s.b.id))
+        .unwrap();
+    let mut asks = s.asks();
+    assert_eq!(asks.len(), before + 1, "one question per switch");
+    let mut ask = asks.pop().unwrap();
+    assert_eq!(ask.account_label.as_deref(), Some("b@example.com"));
+    ask.sessions.sort_by(|x, y| x.title.cmp(&y.title));
+    assert_eq!(
+        ask.sessions,
+        [
+            SwitchAskSession {
+                session_id: fresh.id.clone(),
+                title: "fresh".into(),
+                resumes: false,
+            },
+            SwitchAskSession {
+                session_id: kept.id.clone(),
+                title: "kept".into(),
+                resumes: true,
+            },
+        ],
+        "{} runs on b already",
+        on_b.id
+    );
+    assert_eq!(
+        [s.pty_of(&kept.id), s.pty_of(&fresh.id)],
+        running,
+        "nothing restarts before the answer"
+    );
+    assert_eq!(s.account_of(&kept.id).as_deref(), Some(s.a.id.as_str()));
+}
+
+// S-AC-16: Restart ends the ticked terminal's Claude and starts it again on the new choice, continuing its conversation;
+// an unticked one runs on as it was. Keep as is restarts nothing.
+#[cfg(windows)]
+#[test]
+fn restart_answers_resume_in_place_and_keep_answers_nothing() {
+    let s = Switch::new(true);
+    s.core
+        .select_account(Provider::Claude, Some(&s.a.id))
+        .unwrap();
+    let (moved, conversation) = s.running_terminal("moved");
+    let (stays, _) = s.running_terminal("stays");
+    s.transcript(&conversation);
+    let stays_pty = s.pty_of(&stays.id);
+    s.core
+        .select_account(Provider::Claude, Some(&s.b.id))
+        .unwrap();
+    let ask = s.asks().pop().expect("a question");
+    let args = s.file("restart.args.json");
+    s.terminal_agent(&args);
+    s.core
+        .account_switch_answer(&ask.id, vec![moved.id.clone()], false)
+        .unwrap();
+    let again = take_args(&args);
+    assert!(
+        has_pair(&again, "--resume", &conversation),
+        "the restart continues the conversation: {again:?}"
+    );
+    assert_eq!(s.account_of(&moved.id).as_deref(), Some(s.b.id.as_str()));
+    assert!(s.core.pty.is_alive(&moved.id), "restarted in place");
+    assert_eq!(
+        s.pty_of(&stays.id),
+        stays_pty,
+        "an unticked terminal runs on"
+    );
+    assert_eq!(s.account_of(&stays.id).as_deref(), Some(s.a.id.as_str()));
+    assert_eq!(
+        s.running_claude(),
+        ac_core::settings_blocks::RunningSwitch::Ask
+    );
+    // the next switch asks about `moved` (now on b); Keep as is leaves it running there
+    s.core
+        .select_account(Provider::Claude, Some(&s.a.id))
+        .unwrap();
+    let ask = s.asks().pop().expect("a question");
+    assert!(
+        ask.sessions.iter().any(|x| x.session_id == moved.id),
+        "{ask:?}"
+    );
+    let moved_pty = s.pty_of(&moved.id);
+    s.core
+        .account_switch_answer(&ask.id, vec![], false)
+        .unwrap();
+    assert_eq!(
+        s.pty_of(&moved.id),
+        moved_pty,
+        "Keep as is restarts nothing"
+    );
+    assert_eq!(s.account_of(&moved.id).as_deref(), Some(s.b.id.as_str()));
+    assert!(!args.exists(), "nothing started");
+}
+
+// S-AC-16: "Don't ask again" saves Restart, after which a switch restarts the terminals without asking; Keep leaves them
+// alone without asking. An answer to a question a newer switch replaced is refused and changes nothing.
+#[cfg(windows)]
+#[test]
+fn always_restart_sets_the_setting_and_a_stale_ask_is_refused() {
+    use ac_core::settings_blocks::{AccountsSettings, RunningSwitch};
+    let s = Switch::new(true);
+    s.core
+        .select_account(Provider::Claude, Some(&s.a.id))
+        .unwrap();
+    let (session, conversation) = s.running_terminal("terminal");
+    s.transcript(&conversation);
+    let running = s.pty_of(&session.id);
+    s.core
+        .select_account(Provider::Claude, Some(&s.b.id))
+        .unwrap();
+    let first = s.asks().pop().expect("a question");
+    s.core.select_account(Provider::Claude, None).unwrap();
+    let second = s.asks().pop().expect("a second question");
+    assert_ne!(first.id, second.id);
+    assert_eq!(second.account_label, None, "System default");
+    assert!(
+        s.core
+            .account_switch_answer(&first.id, vec![session.id.clone()], true)
+            .is_err(),
+        "a replaced question is refused"
+    );
+    assert_eq!(s.running_claude(), RunningSwitch::Ask);
+    assert_eq!(s.pty_of(&session.id), running);
+    // Keep as is, with "Don't ask again"
+    s.core
+        .account_switch_answer(&second.id, vec![], true)
+        .unwrap();
+    assert_eq!(s.running_claude(), RunningSwitch::Restart);
+    assert_eq!(s.pty_of(&session.id), running);
+    assert!(
+        s.core
+            .account_switch_answer(&second.id, vec![], false)
+            .is_err(),
+        "a question is answered once"
+    );
+    // Restart: the next switch restarts it on b, without a question
+    let asked = s.asks().len();
+    let args = s.file("auto.args.json");
+    s.terminal_agent(&args);
+    s.core
+        .select_account(Provider::Claude, Some(&s.b.id))
+        .unwrap();
+    let again = take_args(&args);
+    assert!(has_pair(&again, "--resume", &conversation), "{again:?}");
+    assert_eq!(s.account_of(&session.id).as_deref(), Some(s.b.id.as_str()));
+    assert_eq!(s.asks().len(), asked, "no question");
+    // Keep: the next switch leaves it on b, without a question
+    s.core
+        .settings
+        .set(SettingsPatch {
+            accounts: Some(AccountsSettings {
+                running_claude: RunningSwitch::Keep,
+            }),
+            ..Default::default()
+        })
+        .unwrap();
+    let running = s.pty_of(&session.id);
+    s.core
+        .select_account(Provider::Claude, Some(&s.a.id))
+        .unwrap();
+    assert_eq!(s.pty_of(&session.id), running);
+    assert_eq!(s.account_of(&session.id).as_deref(), Some(s.b.id.as_str()));
+    assert_eq!(s.asks().len(), asked, "no question");
+}
+
+// S-AC-16: a team lead's or worker's terminal is never listed after a switch, as in the reference app.
+#[test]
+fn team_members_are_never_listed() {
+    let s = Switch::new(false);
+    s.core
+        .select_account(Provider::Claude, Some(&s.a.id))
+        .unwrap();
+    let (lead, _) = s.running_terminal("lead");
+    let (worker, _) = s.running_terminal("worker");
+    let (alone, _) = s.running_terminal("alone");
+    s.core
+        .db
+        .conn()
+        .execute(
+            "UPDATE sessions SET team_role='lead' WHERE id=?1",
+            [&lead.id],
+        )
+        .unwrap();
+    s.core
+        .db
+        .conn()
+        .execute(
+            "UPDATE sessions SET team_role='worker', team_lead_id=?2 WHERE id=?1",
+            [&worker.id, &lead.id],
+        )
+        .unwrap();
+    s.core
+        .select_account(Provider::Claude, Some(&s.b.id))
+        .unwrap();
+    let ask = s.asks().pop().expect("a question");
+    let listed: Vec<_> = ask.sessions.iter().map(|x| x.session_id.as_str()).collect();
+    assert_eq!(listed, [alone.id.as_str()]);
 }
