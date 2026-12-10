@@ -257,6 +257,31 @@ test("the language of a notice follows the interface language", () => {
   expect(screen.getByText("Chen vào lượt đang chạy, không ngắt agent")).toBeInTheDocument();
 });
 
+// S-SW-11, S-CH-20: a turn the usage limit stopped is a red line that names the window (or the model) and when it comes
+// back, with the CLI's own words under it.
+test("a_limit_row_names_the_window_and_the_reset", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 10, 12, 0, 0));
+  const words = "You've hit your 5-hour limit · resets 2:30pm";
+  show([
+    item({ type: "limit_reached", window: "five_hour", model: null, resets_at: new Date(2026, 11, 10, 14, 30, 0).toISOString(), message: words }),
+    item({ type: "limit_reached", window: "seven_day_opus", model: "opus", resets_at: new Date(2026, 11, 10, 9, 0, 0).toISOString() }),
+    item({ type: "limit_reached", window: "overage", model: null, resets_at: null }),
+    item({ type: "limit_reached", window: null, model: null, resets_at: null }),
+  ]);
+  const row = screen.getByText("5-hour usage limit reached · back at 14:30").closest(".tr-sys") as HTMLElement;
+  expect(row).toHaveClass("err");
+  expect(within(row).getByText(words)).toBeInTheDocument();
+  expect(screen.getByText("Usage limit reached for opus · it may be available again")).toBeInTheDocument();
+  expect(screen.getByText("overage usage limit reached · reset time unknown")).toBeInTheDocument();
+  expect(screen.getByText("Usage limit reached · reset time unknown")).toBeInTheDocument();
+  act(() => setLanguage("vi"));
+  expect(screen.getByText("Đã hết hạn mức 5 giờ · có lại lúc 14:30")).toBeInTheDocument();
+  expect(screen.getByText(words)).toBeInTheDocument();
+  expect(screen.getByText("Đã hết hạn mức của opus · có thể đã có lại")).toBeInTheDocument();
+  expect(screen.getByText("Đã hết hạn mức · chưa rõ lúc có lại")).toBeInTheDocument();
+});
+
 test("team app closed notice renders Vietnamese text", () => {
   setLanguage("vi");
   show([item({ type: "notice", text: "notice.team_app_closed" })]);

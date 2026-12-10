@@ -531,7 +531,7 @@ pub fn queue_resume(&self, id: &str) -> Result<Vec<QueuedMessage>>;
 | `m31t02b.resume` | Resume | Gửi tiếp |
 | `m31t02b.resumeTip` | Send the first queued message now | Gửi ngay tin nhắn đầu tiên đang chờ |
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `a_limit_holds_the_queue` (`chat_send.rs`, cites S-CH-20 and S-SW-11).
     - Setup: the harness on `limits/claude-limit-rejected.jsonl`, with one message queued while the turn runs (the
       interrupt gate of `chat_send.rs:52`).
@@ -554,12 +554,25 @@ pub fn queue_resume(&self, id: &str) -> Result<Vec<QueuedMessage>>;
     - `the_held_queue_says_why_and_resumes` (`QueueCards.test.tsx`): both holds, the Resume call on FakeApi, and the
       plain header without a hold.
     - RED: nothing renders `limit_reached`, and the header has no hold.
-- [ ] **Step:** see each fail, then implement. Run `export_bindings`.
-- [ ] **Step:** in the same commit, put the SPEC wording (Appendix A: S-CH-6, S-CH-20, S-SW-11 and the §23 note) and the
+- [x] **Step:** see each fail, then implement. Run `export_bindings`.
+- [x] **Step:** in the same commit, put the SPEC wording (Appendix A: S-CH-6, S-CH-20, S-SW-11 and the §23 note) and the
   ARCHITECTURE §6.1 row for `session_queue_resume`. Run `node scripts/traceability.mjs --check`.
-- [ ] **Step:** screenshots of the limit row and both held headers, light and dark.
-- [ ] **Verify:** the named tests, `npm --prefix ui test -- src/features/chat/QueueCards.test.tsx src/features/chat/Transcript.test.tsx`,
+- [x] **Step:** screenshots of the limit row and both held headers, light and dark.
+- [x] **Verify:** the named tests, `npm --prefix ui test -- src/features/chat/QueueCards.test.tsx src/features/chat/Transcript.test.tsx`,
   typecheck, and the full check in CI.
+  - Done as written, with these notes.
+    - The hold is set in `on_inbound` (which `on_agent_callback` calls before a `TurnCompleted` starts the drain), for
+      `LimitReached`, `TurnFailed` and `Error`. An exit other than 0 holds only when the app did not cause it: the
+      same test that makes it Error (not while the session is Sleeping, not while the app quits).
+    - `drain_queued` checks the hold after M30-T04a's `release_after_turn`, so an off-account chat still stops at its
+      turn's end; Resume or the user's message then starts it on the new choice.
+    - A message of the user's own lifts the hold at its turn's start, before the first byte (the turn may end before
+      the write returns), and also when a maintenance backlog queues it, so that it still goes.
+    - SPEC: S-CH-6's sentence and S-CH-20 leave out Stop and its example; T07 adds them with Stop's hold.
+    - Outside the list: `Session { .. }` literals (`db/sessions.rs`, a test in `sessions/terminal.rs`, tests in
+      `src-tauri/src/{bridge,notify}.rs`), the `Inbound` matches of `agents/fixtures.rs` and
+      `tests/live_agents.rs`, and `team/mod.rs`'s `failed_adapter_wait`, which now sees `TurnFailed` first.
+      `TRACEABILITY.md` is regenerated.
 
 ### Task M31-T03a (R+U): The agent's last stderr lines in the error
 

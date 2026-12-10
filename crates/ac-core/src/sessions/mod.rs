@@ -100,6 +100,9 @@ struct SessionEvents {
     /// S-RS-7: since when the agent of each stalled working chat has said nothing (RFC 3339). Memory only, like the
     /// frozen flag: the app's next start starts every agent again.
     stalled: Mutex<HashMap<String, String>>,
+    /// S-CH-20: why each held queue waits. Memory only, like the stall mark: after the app's next start nothing is
+    /// sent until the user sends.
+    queue_hold: Mutex<HashMap<String, crate::model::QueueHold>>,
     /// S-MD-1: Fast as each session's user last set it (`Session::fast`). Memory only.
     fast: Mutex<HashMap<String, bool>>,
 }
@@ -163,6 +166,10 @@ impl SessionEvents {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(id);
+        self.queue_hold
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
     }
 
     fn set_watchdog_flag(&self, session: &mut Session) {
@@ -180,6 +187,12 @@ impl SessionEvents {
         }
         session.stalled_since = stalled.get(&session.id).cloned();
         drop(stalled);
+        session.queue_hold = self
+            .queue_hold
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&session.id)
+            .copied();
         session.fast = self
             .fast
             .lock()
@@ -461,6 +474,7 @@ impl SessionService {
                 team_signal: OnceLock::new(),
                 watchdog_frozen: Mutex::default(),
                 stalled: Mutex::default(),
+                queue_hold: Mutex::default(),
                 fast: Mutex::default(),
                 activity: Mutex::new(ActivityEmissions {
                     clock: Arc::new(Instant::now),
@@ -971,6 +985,7 @@ impl SessionService {
             reconnect: None,
             watchdog_frozen: None,
             stalled_since: None,
+            queue_hold: None,
             fast: None,
             switch: Default::default(),
             team,
@@ -1297,6 +1312,36 @@ impl SessionService {
                 self.sink.emit(CoreEvent::SessionChanged(session));
             }
         }
+    }
+
+    /// S-CH-20: holds the session's queue for `hold`'s reason, or lifts the hold (`None`); the window hears of a change.
+    pub(crate) fn set_queue_hold(&self, id: &str, hold: Option<crate::model::QueueHold>) {
+        let changed = {
+            let mut holds = self
+                .sink
+                .queue_hold
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            match hold {
+                Some(hold) => holds.insert(id.to_owned(), hold) != Some(hold),
+                None => holds.remove(id).is_some(),
+            }
+        };
+        if changed {
+            if let Ok(session) = self.get(id) {
+                self.sink.emit(CoreEvent::SessionChanged(session));
+            }
+        }
+    }
+
+    /// S-CH-20: why the session's queue waits, if it does.
+    pub(crate) fn queue_hold(&self, id: &str) -> Option<crate::model::QueueHold> {
+        self.sink
+            .queue_hold
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .copied()
     }
 
     pub(crate) fn watchdog_frozen_changed(&self, host: &str, id: &str, pids: &[u32], frozen: bool) {

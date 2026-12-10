@@ -333,6 +333,12 @@ pub enum AgentEvent {
 limit (Claude: the `result` text; Codex: `turn.error.message`). The runtime keeps the limit on the session
 (`sessions.limit_json`) from that event until the next turn starts, and the turn's toast is `NotifyKind::Limit`.
 
+*M31 (T02b):* `Inbound::TurnFailed` comes right before the `TurnCompleted` of a turn that failed (Claude: an error
+`result` that is neither a limit nor the interrupted shape; Codex: a `failed` turn that is not a limit).
+`Session.queue_hold: Option<QueueHold>` (`limit` | `failed`, memory only) is why the queue waits (S-CH-20): set by
+`LimitReached`, `TurnFailed`, an `Error` and an exit other than 0 that the app did not cause; lifted by a message the
+user sends, Steer now, `session_queue_resume` and Clear all. While it is set, the turn's end sends nothing.
+
 Persistence rule: every event except `AssistantDelta` and `RateLimit` is appended to `transcript`; `RateLimit` updates `usage_snapshots`.
 
 ### 5.2 Handle
@@ -416,6 +422,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `term_running_work` | `tab_id` | `bool` (asked before the tab closes: its shell's job holds a process beside the shell, or cannot be read; `false` when no shell runs) | M27-T02 |
 | `session_send` | `id, text, attachments: Vec<String>, steer: bool` | `SendOutcome` (`Sent` \| `Queued { queued: QueuedMessage }`) | M4 |
 | `session_queue_list` / `session_queue_remove` / `session_queue_send_now` / `session_queue_clear` | `id`, `queued_id` | `Vec<QueuedMessage>` | M4 |
+| `session_queue_resume` | `id` | `Vec<QueuedMessage>` | M31 |
 | `session_stop` | `id` | `()` | M4 |
 | `session_permission` | `id, request_id, decision: PermissionDecision` | `()` | M4 |
 | `session_sleep` / `session_wake` | `id` | `Session` | M4 |

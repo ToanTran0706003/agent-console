@@ -3337,6 +3337,22 @@ export class FakeApi implements Api {
     return this.announceQueue(id);
   }
 
+  /** The core's `ChatRuntime::queue_resume` (S-CH-20): the hold goes, then the first message is sent as Steer now sends it. */
+  async sessionQueueResume(id: string): Promise<QueuedMessage[]> {
+    this.log("sessionQueueResume", id);
+    const session = this.sessionById(id);
+    if (session.queue_hold) {
+      delete session.queue_hold;
+      this.emit("session-changed", structuredClone(session));
+    }
+    const [first, ...rest] = this.queues.get(id) ?? [];
+    if (first) {
+      this.deliver(id, first.text, first.attachments, true);
+      this.queues.set(id, rest);
+    }
+    return this.announceQueue(id);
+  }
+
   /** The core's `ChatRuntime::answer_permission`: the answer goes on the transcript and the agent carries on (it says so 800 ms later). A request answered already, or never made, is "already answered". */
   async sessionPermission(id: string, requestId: string, decision: PermissionDecision): Promise<void> {
     this.log("sessionPermission", id, requestId, decision);

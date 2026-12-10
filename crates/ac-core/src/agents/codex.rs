@@ -243,6 +243,8 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
     let p = &v["params"];
     let item = &p["item"];
     let method = method.unwrap_or("");
+    // S-CH-20: the turn this `turn/completed` ends failed (not on a limit).
+    let mut failed = false;
     if let Some(thread_id) = p["threadId"].as_str().filter(|thread_id| {
         st.thread_id
             .as_deref()
@@ -378,7 +380,8 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
                 output_tokens: Some(st.turn_out),
                 cost_usd: None,
             });
-            if turn["status"] == "failed" && !limited {
+            failed = turn["status"] == "failed" && !limited;
+            if failed {
                 out.push(AgentEvent::Error {
                     message: turn["error"]["message"]
                         .as_str()
@@ -407,7 +410,11 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
         }
         _ => {}
     }
-    out.into_iter().map(Inbound::Event).collect()
+    let mut inbound: Vec<Inbound> = out.into_iter().map(Inbound::Event).collect();
+    if failed {
+        super::turn_failed(&mut inbound);
+    }
+    inbound
 }
 
 fn file_changes<'a>(id: &'a str, item: &'a Value) -> impl Iterator<Item = AgentEvent> + 'a {
@@ -2318,6 +2325,47 @@ mod tests {
         json!({"method":"turn/completed","params":{"turn":{"id":"t","status":"failed",
             "error":{"message":"You've hit your usage limit.","codexErrorInfo":info},"durationMs":5}}})
         .to_string()
+    }
+
+    // S-CH-20: a failed turn says so right before its `TurnCompleted`, so the queue is held before the turn's end would
+    // send it. A limited, an interrupted or a good turn does not.
+    #[test]
+    fn codex_failed_turn_says_so_before_it_ends() {
+        let failed = parse_line(
+            r#"{"method":"turn/completed","params":{"turn":{"id":"t","status":"failed","error":{"message":"quota"},"durationMs":5}}}"#,
+            &mut CodexParseState::default(),
+        );
+        let at = failed
+            .iter()
+            .position(|i| *i == Inbound::TurnFailed)
+            .expect("a failed turn says so");
+        assert!(
+            matches!(
+                failed.get(at + 1),
+                Some(Inbound::Event(AgentEvent::TurnCompleted { .. }))
+            ),
+            "{failed:?}"
+        );
+        let interrupted = cli_to_host("codex-interrupt.jsonl")
+            .into_iter()
+            .find(|line| line.contains("turn/completed"))
+            .expect("the recording ends its turn");
+        for (name, line) in [
+            ("limited", failed_turn(json!("usageLimitExceeded"))),
+            ("interrupted", interrupted),
+            (
+                "success",
+                r#"{"method":"turn/completed","params":{"turn":{"id":"t","status":"completed","error":null,"durationMs":5}}}"#.into(),
+            ),
+        ] {
+            let out = parse_line(&line, &mut CodexParseState::default());
+            assert!(
+                out.iter()
+                    .any(|i| matches!(i, Inbound::Event(AgentEvent::TurnCompleted { .. }))),
+                "{name}"
+            );
+            assert!(!out.contains(&Inbound::TurnFailed), "{name}: {out:?}");
+        }
     }
 
     // S-SW-11

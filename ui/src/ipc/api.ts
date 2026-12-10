@@ -468,6 +468,8 @@ export interface Api {
   /** Sends a queued message at once, into the running turn, and leaves the others queued. */
   sessionQueueSendNow(id: string, queuedId: string): Promise<QueuedMessage[]>;
   sessionQueueClear(id: string): Promise<QueuedMessage[]>;
+  /** S-CH-20: Resume on a held queue. Ends the hold and sends the first queued message now, as Steer now does. */
+  sessionQueueResume(id: string): Promise<QueuedMessage[]>;
   /** The user's answer to a permission request. Rejects with "This request was already answered" when it is gone: answered, or auto-denied at its deadline. */
   sessionPermission(id: string, requestId: string, decision: PermissionDecision): Promise<void>;
 

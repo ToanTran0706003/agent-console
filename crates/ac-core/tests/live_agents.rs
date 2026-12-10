@@ -101,14 +101,15 @@ fn run_turn(kind: AgentKind, model: String, prompt: &str, initial_file: Option<&
                     .answer_question(&request_id, None)
                     .expect("the refusal is written");
             }
-            // the commands and the mode of the agent are not part of what a turn does
+            // the commands and the mode of the agent are not part of what a turn does; a failed turn ends with an Error
             Ok(
                 Inbound::Commands(_)
                 | Inbound::Mode(_)
                 | Inbound::Models(_)
                 | Inbound::ModelChanged(_)
                 | Inbound::EffortChanged(_)
-                | Inbound::FastChanged(_),
+                | Inbound::FastChanged(_)
+                | Inbound::TurnFailed,
             )
             | Ok(Inbound::Event(AgentEvent::AssistantDelta { .. })) => {}
             Ok(Inbound::Event(event)) => {

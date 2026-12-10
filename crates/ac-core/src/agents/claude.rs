@@ -138,6 +138,8 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
     let mut out = Vec::new();
     // The CLI tells its mode in the answer to a request, in each `init` and in the `status` lines (S-PM-1).
     let mut mode = None;
+    // S-CH-20: the turn this `result` ends failed (not on a limit, not interrupted).
+    let mut failed = false;
     match v["type"].as_str().unwrap_or("") {
         "system" if v["subtype"] == "status" => mode = reported_mode(&v["permissionMode"]),
         "system" if v["subtype"] == "init" => {
@@ -458,11 +460,11 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
                 cost_usd: v["total_cost_usd"].as_f64(),
             });
             // Interrupted tool execution has no result text; it completes the turn without an error.
-            if !limited
+            failed = !limited
                 && v["is_error"] == true
                 && !(v["subtype"] == "error_during_execution"
-                    && v["result"].as_str().is_none_or(str::is_empty))
-            {
+                    && v["result"].as_str().is_none_or(str::is_empty));
+            if failed {
                 let message = v["result"]
                     .as_str()
                     .filter(|s| !s.is_empty())
@@ -480,6 +482,9 @@ pub fn parse_line(line: &str, st: &mut ClaudeParseState) -> Vec<Inbound> {
         _ => {}
     }
     let mut inbound: Vec<Inbound> = out.into_iter().map(Inbound::Event).collect();
+    if failed {
+        super::turn_failed(&mut inbound);
+    }
     inbound.extend(mode.map(Inbound::Mode));
     inbound
 }
@@ -2427,6 +2432,54 @@ mod tests {
             assert!(end
                 .iter()
                 .any(|i| matches!(i, Inbound::Event(AgentEvent::Error { .. }))));
+        }
+    }
+
+    // S-CH-20: a failed turn says so right before its `TurnCompleted`, so the queue is held before the turn's end would
+    // send it. A limited, an interrupted or a good turn does not.
+    #[test]
+    fn claude_failed_turn_says_so_before_it_ends() {
+        let failed = parse_line(FAILED_RESULT, &mut ClaudeParseState::default());
+        let at = failed
+            .iter()
+            .position(|i| *i == Inbound::TurnFailed)
+            .expect("a failed turn says so");
+        assert!(
+            matches!(
+                failed.get(at + 1),
+                Some(Inbound::Event(AgentEvent::TurnCompleted { .. }))
+            ),
+            "{failed:?}"
+        );
+        let mut limited = ClaudeParseState {
+            clock: Some(BEFORE_RESET),
+            ..Default::default()
+        };
+        parse_line(&refused("five_hour"), &mut limited);
+        let interrupted = cli_to_host("claude-interrupt.jsonl")
+            .into_iter()
+            .find(|line| line.contains(r#""type":"result""#))
+            .expect("the recording ends its turn");
+        for (name, out) in [
+            ("limited", parse_line(FAILED_RESULT, &mut limited)),
+            (
+                "interrupted",
+                parse_line(&interrupted, &mut ClaudeParseState::default()),
+            ),
+            (
+                "success",
+                parse_line(
+                    r#"{"type":"result","subtype":"success","is_error":false,"duration_ms":5,"result":"done"}"#,
+                    &mut ClaudeParseState::default(),
+                ),
+            ),
+        ] {
+            assert!(
+                out.iter()
+                    .any(|i| matches!(i, Inbound::Event(AgentEvent::TurnCompleted { .. }))),
+                "{name}"
+            );
+            assert!(!out.contains(&Inbound::TurnFailed), "{name}: {out:?}");
         }
     }
 
