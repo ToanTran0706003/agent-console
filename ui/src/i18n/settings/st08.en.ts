@@ -22,6 +22,7 @@ export default {
   "error.code.account_label_empty": "Enter an account name",
   "error.code.account_provider_mismatch": "This account uses a different provider",
   "error.code.account_removing": "The account is being removed",
+  "error.code.account_signed_out": "Sign in to this account again",
   "error.code.attachment_not_file": "The attachment must be a file",
   "error.code.base_ref_missing": "The base branch or revision couldn't be found",
   "error.code.blank_session_has_no_agent": "This session has no agent",

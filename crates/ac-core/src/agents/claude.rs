@@ -829,11 +829,12 @@ impl ClaudeHandle {
             .as_deref()
             .unwrap_or_else(|| std::path::Path::new("claude"));
         let program = crate::proc::find_cli(program)?;
-        let process = super::process::LineProcess::spawn(
+        let process = super::process::LineProcess::spawn_removing_env(
             &program,
             &args,
             &opts.cwd,
             &env,
+            &opts.env_remove,
             Box::new(move |line| {
                 if let Ok(v) = serde_json::from_str::<Value>(&line) {
                     if v["type"] == "control_response" {
@@ -2129,6 +2130,7 @@ mod tests {
             fast: None,
             program: None,
             env: vec![],
+            env_remove: Vec::new(),
             permission_mode: mode,
         }
     }

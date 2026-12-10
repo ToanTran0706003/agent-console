@@ -1110,7 +1110,7 @@ pub fn accounts_env_warning(&self) -> Vec<String>;
     environment. It overrides System default's Claude login; managed accounts do not use it." Names only.
 - A missing account folder is never created. Claude would create it and run signed out (PROTOCOLS `:316`).
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `a_signed_out_account_is_refused_on_every_launch_path` (`account_matrix.rs`, cites S-AC-17). The login file is
     removed from B's folder, and every row on B answers `AccountSignedOut` with no fake CLI started. RED: today they
     start.
@@ -1123,7 +1123,25 @@ pub fn accounts_env_warning(&self) -> Vec<String>;
     - RED: today it is inherited.
   - `wrapper_drops_the_api_key_for_a_managed_account` (`shell_wrappers.rs`).
   - UI: `settings_warns_about_an_inherited_api_key`.
-- [ ] **Verify:** the named tests, `--test account_matrix`, typecheck, vitest, and the full check in CI.
+- [x] **Verify:** the named tests, `--test account_matrix`, typecheck, vitest, and the full check in CI.
+  - Done as written, with these notes. `ensure_signed_in` looks for the login file by name only; without it, the CLI's
+    status is asked once. A named folder's Claude status is asked without the four auth variables (`auth.rs`, outside the
+    list): with `ANTHROPIC_API_KEY` set, `claude auth status` says logged in even for an empty folder (PROTOCOLS `:322`),
+    and the launch that follows has no key.
+  - A refusal's text names the account: "<e-mail>: Sign in to this account again." The window shows the code's title,
+    "Sign in to this account again", with that text under Details. The Sign in again action is the account's own row in
+    Settings > Accounts; the chat and terminal error views have no button for it (their files are not in this task).
+  - The first prompt's helper falls back to its own branch name on any helper failure, so its matrix row checks only that
+    no CLI started. The team worker's row reads the refusal from its lead, which runs on the same choice.
+  - `LineProcess::spawn_removing_env` carries `SpawnOptions.env_remove`; `spawn` is it with nothing removed, so its
+    other callers did not change. The source guard also looks for the new name.
+  - `accounts::agent_env_remove` gives the names. The chat (`runtime_chat/mod.rs`), a terminal's `pty_spec`, the recipe
+    helpers (`commit_message.rs`) and the ledger draft (`ledger/draft.rs`) apply it.
+  - `AccountService::set_default` stays as a row primitive the tests use; the command and `Api.accountSetDefault` went.
+  - Settings disables a Codex row whose status says signed out, as it already did for Claude.
+  - Tests that launch on a managed account write an empty login file into its temp folder (`accounts_review.rs`,
+    `core_open.rs`, `ledger_draft.rs`, `source_control_g1.rs`, `shell_wrappers.rs`, and two unit tests). The error's
+    title is in `st08.{en,vi}.ts`, which lists every code, and `errorText.ts` maps it.
 
 ### Task M30-T05b (R+U): Sign-in help and duplicate Codex accounts
 

@@ -18,7 +18,7 @@ use std::{
 };
 
 use crate::{
-    accounts::{folder_variable, AccountService},
+    accounts::{folder_variable, AccountService, CLAUDE_AUTH_VARS},
     error::ErrorCode,
     model::{Account, Provider, Settings},
     CoreError, Result,
@@ -151,6 +151,8 @@ fn write_if_changed(file: &Path, contents: &[u8]) -> Result<()> {
 ///     empty; anything else, or no pointer → refused with exit code 1 and one line saying why.
 ///  2. A folder the user set in the shell wins.
 ///  3. Then `TERMPLEX_@UP@_EXE` runs with every argument, and its exit code comes back; with no CLI, 9009 as cmd's.
+///  4. `claude` on an account the pointer names runs without the four Claude auth variables (`@DROP@`, S-AC-17), for that
+///     run only: this file's `setlocal` gives the shell its own back.
 ///
 /// Delayed expansion is on only while the pointer is read, so a `!` in an argument or a path is kept. `TP_REST` starts with
 /// `#` because cmd turns `!X:a=!` of an empty `X` into `a=`. A batch-file CLI (an npm shim) is run without `call`, so its
@@ -182,6 +184,7 @@ if "%TP_MODE%"=="account" set "@VAR@=%TERMPLEX_ACCOUNTS%\%TP_NAME%"
 if "%TP_MODE%"=="system" set "@VAR@=%TERMPLEX_@UP@_SYSTEM%"
 if "%TP_MODE%"=="unset" set "@VAR@="
 if not "%TP_MODE%"=="keep" set "TERMPLEX_@UP@_INJECTED=%@VAR@%"
+@DROP@
 set "TP_MODE="
 set "TP_NAME="
 "%TERMPLEX_@UP@_EXE%" %*
@@ -233,6 +236,7 @@ if [ "${@VAR@:-}" = "${TERMPLEX_@UP@_INJECTED:-}" ]; then
       ;;
     *)
       export @VAR@="${TERMPLEX_ACCOUNTS:-}\\${name}" TERMPLEX_@UP@_INJECTED="${TERMPLEX_ACCOUNTS:-}\\${name}"
+      @DROP@
       ;;
   esac
 fi
@@ -250,11 +254,26 @@ fn wrapper(template: &str, provider: Provider) -> String {
 
 /// The batch wrapper of `provider`, with cmd's CRLF line ends (its `goto` misreads a file of bare LF).
 fn batch(provider: Provider) -> String {
-    wrapper(BATCH, provider).replace('\n', "\r\n")
+    let drop = match provider {
+        Provider::Claude => format!(
+            "if \"%TP_MODE%\"==\"account\" ({})",
+            CLAUDE_AUTH_VARS
+                .map(|name| format!("set \"{name}=\""))
+                .join(" & ")
+        ),
+        Provider::Codex => "rem Codex keeps the Claude auth variables.".to_owned(),
+    };
+    wrapper(BATCH, provider)
+        .replace("@DROP@", &drop)
+        .replace('\n', "\r\n")
 }
 
 fn sh(provider: Provider) -> String {
-    wrapper(SH, provider)
+    let drop = match provider {
+        Provider::Claude => format!("unset {}", CLAUDE_AUTH_VARS.join(" ")),
+        Provider::Codex => ":".to_owned(),
+    };
+    wrapper(SH, provider).replace("@DROP@", &drop)
 }
 
 /// Writes bin/claude.cmd, bin/codex.cmd (cmd and PowerShell) and bin/claude, bin/codex (sh, for Git Bash), all ASCII.
@@ -416,7 +435,10 @@ mod tests {
             assert!(!sh.contains('\r'));
             for text in [&batch, &sh] {
                 assert!(
-                    !text.contains("@CLI@") && !text.contains("@UP@") && !text.contains("@VAR@")
+                    !text.contains("@CLI@")
+                        && !text.contains("@UP@")
+                        && !text.contains("@VAR@")
+                        && !text.contains("@DROP@")
                 );
                 assert!(text.contains(OUTSIDE));
                 assert!(text.contains(folder_variable(provider)));

@@ -152,6 +152,8 @@ pub struct PtySpec {
     pub args: Vec<String>,
     pub cwd: PathBuf,
     pub env: Vec<(String, String)>,
+    /// Names removed from the child's environment after it is built (S-AC-17: a managed Claude launch has no API key).
+    pub env_remove: Vec<String>,
     pub cols: u16,
     pub rows: u16,
 }
@@ -729,6 +731,10 @@ impl PtyManager {
         command.cwd(&spec.cwd);
         for (name, value) in &spec.env {
             command.env(name, value);
+        }
+        // after the environment is built: neither Termplex's own nor the launch settings' keeps these (S-AC-17)
+        for name in &spec.env_remove {
+            command.env_remove(name);
         }
         command.env("TERM", "xterm-256color");
         #[cfg(test)]
@@ -1396,6 +1402,7 @@ mod tests {
                     args: vec!["/D".into(), "/Q".into()],
                     cwd: dir.path().to_path_buf(),
                     env: vec![("PTY_TEST_MARKER".into(), "pty-forwarder-marker".into())],
+                    env_remove: Vec::new(),
                     cols: 80,
                     rows: 24,
                 },
@@ -1489,6 +1496,7 @@ mod tests {
                             ))
                         })
                         .collect(),
+                    env_remove: Vec::new(),
                     cols: 80,
                     rows: 24,
                 },
@@ -1525,6 +1533,7 @@ mod tests {
             args: vec!["/D".into(), "/Q".into()],
             cwd: dir.path().to_path_buf(),
             env: vec![],
+            env_remove: Vec::new(),
             cols: 80,
             rows: 24,
         };
@@ -1566,6 +1575,7 @@ mod tests {
             args: vec![],
             cwd: std::env::temp_dir(),
             env: vec![],
+            env_remove: Vec::new(),
             cols: 80,
             rows: 24,
         };
@@ -1640,6 +1650,7 @@ mod tests {
             args: vec!["/D".into(), "/Q".into()],
             cwd: std::env::temp_dir(),
             env: vec![],
+            env_remove: Vec::new(),
             cols: 80,
             rows: 24,
         };
@@ -1692,6 +1703,7 @@ mod tests {
             args: vec!["/D".into(), "/Q".into()],
             cwd: std::env::temp_dir(),
             env: vec![],
+            env_remove: Vec::new(),
             cols: 80,
             rows: 24,
         };
@@ -1749,6 +1761,7 @@ mod tests {
                     args: vec!["/D".into(), "/Q".into()],
                     cwd: std::env::temp_dir(),
                     env: vec![],
+                    env_remove: Vec::new(),
                     cols: 80,
                     rows: 24,
                 },
@@ -1785,6 +1798,7 @@ mod tests {
                     args: vec!["/D".into(), "/C".into(), "exit 0".into()],
                     cwd: std::env::temp_dir(),
                     env: vec![],
+                    env_remove: Vec::new(),
                     cols: 80,
                     rows: 24,
                 },
@@ -2230,6 +2244,7 @@ mod tests {
                     args: vec!["/D".into(), "/Q".into()],
                     cwd: std::env::temp_dir(),
                     env: vec![],
+                    env_remove: Vec::new(),
                     cols: 80,
                     rows: 24,
                 },
@@ -2426,6 +2441,7 @@ mod tests {
                     ],
                     cwd: dir.path().to_path_buf(),
                     env: vec![],
+                    env_remove: Vec::new(),
                     cols: 80,
                     rows: 24,
                 },

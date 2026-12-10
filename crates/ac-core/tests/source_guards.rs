@@ -292,9 +292,14 @@ fn every_cli_spawn_is_in_the_account_matrix() {
         .into_iter()
         .filter(|(_, _, line)| {
             let code = line.split("//").next().unwrap_or("");
-            ["find_cli(", "pty_program(", "LineProcess::spawn("]
-                .iter()
-                .any(|p| code.contains(p))
+            [
+                "find_cli(",
+                "pty_program(",
+                "LineProcess::spawn(",
+                "LineProcess::spawn_removing_env(",
+            ]
+            .iter()
+            .any(|p| code.contains(p))
                 && !code.contains("fn find_cli(")
         })
         .map(|(file, _, _)| file)

@@ -75,6 +75,7 @@ fn run_turn(kind: AgentKind, model: String, prompt: &str, initial_file: Option<&
             fast: None,
             program: None,
             env: Vec::new(),
+            env_remove: Vec::new(),
             permission_mode: Default::default(),
         },
         Arc::new(move |inbound| {

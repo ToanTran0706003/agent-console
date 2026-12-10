@@ -22,6 +22,7 @@ const TITLES: Record<ErrorCode, Key> = {
   account_label_empty: "error.code.account_label_empty",
   account_provider_mismatch: "error.code.account_provider_mismatch",
   account_removing: "error.code.account_removing",
+  account_signed_out: "error.code.account_signed_out",
   attachment_not_file: "error.code.attachment_not_file",
   base_ref_missing: "error.code.base_ref_missing",
   blank_session_has_no_agent: "error.code.blank_session_has_no_agent",

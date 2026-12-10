@@ -726,6 +726,63 @@ pub fn forget_folder(account: &Account, root: &Path) {
     }
 }
 
+/// The four variables that override a Claude login (S-AC-17). A managed Claude launch never has them.
+pub const CLAUDE_AUTH_VARS: [&str; 4] = [
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "AWS_BEARER_TOKEN_BEDROCK",
+];
+
+/// The folder exists (never created here) and holds the login file (metadata only), else the CLI's status is asked
+/// once. Otherwise AccountSignedOut.
+pub(crate) fn ensure_signed_in(account: &Account, settings: &Settings) -> Result<()> {
+    if let Some(dir) = account.config_dir.as_deref().map(Path::new) {
+        // never made here: Claude would make a missing folder and run signed out in it (PROTOCOLS §5)
+        if !dir.is_dir() {
+            return Err(signed_out(account));
+        }
+        // by its name only: a login file is never opened (S-AC-14)
+        if dir.join(login_file(account.provider)).is_file() {
+            return Ok(());
+        }
+    }
+    let program = match account.provider {
+        Provider::Claude => settings.claude_path.as_deref(),
+        Provider::Codex => settings.codex_path.as_deref(),
+    };
+    match crate::auth::check(account.provider, account.config_dir.as_deref(), program).state {
+        crate::auth::AuthState::LoggedIn => Ok(()),
+        _ => Err(signed_out(account)),
+    }
+}
+
+/// A launch on `account` refused: it names the account, and the window offers Sign in again (S-AC-17).
+fn signed_out(account: &Account) -> CoreError {
+    CoreError::coded(
+        ErrorCode::AccountSignedOut,
+        format!("{}: Sign in to this account again.", account.label),
+    )
+}
+
+/// The names of the CLAUDE_AUTH_VARS that Termplex's own environment has. Values are never returned.
+pub fn inherited_auth_vars() -> Vec<String> {
+    CLAUDE_AUTH_VARS
+        .iter()
+        .filter(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+        .map(|name| name.to_string())
+        .collect()
+}
+
+/// What a launch of `agent` on `account` must not inherit (S-AC-17): a managed Claude launch never has CLAUDE_AUTH_VARS,
+/// which would beat the account's login. System default keeps them: they are the user's own set-up.
+pub(crate) fn agent_env_remove(agent: AgentKind, account: Option<&Account>) -> Vec<String> {
+    match (agent, account) {
+        (AgentKind::Claude, Some(_)) => CLAUDE_AUTH_VARS.map(String::from).to_vec(),
+        _ => Vec::new(),
+    }
+}
+
 /// The account's own login file, found by name and never opened (S-AC-4, S-AC-14).
 pub(crate) fn login_file(provider: Provider) -> &'static str {
     match provider {
@@ -758,17 +815,22 @@ pub(crate) fn folder_variable(provider: Provider) -> &'static str {
 ///  2. then the account's CLAUDE_CONFIG_DIR / CODEX_HOME, last, so nothing after it changes the folder.
 ///
 /// A managed account is refused with AccountEnvOverride when the launch settings set that same variable; on System
-/// default they apply (they are the user's own default).
+/// default they apply (they are the user's own default). A managed account that is not signed in is refused with
+/// AccountSignedOut ([`ensure_signed_in`], S-AC-17): a launch never runs on another login instead.
 pub(crate) fn agent_env(
     settings: &Settings,
     agent: AgentKind,
     account: Option<&Account>,
 ) -> Result<Vec<(String, String)>> {
-    with_account(
+    let env = with_account(
         crate::sessions::hooks::spawn::launch_env(settings, agent),
         agent,
         account,
-    )
+    )?;
+    if let Some(account) = account {
+        ensure_signed_in(account, settings)?;
+    }
+    Ok(env)
 }
 
 /// `env` (what the launch settings give, or a test's stand-in for them), then the account's folder last, as
@@ -1208,7 +1270,11 @@ mod tests {
             (AgentKind::Claude, Provider::Claude, "CLAUDE_CONFIG_DIR"),
             (AgentKind::Codex, Provider::Codex, "CODEX_HOME"),
         ] {
-            let account = managed(provider, r"D:\account");
+            // signed in: its login file is there (S-AC-17), empty, as nothing reads it
+            let folder = crate::testing::temp_dir();
+            std::fs::write(folder.path().join(login_file(provider)), "").unwrap();
+            let dir = folder.path().to_string_lossy().into_owned();
+            let account = managed(provider, &dir);
             let mut settings = Settings::default();
             settings.network.proxy_url = Some("http://proxy:8080".into());
             let launch = match agent {
@@ -1217,7 +1283,7 @@ mod tests {
             };
             launch.env = vec![pair("KEPT", "1")];
             let env = agent_env(&settings, agent, Some(&account)).unwrap();
-            assert_eq!(env.last(), Some(&pair(variable, r"D:\account")), "{env:?}");
+            assert_eq!(env.last(), Some(&pair(variable, &dir)), "{env:?}");
             assert!(env.contains(&pair("KEPT", "1")), "{env:?}");
             assert!(
                 env.contains(&pair("HTTPS_PROXY", "http://proxy:8080")),

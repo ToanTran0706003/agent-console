@@ -1827,6 +1827,7 @@ fn prove_wrapper_in_pty(dir: &Path, wrapper: &Path, model: Option<&str>) -> Resu
             args: args.clone(),
             cwd: dir.to_path_buf(),
             env: vec![],
+            env_remove: Vec::new(),
             cols: 100,
             rows: 30,
         },

@@ -11,6 +11,7 @@ fn spec(program: &str, args: &[&str]) -> PtySpec {
         args: args.iter().map(|s| (*s).into()).collect(),
         cwd: std::env::temp_dir(),
         env: vec![],
+        env_remove: Vec::new(),
         cols: 80,
         rows: 24,
     }

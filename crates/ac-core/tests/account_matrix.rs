@@ -10,6 +10,7 @@ use std::{
 };
 
 use ac_core::{
+    error::ErrorCode,
     events::RecordingSink,
     ledger::DEFAULT_LEDGER_TEMPLATE,
     model::*,
@@ -155,6 +156,10 @@ struct Matrix {
     args_json: PathBuf,
     /// The conversation a switch row's first launch made: what its second launch resumes when history is shared.
     first_conversation: std::cell::RefCell<Option<String>>,
+    /// Every launch of the next rows must be refused: a short wait that must find no fake agent (S-AC-17).
+    refusing: std::cell::Cell<bool>,
+    /// What the row's last launch answered (its `Result`, as text), for a refusal's code.
+    outcome: std::cell::RefCell<String>,
     /// The launch settings' own login folders: what System default runs on here.
     system: [PathBuf; 2],
     claude: [Account; 2],
@@ -215,14 +220,13 @@ impl Matrix {
             std::fs::create_dir_all(&dir).unwrap();
             dir
         };
-        // where Termplex makes an account's folder, so that a terminal's wrapper can name it (M30-T03b)
+        // where Termplex makes an account's folder, so that a terminal's wrapper can name it (M30-T03b); signed in: its
+        // login file is there (S-AC-17 looks for it by name only), empty, as nothing ever reads it
         let account = |provider, name: &str| {
+            let dir = folder("accounts", name);
+            std::fs::write(dir.join(login_file(provider)), "").unwrap();
             core.accounts
-                .add(
-                    provider,
-                    name,
-                    Some(&folder("accounts", name).to_string_lossy()),
-                )
+                .add(provider, name, Some(&dir.to_string_lossy()))
                 .unwrap()
         };
         let claude = [
@@ -264,6 +268,8 @@ impl Matrix {
             env_json: data.path().join("env.json"),
             args_json: data.path().join("args.json"),
             first_conversation: Default::default(),
+            refusing: Default::default(),
+            outcome: Default::default(),
             core,
             folder_project,
             repo_project,
@@ -295,6 +301,14 @@ impl Matrix {
         match self.account(provider, column) {
             Some(account) => account.config_dir.clone().unwrap(),
             None => self.system[index(provider)].to_string_lossy().into_owned(),
+        }
+    }
+
+    /// Removes the login file from the column's account folders: the account is signed out (S-AC-17).
+    fn sign_out(&self, column: Column) {
+        for provider in [Provider::Claude, Provider::Codex] {
+            let dir = PathBuf::from(self.expected(provider, column));
+            std::fs::remove_file(dir.join(login_file(provider))).unwrap();
         }
     }
 
@@ -435,6 +449,7 @@ impl Matrix {
         let _ = std::fs::remove_file(&self.env_json);
         let _ = std::fs::remove_file(&self.args_json);
         self.first_conversation.replace(None);
+        self.outcome.replace(String::new());
         match row {
             Row::ChatClaude | Row::ChatCodex => {
                 let agent = match row {
@@ -445,6 +460,7 @@ impl Matrix {
                 let sent = self.core.chat.send(&session.id, "hello", vec![], false);
                 let launch = self.wait_unless(overridden);
                 eprintln!("{name}: send {sent:?}");
+                self.outcome.replace(format!("{sent:?}"));
                 self.stop(&session.id);
                 launch
             }
@@ -477,6 +493,7 @@ impl Matrix {
                 };
                 let launch = self.wait_unless(overridden);
                 eprintln!("{name}: {again:?}");
+                self.outcome.replace(format!("{again:?}"));
                 self.stop(&session.id);
                 launch
             }
@@ -493,6 +510,11 @@ impl Matrix {
                     ..Default::default()
                 });
                 let launch = self.wait_unless(overridden);
+                // a terminal's start that fails is told in its transcript
+                self.outcome.replace(match &created {
+                    Ok(session) => self.last_item(&session.id),
+                    Err(error) => format!("{error:?}"),
+                });
                 if let Ok(session) = created {
                     self.stop(&session.id);
                 }
@@ -519,7 +541,9 @@ impl Matrix {
                 self.choose(column, overridden);
                 let again = self.core.wake_session(&session.id);
                 let launch = self.wait_unless(overridden);
-                eprintln!("{name}: {:?}", again.map(|s| s.state));
+                let again = again.map(|s| s.state);
+                eprintln!("{name}: {again:?}");
+                self.outcome.replace(format!("{again:?}"));
                 self.stop(&session.id);
                 launch
             }
@@ -534,6 +558,11 @@ impl Matrix {
                     ..Default::default()
                 });
                 let launch = self.wait_unless(overridden);
+                // a terminal's start that fails is told in its transcript
+                self.outcome.replace(match &created {
+                    Ok(session) => self.last_item(&session.id),
+                    Err(error) => format!("{error:?}"),
+                });
                 if let Ok(session) = created {
                     self.stop(&session.id);
                 }
@@ -558,6 +587,9 @@ impl Matrix {
                 );
                 let launch = self.wait_unless(overridden);
                 eprintln!("{name}: {reply:?}");
+                // a worker needs its lead, which runs on the same choice
+                self.outcome
+                    .replace(format!("{reply:?} lead: {}", self.last_item(&lead.id)));
                 let _ = self.core.team.stop_all(&lead.id);
                 launch
             }
@@ -585,17 +617,25 @@ impl Matrix {
                             .rename_from_first_message(&session.id, "fix the login page");
                         self.name_branches(false);
                         eprintln!("{name}: {named:?}");
+                        self.outcome.replace(format!("{named:?}"));
                     }
                     Row::CommitMessage => {
                         let message = self.block_on(self.core.commit_message_suggest(&session.id));
                         eprintln!("{name}: {message:?}");
+                        self.outcome.replace(format!("{message:?}"));
                     }
                     _ => {
                         let draft = self.block_on(self.core.ledger.draft(&session.id, false));
-                        eprintln!("{name}: {:?}", draft.map(|d| (d.source, d.note)));
+                        let draft = draft.map(|d| (d.source, d.note));
+                        eprintln!("{name}: {draft:?}");
+                        self.outcome.replace(format!("{draft:?}"));
                     }
                 }
-                self.take_launch(Duration::from_secs(if overridden { 1 } else { 10 }))
+                self.take_launch(Duration::from_secs(if overridden || self.refusing.get() {
+                    1
+                } else {
+                    10
+                }))
             }
             Row::TerminalTab | Row::ChatShell => {
                 unreachable!("{row:?} runs in account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice")
@@ -603,10 +643,15 @@ impl Matrix {
         }
     }
 
+    /// The last item of a session's transcript, as text: where a start that failed says why.
+    fn last_item(&self, id: &str) -> String {
+        format!("{:?}", self.core.sessions.transcript_tail(id, 1))
+    }
+
     /// The report of the launch the row just made; when the launch settings override a managed account, a short wait
     /// that must find none.
     fn wait_unless(&self, overridden: bool) -> Option<Value> {
-        if overridden {
+        if overridden || self.refusing.get() {
             self.take_launch(Duration::from_secs(2))
         } else {
             self.launched()
@@ -624,6 +669,14 @@ fn value_of(args: &[String], flag: &str) -> Option<String> {
     args.windows(2)
         .find(|pair| pair[0] == flag)
         .map(|pair| pair[1].clone())
+}
+
+/// The login file of an account folder, which the launch guard finds by name (S-AC-17).
+fn login_file(provider: Provider) -> &'static str {
+    match provider {
+        Provider::Claude => ".credentials.json",
+        Provider::Codex => "auth.json",
+    }
 }
 
 fn variable(provider: Provider) -> &'static str {
@@ -893,4 +946,141 @@ fn every_row_has_a_spawn_path() {
             "{row:?}"
         );
     }
+}
+
+// S-AC-17: B's login file is gone, so every launch path on B is refused with AccountSignedOut before any CLI starts, and
+// none runs on another login instead. The switch rows' first launch is on A, which is still signed in.
+#[test]
+fn a_signed_out_account_is_refused_on_every_launch_path() {
+    let m = Matrix::new();
+    m.sign_out(Column::B);
+    m.refusing.set(true);
+    let mut wrong = Vec::new();
+    for row in ROWS {
+        m.choose(Column::B, false);
+        if let Some(env) = m.run(row, Column::B, false) {
+            wrong.push(format!(
+                "{row:?} on B: a fake agent started on {}",
+                env[variable(row.provider())]
+            ));
+        }
+        // the refusal names B's account; the first prompt falls back to its own name, as on any helper failure
+        let outcome = m.outcome.take();
+        let label = &m.account(row.provider(), Column::B).unwrap().label;
+        if row != Row::FirstPrompt
+            && !(outcome.contains("Sign in to this account again")
+                && outcome.contains(label.as_str()))
+        {
+            wrong.push(format!("{row:?} on B: {outcome}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+// S-AC-17: a managed account whose folder is gone is refused, and the folder is not made again (Claude would make it and
+// run signed out).
+#[test]
+fn a_missing_account_folder_is_refused_not_created() {
+    let m = Matrix::new();
+    let dir = PathBuf::from(m.expected(Provider::Claude, Column::B));
+    std::fs::remove_dir_all(&dir).unwrap();
+    m.refusing.set(true);
+    let mut wrong = Vec::new();
+    for row in [Row::ChatClaude, Row::TerminalClaude, Row::CommitMessage] {
+        m.choose(Column::B, false);
+        if let Some(env) = m.run(row, Column::B, false) {
+            wrong.push(format!(
+                "{row:?}: a fake agent started on {}",
+                env["claude"]
+            ));
+        }
+        let outcome = m.outcome.take();
+        if !outcome.contains("claude-b: Sign in to this account again") {
+            wrong.push(format!("{row:?}: {outcome}"));
+        }
+        if dir.exists() {
+            wrong.push(format!("{row:?}: the folder was made again"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+// S-AC-17 (S-AC-2): a signed-out Codex account cannot be selected, and the choice stays where it was.
+#[test]
+fn selecting_a_signed_out_codex_account_is_refused() {
+    let m = Matrix::new();
+    m.choose(Column::A, false);
+    m.sign_out(Column::B);
+    let error = m
+        .core
+        .select_account(Provider::Codex, Some(&m.codex[1].id))
+        .expect_err("a signed-out Codex account was selected");
+    assert_eq!(error.code(), ErrorCode::AccountSignedOut, "{error}");
+    assert_eq!(
+        error.to_string(),
+        "Sign in to this account again before selecting it."
+    );
+    assert_eq!(
+        m.core
+            .accounts
+            .current(Provider::Codex)
+            .unwrap()
+            .map(|a| a.id),
+        Some(m.codex[0].id.clone())
+    );
+}
+
+// S-AC-17: with ANTHROPIC_API_KEY in Termplex's own environment (a child test process, so no other test sees it), no
+// managed Claude launch has it; System default keeps it, as the user's own set-up. Only names are compared.
+#[test]
+fn managed_claude_launches_never_see_the_api_key() {
+    const CHILD: &str = "AC_TEST_API_KEY_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let out = ac_core::proc::cmd(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "managed_claude_launches_never_see_the_api_key",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("ANTHROPIC_API_KEY", "test")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        return;
+    }
+    let m = Matrix::new();
+    let mut wrong = Vec::new();
+    for column in COLUMNS {
+        for row in ROWS
+            .into_iter()
+            .filter(|r| r.provider() == Provider::Claude)
+        {
+            m.choose(column, false);
+            let want: Vec<&str> = match column {
+                Column::SystemDefault => vec!["ANTHROPIC_API_KEY"],
+                _ => vec![],
+            };
+            match m.run(row, column, false) {
+                None => wrong.push(format!("{row:?} on {column:?}: no fake agent started")),
+                Some(env) => {
+                    let got: Vec<&str> = env["auth_vars"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .collect();
+                    if got != want {
+                        wrong.push(format!("{row:?} on {column:?}: {got:?}, want {want:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

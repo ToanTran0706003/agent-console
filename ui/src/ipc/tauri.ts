@@ -619,12 +619,12 @@ export class TauriApi implements Api {
     return invoke<Account[]>("account_remove", { id });
   }
 
-  accountSetDefault(id: string): Promise<Account[]> {
-    return invoke<Account[]>("account_set_default", { id });
-  }
-
   accountSelect(provider: Provider, id: string | null): Promise<Account[]> {
     return invoke<Account[]>("account_select", { provider, id });
+  }
+
+  accountsEnvWarning(): Promise<string[]> {
+    return invoke<string[]>("accounts_env_warning");
   }
 
   accountSwitchAnswer(askId: string, restart: string[], alwaysRestart: boolean): Promise<void> {

@@ -268,10 +268,28 @@ impl LineProcess {
         on_line: Box<dyn FnMut(String) + Send>,
         on_exit: Box<dyn FnOnce(Option<i32>) + Send>,
     ) -> Result<LineProcess> {
-        let mut child = proc::cmd(program)
+        Self::spawn_removing_env(program, args, cwd, env, &[], on_line, on_exit)
+    }
+
+    /// `spawn`, with `env_remove` taken out of the child's environment once it is built (S-AC-17: `SpawnOptions.env_remove`).
+    pub fn spawn_removing_env(
+        program: &Path,
+        args: &[String],
+        cwd: &Path,
+        env: &[(String, String)],
+        env_remove: &[String],
+        on_line: Box<dyn FnMut(String) + Send>,
+        on_exit: Box<dyn FnOnce(Option<i32>) + Send>,
+    ) -> Result<LineProcess> {
+        let mut command = proc::cmd(program);
+        command
             .args(args)
             .current_dir(cwd)
-            .envs(env.iter().cloned())
+            .envs(env.iter().cloned());
+        for name in env_remove {
+            command.env_remove(name);
+        }
+        let mut child = command
             // after the user's environment: it does not take this back (names are not case-sensitive on Windows)
             .env(proc::NO_CWD_SEARCH, "1")
             .stdin(Stdio::piped())

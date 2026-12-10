@@ -391,6 +391,7 @@ mod tests {
                 args: vec!["controlled".into()],
                 cwd: PathBuf::new(),
                 env: vec![],
+                env_remove: Vec::new(),
                 cols: 80,
                 rows: 24,
             };
@@ -623,6 +624,7 @@ mod tests {
             args: vec![],
             cwd: PathBuf::from("C:/work"),
             env: vec![],
+            env_remove: Vec::new(),
             cols: 80,
             rows: 24,
         };
@@ -709,6 +711,7 @@ mod tests {
                 ("A".into(), "account".into()),
                 ("CLAUDE_CONFIG_DIR".into(), "account-dir".into()),
             ],
+            env_remove: Vec::new(),
             cols: 80,
             rows: 24,
         };
@@ -748,6 +751,7 @@ mod tests {
                 // the same variable in another case (Windows names are not case-sensitive): the lead's value wins
                 ("ac_team_token".into(), "left-over".into()),
             ],
+            env_remove: Vec::new(),
             permission_mode: crate::model::PermissionMode::Ask,
         };
         let env = crate::team::launch::codex_lead_env("lead-token");
