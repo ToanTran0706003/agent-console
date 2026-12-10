@@ -530,6 +530,10 @@ fn draft_command(
         )?)
         // after the user's and the account's environment: neither takes this back (names are not case-sensitive on Windows)
         .env(crate::proc::NO_CWD_SEARCH, "1");
+    // a managed Claude launch has no API key (S-AC-17)
+    for name in crate::accounts::agent_env_remove(crate::model::AgentKind::Claude, account) {
+        command.env_remove(name);
+    }
     Ok(command)
 }
 
@@ -572,6 +576,8 @@ mod tests {
     #[test]
     fn draft_spec_receives_launch_env() {
         let dir = tempfile::tempdir().unwrap();
+        // signed in (S-AC-17): the launch guard finds the login file by name and asks no CLI
+        std::fs::write(dir.path().join(".credentials.json"), "").unwrap();
         let account = Account {
             id: "draft-account".into(),
             provider: crate::model::Provider::Claude,

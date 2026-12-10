@@ -165,3 +165,19 @@ it("settings_accounts_running_switch_row", async () => {
   await waitFor(() => expect(within(choice).getByRole("radio", { name: "Restart" })).toHaveAttribute("aria-checked", "true"));
   expect(within(screen.getByRole("region", { name: "Codex" })).queryByRole("radiogroup")).toBeNull();
 });
+
+// S-AC-17: an API key in Termplex's own environment overrides System default's Claude login, so Settings › Accounts ›
+// Claude names it (never its value). Managed accounts do not use it. Codex shows nothing.
+it("settings_warns_about_an_inherited_api_key", async () => {
+  const api = new FakeApi();
+  api.envWarning = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"];
+  renderWithApi(<SettingsPage initialSection="accounts" />, api);
+  const claude = await screen.findByRole("region", { name: "Claude" });
+  const warnings = await within(claude).findAllByText(/is set in Termplex's environment/);
+  expect(warnings.map(w => w.textContent)).toEqual([
+    "ANTHROPIC_API_KEY is set in Termplex's environment. It overrides System default's Claude login; managed accounts do not use it.",
+    "CLAUDE_CODE_OAUTH_TOKEN is set in Termplex's environment. It overrides System default's Claude login; managed accounts do not use it.",
+  ]);
+  expect(api.calls.some(c => c.name === "accountsEnvWarning")).toBe(true);
+  expect(within(screen.getByRole("region", { name: "Codex" })).queryByText(/is set in Termplex's environment/)).toBeNull();
+});

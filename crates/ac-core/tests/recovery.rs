@@ -705,6 +705,7 @@ fn shutdown_kills_terminal_and_chat_shell_ptys() {
                     args: vec!["/D".into(), "/Q".into()],
                     cwd: std::env::temp_dir(),
                     env: vec![],
+                    env_remove: Vec::new(),
                     cols: 80,
                     rows: 24,
                 },

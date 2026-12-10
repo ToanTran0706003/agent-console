@@ -22,6 +22,7 @@ export default {
   "error.code.account_label_empty": "Hãy nhập tên tài khoản",
   "error.code.account_provider_mismatch": "Tài khoản thuộc nhà cung cấp khác",
   "error.code.account_removing": "Đang xoá tài khoản",
+  "error.code.account_signed_out": "Hãy đăng nhập lại tài khoản này",
   "error.code.attachment_not_file": "Chỉ có thể đính kèm tệp",
   "error.code.base_ref_missing": "Không tìm thấy nhánh gốc hoặc bản lưu gốc",
   "error.code.blank_session_has_no_agent": "Phiên này chưa có agent",

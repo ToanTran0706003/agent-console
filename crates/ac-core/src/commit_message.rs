@@ -73,6 +73,10 @@ fn recipe_command(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    // a managed Claude launch has no API key (S-AC-17)
+    for name in crate::accounts::agent_env_remove(AgentKind::Claude, account) {
+        command.env_remove(name);
+    }
     // after the user's and the account's environment: neither takes this back (names are not case-sensitive on Windows)
     command.env(crate::proc::NO_CWD_SEARCH, "1");
     Ok(command)

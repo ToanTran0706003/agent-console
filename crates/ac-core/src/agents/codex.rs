@@ -1024,11 +1024,12 @@ impl CodexHandle {
         let mut args = vec!["app-server".to_owned()];
         args.extend(extra_args);
         let env = opts.env;
-        let child = LineProcess::spawn(
+        let child = LineProcess::spawn_removing_env(
             &program,
             &args,
             &opts.cwd,
             &env,
+            &opts.env_remove,
             Box::new(move |line| {
                 let (inbound, rejects, declines) = {
                     let mut state = reader_state.lock().unwrap();

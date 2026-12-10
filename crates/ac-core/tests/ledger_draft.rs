@@ -382,6 +382,8 @@ async fn cancelling_draft_ends_descendants() {
 async fn agent_draft_uses_json_stdin_worktree_and_default_account() {
     let (data, _repo, core, s) = setup(true, true);
     let exe = fake_program(data.path());
+    // signed in: the launch guard finds the login file by name (S-AC-17); nothing reads it
+    std::fs::write(data.path().join(".credentials.json"), "").unwrap();
     let account = core
         .accounts
         .add(

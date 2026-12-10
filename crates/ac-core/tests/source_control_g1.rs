@@ -523,6 +523,8 @@ fn g1_branch_recipe_runs_on_the_choice_not_the_session_account() {
         let session_dir = data.path().join("session-config");
         std::fs::create_dir(&default_dir).unwrap();
         std::fs::create_dir(&session_dir).unwrap();
+        // the choice is signed in: the launch guard finds its login file by name (S-AC-17); nothing reads it
+        std::fs::write(default_dir.join(".credentials.json"), "").unwrap();
         let default = core
             .accounts
             .add(

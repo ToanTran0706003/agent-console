@@ -1775,6 +1775,7 @@ impl ChatRuntime {
                 }
                 .map(PathBuf::from),
                 env,
+                env_remove: crate::accounts::agent_env_remove(session.agent, account.as_ref()),
             };
             #[cfg(any(test, feature = "testing"))]
             let opts = {

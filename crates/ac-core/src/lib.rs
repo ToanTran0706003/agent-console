@@ -650,11 +650,25 @@ impl Core {
     /// Then every chat of the provider, team leads and workers too, moves to it (S-AC-16): an idle one ends its agent, and
     /// its next message starts it on the new account, resuming the conversation; one in a turn ends after that turn. A
     /// chat that cannot be released is logged: the selection stands.
+    ///
+    /// A signed-out Claude or Codex account is refused, and the selection stays (S-AC-17).
     pub fn select_account(
         &self,
         provider: model::Provider,
         id: Option<&str>,
     ) -> Result<Vec<model::Account>> {
+        if let Some(id) = id {
+            let account = self.accounts.get(id)?;
+            // another provider's account is refused by `select`
+            if account.provider == provider
+                && accounts::ensure_signed_in(&account, &self.settings.get()?).is_err()
+            {
+                return Err(CoreError::coded(
+                    error::ErrorCode::AccountSignedOut,
+                    "Sign in to this account again before selecting it.",
+                ));
+            }
+        }
         let accounts = self.accounts.select(provider, id)?;
         for session in self.sessions.list()? {
             let of_provider = match session.agent {
@@ -674,6 +688,12 @@ impl Core {
             }
         }
         Ok(accounts)
+    }
+
+    /// S-AC-17: the Claude auth variables Termplex's own environment has, by name (never a value). Settings › Accounts ›
+    /// Claude warns about each: it overrides System default's login, and managed accounts do not use it.
+    pub fn accounts_env_warning(&self) -> Vec<String> {
+        accounts::inherited_auth_vars()
     }
 
     /// S-AC-16: the running local Claude terminal sessions whose last launch was not on `current`, team members left out
@@ -1281,6 +1301,7 @@ mod quit_tests {
                     args: vec!["/D".into(), "/Q".into()],
                     cwd: dir.path().to_path_buf(),
                     env: vec![],
+                    env_remove: Vec::new(),
                     cols: 80,
                     rows: 24,
                 },
@@ -1444,6 +1465,7 @@ mod monitor_tests {
             args: vec!["/D".into(), "/Q".into()],
             cwd: std::env::temp_dir(),
             env: vec![],
+            env_remove: Vec::new(),
             cols: 80,
             rows: 24,
         };

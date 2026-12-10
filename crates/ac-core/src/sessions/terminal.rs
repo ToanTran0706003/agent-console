@@ -2933,6 +2933,7 @@ impl TerminalRuntime {
                 .collect::<Result<Vec<_>>>()?,
             cwd: std::env::temp_dir(),
             env: vec![],
+            env_remove: Vec::new(),
             cols: 80,
             rows: 24,
         };
@@ -3123,6 +3124,7 @@ impl TerminalRuntime {
                 .collect::<Result<Vec<_>>>()?,
             cwd: std::env::temp_dir(),
             env: vec![],
+            env_remove: Vec::new(),
             cols,
             rows,
         };
@@ -3227,6 +3229,7 @@ impl TerminalRuntime {
                     .collect::<Result<Vec<_>>>()?,
                 cwd: std::env::temp_dir(),
                 env: vec![],
+                env_remove: Vec::new(),
                 cols,
                 rows,
             })
@@ -3315,6 +3318,7 @@ impl TerminalRuntime {
                 args,
                 cwd: std::env::temp_dir(),
                 env: vec![],
+                env_remove: Vec::new(),
                 cols,
                 rows,
             },
@@ -3396,6 +3400,7 @@ impl TerminalRuntime {
                         release.to_string_lossy().into_owned(),
                     ),
                 ],
+                env_remove: Vec::new(),
                 cols,
                 rows,
             },
@@ -3434,6 +3439,7 @@ impl TerminalRuntime {
             args,
             cwd: PathBuf::from(&session.cwd),
             env: vec![],
+            env_remove: Vec::new(),
             cols,
             rows,
         };
@@ -3598,6 +3604,7 @@ impl TerminalRuntime {
                     args: vec![],
                     cwd: PathBuf::from(&session.cwd),
                     env: vec![],
+                    env_remove: Vec::new(),
                     cols,
                     rows,
                 };
@@ -4401,6 +4408,8 @@ fn pty_spec(
         args,
         cwd: PathBuf::from(&session.cwd),
         env: Vec::new(),
+        // a managed Claude launch has no API key (S-AC-17)
+        env_remove: crate::accounts::agent_env_remove(session.agent, account),
         cols: 80,
         rows: 24,
     };
@@ -5169,6 +5178,7 @@ mod tests {
                         args,
                         cwd: std::env::temp_dir(),
                         env: vec![],
+                        env_remove: Vec::new(),
                         cols: 80,
                         rows: 24,
                     },
@@ -8367,6 +8377,7 @@ echo "$T_ALT $T_MODE"
                         args: vec!["/D".into(), "/Q".into()],
                         cwd: data.path().to_path_buf(),
                         env: vec![],
+                        env_remove: Vec::new(),
                         cols: 80,
                         rows: 24,
                     },
@@ -8939,6 +8950,7 @@ echo "$T_ALT $T_MODE"
             args: vec!["-c".into(), "x=a&b".into()],
             cwd: PathBuf::from("."),
             env: vec![],
+            env_remove: Vec::new(),
             cols: 80,
             rows: 24,
         };

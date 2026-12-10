@@ -25,6 +25,8 @@ pub enum ErrorCode {
     AccountLabelEmpty,
     AccountProviderMismatch,
     AccountRemoving,
+    // a launch or a selection on an account that is not signed in (S-AC-17)
+    AccountSignedOut,
     AttachmentNotFile,
     BaseRefMissing,
     BlankSessionHasNoAgent,

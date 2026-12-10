@@ -11,6 +11,18 @@ use ac_core::{
     Core,
 };
 
+/// An account as a sign-in leaves it: its login file is in its temp folder (empty, as nothing reads it), where the launch
+/// guard looks for it by name (S-AC-17).
+fn signed_in(account: Account) -> Account {
+    let file = match account.provider {
+        Provider::Claude => ".credentials.json",
+        Provider::Codex => "auth.json",
+    };
+    let dir = std::path::Path::new(account.config_dir.as_deref().unwrap());
+    std::fs::write(dir.join(file), "").unwrap();
+    account
+}
+
 // S-AC-3
 #[test]
 fn forget_folder_rejects_parent_components_and_the_root_itself() {
@@ -81,6 +93,7 @@ fn orca_claude_add_does_not_select_and_codex_add_does() {
     let claude = core
         .accounts
         .add_isolated(Provider::Claude, "c@example.com", &root)
+        .map(signed_in)
         .unwrap();
     assert!(
         !claude.is_default,
@@ -89,6 +102,7 @@ fn orca_claude_add_does_not_select_and_codex_add_does() {
     let codex = core
         .accounts
         .add_isolated(Provider::Codex, "x@example.com", &root)
+        .map(signed_in)
         .unwrap();
     assert!(codex.is_default, "Codex add must select the new account");
 }
@@ -101,10 +115,12 @@ fn orca_remove_selected_falls_back_to_virtual_system_default() {
     let root = data.path().join("accounts");
     core.accounts
         .add_isolated(Provider::Codex, "first@example.com", &root)
+        .map(signed_in)
         .unwrap();
     let selected = core
         .accounts
         .add_isolated(Provider::Codex, "second@example.com", &root)
+        .map(signed_in)
         .unwrap();
     core.accounts.set_default(&selected.id).unwrap();
     core.remove_account(&selected.id).unwrap();
@@ -131,6 +147,7 @@ fn orca_folder_in_use_keeps_the_account_and_selection() {
             "work@example.com",
             &data.path().join("accounts"),
         )
+        .map(signed_in)
         .unwrap();
     let locked = std::fs::OpenOptions::new()
         .create(true)
@@ -205,10 +222,12 @@ async fn orca_global_selection_changes_future_launches_but_not_running_agents() 
     let a = core
         .accounts
         .add_isolated(Provider::Claude, "a@example.com", &root)
+        .map(signed_in)
         .unwrap();
     let b = core
         .accounts
         .add_isolated(Provider::Claude, "b@example.com", &root)
+        .map(signed_in)
         .unwrap();
     core.share_account_history().unwrap();
     let args = data.path().join("args.json");
@@ -324,6 +343,7 @@ async fn removing_an_account_stops_pinned_and_default_agents_before_deleting_the
     let account = core
         .accounts
         .add_isolated(Provider::Claude, "a", &data.path().join("accounts"))
+        .map(signed_in)
         .unwrap();
     core.accounts.set_default(&account.id).unwrap();
     let folder = std::path::PathBuf::from(account.config_dir.as_ref().unwrap());
@@ -438,6 +458,7 @@ fn removal_refuses_send_wake_and_terminal_launch_on_the_leaving_account() {
     let account = core
         .accounts
         .add_isolated(Provider::Claude, "removing", &data.path().join("accounts"))
+        .map(signed_in)
         .unwrap();
     core.accounts.set_default(&account.id).unwrap();
     core.chat.set_test_program(
@@ -560,10 +581,12 @@ impl Switch {
         let a = core
             .accounts
             .add_isolated(Provider::Claude, "a@example.com", &root)
+            .map(signed_in)
             .unwrap();
         let b = core
             .accounts
             .add_isolated(Provider::Claude, "b@example.com", &root)
+            .map(signed_in)
             .unwrap();
         if shared {
             core.share_account_history().unwrap();
@@ -715,6 +738,7 @@ impl Switch {
             self.core
                 .accounts
                 .add_isolated(Provider::Codex, label, &root)
+                .map(signed_in)
                 .unwrap()
         };
         (add("ca@example.com"), add("cb@example.com"))
