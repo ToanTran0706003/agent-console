@@ -1138,14 +1138,26 @@ question (the majors in "What the code is today").
 | `m31t10.endsClaude` | Closing the tab ends Claude. Claude continues this conversation when you wake the session. | Đóng tab sẽ kết thúc Claude. Khi bạn đánh thức phiên, Claude sẽ làm tiếp cuộc trò chuyện này. |
 | `m31t10.endsCodex` | Closing the tab ends Codex. Codex may not be able to continue this conversation when you wake the session. | Đóng tab sẽ kết thúc Codex. Khi bạn đánh thức phiên, Codex có thể không làm tiếp được cuộc trò chuyện này. |
 
-- [ ] **Failing tests** (`closeTab.test.tsx`, cite S-SE-10):
+- [x] **Failing tests** (`closeTab.test.tsx`, cite S-SE-10):
   - `closing_an_idle_claude_terminal_tab_asks_first`: waiting_input, terminal mode, Claude, local. The question is
     asked, with the Claude text. RED: today it sleeps at once.
   - `closing_an_idle_codex_terminal_tab_names_the_conversation_risk`: the Codex text. RED: no question.
   - `the_question_follows_the_confirm_setting`: with `confirm_close_running` false, it sleeps without asking.
   - `an_idle_blank_terminal_closes_without_a_question`: unchanged behaviour.
-- [ ] **Step:** see each fail, then implement. Put the S-SE-10 sentence (Appendix A). Take screenshots of both texts.
-- [ ] **Verify:** `npm --prefix ui test -- src/features/tabs/closeTab.test.tsx`, typecheck, and the full check in CI.
+- [x] **Step:** see each fail, then implement. Put the S-SE-10 sentence (Appendix A). Take screenshots of both texts.
+- [x] **Verify:** `npm --prefix ui test -- src/features/tabs/closeTab.test.tsx`, typecheck, and the full check in CI.
+
+> Done (10/12/2026).
+> - `requestCloseTab` asks when the state is busy or the session is a local Claude or Codex terminal (`CAN_SLEEP` is
+>   checked first, as before). The question carries its sentence (`useClosing`'s `asking.text`), and `SleepConfirm`'s
+>   `text` replaces its own. A busy Claude or Codex terminal (Starting) gets the same sentence, since "in the middle of
+>   a turn" does not fit a terminal.
+> - **RED.** The three asking tests failed at `expected [ 's-wait' ] to deeply equal []`: the tab slept at once. The
+>   Blank test passes before the change (unchanged behaviour). With the Blank clause removed from the rule (the
+>   mutation), it failed at `expected [] to deeply equal [ 's-wait' ]`.
+> - **Reference app.** It asks whenever a terminal's shell has a live child process, an agent at its prompt included
+>   (`running-terminal-close-guard.ts:110-133`), and its opt-out skips it (`:71`). Its agent text says the work "won't
+>   resume" (`CloseTerminalDialog.tsx:162-168`); here the text says whether the agent continues (S-TM-7).
 
 ### Task M31-T11 (R): A request while waiting or starting needs you
 

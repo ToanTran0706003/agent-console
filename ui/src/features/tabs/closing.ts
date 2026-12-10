@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import type { Session } from "../../bindings/Session";
+import type { Key } from "../../i18n";
 import { currentApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
@@ -13,11 +15,23 @@ import { runBulk, useBulkSleep } from "../sidebar/bulkSleep";
 import { CAN_SLEEP, runningWorkers } from "../sidebar/SessionMenu";
 import { sleepLead } from "../team/StopLeadDialog";
 
-/** The question a closing tab waits on: the sleep of a turn in flight (S-SE-10), or what a lead's workers do (S-TEAM-9). */
-export const useClosing = create<{ asking: { id: string; kind: "sleep" | "stop" } | null }>()(() => ({ asking: null }));
+/**
+ * The question a closing tab waits on: the sleep of a turn in flight or of a terminal's agent (S-SE-10), or what a lead's
+ * workers do (S-TEAM-9). `text` replaces the question's own sentence.
+ */
+export const useClosing = create<{ asking: { id: string; kind: "sleep" | "stop"; text?: Key } | null }>()(() => ({ asking: null }));
 resetters.push(() => useClosing.setState({ asking: null }));
 
 const fail = (error: unknown) => flash(describeError(error));
+
+/**
+ * S-SE-10 (M31-T10): a local Claude or Codex terminal session runs its agent even while it waits at its prompt, so closing
+ * the tab ends it. The sentence says whether the agent continues its conversation when woken (S-TM-7); else nothing.
+ */
+function endsAgent(session: Session): Key | undefined {
+  if (session.mode !== "terminal" || session.host_id !== "local" || session.agent === "blank") return undefined;
+  return session.agent === "claude" ? "m31t10.endsClaude" : "m31t10.endsCodex";
+}
 
 /**
  * What every way of closing a tab runs (×, middle-click, Delete, the palette's "Đóng tab", the close-tab key): the questions
@@ -36,8 +50,9 @@ export function requestCloseTab(id: string): void {
     return;
   }
   const confirm = useSettings.getState().settings?.general.confirm_close_running ?? SETTINGS_BLOCK_DEFAULTS.general.confirm_close_running;
-  if (confirm && BUSY.includes(session.state)) {
-    useClosing.setState({ asking: { id, kind: "sleep" } });
+  const text = endsAgent(session);
+  if (confirm && (BUSY.includes(session.state) || text)) {
+    useClosing.setState({ asking: { id, kind: "sleep", text } });
     return;
   }
   void sleepThenClose(id);

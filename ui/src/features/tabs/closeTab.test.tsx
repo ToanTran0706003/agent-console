@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
+import type { AgentKind } from "../../bindings/AgentKind";
 import { t } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { teamSeed } from "../../ipc/seed";
@@ -66,6 +67,75 @@ test("an_idle_agent_sleeps_without_asking", async () => {
   await waitFor(() => expect(slept(api)).toEqual(["s-a1"]));
   expect(screen.queryByRole("dialog")).toBeNull();
   await waitFor(() => expect(tab("s-a1")).toBeNull());
+});
+
+/** Makes the fake's session `id` a local terminal session of `agent` at its prompt, before the strip loads. */
+const terminal = (api: FakeApi, id: string, agent: AgentKind) =>
+  Object.assign(api.sessions.find(session => session.id === id)!, { mode: "terminal", agent, state: "waiting_input", host_id: "local" });
+
+// S-SE-10 (M31-T10): a Claude terminal at its prompt still runs Claude, so closing its tab asks first and says Claude continues
+test("closing_an_idle_claude_terminal_tab_asks_first", async () => {
+  const api = new FakeApi();
+  terminal(api, "s-wait", "claude");
+  await strip(api);
+  await open("s-wait");
+  fireEvent.click(cross("s-wait"));
+  expect(slept(api)).toEqual([]);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent(t("session.sleepRunningTitle"));
+  expect(dialog).toHaveTextContent(t("m31t10.endsClaude"));
+  expect(tab("s-wait")).not.toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: t("session.sleepRunningConfirm") }));
+  await waitFor(() => expect(slept(api)).toEqual(["s-wait"]));
+  await waitFor(() => expect(tab("s-wait")).toBeNull());
+});
+
+// S-SE-10 (M31-T10): a Codex terminal may not get its conversation back, and the question says so
+test("closing_an_idle_codex_terminal_tab_names_the_conversation_risk", async () => {
+  const api = new FakeApi();
+  terminal(api, "s-wait", "codex");
+  await strip(api);
+  await open("s-wait");
+  fireEvent.click(cross("s-wait"));
+  expect(slept(api)).toEqual([]);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent(t("m31t10.endsCodex"));
+  expect(dialog).not.toHaveTextContent(t("session.sleepRunningText"));
+  fireEvent.click(screen.getByRole("button", { name: t("common.cancel") }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(slept(api)).toEqual([]);
+  expect(tab("s-wait")).not.toBeNull();
+});
+
+// S-SE-10 (M31-T10): the switch of Settings › Chung decides, as for a turn in flight
+test("the_question_follows_the_confirm_setting", async () => {
+  const api = new FakeApi();
+  terminal(api, "s-wait", "claude");
+  await strip(api);
+  await open("s-wait");
+  fireEvent.click(cross("s-wait"));
+  expect(slept(api)).toEqual([]);
+  expect(await screen.findByRole("dialog")).toHaveTextContent(t("m31t10.endsClaude"));
+  fireEvent.click(screen.getByRole("button", { name: t("common.cancel") }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const settings = useSettings.getState().settings!;
+  act(() => useSettings.getState().set({ ...settings, general: { ...settings.general, confirm_close_running: false } }));
+  fireEvent.click(cross("s-wait"));
+  await waitFor(() => expect(slept(api)).toEqual(["s-wait"]));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(tab("s-wait")).toBeNull());
+});
+
+// S-SE-10 (M31-T10): a Blank terminal runs no agent, so its tab closes as today
+test("an_idle_blank_terminal_closes_without_a_question", async () => {
+  const api = new FakeApi();
+  terminal(api, "s-wait", "blank");
+  await strip(api);
+  await open("s-wait");
+  fireEvent.click(cross("s-wait"));
+  await waitFor(() => expect(slept(api)).toEqual(["s-wait"]));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(tab("s-wait")).toBeNull());
 });
 
 // S-SH-4: the switch of Settings › Chung turns the question off, as it does for the other Sleep entry points

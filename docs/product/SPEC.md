@@ -190,7 +190,7 @@ The Changes tab of the Details pane (S-DT-2); until 17/11/2026 a tab of the chat
 - **S-SE-7** Chat UI (REFERENCE_SETTINGS.md §4.1).
 - **S-SE-8** Appearance, sidebar, status bar (REFERENCE_SETTINGS.md §4.1).
 - **S-SE-9** Notifications (REFERENCE_SETTINGS.md §4.1).
-- **S-SE-10** General: confirmations, Open in (REFERENCE_SETTINGS.md §4.1).
+- **S-SE-10** General: confirmations, Open in (REFERENCE_SETTINGS.md §4.1). Closing the tab of a local Claude or Codex terminal session whose agent runs asks first even when the agent waits at its prompt, and says whether the agent can continue its conversation when woken. *(amended 10/12/2026, M31-T10)*
   - *M16 (23/11/2026):* general.7b is built. Closing the window (when it does not hide to the tray), Alt+F4, or Quit in the tray while a chat session is working or waiting for an answer, or a terminal is running, first asks in an in-app dialog that names the counts ("2 phiên agent và 1 terminal vẫn đang chạy. Thoát sẽ dừng chúng."), with Ở lại (the default, Enter and Esc) and Thoát. When the counts cannot be read it still asks, with a generic sentence. The General switch "Confirm before stopping running work" (`confirm_close_running`) turns it off. Windows shutting down or signing out is never held (M16-T01a, T01b).
 - **S-SE-11** Quick commands (REFERENCE_SETTINGS.md §4.1).
 - **S-SE-12** Source control: AI recipes, auto-rename, compare base (REFERENCE_SETTINGS.md §4.1).
