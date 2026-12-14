@@ -688,6 +688,7 @@ Người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi các chức năng 
 - [x] M31-T10 Đóng tab của agent Claude hay Codex đang chạy trong phiên Terminal thì hỏi trước, kể cả khi agent đang chờ (U)
 - [x] M31-T11 Yêu cầu cho phép hay câu hỏi đến khi phiên đang chờ hoặc đang khởi chạy thì phiên thành Cần cho phép (R)
 - [x] M31-T12 Panic ghi lời, vị trí và backtrace vào `logs/panic.log`; lần mở sau báo lần trước không đóng bình thường (R+U)
+- [ ] M31-T13 Cho agent trò chuyện và phép kiểm tra đăng nhập thời gian tự thoát trước khi buộc dừng (R)
 
 ### M32 — An toàn worktree trước 0.3.0
 CEO chốt 09/12/2026 sau đợt kiểm tra backend: ba cách làm mất việc phải sửa trước khi phát hành, thêm hai lỗi rẻ cùng chỗ. Plan: `docs/plans/M32-worktree-safety.md`. Mọi task chặn bản 0.3.0; làm theo thứ tự, mỗi task một PR; T02 không chung tệp mã với task nào nên chạy song song được. Không task nào sửa cùng hàm với task M30.

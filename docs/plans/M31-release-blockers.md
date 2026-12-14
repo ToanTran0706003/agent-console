@@ -1295,6 +1295,25 @@ pub fn end_run(data_dir: &Path);
 
 ---
 
+### Task M31-T13 (R): An agent gets a moment to exit by itself
+
+**Why this task exists:** a CLI that is killed between refreshing its login and saving the new token can leave a spent
+token on disk. Give the CLI time to finish and still clean up its process tree (S-AC-14).
+
+**Size:** M. **Risk:** serial grace periods would make quit slow. **Depends:** T03a (exit reporting).
+
+**Rules.** Close the chat agent's stdin after queued writes, wait up to 1.5 s for the root, then clean up the tree.
+Forced Stop does this off the caller's thread (S-RS-6). A Codex app-server status check gets up to 5 s to exit after EOF
+while the caller receives the status immediately. Quit closes all chat inputs before waiting against one shared deadline.
+
+- [ ] **Tests:** a fake saves after EOF, a stuck agent and its descendant are killed after the grace, three chats share
+  one quit grace, and the login check returns while its fake still saves. Measure quit with zero and three chats and a
+  fake login check before and after.
+- [ ] **Verify:** formatting, workspace clippy, the core suite and traceability.
+- [ ] **Terminal process grace:** blocked. Terminal sleep and stop hold a session operation lock through PTY kill.
+  Adding the grace there would extend that lock across the wait. Closing the portable PTY master can also block in
+  Windows console close, so moving that close into the existing kill path would not enforce the grace bound.
+
 ## Later (not planned)
 
 - **Codex terminal resume (0.3.1),** after a live run proves `codex resume <id>` (CEO decision 1). The proposed design

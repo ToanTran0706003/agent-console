@@ -944,12 +944,6 @@ async fn a_missing_conversation_offers_a_new_one() {
                 runs.insert(run_id.clone().expect("exit has a run id")),
                 "duplicate exit"
             );
-            if matches!(
-                items.get(index.wrapping_sub(1)).map(|i| &i.event),
-                Some(AgentEvent::ConversationMissing { .. })
-            ) {
-                assert!(index > 0);
-            }
         }
         if matches!(item.event, AgentEvent::ConversationMissing { .. }) {
             assert!(

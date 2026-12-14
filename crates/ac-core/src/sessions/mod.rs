@@ -1260,22 +1260,28 @@ impl SessionService {
         hooks::lifecycle::tick(self, now)
     }
 
-    pub(crate) fn stop_running(&self) {
+    pub(crate) fn stop_running(&self, before_stop: impl FnOnce()) {
         self.lifecycle_stopped.store(true, Ordering::Release);
-        match self.list() {
-            Ok(sessions) => {
-                for session in sessions {
-                    if self.runtime.is_running(&session.id) {
-                        if let Err(error) = self.record_team_stop(&session.id) {
-                            tracing::warn!(id = %session.id, %error, "cannot record team app stop");
-                        }
-                        if let Err(error) = self.runtime.stop(&session.id) {
-                            tracing::warn!(id = %session.id, %error, "cannot stop session during shutdown");
-                        }
-                    }
-                }
+        let running: Vec<_> = match self.list() {
+            Ok(sessions) => sessions
+                .into_iter()
+                .filter(|s| self.runtime.is_running(&s.id))
+                .collect(),
+            Err(error) => {
+                tracing::warn!(%error, "cannot list sessions during shutdown");
+                Vec::new()
             }
-            Err(error) => tracing::warn!(%error, "cannot list sessions during shutdown"),
+        };
+        for session in &running {
+            if let Err(error) = self.record_team_stop(&session.id) {
+                tracing::warn!(id = %session.id, %error, "cannot record team app stop");
+            }
+        }
+        before_stop();
+        for session in running {
+            if let Err(error) = self.runtime.stop(&session.id) {
+                tracing::warn!(id = %session.id, %error, "cannot stop session during shutdown");
+            }
         }
     }
 

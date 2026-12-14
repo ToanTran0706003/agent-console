@@ -691,6 +691,138 @@ fn shutdown_stops_chat_agents_without_answering_pending_permissions() {
     }
 }
 
+fn graceful_fixture(
+    args: &[String],
+    dir: &std::path::Path,
+    env: &[(String, String)],
+) -> ac_core::agents::process::LineProcess {
+    ac_core::agents::process::LineProcess::spawn(
+        std::path::Path::new(env!("CARGO_BIN_EXE_fake-agent")),
+        args,
+        dir,
+        env,
+        Box::new(|_| {}),
+        Box::new(|_| {}),
+    )
+    .unwrap()
+}
+
+// S-AC-14
+#[test]
+fn an_agent_that_exits_on_end_of_input_is_not_killed() {
+    let dir = ac_core::testing::temp_dir();
+    let marker = dir.path().join("saved");
+    let child = graceful_fixture(
+        &["--eof-marker".into(), marker.to_string_lossy().into()],
+        dir.path(),
+        &[],
+    );
+    child.write_line("queued before close").unwrap();
+    drop(child);
+    assert_eq!(
+        std::fs::read_to_string(marker).ok().as_deref(),
+        Some("saved")
+    );
+}
+
+// S-AC-14, S-RS-6
+#[cfg(windows)]
+#[test]
+fn an_agent_that_ignores_end_of_input_is_killed_after_the_grace() {
+    let dir = ac_core::testing::temp_dir();
+    let ready = dir.path().join("ready");
+    let child = graceful_fixture(
+        &[],
+        dir.path(),
+        &[("AC_FAKE_IGNORE_EOF".into(), ready.to_string_lossy().into())],
+    );
+    let pid = || {
+        std::fs::read_to_string(&ready)
+            .ok()
+            .and_then(|value| value.parse().ok())
+    };
+    wait_until(|| pid().is_some());
+    let descendant = ac_core::testing::running_process(pid().unwrap());
+    let start = Instant::now();
+    child.killer().kill_tree();
+    let elapsed = start.elapsed();
+    eprintln!("forced end: {elapsed:?}");
+    ac_core::testing::wait_for_process_exit(&descendant);
+    assert!(
+        (Duration::from_millis(1500)..Duration::from_millis(6500)).contains(&elapsed),
+        "{elapsed:?}"
+    );
+}
+
+// S-AC-14
+#[cfg(windows)]
+#[test]
+fn quitting_with_three_agents_takes_one_grace() {
+    let dir = ac_core::testing::temp_dir();
+    let empty = Core::open(&dir.path().join("empty-data"), RecordingSink::new()).unwrap();
+    let start = Instant::now();
+    empty.shutdown();
+    eprintln!("quit with zero chats: {:?}", start.elapsed());
+    drop(empty);
+    let core = Core::open(&dir.path().join("data"), RecordingSink::new()).unwrap();
+    let project_id = core
+        .projects
+        .add(AddProjectInput {
+            path: dir.path().to_string_lossy().into(),
+            mode: AddMode::Folder,
+        })
+        .unwrap()
+        .remove(0)
+        .id;
+    let mut sessions = Vec::new();
+    for index in 0..3 {
+        let ready = dir.path().join(format!("ready-{index}"));
+        core.chat.set_test_program(
+            AgentKind::Claude,
+            env!("CARGO_BIN_EXE_fake-agent").into(),
+            vec![("AC_FAKE_IGNORE_EOF".into(), ready.to_string_lossy().into())],
+        );
+        sessions.push(
+            core.sessions
+                .create(CreateSessionInput {
+                    project_id: project_id.clone(),
+                    ..Default::default()
+                })
+                .unwrap(),
+        );
+        wait_until(|| ready.exists());
+    }
+    let start = Instant::now();
+    core.shutdown();
+    let elapsed = start.elapsed();
+    eprintln!("quit with three chats: {elapsed:?}");
+    assert!(sessions.iter().all(|s| !core.chat.is_running(&s.id)));
+    assert!(
+        (0..3).all(|index| dir.path().join(format!("ready-{index}.eof")).is_file()),
+        "not every agent received EOF"
+    );
+    assert!(
+        (Duration::from_millis(1500)..Duration::from_millis(4200)).contains(&elapsed),
+        "{elapsed:?}"
+    );
+}
+
+// S-AC-14
+#[test]
+fn the_login_check_lets_codex_finish() {
+    let dir = ac_core::testing::temp_dir();
+    std::fs::write(dir.path().join("fake-account"), "").unwrap();
+    let start = Instant::now();
+    let status = ac_core::auth::check(
+        Provider::Codex,
+        dir.path().to_str(),
+        Some(env!("CARGO_BIN_EXE_fake-agent")),
+    );
+    eprintln!("login check: {:?}", start.elapsed());
+    assert_eq!(status.state, ac_core::auth::AuthState::LoggedOut);
+    wait_until(|| dir.path().join("saved").is_file());
+}
+
 #[cfg(windows)]
 #[test]
 fn shutdown_kills_terminal_and_chat_shell_ptys() {

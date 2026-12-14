@@ -5,7 +5,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, RecvTimeoutError},
-        Arc, Mutex, PoisonError, TryLockError,
+        Arc, Mutex, Once, OnceLock, PoisonError, TryLockError,
     },
     thread,
     time::{Duration, Instant},
@@ -22,6 +22,7 @@ const WRITE_WAIT: Duration = Duration::from_secs(30);
 /// How long `kill_tree` waits for the ended agent to be reaped: a child that does not end in time is left to its job
 /// object, which ends it when the handle is dropped (S-RS-6).
 pub const KILL_WAIT: Duration = Duration::from_secs(5);
+pub(crate) const CLOSE_GRACE: Duration = Duration::from_millis(1500);
 
 /// How often the waiter asks whether the agent's own process has ended (S-RS-8).
 pub const EXIT_POLL: Duration = Duration::from_millis(100);
@@ -69,27 +70,58 @@ impl StderrTail {
 #[derive(Clone)]
 pub struct ProcessKiller {
     child: Arc<Mutex<Child>>,
+    job: Arc<Mutex<proc::JobGuard>>,
+    stdin: LineWriter,
     pid: u32,
     ended_by_app: Arc<AtomicBool>,
+    close_started: Arc<OnceLock<Instant>>,
+    cleanup: Arc<Once>,
 }
 
 impl ProcessKiller {
-    /// `taskkill /T /F` on the agent, then `Child::kill`; waits for it at most `KILL_WAIT`. A root that has ended already
-    /// is left alone: what it started ends with its job when the handle is dropped. The `Child` kept here holds the
-    /// process handle, so the pid cannot name another process meanwhile.
+    /// Let queued writes drain to EOF, then clean up the entire process tree (S-AC-14).
     pub fn kill_tree(&self) {
-        if wait_bounded(&self.child, Duration::ZERO).is_some() {
-            return;
-        }
-        self.ended_by_app.store(true, Ordering::Release);
-        if !taskkill_tree(self.pid) {
-            let _ = self
-                .child
+        self.close_with_grace(CLOSE_GRACE);
+    }
+
+    pub(crate) fn close_input(&self, started: Instant) {
+        self.close_started.get_or_init(|| {
+            if wait_bounded(&self.child, Duration::ZERO).is_none() {
+                self.ended_by_app.store(true, Ordering::Release);
+            }
+            self.stdin.close();
+            started
+        });
+    }
+
+    pub(crate) fn wait_for_exit(&self, deadline: Instant) {
+        let _ = wait_bounded(
+            &self.child,
+            deadline.saturating_duration_since(Instant::now()),
+        );
+    }
+
+    fn close_with_grace(&self, grace: Duration) {
+        self.close_input(Instant::now());
+        self.wait_for_exit(*self.close_started.get().expect("stdin closed") + grace);
+        self.cleanup.call_once(|| {
+            let job_closed = self
+                .job
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .kill();
-        }
-        let _ = wait_bounded(&self.child, KILL_WAIT);
+                .close();
+            if !job_closed
+                && wait_bounded(&self.child, Duration::ZERO).is_none()
+                && !taskkill_tree(self.pid)
+            {
+                let _ = self
+                    .child
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .kill();
+            }
+            let _ = wait_bounded(&self.child, KILL_WAIT);
+        });
     }
 }
 
@@ -149,8 +181,9 @@ struct Job {
 }
 
 /// The writer thread of an agent's stdin, and the way to it.
+#[derive(Clone)]
 pub(crate) struct LineWriter {
-    tx: mpsc::Sender<Job>,
+    tx: Arc<Mutex<Option<mpsc::Sender<Job>>>>,
     wait: Duration,
 }
 
@@ -193,7 +226,7 @@ impl LineWriter {
             }
         });
         Self {
-            tx,
+            tx: Arc::new(Mutex::new(Some(tx))),
             wait: WRITE_WAIT,
         }
     }
@@ -203,6 +236,10 @@ impl LineWriter {
         let (reply, rx) = mpsc::channel();
         let taken = Arc::new(AtomicBool::new(false));
         self.tx
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .ok_or_else(|| CoreError::Process(UNSENT.into()))?
             .send(Job {
                 line: line.to_owned(),
                 taken: taken.clone(),
@@ -214,6 +251,14 @@ impl LineWriter {
             taken,
             wait: self.wait,
         })
+    }
+
+    fn close(&self) {
+        // No sender clones: after the last queued line, the writer sees EOF and drops the sink.
+        self.tx
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
     }
 
     #[cfg(test)]
@@ -290,14 +335,8 @@ fn read_lines(mut reader: impl BufRead, cap: usize, mut on_line: impl FnMut(Stri
 }
 
 pub struct LineProcess {
-    child: Arc<Mutex<Child>>,
-    /// Shared with the exit waiter, which ends the job when something the agent started keeps its stdout open.
-    job: Arc<Mutex<proc::JobGuard>>,
-    stdin: LineWriter,
-    pid: u32,
-    /// S-CH-8: the app ended the running agent (Stop's forced end, Sleep, quit): its exit is not the agent's failure,
-    /// so it carries no stderr tail.
-    ended_by_app: Arc<AtomicBool>,
+    killer: ProcessKiller,
+    close_grace: Duration,
 }
 
 impl LineProcess {
@@ -441,65 +480,56 @@ impl LineProcess {
             let _ = stderr_ended.send(());
         });
         Ok(Self {
-            child,
-            job,
-            stdin,
-            pid,
-            ended_by_app,
+            killer: ProcessKiller {
+                child,
+                job,
+                stdin,
+                pid,
+                ended_by_app,
+                close_started: Arc::new(OnceLock::new()),
+                cleanup: Arc::new(Once::new()),
+            },
+            close_grace: CLOSE_GRACE,
         })
     }
 
     /// Queues a line for the writer thread and does not wait for it: what became of it is never known.
     pub fn write_line(&self, line: &str) -> Result<()> {
-        self.stdin.submit(line).map(drop)
+        self.submit(line).map(drop)
     }
 
     /// Queues a line for the writer thread; the caller waits for what became of it with [`Pending::wait`], after it has
     /// let go of every lock the reader of the agent's output may need.
     pub(crate) fn submit(&self, line: &str) -> Result<Pending> {
-        self.stdin.submit(line)
+        self.killer.stdin.submit(line)
     }
 
     pub fn pid(&self) -> u32 {
-        self.pid
+        self.killer.pid
     }
 
     /// What ends this process tree without the lock of the handle that owns it (S-RS-6).
     pub fn killer(&self) -> ProcessKiller {
-        ProcessKiller {
-            child: self.child.clone(),
-            pid: self.pid,
-            ended_by_app: self.ended_by_app.clone(),
-        }
+        self.killer.clone()
     }
 
     /// S-VM-4: what the CLI and everything it started use now; `None` once the job is closed or when none was made.
     pub fn usage(&self) -> Option<proc::JobUsage> {
-        self.job
+        self.killer
+            .job
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .usage()
     }
 
     pub fn kill_tree(&mut self) {
-        if wait_bounded(&self.child, Duration::ZERO).is_none() {
-            self.ended_by_app.store(true, Ordering::Release);
-        }
-        let job_closed = self
-            .job
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .close();
-        let tree_killed = job_closed || taskkill_tree(self.pid);
-        if !tree_killed {
-            let _ = self
-                .child
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .kill();
-        }
-        // S-RS-6: bounded, and without the child's lock across the wait (the reader polls it).
-        let _ = wait_bounded(&self.child, KILL_WAIT);
+        self.killer.close_with_grace(self.close_grace);
+    }
+
+    pub(crate) fn close_in_background(mut self, grace: Duration) {
+        self.close_grace = grace;
+        self.killer.close_input(Instant::now());
+        thread::spawn(move || drop(self));
     }
 }
 
@@ -1081,7 +1111,14 @@ third
         crate::proc::tests::release_tree(dir.path());
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while !dir.path().join("pid").exists()
-            || process.child.lock().unwrap().try_wait().unwrap().is_none()
+            || process
+                .killer
+                .child
+                .lock()
+                .unwrap()
+                .try_wait()
+                .unwrap()
+                .is_none()
         {
             assert!(
                 std::time::Instant::now() < deadline,

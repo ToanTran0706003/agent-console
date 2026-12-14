@@ -641,6 +641,36 @@ impl ChatRuntime {
         self.shutting_down.store(true, Ordering::Release);
     }
 
+    pub(crate) fn close_inputs_for_shutdown(&self) {
+        use crate::agents::process::CLOSE_GRACE;
+
+        let agents: Vec<_> = self
+            .handles
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect();
+        let killers: Vec<_> = agents
+            .iter()
+            .filter_map(|agent| {
+                agent
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .killer
+                    .clone()
+            })
+            .collect();
+        let started = Instant::now();
+        for killer in &killers {
+            killer.close_input(started);
+        }
+        for killer in &killers {
+            killer.wait_for_exit(started + CLOSE_GRACE);
+        }
+    }
+
     /// For `Core::drop`: agent output no longer reaches the runtime, and the callbacks already running get at most `wait`
     /// to end, so none is left holding the runtime (and its database) after the Core has dropped.
     pub(crate) fn close_callbacks(&self, wait: Duration) {
@@ -1598,6 +1628,9 @@ impl ChatRuntime {
                 .operation
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
+            if runtime.shutting_down.load(Ordering::Acquire) {
+                return;
+            }
             let result = (|| -> Result<()> {
                 // S-AC-16: a turn that ran on an account no longer chosen ends its agent; the next message, the queue's
                 // first, starts it on the choice.
@@ -1715,6 +1748,9 @@ impl ChatRuntime {
         launch: Option<Option<Account>>,
     ) -> Result<()> {
         let _launch = self.accounts.launch_guard();
+        if self.shutting_down.load(Ordering::Acquire) {
+            return Err(CoreError::Conflict("chat runtime is shutting down".into()));
+        }
         if session.agent == AgentKind::Blank {
             return Err(CoreError::Invalid("blank sessions have no agent".into()));
         }

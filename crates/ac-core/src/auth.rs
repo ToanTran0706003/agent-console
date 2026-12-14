@@ -226,25 +226,30 @@ fn codex_account(program: &Path, env: &[(String, String)]) -> Option<AuthStatus>
         Box::new(|_| {}),
     )
     .ok()?;
-    let deadline = Instant::now() + CLI_TIMEOUT;
-    let hello = json!({"clientInfo": {"name": "agent-console", "title": null, "version": env!("CARGO_PKG_VERSION")}, "capabilities": {"experimentalApi": false}});
-    process
-        .write_line(&encode_request(1, "initialize", hello))
-        .ok()?;
-    reply(&rx, 1, deadline)?;
-    process
-        .write_line(&encode_notification("initialized"))
-        .ok()?;
-    process
-        .write_line(&encode_request(
-            2,
-            "account/read",
-            json!({"refreshToken": false}),
-        ))
-        .ok()?;
-    let answer = reply(&rx, 2, deadline)?;
-    // `process` ends with the end of this function: LineProcess kills the server and what it started
-    answer.get("result").map(parse_codex_account)
+    let status = (|| {
+        let deadline = Instant::now() + CLI_TIMEOUT;
+        let hello = json!({"clientInfo": {"name": "agent-console", "title": null, "version": env!("CARGO_PKG_VERSION")}, "capabilities": {"experimentalApi": false}});
+        process
+            .write_line(&encode_request(1, "initialize", hello))
+            .ok()?;
+        reply(&rx, 1, deadline)?;
+        process
+            .write_line(&encode_notification("initialized"))
+            .ok()?;
+        process
+            .write_line(&encode_request(
+                2,
+                "account/read",
+                json!({"refreshToken": false}),
+            ))
+            .ok()?;
+        reply(&rx, 2, deadline)?
+            .get("result")
+            .map(parse_codex_account)
+    })();
+    // S-AC-14: the answer is ready even if the process is still saving its login.
+    process.close_in_background(Duration::from_secs(5));
+    status
 }
 
 #[cfg(test)]

@@ -1161,7 +1161,8 @@ impl Core {
         self.reboots.shutdown();
         // A deliberate exit is not a chat crash; leave its state for restart recovery.
         self.chat.begin_shutdown();
-        self.sessions.stop_running();
+        self.sessions
+            .stop_running(|| self.chat.close_inputs_for_shutdown());
         // Also close inactive handles and any chat started directly through Core::chat.
         self.chat.shutdown();
         self.login.shutdown();

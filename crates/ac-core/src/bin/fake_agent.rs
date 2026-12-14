@@ -93,6 +93,16 @@ fn write_env_json(path: &str) -> io::Result<()> {
     fs::rename(partial, path)
 }
 
+fn save_after_eof(path: &std::path::Path) -> io::Result<()> {
+    io::copy(&mut io::stdin().lock(), &mut io::sink())?;
+    save_marker(path)
+}
+
+fn save_marker(path: &std::path::Path) -> io::Result<()> {
+    thread::sleep(std::time::Duration::from_millis(300));
+    fs::write(path, "saved")
+}
+
 fn run() -> Result<i32, Box<dyn std::error::Error>> {
     // AC_FAKE_STDERR (S-CH-8): what the agent says on stderr before anything else, also before AC_FAKE_CRASH_AFTER=0
     if let Ok(text) = std::env::var("AC_FAKE_STDERR") {
@@ -100,6 +110,39 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
     }
     // S-SE-12: chat also uses -p, but its output format is stream-json.
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "--eof-marker") {
+        save_after_eof(args[1].as_ref())?;
+        return Ok(0);
+    }
+    if let Ok(dir) = std::env::var("CODEX_HOME") {
+        let dir = std::path::Path::new(&dir);
+        if args.first().is_some_and(|arg| arg == "app-server") && dir.join("fake-account").is_file()
+        {
+            for line in io::stdin().lock().lines() {
+                let message: Value = serde_json::from_str(&line?)?;
+                if let Some(id) = message["id"].as_u64() {
+                    println!(
+                        "{}",
+                        serde_json::json!({"id": id, "result": {"account": null}})
+                    );
+                    io::stdout().flush()?;
+                }
+            }
+            save_marker(&dir.join("saved"))?;
+            return Ok(0);
+        }
+    }
+    if let Ok(ready) = std::env::var("AC_FAKE_IGNORE_EOF") {
+        let mut child = ac_core::proc::cmd(std::env::current_exe()?)
+            .args(["--source-control-delay-ms", "60000"])
+            .spawn()?;
+        fs::write(&ready, child.id().to_string())?;
+        io::copy(&mut io::stdin().lock(), &mut io::sink())?;
+        fs::write(std::path::Path::new(&ready).with_extension("eof"), "")?;
+        thread::sleep(std::time::Duration::from_secs(60));
+        child.wait()?;
+        return Ok(0);
+    }
     if args
         .first()
         .is_some_and(|arg| arg == "--source-control-delay-ms")
