@@ -1989,7 +1989,10 @@ mod tests {
             (line, "ab"),
             ("No conversation found with session ID: abcd", "abc"),
             ("Error: No conversation found with session ID: abc", "abc"),
-            ("No conversation found with session ID: abc (retrying)", "abc"),
+            (
+                "No conversation found with session ID: abc (retrying)",
+                "abc",
+            ),
             ("Invalid API key · Please run /login", "abc"),
             ("", "abc"),
         ] {
@@ -2039,7 +2042,10 @@ mod tests {
             &mut started,
         );
         for (error, mut st) in [
-            ("No conversation found with session ID: abd", resuming(Some("abc"))),
+            (
+                "No conversation found with session ID: abd",
+                resuming(Some("abc")),
+            ),
             ("Invalid API key · Please run /login", resuming(Some("abc"))),
             ("No conversation found with session ID: abc", resuming(None)),
             ("No conversation found with session ID: abc", started),
@@ -2071,7 +2077,12 @@ mod tests {
         );
         for (code, tail, resume, expected) in [
             (Some(0), Some(words), Some("abc"), exited(Some(0), None)),
-            (Some(1), Some(words), Some("abd"), exited(Some(1), Some(words))),
+            (
+                Some(1),
+                Some(words),
+                Some("abd"),
+                exited(Some(1), Some(words)),
+            ),
             (Some(1), Some(words), None, exited(Some(1), Some(words))),
             (
                 Some(1),

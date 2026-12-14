@@ -889,7 +889,10 @@ async fn a_missing_conversation_offers_a_new_one() {
     wait_until(|| exits(&t).len() == 2).await;
     assert!(args(&t).windows(2).any(|a| a == ["--resume", "abd"]));
     assert!(missing(&t).is_empty(), "{:?}", missing(&t));
-    assert_eq!(t.core.sessions.agent_ref(&id).unwrap().as_deref(), Some("abd"));
+    assert_eq!(
+        t.core.sessions.agent_ref(&id).unwrap().as_deref(),
+        Some("abd")
+    );
 
     // the conversation the CLI names
     t.core.sessions.set_agent_ref(&id, "abc").unwrap();
@@ -899,7 +902,26 @@ async fn a_missing_conversation_offers_a_new_one() {
     assert_eq!(missing(&t), ["abc"]);
     wait_until(|| state() == SessionState::Error).await;
     // never by itself: the conversation stays until the user starts a new one
-    assert_eq!(t.core.sessions.agent_ref(&id).unwrap().as_deref(), Some("abc"));
+    assert_eq!(
+        t.core.sessions.agent_ref(&id).unwrap().as_deref(),
+        Some("abc")
+    );
+
+    // Wake and Restart keep retrying the same saved conversation.
+    t.core.wake_session(&id).unwrap();
+    wait_until(|| exits(&t).len() == 4).await;
+    assert!(args(&t).windows(2).any(|a| a == ["--resume", "abc"]));
+    assert_eq!(
+        t.core.sessions.agent_ref(&id).unwrap().as_deref(),
+        Some("abc")
+    );
+    t.core.chat.restart(&id).unwrap();
+    wait_until(|| exits(&t).len() == 5).await;
+    assert!(args(&t).windows(2).any(|a| a == ["--resume", "abc"]));
+    assert_eq!(
+        t.core.sessions.agent_ref(&id).unwrap().as_deref(),
+        Some("abc")
+    );
 
     t.core.new_conversation(&id).unwrap();
     assert_eq!(t.core.sessions.agent_ref(&id).unwrap(), None);
@@ -910,10 +932,68 @@ async fn a_missing_conversation_offers_a_new_one() {
         "no notice"
     );
     // the agent starts again, fresh; its same words name nothing now
-    wait_until(|| exits(&t).len() == 4).await;
+    wait_until(|| exits(&t).len() == 6).await;
     assert!(!args(&t).iter().any(|a| a == "--resume"), "{:?}", args(&t));
-    assert_eq!(missing(&t), ["abc"]);
+    assert_eq!(missing(&t), ["abc", "abc", "abc"]);
     assert_eq!(t.core.sessions.agent_ref(&id).unwrap(), None);
+    let items = ac_core::testing::transcript_items(&t.core.sessions, &id);
+    let mut runs = std::collections::HashSet::new();
+    for (index, item) in items.iter().enumerate() {
+        if let AgentEvent::Exited { run_id, .. } = &item.event {
+            assert!(
+                runs.insert(run_id.clone().expect("exit has a run id")),
+                "duplicate exit"
+            );
+            if matches!(
+                items.get(index.wrapping_sub(1)).map(|i| &i.event),
+                Some(AgentEvent::ConversationMissing { .. })
+            ) {
+                assert!(index > 0);
+            }
+        }
+        if matches!(item.event, AgentEvent::ConversationMissing { .. }) {
+            assert!(
+                matches!(
+                    items.get(index + 1).map(|i| &i.event),
+                    Some(AgentEvent::Exited { .. })
+                ),
+                "missing must precede its exit"
+            );
+        }
+    }
+    assert_eq!(runs.len(), 6);
+}
+
+// S-CH-19: rejecting a terminal must neither forget its conversation nor append a notice.
+#[tokio::test]
+async fn a_terminal_cannot_start_a_new_conversation() {
+    let t = setup("claude-steer.jsonl", false, false);
+    let session = t
+        .core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: t.session.project_id.clone(),
+            agent: ac_core::model::AgentKind::Blank,
+            mode: ac_core::model::SessionMode::Terminal,
+            ..Default::default()
+        })
+        .unwrap();
+    t.core.sessions.set_agent_ref(&session.id, "keep").unwrap();
+    let before = t.core.sessions.get(&session.id).unwrap();
+    let transcript = ac_core::testing::transcript_items(&t.core.sessions, &session.id);
+    assert!(matches!(
+        t.core.new_conversation(&session.id),
+        Err(ac_core::CoreError::Invalid(_))
+    ));
+    assert_eq!(t.core.sessions.get(&session.id).unwrap(), before);
+    assert_eq!(
+        t.core.sessions.agent_ref(&session.id).unwrap().as_deref(),
+        Some("keep")
+    );
+    assert_eq!(
+        ac_core::testing::transcript_items(&t.core.sessions, &session.id),
+        transcript
+    );
 }
 
 #[tokio::test]

@@ -744,7 +744,7 @@ pub fn new_conversation(&self, id: &str) -> Result<Session>;
 | `m31t03b.startNew` | Start a new conversation | Bắt đầu cuộc trò chuyện mới |
 | `notice.conversation_new` | New conversation started. The agent does not remember the messages above. | Đã bắt đầu cuộc trò chuyện mới. Agent không nhớ các tin nhắn ở trên. |
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `claude_missing_conversation_line_is_exact` (`claude.rs` unit). The match must hold for the line with the right id
     (with `\r\n`), and fail for another id or for the text inside a longer line. RED: no function.
   - `claude_startup_result_naming_the_missing_conversation_is_not_an_error` (`claude.rs` unit).
@@ -775,12 +775,25 @@ pub fn new_conversation(&self, id: &str) -> Result<Session>;
       decision 2).
     - `live_codex_resume_of_a_missing_thread_is_named`: Codex with `resume_ref` a random UUID. Expected:
       `ConversationMissing`.
-- [ ] **Step:** see each offline test fail, then implement. Run `export_bindings`.
-- [ ] **Step:** in the same commit, put S-CH-19 and the ARCHITECTURE and PROTOCOLS text (Appendix A, B). Run
+- [x] **Step:** see each offline test fail, then implement. Run `export_bindings`.
+- [x] **Step:** in the same commit, put S-CH-19 and the ARCHITECTURE and PROTOCOLS text (Appendix A, B). Run
   `node scripts/traceability.mjs --check`.
 - [ ] **Step:** run the two live probes once on the machine that runs live tests, and paste their output in the PR.
-- [ ] **Step:** screenshots of the row and the hint, light and dark.
-- [ ] **Verify:** the named tests, the UI test files, typecheck, and the full check in CI.
+- [x] **Step:** screenshots of the row and the hint, light and dark.
+- [x] **Verify:** the named tests, the UI test files, typecheck, and the full check in CI.
+
+
+> Done offline (14/12/2026); live probes wait for the authorised live-test machine and remain unticked.
+> - Continued the existing implementation. Its named adapter tests and missing-conversation integration test pass;
+>   their original RED runs were not reproduced. The new generation-race test failed with Error instead of Starting,
+>   then passed after old missing events were kept in history without changing the replacement state or queue.
+> - Tests assert missing-before-exit order, one exit per run, all state transitions, Wake/Restart reference retention,
+>   and terminal rejection without changes. Bindings and traceability regenerated.
+> - Checks: 1871 core tests passed (2 ignored), chat_send 19, chat_runtime 21, chat_hold 1, source_guards 10;
+>   workspace clippy, formatting and typecheck passed. All 365 UI test files passed (4357 tests).
+> - Row and hint captured in light/dark and vi/en, 1536x816 at scale 1.25, with fake data.
+> - Outside the original list: fixtures.rs names the event for protocol assertions; chat.css styles the row action;
+>   TRACEABILITY.md is generated. The first two were inherited from the unfinished implementation.
 
 ### Task M31-T04 (R): Claude terminal sessions resume on every path
 

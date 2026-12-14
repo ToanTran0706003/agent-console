@@ -98,6 +98,38 @@ mod tests {
     };
     use crate::sessions::terminal::CodexOsc;
 
+    // S-CH-19
+    #[test]
+    fn a_missing_conversation_fails_every_state_but_exited_and_disconnected() {
+        for state in [
+            Starting,
+            Working,
+            NeedsPermission,
+            WaitingInput,
+            Error,
+            Done,
+            Sleeping,
+            Exited,
+            SessionState::Disconnected,
+        ] {
+            let expected = if matches!(state, Exited | SessionState::Disconnected) {
+                state
+            } else {
+                Error
+            };
+            assert_eq!(
+                next_state(
+                    state,
+                    &StateInput::Agent(&AgentEvent::ConversationMissing {
+                        agent_ref: "abc".into()
+                    })
+                ),
+                expected,
+                "{state:?}"
+            );
+        }
+    }
+
     // S-CH-12
     #[test]
     fn subagent_events_do_not_change_session_state() {

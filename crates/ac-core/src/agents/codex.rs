@@ -1472,10 +1472,22 @@ mod tests {
         // A new thread (nothing resumed), another thread, other words, another request, or no thread request: an Error.
         for (mut st, id, message) in [
             (resuming(None), 2, "no rollout found for thread id t-1"),
-            (resuming(Some("t-1")), 2, "no rollout found for thread id t-12"),
-            (resuming(Some("t-1")), 2, "no rollout found for thread id xt-1"),
+            (
+                resuming(Some("t-1")),
+                2,
+                "no rollout found for thread id t-12",
+            ),
+            (
+                resuming(Some("t-1")),
+                2,
+                "no rollout found for thread id xt-1",
+            ),
             (resuming(Some("t-1")), 2, "thread t-1 is archived"),
-            (resuming(Some("t-1")), 4, "no rollout found for thread id t-1"),
+            (
+                resuming(Some("t-1")),
+                4,
+                "no rollout found for thread id t-1",
+            ),
             (
                 CodexParseState::default(),
                 2,

@@ -716,9 +716,7 @@ fn live_codex_resume_of_a_missing_thread_is_named() {
     }
     let (missing, events) = resume_missing(AgentKind::Codex);
     assert!(
-        !events
-            .iter()
-            .any(|e| matches!(e, AgentEvent::Error { .. })),
+        !events.iter().any(|e| matches!(e, AgentEvent::Error { .. })),
         "codex: an Error beside the missing thread: {events:?}"
     );
     println!("codex: {missing} named as missing; events: {events:?}");

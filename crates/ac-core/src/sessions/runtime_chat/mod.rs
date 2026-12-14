@@ -2448,10 +2448,7 @@ impl ChatRuntime {
                 // The agent cannot go on: Codex stays up after a refused `thread/resume`, and a send waiting for its
                 // thread then fails at once (UNSENT) instead of after 30 s. Nothing more of this run is recorded.
                 // `end_now` leaves the session Sleeping and the row then makes it Error: one change to Error, one toast.
-                if let Err(error) = self.end_now(id, generation, None, false) {
-                    tracing::warn!(%id, %error, "cannot end the agent of a missing conversation");
-                }
-                self.on_inbound(id, Inbound::Event(event), usage_account.as_deref());
+                self.finish_missing(agent, id, generation, event, usage_account.as_deref());
             }
             if initialized {
                 self.protocol_write(id, generation, true);
@@ -2472,6 +2469,31 @@ impl ChatRuntime {
             {
                 tracing::warn!(%id, %error, "cannot append previous agent exit");
             }
+        }
+    }
+
+    fn finish_missing(
+        self: &Arc<Self>,
+        agent: &RunningAgent,
+        id: &str,
+        generation: &str,
+        event: AgentEvent,
+        usage_account: Option<&str>,
+    ) {
+        if let Err(error) = self.end_now(id, generation, None, false) {
+            tracing::warn!(%id, %error, "cannot end the agent of a missing conversation");
+        }
+        // Keep the generation stable through recording: an old refusal belongs in history, not in the new run's state.
+        let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if state.generation == generation {
+            self.on_inbound(id, Inbound::Event(event), usage_account);
+        } else if let Err(error) = (|| -> Result<()> {
+            let sessions = self.sessions()?;
+            let current = sessions.get(id)?.state;
+            sessions.append_event_with_state(id, event, Some(StateInput::RemoteEnded(current)))?;
+            Ok(())
+        })() {
+            tracing::warn!(%id, %error, "cannot append previous agent's missing conversation");
         }
     }
 
@@ -3041,6 +3063,45 @@ mod tests {
     }
     fn maintenance_rig() -> (crate::testing::TestDir, crate::Core, Session) {
         maintenance_rig_for(AgentKind::Claude)
+    }
+
+    // S-CH-19: a replacement can start after the callback drops the state lock.
+    #[test]
+    fn an_old_missing_conversation_does_not_fail_the_new_run() {
+        let (_data, core, session) = maintenance_rig();
+        let id = &session.id;
+        let agent = core.chat.agent(id);
+        {
+            let mut state = agent.state.lock().unwrap();
+            state.generation = "new".into();
+            state.active = true;
+        }
+        core.sessions
+            .set_state_input(id, StateInput::Spawned)
+            .unwrap();
+        core.sessions.set_agent_ref(id, "new-conversation").unwrap();
+        core.chat.finish_missing(
+            &agent,
+            id,
+            "old",
+            AgentEvent::ConversationMissing {
+                agent_ref: "old-conversation".into(),
+            },
+            None,
+        );
+        assert_eq!(
+            core.sessions.get(id).unwrap().state,
+            crate::model::SessionState::Starting
+        );
+        assert_eq!(core.sessions.queue_hold(id), None);
+        assert_eq!(
+            core.sessions.agent_ref(id).unwrap().as_deref(),
+            Some("new-conversation")
+        );
+        assert!(crate::testing::transcript_items(&core.sessions, id).iter().any(|item|
+            matches!(&item.event, AgentEvent::ConversationMissing { agent_ref } if agent_ref == "old-conversation")
+        ));
+        assert!(agent.state.lock().unwrap().active);
     }
 
     fn maintenance_rig_for(kind: AgentKind) -> (crate::testing::TestDir, crate::Core, Session) {

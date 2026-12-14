@@ -297,6 +297,7 @@ pub enum StateInput<'a> { Spawned, Agent(&'a AgentEvent), UserSent, UserStopped,
 | any | `Slept` | Sleeping |
 | Sleeping | `Woke` | Starting |
 | any except Sleeping | `ProcessExited` | Exited (code 0 and mode terminal) / Error (otherwise) |
+| any but Exited / Disconnected | Agent(ConversationMissing) | Error |
 | any | `MarkedDone` | Done |
 
 Every other pair leaves the state unchanged. UI colour per state (reference-app vocabulary): Working = amber spinner, NeedsPermission and WaitingInput-after-a-turn-the-user-has-not-seen = orange, Error = red, Done = green, Sleeping / Exited / Starting = grey ring.
@@ -321,6 +322,7 @@ pub enum AgentEvent {
   RateLimit { window: String, used_percent: f64, resets_at: Option<String> },
   Notice { text: String },                                    // system lines: steered, stopped, compacted, ledger hints… (not "branch renamed": the first-message branch rename, S-CW-9, posts no notice)
   Error { message: String },
+  ConversationMissing { agent_ref: String },                 // saved conversation could not be resumed (S-CH-19)
   Exited { code: Option<i32> },
 }
 ```
@@ -399,6 +401,7 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `project_dir_list` | `project_id: String, rel_dir: String` (`""` = project root) | `Vec<FileEntry { name, path, kind: dir\|file, ignored }>`; same ordering and traversal guard as `files_list`, rooted at the project folder; unknown project is an error | S-SE-5 (repo.25a) |
 | `repo_branches` | `repo_id` | `Vec<String>` (local + remote-tracking, default first) | M2 |
 | `session_branch_plan` | `input: CreateSessionInput` | `Option<BranchPlan { branch, exists, checked_out_at: Option<String>, free_name, local_branch: Option<String> }>` (what `session_create` would do about the branch; `None` when there is nothing to decide; S-CW-10) | M2 |
+| `session_new_conversation` | `id` | `Session`. Chat only: ends the agent, clears its saved conversation, appends `notice.conversation_new`, then starts fresh; terminal sessions are `Invalid` (S-CH-19) | M31 |
 | `hosts_list` | – | `Vec<Host>` | M1 |
 | `hosts_detect` | – | `Vec<Host>` (adds newly found WSL distros as disabled) | M1 |
 | `hosts_add_ssh` | `alias` | `Host` (id `ssh:<alias>`, enabled, no work folder). The alias must match `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$` (`hosts::valid_target`); an alias that is already a host is an error. Nothing is run or contacted | M11-T14 |
