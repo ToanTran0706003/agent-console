@@ -2651,8 +2651,17 @@ export class FakeApi implements Api {
     const configDir = `C:\\fake\\accounts\\${requestId}`;
     return new Promise((resolve, reject) => {
       this.managedLogins.set(requestId, { provider, accountId, configDir, resolve, reject });
-      if (provider === "codex") onUrl(`https://auth.openai.com/oauth/authorize?state=${requestId}`);
+      // like the CLIs: each prints its sign-in link (S-AC-7)
+      onUrl(provider === "codex" ? `https://auth.openai.com/oauth/authorize?state=${requestId}` : `https://claude.ai/oauth/authorize?state=${requestId}`);
     });
+  }
+
+  /** As the core (S-AC-7): only a running Claude sign-in takes a code, one line of at most 512 characters. */
+  async accountLoginCode(requestId: string, code: string): Promise<void> {
+    this.log("accountLoginCode", requestId, code);
+    const clean = code.trim();
+    if (clean === "" || [...clean].length > 512 || /\p{Cc}/u.test(clean)) throw new Error("[invalid] A sign-in code is one line of at most 512 characters.");
+    if (this.managedLogins.get(requestId)?.provider !== "claude") throw new Error("[not_found] not found: no Claude sign-in is waiting for a code");
   }
 
   async accountLoginCancel(requestId: string): Promise<void> {
@@ -2703,8 +2712,9 @@ export class FakeApi implements Api {
       pending.reject(new Error(`${pending.provider === "claude" ? "Claude" : "Codex"} sign-in failed. Please try again.`)); return;
     }
     const saved = pending.accountId ? this.accountById(pending.accountId) : null;
-    if (!saved && pending.provider === "claude" && this.seed.accounts.some(a => a.provider === "claude" && a.label.toLowerCase() === identity.email!.toLowerCase() && a.organization === identity.organization)) {
-      pending.reject(new Error("[claude_account_exists] This Claude account is already added.")); return;
+    // S-AC-3: the same e-mail (any case) and organization or workspace is an account already added, for either provider
+    if (!saved && this.seed.accounts.some(a => a.provider === pending.provider && a.label.toLowerCase() === identity.email!.toLowerCase() && (a.organization ?? null) === (identity.organization ?? null))) {
+      pending.reject(new Error(pending.provider === "claude" ? "[claude_account_exists] This Claude account is already added." : "[codex_account_exists] This Codex account is already added.")); return;
     }
     if (saved) {
       const sameEmail = saved.label.toLowerCase() === identity.email.toLowerCase();

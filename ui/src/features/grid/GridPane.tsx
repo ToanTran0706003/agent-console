@@ -11,6 +11,7 @@ import { Tooltip } from "../../ui/Tooltip";
 import { StateGlyph } from "../../ui/StateGlyph";
 import { agentError, COMMAND_TOOLS } from "../chat/group";
 import { TurnReceipt } from "../chat/TurnReceipt";
+import { signInAgainFor } from "../../state/accounts";
 import { useProjects } from "../../state/projects";
 import { useHosts } from "../../state/hosts";
 import { stateKey, statusVisual, teamLine, type TeamCounts } from "../sidebar/status";
@@ -70,7 +71,8 @@ export function GridPane(props: {
       }
     } catch (e) {
       setText(now => (now === "" ? body : `${body} ${now}`)); // nothing went: the message comes back
-      flash(describeError(e));
+      const said = describeError(e);
+      flash(said, signInAgainFor(said, s.agent));
     } finally {
       sending.current = false;
     }

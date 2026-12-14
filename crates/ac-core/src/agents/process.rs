@@ -29,11 +29,48 @@ pub const EXIT_POLL: Duration = Duration::from_millis(100);
 /// program the agent started may keep the pipe open (S-RS-8).
 pub const EXIT_DRAIN: Duration = Duration::from_secs(2);
 
+/// S-CH-8: how much of what an agent wrote on stderr its failed exit shows.
+pub const STDERR_TAIL_MAX_CHARS: usize = 8192;
+
+/// The last STDERR_TAIL_MAX_CHARS characters of what the process wrote on stderr, whole lines where it can.
+#[derive(Default)]
+pub struct StderrTail(String);
+
+impl StderrTail {
+    pub fn push(&mut self, line: &str) {
+        self.0.push_str(line.trim_end_matches(['\r', '\n']));
+        self.0.push('\n');
+        let excess = self.0.chars().count().saturating_sub(STDERR_TAIL_MAX_CHARS);
+        if excess == 0 {
+            return;
+        }
+        let cut = self.0.char_indices().nth(excess).map_or(0, |(at, _)| at);
+        // from the next whole line, unless that would drop the last line too: then its end
+        let start = if self.0[..cut].ends_with('\n') {
+            cut
+        } else {
+            self.0[cut..]
+                .find('\n')
+                .map(|n| cut + n + 1)
+                .filter(|&next| next < self.0.len())
+                .unwrap_or(cut)
+        };
+        self.0.drain(..start);
+    }
+
+    /// `None` when empty.
+    pub fn text(&self) -> Option<String> {
+        let text = self.0.trim();
+        (!text.is_empty()).then(|| text.to_owned())
+    }
+}
+
 /// Ends an agent's process tree from outside the lock that holds its handle (S-RS-6): `LineProcess::killer`.
 #[derive(Clone)]
 pub struct ProcessKiller {
     child: Arc<Mutex<Child>>,
     pid: u32,
+    ended_by_app: Arc<AtomicBool>,
 }
 
 impl ProcessKiller {
@@ -44,6 +81,7 @@ impl ProcessKiller {
         if wait_bounded(&self.child, Duration::ZERO).is_some() {
             return;
         }
+        self.ended_by_app.store(true, Ordering::Release);
         if !taskkill_tree(self.pid) {
             let _ = self
                 .child
@@ -257,6 +295,9 @@ pub struct LineProcess {
     job: Arc<Mutex<proc::JobGuard>>,
     stdin: LineWriter,
     pid: u32,
+    /// S-CH-8: the app ended the running agent (Stop's forced end, Sleep, quit): its exit is not the agent's failure,
+    /// so it carries no stderr tail.
+    ended_by_app: Arc<AtomicBool>,
 }
 
 impl LineProcess {
@@ -280,6 +321,28 @@ impl LineProcess {
         env_remove: &[String],
         on_line: Box<dyn FnMut(String) + Send>,
         on_exit: Box<dyn FnOnce(Option<i32>) + Send>,
+    ) -> Result<LineProcess> {
+        Self::spawn_with_tail(
+            program,
+            args,
+            cwd,
+            env,
+            env_remove,
+            on_line,
+            Box::new(move |code, _| on_exit(code)),
+        )
+    }
+
+    /// `spawn_removing_env`, and `on_exit` also gets the stderr tail (S-CH-8). The exit waits for stderr's end at most
+    /// EXIT_DRAIN.
+    pub fn spawn_with_tail(
+        program: &Path,
+        args: &[String],
+        cwd: &Path,
+        env: &[(String, String)],
+        env_remove: &[String],
+        on_line: Box<dyn FnMut(String) + Send>,
+        on_exit: Box<dyn FnOnce(Option<i32>, Option<String>) + Send>,
     ) -> Result<LineProcess> {
         let mut command = proc::cmd(program);
         command
@@ -305,6 +368,11 @@ impl LineProcess {
         // Lines go out through this slot; the waiter empties it before `on_exit`, so no line comes after the exit.
         let lines = Arc::new(Mutex::new(Some(on_line)));
         let (stdout_ended, ended) = mpsc::channel::<()>();
+        let (stderr_ended, stderr_end) = mpsc::channel::<()>();
+        let tail = Arc::new(Mutex::new(StderrTail::default()));
+        let reader_tail = tail.clone();
+        let ended_by_app = Arc::new(AtomicBool::new(false));
+        let waiter_ended_by_app = ended_by_app.clone();
         let reader_lines = lines.clone();
         thread::spawn(move || {
             read_lines(BufReader::new(stdout), MAX_LINE_BYTES, |line| {
@@ -351,19 +419,33 @@ impl LineProcess {
                 ) && matches!(lines.try_lock(), Err(TryLockError::WouldBlock))
                 {}
             }
+            // S-CH-8: what the agent said last on stderr; a descendant that holds the pipe delays the exit by EXIT_DRAIN
+            let _ = stderr_end.recv_timeout(EXIT_DRAIN);
+            let tail = if waiter_ended_by_app.load(Ordering::Acquire) {
+                None
+            } else {
+                tail.lock().unwrap_or_else(PoisonError::into_inner).text()
+            };
             lines.lock().unwrap_or_else(PoisonError::into_inner).take();
-            on_exit(code);
+            on_exit(code, tail);
         });
         thread::spawn(move || {
             read_lines(BufReader::new(stderr), MAX_LINE_BYTES, |line| {
+                // the tail is the user's to see (S-CH-8): it never goes to the log above debug
                 tracing::debug!(line = %line.trim_end(), "agent stderr");
+                reader_tail
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(&line);
             });
+            let _ = stderr_ended.send(());
         });
         Ok(Self {
             child,
             job,
             stdin,
             pid,
+            ended_by_app,
         })
     }
 
@@ -387,6 +469,7 @@ impl LineProcess {
         ProcessKiller {
             child: self.child.clone(),
             pid: self.pid,
+            ended_by_app: self.ended_by_app.clone(),
         }
     }
 
@@ -399,6 +482,9 @@ impl LineProcess {
     }
 
     pub fn kill_tree(&mut self) {
+        if wait_bounded(&self.child, Duration::ZERO).is_none() {
+            self.ended_by_app.store(true, Ordering::Release);
+        }
         let job_closed = self
             .job
             .lock()
@@ -909,6 +995,44 @@ mod tests {
 third
 ",
             "the writer wrote a line whose caller was told it was not sent"
+        );
+    }
+
+    // S-CH-8: what a failed agent printed is kept within its bound, from a whole line where it can, ending with the
+    // last line it printed, whole.
+    #[test]
+    fn stderr_tail_keeps_the_last_8192_characters() {
+        let mut tail = StderrTail::default();
+        assert_eq!(tail.text(), None);
+        // 20 KB of lines, with a character of two bytes in each, as a CLI on Windows writes them
+        let lines: Vec<String> = (0..200)
+            .map(|n| format!("dòng {n:03} {}\r\n", "x".repeat(90)))
+            .collect();
+        for line in &lines {
+            tail.push(line);
+        }
+        let text = tail.text().expect("a tail");
+        let chars = text.chars().count();
+        assert!(
+            (STDERR_TAIL_MAX_CHARS - 200..=STDERR_TAIL_MAX_CHARS).contains(&chars),
+            "{chars} characters"
+        );
+        assert!(
+            text.ends_with(lines.last().unwrap().trim_end()),
+            "it ends with the last line, whole: {:?}",
+            text.lines().last()
+        );
+        assert!(text.starts_with("dòng "), "it starts at a whole line");
+        // one line longer than the bound keeps its end
+        let mut long = StderrTail::default();
+        long.push("first\n");
+        long.push(&format!("{}END\n", "y".repeat(20_000)));
+        let text = long.text().unwrap();
+        assert!(text.chars().count() <= STDERR_TAIL_MAX_CHARS);
+        assert!(
+            text.ends_with("yEND") && !text.contains("first"),
+            "{}",
+            &text[..20]
         );
     }
 

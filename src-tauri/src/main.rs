@@ -124,6 +124,7 @@ fn main() {
             commands::accounts::account_switch_answer,
             commands::sessions::session_restart_on_choice,
             commands::accounts::account_login,
+            commands::accounts::account_login_code,
             commands::accounts::account_login_cancel,
             commands::accounts::account_add_isolated,
             commands::auth::auth_status,

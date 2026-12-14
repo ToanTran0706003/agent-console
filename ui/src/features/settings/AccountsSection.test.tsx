@@ -88,7 +88,8 @@ it("adds through hidden login and persists only after success; Claude stays unse
   await user.click(within(card).getByRole("button", { name: "Add account" }));
   await waitFor(() => expect(api.calls.some(c => c.name === "accountLogin")).toBe(true));
   expect(api.seed.accounts).toHaveLength(0);
-  expect(screen.queryByRole("textbox")).toBeNull();
+  // no folder or e-mail to type: the one field is the code Claude's page may show (S-AC-7)
+  expect(screen.queryAllByRole("textbox").map(field => field.getAttribute("aria-label"))).toEqual(["Paste code"]);
   await act(async () => api.finishLogin({ as: { state: "logged_in", method: "account", email: "new@example.com", plan: null } }));
   await waitFor(() => expect(api.seed.accounts).toHaveLength(1));
   expect(api.seed.accounts[0]).toMatchObject({ label: "new@example.com", is_default: false });

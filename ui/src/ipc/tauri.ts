@@ -641,6 +641,10 @@ export class TauriApi implements Api {
     return invoke<Account[]>("account_login", { provider, accountId, requestId, onUrl: channel });
   }
 
+  accountLoginCode(requestId: string, code: string): Promise<void> {
+    return invoke<void>("account_login_code", { requestId, code });
+  }
+
   accountLoginCancel(requestId: string): Promise<void> {
     return invoke<void>("account_login_cancel", { requestId });
   }

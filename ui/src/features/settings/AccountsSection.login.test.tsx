@@ -23,6 +23,32 @@ it("Codex login shows the link notice and selects only after login succeeds", as
   await waitFor(() => expect(api.seed.accounts[0]?.is_default).toBe(true));
 });
 
+// S-AC-7: the Claude sign-in shows its link with Copy link and Open as soon as the CLI prints it, and a Paste code field
+// whose code, trimmed, goes to the running sign-in. Codex has the link and no code field.
+it("the_claude_sign_in_shows_the_link_and_a_paste_code_field", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="accounts" />);
+  const card = await screen.findByRole("region", { name: "Claude" });
+  await user.click(within(card).getByRole("button", { name: "Add account" }));
+  expect(await within(card).findByText(/Claude opened this sign-in link in your browser/)).toBeInTheDocument();
+  expect(within(card).getByRole("button", { name: "Copy link" })).toBeInTheDocument();
+  await user.click(within(card).getByRole("button", { name: "Open" }));
+  expect(api.calls.find(c => c.name === "openLoginUrl")?.args[0]).toEqual(expect.stringMatching(/^https:\/\/claude\.ai\/oauth\/authorize\?/));
+  const field = within(card).getByRole("textbox", { name: "Paste code" });
+  expect(field).toHaveAccessibleDescription("If the browser shows a code instead of returning here, paste it here.");
+  const send = within(card).getByRole("button", { name: "Continue" });
+  expect(send).toBeDisabled();
+  await user.type(field, " pasted-code ");
+  await user.click(send);
+  const requestId = useAccounts.getState().pending.claude?.requestId;
+  expect(api.calls.filter(c => c.name === "accountLoginCode").map(c => c.args)).toEqual([[requestId, "pasted-code"]]);
+  await act(async () => api.finishLogin({ as: identity }));
+  await waitFor(() => expect(within(card).queryByRole("textbox", { name: "Paste code" })).toBeNull());
+  const codex = screen.getByRole("region", { name: "Codex" });
+  await user.click(within(codex).getByRole("button", { name: "Add account" }));
+  expect(await within(codex).findByText(/Codex opened this sign-in link in your browser/)).toBeInTheDocument();
+  expect(within(codex).queryByRole("textbox", { name: "Paste code" })).toBeNull();
+});
+
 // S-AC-7
 it("Cancel leaves no account and no error; failed login leaves no account and shows the provider error", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="accounts" />);

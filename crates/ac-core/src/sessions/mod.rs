@@ -327,6 +327,7 @@ impl RuntimeReporter for SessionService {
                 AgentEvent::Exited {
                     code: None,
                     run_id: None,
+                    stderr_tail: None,
                 },
             ) {
                 tracing::warn!(session_id = %id, %error, "cannot append remote terminal exit");
@@ -429,8 +430,14 @@ impl RuntimeReporter for SessionService {
     }
 
     fn exited(&self, session_id: &str, code: Option<i32>) {
-        if let Err(error) = self.append_event(session_id, AgentEvent::Exited { code, run_id: None })
-        {
+        if let Err(error) = self.append_event(
+            session_id,
+            AgentEvent::Exited {
+                code,
+                run_id: None,
+                stderr_tail: None,
+            },
+        ) {
             tracing::warn!(%session_id, %error, "cannot append terminal exit");
         }
         self.report(

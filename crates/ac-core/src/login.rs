@@ -1,5 +1,6 @@
 //! Managed sign-in (S-AC-7): a hidden vendor CLI with an isolated login folder, cancellation and a deadline.
-//! Only a captured Codex sign-in URL reaches the UI. An account is registered after `auth::check` resolves its email.
+//! Only a captured sign-in URL reaches the UI, and the Claude sign-in takes a pasted code on its input
+//! (`account_login_code`). An account is registered after `auth::check` resolves its email.
 //! The sign-in runs only in a new folder Termplex made (`staging_dir`, `AccountService::ensure_owned`, S-AC-14). "Sign
 //! in again" replaces an account's login only after the CLI says the new one is the same person (S-AC-4).
 
@@ -214,27 +215,40 @@ fn hidden_login_command(
     Ok(command)
 }
 
-/// Only expose an HTTPS sign-in URL, never the rest of the CLI output (which may contain secrets).
+/// Only expose an HTTPS sign-in URL, never the rest of the CLI output (which may contain secrets): a Codex sign-in page,
+/// or Claude's own (`claude.ai` / `claude.com`, `/oauth/authorize` or `/cai/oauth/authorize`, S-AC-7). Any other host is
+/// refused.
 pub fn parse_login_url(output: &str) -> Option<String> {
     output
         .split(|c: char| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '<' | '>'))
         .find_map(|part| {
             let start = part.find("https://")?;
             let url = part[start..].trim_end_matches([')', ']', ',', '.', ';']);
-            let host = url.strip_prefix("https://")?.split('/').next()?;
-            let auth_path =
-                url.contains("/oauth/") || url.contains("/authorize") || url.contains("/device");
-            (matches!(host, "auth.openai.com" | "chatgpt.com" | "login.openai.com") && auth_path)
-                .then(|| url.to_owned())
+            let rest = url.strip_prefix("https://")?;
+            let host = rest.split('/').next()?;
+            let path = rest[host.len()..].split(['?', '#']).next()?;
+            let codex = matches!(host, "auth.openai.com" | "chatgpt.com" | "login.openai.com")
+                && (url.contains("/oauth/")
+                    || url.contains("/authorize")
+                    || url.contains("/device"));
+            let claude = matches!(host, "claude.ai" | "claude.com")
+                && matches!(path, "/oauth/authorize" | "/cai/oauth/authorize");
+            (codex || claude).then(|| url.to_owned())
         })
 }
 
+/// The Claude sign-in's input while its CLI runs, where a pasted code goes (S-AC-7). A writer clones the `Arc` out, so
+/// the sign-in's end never waits for a write.
+type Input = std::sync::Mutex<Option<Arc<std::process::ChildStdin>>>;
+
 /// `on_url` must not block on the caller or take a lock the caller holds, because `run_hidden` waits for an in-flight callback before returning.
+/// A Claude sign-in's input is a pipe in `input` until it returns, whatever the outcome; other CLIs get none.
 fn run_hidden(
     mut command: std::process::Command,
     provider: Provider,
     timeout: std::time::Duration,
     cancelled: &std::sync::atomic::AtomicBool,
+    input: &Input,
     on_url: impl Fn(String) + Send + Sync + 'static,
 ) -> Result<()> {
     use std::{io::Read, process::Stdio, sync::atomic::Ordering, time::Instant};
@@ -246,6 +260,17 @@ fn run_hidden(
                 .0
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = false;
+        }
+    }
+
+    struct CloseInput<'a>(&'a Input);
+
+    impl Drop for CloseInput<'_> {
+        fn drop(&mut self) {
+            *self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         }
     }
 
@@ -269,11 +294,20 @@ fn run_hidden(
             .into(),
         )
     };
+    // Claude reads a pasted code on its input ("Paste code here if prompted"); it stays open until the CLI ends.
+    if provider == Provider::Claude {
+        command.stdin(Stdio::piped());
+    }
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
     let mut job = crate::proc::JobGuard::new(&child);
+    *input
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = child.stdin.take().map(Arc::new);
+    // closed on every return: an end, a cancel or a deadline (a cancel and a deadline end the CLI first)
+    let _close_input = CloseInput(input);
     let open = Arc::new(std::sync::Mutex::new(true));
     let _close_urls = CloseUrlGate(open.clone());
     let callback = Arc::new(move |url| {
@@ -306,10 +340,8 @@ fn run_hidden(
                 }
                 // A link can arrive across reads; wait for its line delimiter or EOF.
                 while let Some(end) = pending.find(['\r', '\n']) {
-                    if provider == Provider::Codex {
-                        if let Some(url) = parse_login_url(&pending[..end]) {
-                            callback(url);
-                        }
+                    if let Some(url) = parse_login_url(&pending[..end]) {
+                        callback(url);
                     }
                     pending.drain(..=end);
                 }
@@ -317,10 +349,8 @@ fn run_hidden(
                     pending.clear();
                 }
             }
-            if provider == Provider::Codex {
-                if let Some(url) = parse_login_url(&pending) {
-                    callback(url);
-                }
+            if let Some(url) = parse_login_url(&pending) {
+                callback(url);
             }
             let _ = done_tx.send(());
         });
@@ -578,6 +608,7 @@ mod tests {
             Provider::Codex,
             Duration::from_secs(20),
             &cancelled,
+            &Default::default(),
             move |url| {
                 assert_eq!(url, "https://auth.openai.com/oauth/authorize?state=test");
                 // Keep an EOF callback in flight long enough to expose an early return.
@@ -612,6 +643,7 @@ mod tests {
             Provider::Codex,
             Duration::from_millis(500),
             &AtomicBool::new(false),
+            &Default::default(),
             |_| {},
         );
         assert!(
@@ -635,6 +667,7 @@ mod tests {
             Provider::Codex,
             Duration::ZERO,
             &AtomicBool::new(false),
+            &Default::default(),
             |_| {},
         )
         .unwrap_err();
@@ -646,6 +679,7 @@ mod tests {
             Provider::Claude,
             Duration::from_secs(2),
             &AtomicBool::new(true),
+            &Default::default(),
             |_| {},
         )
         .unwrap_err();
@@ -657,6 +691,7 @@ mod tests {
             Provider::Codex,
             Duration::from_secs(2),
             &AtomicBool::new(false),
+            &Default::default(),
             |_| {},
         )
         .unwrap_err();
@@ -666,9 +701,15 @@ mod tests {
     }
 }
 
+/// A sign-in under way: its cancel flag, and the Claude sign-in's input while its CLI runs (S-AC-7).
+#[derive(Default)]
+struct Pending {
+    cancelled: std::sync::atomic::AtomicBool,
+    input: Input,
+}
+
 pub struct LoginService {
-    pending:
-        std::sync::Mutex<std::collections::HashMap<String, Arc<std::sync::atomic::AtomicBool>>>,
+    pending: std::sync::Mutex<std::collections::HashMap<String, Arc<Pending>>>,
     running: std::sync::Mutex<usize>,
     finished: std::sync::Condvar,
     shutting_down: std::sync::atomic::AtomicBool,
@@ -700,7 +741,7 @@ impl LoginService {
         request_id: &str,
         on_url: impl Fn(String) + Send + Sync + 'static,
     ) -> Result<Vec<crate::model::Account>> {
-        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::atomic::Ordering;
         let mut running = self
             .running
             .lock()
@@ -708,13 +749,14 @@ impl LoginService {
         if self.shutting_down.load(Ordering::SeqCst) {
             return Err(CoreError::Invalid("cancelled".into()));
         }
-        let cancelled = self
+        let pending = self
             .pending
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .entry(request_id.into())
-            .or_insert_with(|| Arc::new(AtomicBool::new(false)))
+            .or_default()
             .clone();
+        let cancelled = &pending.cancelled;
         *running += 1;
         drop(running);
         let result = (|| {
@@ -759,7 +801,14 @@ impl LoginService {
                     Provider::Claude => 600,
                     Provider::Codex => 180,
                 });
-                run_hidden(command, provider, timeout, &cancelled, on_url)?;
+                run_hidden(
+                    command,
+                    provider,
+                    timeout,
+                    cancelled,
+                    &pending.input,
+                    on_url,
+                )?;
                 // never `None`, which would ask System default
                 let identity = crate::auth::check(provider, Some(&dir.to_string_lossy()), program);
                 if cancelled.load(Ordering::SeqCst) {
@@ -828,13 +877,13 @@ impl LoginService {
         use std::sync::{atomic::Ordering, PoisonError};
         let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
         self.shutting_down.store(true, Ordering::SeqCst);
-        for flag in self
+        for pending in self
             .pending
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .values()
         {
-            flag.store(true, Ordering::SeqCst);
+            pending.cancelled.store(true, Ordering::SeqCst);
         }
         let _ = self
             .finished
@@ -844,13 +893,43 @@ impl LoginService {
             .unwrap_or_else(PoisonError::into_inner);
     }
 
+    /// Writes `code` and a newline to the running Claude sign-in's input (S-AC-7): the code Claude's page shows when the
+    /// browser cannot come back. It is trimmed, at most 512 characters, with no control character, and never logged or
+    /// kept. NotFound when no Claude sign-in of `request_id` runs.
+    pub fn account_login_code(&self, request_id: &str, code: &str) -> Result<()> {
+        use std::{io::Write, sync::PoisonError};
+        let code = code.trim();
+        if code.is_empty() || code.chars().count() > 512 || code.chars().any(char::is_control) {
+            return Err(CoreError::Invalid(
+                "A sign-in code is one line of at most 512 characters.".into(),
+            ));
+        }
+        let input = self
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(request_id)
+            .and_then(|pending| {
+                pending
+                    .input
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone()
+            })
+            .ok_or_else(|| CoreError::NotFound("no Claude sign-in is waiting for a code".into()))?;
+        // one write of the whole line, outside the locks: a sign-in that ends meanwhile closes its input regardless
+        (&*input).write_all(format!("{code}\n").as_bytes())?;
+        Ok(())
+    }
+
     pub fn cancel_account_login(&self, request_id: &str) {
-        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::atomic::Ordering;
         self.pending
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .entry(request_id.into())
-            .or_insert_with(|| Arc::new(AtomicBool::new(true)))
+            .or_default()
+            .cancelled
             .store(true, Ordering::SeqCst);
     }
 }

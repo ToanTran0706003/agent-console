@@ -33,6 +33,7 @@ export default {
   "error.code.branch_prefix_required": "Enter a branch name prefix",
   "error.code.branch_prefix_unsafe_characters": "The branch name prefix contains characters that aren't allowed",
   "error.code.claude_account_exists": "This Claude account already exists",
+  "error.code.codex_account_exists": "This Codex account already exists",
   "error.code.cli_missing": "The agent's command-line tool couldn't be found",
   "error.code.codex_recipe_unsupported": "Codex doesn't support this recipe",
   "error.code.commit_message_empty": "Enter a commit message",

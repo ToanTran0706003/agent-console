@@ -8,6 +8,8 @@ import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { mkSession } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
+import { useAccounts } from "../../state/accounts";
+import { Flash } from "../../ui/flash";
 import { TerminalView } from "./TerminalView";
 
 // As in TerminalView.test.tsx: vi.mock is hoisted above every import, so the mock is made with vi.hoisted.
@@ -202,4 +204,20 @@ test("an_exited_terminal_without_an_exit_row_offers_restart", async () => {
   await waitFor(() => expect(answers).toHaveLength(2));
   expect(vi.mocked(api.ptyOpen).mock.calls.map(call => call[4])).toEqual([false, true]);
   expect(screen.queryByText("Exited")).toBeNull();
+});
+
+// S-AC-17: a terminal start refused because its account is signed out offers that account's Sign in again in the error,
+// which starts the account row's own sign-in: the Claude one, though a Codex account has the same e-mail.
+test("a_signed_out_terminal_wake_offers_sign_in_again", async () => {
+  const { api } = fakeWithAnswers();
+  api.seed.accounts = [
+    { id: "cl", provider: "claude", label: "ada@example.com", config_dir: "C:\fake\accounts\claude-cl", is_default: true },
+    { id: "cx", provider: "codex", label: "ada@example.com", config_dir: "C:\fake\accounts\codex-cx", is_default: true },
+  ];
+  api.failNext("sessionWake", "[account_signed_out] ada@example.com: Sign in to this account again.");
+  const { user } = renderWithApi(<><TerminalView session={terminalSession({ state: "sleeping", agent: "claude" })} /><Flash /></>, api);
+  await useAccounts.getState().load();
+  await user.click(await screen.findByRole("button", { name: "Wake" }));
+  await user.click(await screen.findByRole("button", { name: "Sign in again" }));
+  expect(api.calls.filter(c => c.name === "accountLogin").map(c => c.args.slice(0, 2))).toEqual([["claude", "cl"]]);
 });

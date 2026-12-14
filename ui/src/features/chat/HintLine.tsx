@@ -15,13 +15,16 @@ import { StateGlyph } from "../../ui/StateGlyph";
 import "./composer.css";
 import "./chat.css";
 
-/** The text of the newest error of a transcript, or `null`. */
-function lastError(items: TranscriptItem[] | undefined): string | null {
+/** The title of the newest problem of a transcript (S-CH-8): an error, or an exit with a code other than 0. */
+function lastError(items: TranscriptItem[] | undefined, t: ReturnType<typeof useT>): string {
   for (let i = (items?.length ?? 0) - 1; i >= 0; i--) {
     const event = items![i]!.event;
-    if (event.type === "error") return event.message;
+    if (event.type === "error") return agentError(event.message, t).title;
+    if (event.type === "exited" && event.code !== 0) {
+      return event.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: String(event.code) });
+    }
   }
-  return null;
+  return agentError("", t).title;
 }
 
 function Hint(props: { tone: "work" | "attention" | "fail"; children: ReactNode }) {
@@ -43,8 +46,7 @@ export function HintLine(props: { sessionId: string; kind?: "keys" | "state" }) 
   if (props.kind === "keys" || (!props.kind && state === "working")) return <Hint tone="work">{t(enterQueues ? "hint.working" : "hint.working.steer")}</Hint>;
   if (state === "needs_permission") return <Hint tone="attention">{t("hint.permission")}</Hint>;
   if (state === "error") {
-    const { title } = agentError(lastError(items) ?? "", t);
-    return <Hint tone="fail">{t("hint.error", { message: title })}<RestartButton sessionId={props.sessionId} /></Hint>;
+    return <Hint tone="fail">{t("hint.error", { message: lastError(items, t) })}<RestartButton sessionId={props.sessionId} /></Hint>;
   }
   return null;
 }

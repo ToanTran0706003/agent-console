@@ -7,6 +7,7 @@ import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { useUi } from "../../state/ui";
 import { useLedger } from "../../state/ledger";
+import { signInAgainFor } from "../../state/accounts";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
@@ -69,7 +70,11 @@ export function SessionMenu(props: { session: Session; x: number; y: number; onC
     void api.lostList(true).then(rows => { if (live) setLost(rows.some(e => e.sessionId === session.id && !e.teamLeadId)); }, () => {});
     return () => { live = false; };
   }, [api, session.id]);
-  const fail = (e: unknown) => flash(describeError(e));
+  // S-AC-17: a wake refused for a signed-out account offers its Sign in again
+  const fail = (e: unknown) => {
+    const said = describeError(e);
+    flash(said, signInAgainFor(said, session.agent));
+  };
   const branch = session.worktree?.branch;
 
   const items: MenuItem[] = [

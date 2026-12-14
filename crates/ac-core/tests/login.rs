@@ -868,13 +868,19 @@ fn orca_hidden_codex_login_captures_url_selects_add_and_keeps_selection_on_reaut
         serde_json::json!({"_dir":"host->cli","msg":{"id":2,"method":"account/read"}}),
         serde_json::json!({"_dir":"cli->host","msg":{"id":2,"result":{"account":{"type":"chatgpt","email":"codex@example.com","workspaceName":"Work"}}}}),
     ];
-    std::fs::write(
-        &fixture,
-        rows.iter()
-            .map(|row| format!("{row}\n"))
-            .collect::<String>(),
-    )
-    .unwrap();
+    // who the next sign-in is: codex@example.com in `workspace`
+    let sign_in_to = |workspace: &str| {
+        let mut rows = rows.clone();
+        rows[4]["msg"]["result"]["account"]["workspaceName"] = workspace.into();
+        std::fs::write(
+            &fixture,
+            rows.iter()
+                .map(|row| format!("{row}\n"))
+                .collect::<String>(),
+        )
+        .unwrap();
+    };
+    sign_in_to("Work");
     std::fs::write(&program, format!("@echo off\r\nif \"%1\"==\"app-server\" goto server\r\nif not exist \"%CODEX_HOME%\" exit /b 3\r\necho https://auth.openai.com/oauth/authorize?state=test 1>&2\r\necho login>\"%CODEX_HOME%\\auth.json\"\r\nexit /b 0\r\n:server\r\nset \"AC_FAKE_FIXTURE={}\"\r\n\"{}\"\r\nexit /b 0\r\n", fixture.display(), env!("CARGO_BIN_EXE_fake-agent"))).unwrap();
     core.settings
         .set(ac_core::model::SettingsPatch {
@@ -898,6 +904,7 @@ fn orca_hidden_codex_login_captures_url_selects_add_and_keeps_selection_on_reaut
         *urls.lock().unwrap(),
         ["https://auth.openai.com/oauth/authorize?state=test"]
     );
+    sign_in_to("Personal");
     let list = core
         .login
         .account_login(&core.accounts, Provider::Codex, None, "second", |_| {})
@@ -905,10 +912,11 @@ fn orca_hidden_codex_login_captures_url_selects_add_and_keeps_selection_on_reaut
     assert_eq!(
         list.len(),
         2,
-        "the same Codex email can have multiple local contexts"
+        "the same Codex email in another workspace is another account"
     );
     let selected = list.iter().find(|a| a.is_default).unwrap().id.clone();
     assert_ne!(selected, first.id);
+    sign_in_to("Work");
     let list = core
         .login
         .account_login(
@@ -924,5 +932,163 @@ fn orca_hidden_codex_login_captures_url_selects_add_and_keeps_selection_on_reaut
     assert_eq!(
         list.iter().find(|a| a.id == first.id).unwrap().config_dir,
         first.config_dir
+    );
+}
+
+/// A fake `claude` whose sign-in prints its link as the real CLI does when the browser cannot come back, then waits for a
+/// line on its input and writes what it read to `got-code`. It signs in only after that line came. Asked who is signed in,
+/// it answers paste@example.com once its login file is there.
+fn paste_code_cli(dir: &std::path::Path) -> String {
+    let program = dir.join("claude-paste.cmd");
+    std::fs::write(
+        &program,
+        format!(
+            "@echo off\r\nif \"%1 %2\"==\"auth status\" goto status\r\necho Opening browser to sign in\r\necho If the browser did not open, visit: https://claude.ai/oauth/authorize?code=true^&client_id=abc^&state=xyz\r\n<nul set /p =Paste code here if prompted ^> \r\nset \"CODE=\"\r\nset /p CODE=\r\n>\"{got}\" echo(%CODE%\r\nif not defined CODE exit /b 1\r\necho pasted>\"%CLAUDE_CONFIG_DIR%\\.credentials.json\"\r\nexit /b 0\r\n:status\r\nif not exist \"%CLAUDE_CONFIG_DIR%\\.credentials.json\" (echo {{\"loggedIn\":false}}& exit /b 1)\r\necho {{\"loggedIn\":true,\"email\":\"paste@example.com\"}}\r\nexit /b 0\r\n",
+            got = dir.join("got-code").display()
+        ),
+    )
+    .unwrap();
+    program.to_string_lossy().into_owned()
+}
+
+// S-AC-7: the Claude sign-in's link reaches the window as soon as the CLI prints it, and a code pasted in the window is
+// the CLI's next input line. A code is at most 512 characters with no control character; a refused one never reaches
+// the CLI, and there is nothing to write to once the sign-in ended.
+#[test]
+fn claude_sign_in_shows_its_link_and_takes_a_pasted_code() {
+    use ac_core::login::parse_login_url;
+    let dir = temp_dir();
+    let data = dir.path().join("data");
+    let core = core_with_primaries(dir.path(), &data, None);
+    let primary = primaries(dir.path());
+    use_cli(&core, Provider::Claude, paste_code_cli(dir.path()));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let tx = Mutex::new(tx);
+    let (login, accounts) = (core.login.clone(), core.accounts.clone());
+    let thread = std::thread::spawn(move || {
+        login.account_login(&accounts, Provider::Claude, None, "paste", move |url| {
+            let _ = tx.lock().unwrap().send(url);
+        })
+    });
+    let mut wrong = Vec::new();
+    let link = "https://claude.ai/oauth/authorize?code=true&client_id=abc&state=xyz";
+    match rx.recv_timeout(Duration::from_secs(15)) {
+        Ok(url) if url == link => {}
+        other => wrong.push(format!("the link did not reach on_url: {other:?}")),
+    }
+    for (bad, case) in [
+        ("two\nlines", "a newline"),
+        ("bell\u{7}", "a control character"),
+        (&*"x".repeat(513), "513 characters"),
+    ] {
+        if core.login.account_login_code("paste", bad).is_ok() {
+            wrong.push(format!("a code with {case} was taken"));
+        }
+    }
+    match core.login.account_login_code("nobody", "abc") {
+        Err(error) if error.code() == ac_core::error::ErrorCode::NotFound => {}
+        other => wrong.push(format!("a code for no sign-in: {other:?}")),
+    }
+    if let Err(error) = core.login.account_login_code("paste", " the-pasted-code ") {
+        wrong.push(format!("the code was refused: {error:?}"));
+    }
+    let result = thread.join().unwrap();
+    let got = std::fs::read_to_string(dir.path().join("got-code")).unwrap_or_default();
+    if got.trim() != "the-pasted-code" {
+        wrong.push(format!("the CLI read {got:?} instead of the code"));
+    }
+    match &result {
+        Ok(list) if list.len() == 1 && list[0].label == "paste@example.com" => {}
+        other => wrong.push(format!("the sign-in: {other:?}")),
+    }
+    match core.login.account_login_code("paste", "late") {
+        Err(error) if error.code() == ac_core::error::ErrorCode::NotFound => {}
+        other => wrong.push(format!("a code after the sign-in ended: {other:?}")),
+    }
+    // the parser takes Claude's own sign-in pages, and still no other host
+    for (text, parsed) in [
+        (link, Some(link)),
+        (
+            "https://claude.com/cai/oauth/authorize?state=x",
+            Some("https://claude.com/cai/oauth/authorize?state=x"),
+        ),
+        ("https://claude.ai.evil.example/oauth/authorize", None),
+        ("https://claude.ai@evil.example/oauth/authorize", None),
+        ("http://claude.ai/oauth/authorize", None),
+        ("https://claude.ai/settings", None),
+    ] {
+        if parse_login_url(text).as_deref() != parsed {
+            wrong.push(format!("parse_login_url({text:?}) is not {parsed:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(primaries(dir.path()), primary);
+}
+
+// S-AC-3: a Codex sign-in as an account already added (the same e-mail in any case, and the same workspace) is refused.
+// Its new folder goes; the existing account's folder, its row and the selection stay as they were.
+#[test]
+fn a_second_codex_account_with_the_same_workspace_is_refused() {
+    let s = signed_in(Provider::Codex);
+    assert!(s.account.is_default, "a Codex add selects");
+    let before = files(&s.folder);
+    let folder_time = std::fs::metadata(&s.folder).unwrap().modified().unwrap();
+    let primary = primaries(s.dir.path());
+    sign_in_as(
+        s.dir.path(),
+        Provider::Codex,
+        "A@Example.com",
+        Some("Work"),
+        "second",
+    );
+    let result =
+        s.core
+            .login
+            .account_login(&s.core.accounts, Provider::Codex, None, "second", |_| {});
+    assert_eq!(
+        s.core.accounts.list().unwrap(),
+        std::slice::from_ref(&s.account),
+        "the second Codex account was added"
+    );
+    let error = result.expect_err("a duplicate Codex account was added");
+    assert_eq!(
+        ac_core::error::ipc_error(&error),
+        "[codex_account_exists] This Codex account is already added."
+    );
+    s.unchanged(&before, folder_time, &primary, "a second Codex account");
+}
+
+// S-AC-3: the same Codex e-mail in another workspace is another account, and the Codex add selects it.
+#[test]
+fn the_same_codex_email_in_another_workspace_is_added() {
+    let s = signed_in(Provider::Codex);
+    let before = files(&s.folder);
+    sign_in_as(
+        s.dir.path(),
+        Provider::Codex,
+        "a@example.com",
+        Some("Personal"),
+        "second",
+    );
+    let list = s
+        .core
+        .login
+        .account_login(&s.core.accounts, Provider::Codex, None, "second", |_| {})
+        .unwrap();
+    assert_eq!(list.len(), 2, "{list:?}");
+    let added = list.iter().find(|a| a.id != s.account.id).unwrap();
+    assert_eq!(
+        (
+            added.label.as_str(),
+            added.organization.as_deref(),
+            added.is_default
+        ),
+        ("a@example.com", Some("Personal"), true)
+    );
+    assert_ne!(added.config_dir, s.account.config_dir);
+    assert_eq!(
+        files(&s.folder),
+        before,
+        "the first account's folder changed"
     );
 }

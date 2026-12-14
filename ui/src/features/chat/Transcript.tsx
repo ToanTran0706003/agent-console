@@ -101,7 +101,10 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
     case "notice": {
       const e = block.item.event;
       if (e.type === "notice") return <Line text={noticeText(e.text, t)} />;
-      return e.type === "exited" ? <Line text={e.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: String(e.code) })} /> : null;
+      if (e.type !== "exited") return null;
+      // S-CH-8: a failed exit with the agent's last stderr lines reads as an error, its words under it
+      const tail = e.code !== 0 ? e.stderr_tail : undefined;
+      return <Line text={e.code === null ? t("terminal.exited") : t("terminal.exitedCode", { code: String(e.code) })} bad={!!tail} detail={tail} />;
     }
     case "error": {
       if (block.item.event.type !== "error") return null;

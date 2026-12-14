@@ -1024,7 +1024,7 @@ impl CodexHandle {
         let mut args = vec!["app-server".to_owned()];
         args.extend(extra_args);
         let env = opts.env;
-        let child = LineProcess::spawn_removing_env(
+        let child = LineProcess::spawn_with_tail(
             &program,
             &args,
             &opts.cwd,
@@ -1081,9 +1081,14 @@ impl CodexHandle {
                     reader_inbound(item);
                 }
             }),
-            Box::new(move |code| {
+            Box::new(move |code, stderr_tail| {
                 exit_flag.store(true, Ordering::Release);
-                on_inbound(Inbound::Event(AgentEvent::Exited { code, run_id: None }))
+                on_inbound(Inbound::Event(AgentEvent::Exited {
+                    code,
+                    run_id: None,
+                    // S-CH-8: a clean exit carries none
+                    stderr_tail: stderr_tail.filter(|_| code != Some(0)),
+                }))
             }),
         )?;
         *slot = Some(child);

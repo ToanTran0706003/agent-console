@@ -282,6 +282,21 @@ test("a_limit_row_names_the_window_and_the_reset", () => {
   expect(screen.getByText("Đã hết hạn mức · chưa rõ lúc có lại")).toBeInTheDocument();
 });
 
+// S-CH-8: an exit with a code other than 0 shows what the agent last printed on stderr: a red line with the CLI's own
+// words under it, kept apart from the translated text. Without them it stays the plain line.
+test("a_failed_exit_shows_the_agents_last_words", () => {
+  const words = "error: unknown option '--bad-flag'\nRun claude --help for usage.";
+  show([item({ type: "exited", code: 1, stderr_tail: words }), item({ type: "exited", code: 2 })]);
+  const row = screen.getByText("Process exited (code 1)").closest(".tr-sys") as HTMLElement;
+  expect(row).toHaveClass("err");
+  const detail = row.querySelector(".raw-detail");
+  expect(detail?.textContent).toBe(words);
+  expect(detail).toHaveAttribute("translate", "no");
+  expect(screen.getByText("Process exited (code 2)").closest(".tr-sys")).not.toHaveClass("err");
+  act(() => setLanguage("vi"));
+  expect(screen.getByText("Tiến trình đã thoát (mã 1)").closest(".tr-sys")).toHaveClass("err");
+});
+
 test("team app closed notice renders Vietnamese text", () => {
   setLanguage("vi");
   show([item({ type: "notice", text: "notice.team_app_closed" })]);
