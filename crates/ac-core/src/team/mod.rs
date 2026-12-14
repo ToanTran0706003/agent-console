@@ -2053,13 +2053,8 @@ impl TeamService {
                         .filter(set)
                 })
             })
-            .or_else(|| std::env::var("CODEX_HOME").ok().filter(set))
             .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("USERPROFILE")
-                    .or_else(|| std::env::var_os("HOME"))
-                    .map(|home| PathBuf::from(home).join(".codex"))
-            })
+            .or_else(|| self.chat.primary_dir(Provider::Codex))
     }
 
     /// The chat runtime calls this when the lead's agent ends (also when its start failed). The token goes first, so

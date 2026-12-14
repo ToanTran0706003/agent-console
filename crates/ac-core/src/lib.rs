@@ -318,7 +318,12 @@ impl Core {
         &self,
         range: Option<settings_blocks::usage::UsageRange>,
     ) -> Result<usage_analytics::UsageStats> {
-        usage_analytics::UsageAnalytics::new(self.db.clone(), self.settings.clone()).stats(range)
+        usage_analytics::UsageAnalytics::new(
+            self.db.clone(),
+            self.settings.clone(),
+            self.accounts.clone(),
+        )
+        .stats(range)
     }
 
     pub fn session_search(&self, query: &str, limit: usize) -> Result<Vec<session_index::Hit>> {

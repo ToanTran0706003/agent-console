@@ -281,7 +281,8 @@ impl Matrix {
         std::fs::write(data.path().join("gate.jsonl"), GATE).unwrap();
         // what Codex answers a chat that resumes its thread: the recorded turn, asked for with `thread/resume`
         let turn = std::fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/protocol/codex-app-server-turn.jsonl"),
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/protocol/codex-app-server-turn.jsonl"),
         )
         .unwrap();
         let start = r#""method": "thread/start""#;
@@ -591,8 +592,7 @@ impl Matrix {
                     || self.agent_ref(&session.id).is_some(),
                     "the first launch's thread is recorded",
                 );
-                self.first_conversation
-                    .replace(self.agent_ref(&session.id));
+                self.first_conversation.replace(self.agent_ref(&session.id));
                 self.stop(&session.id);
                 self.choose(column, overridden);
                 self.codex_fixture(&self.data.path().join("codex-resume.jsonl"));
@@ -627,7 +627,8 @@ impl Matrix {
                 self.running_claude(RunningSwitch::Restart);
                 let again = self.core.select_account(
                     Provider::Claude,
-                    self.account(Provider::Claude, column).map(|a| a.id.as_str()),
+                    self.account(Provider::Claude, column)
+                        .map(|a| a.id.as_str()),
                 );
                 self.running_claude(RunningSwitch::Ask);
                 let launch = self.wait_unless(overridden);
@@ -679,7 +680,10 @@ impl Matrix {
                         },
                     )
                     .unwrap();
-                assert!(self.launched().is_some(), "{name}: the worker's first start");
+                assert!(
+                    self.launched().is_some(),
+                    "{name}: the worker's first start"
+                );
                 self.take_args();
                 let worker = self
                     .core
@@ -866,10 +870,19 @@ impl Matrix {
 
     /// A Codex rollout as the CLI writes it into the store: its first line names the thread and its folder.
     fn codex_rollout(&self, name: &str, thread: &str, cwd: &str) {
-        let dir = self.system[1].join("sessions").join("2026").join("12").join("10");
+        let dir = self.system[1]
+            .join("sessions")
+            .join("2026")
+            .join("12")
+            .join("10");
         std::fs::create_dir_all(&dir).unwrap();
-        let meta = serde_json::json!({"type": "session_meta", "payload": {"id": thread, "cwd": cwd}});
-        std::fs::write(dir.join(format!("rollout-{name}.jsonl")), format!("{meta}\n{{}}\n")).unwrap();
+        let meta =
+            serde_json::json!({"type": "session_meta", "payload": {"id": thread, "cwd": cwd}});
+        std::fs::write(
+            dir.join(format!("rollout-{name}.jsonl")),
+            format!("{meta}\n{{}}\n"),
+        )
+        .unwrap();
     }
 
     /// The recording the next Codex launches replay (until the next `choose`).
@@ -1085,8 +1098,9 @@ impl ShellKind {
         match self {
             ShellKind::Cmd => format!("set \"AC_FAKE_ENV_JSON={}\"\r", file.display()),
             ShellKind::PowerShell => format!("$env:AC_FAKE_ENV_JSON = '{}'\r", file.display()),
+            // A bare bash.exe inherits the Windows PATH. Give the probe its MSYS tools without shadowing the wrapper.
             ShellKind::Bash => format!(
-                "unset HISTFILE; export AC_FAKE_ENV_JSON='{}'\r",
+                "unset HISTFILE; export PATH=\"$PATH:/usr/bin\" AC_FAKE_ENV_JSON='{}'\r",
                 slashed(file)
             ),
         }
@@ -1186,7 +1200,9 @@ fn account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice() {
     let cmd = tab("cmd").unwrap();
     // a tab names an installed shell only
     let git_bash = tab("git-bash")
-        .inspect_err(|error| eprintln!("skipped: the GitBashTab row, Git Bash is not installed ({error})"))
+        .inspect_err(|error| {
+            eprintln!("skipped: the GitBashTab row, Git Bash is not installed ({error})")
+        })
         .ok();
     m.core.terminal.open_shell(&session, 200, 30).unwrap();
     let chat_shell = ac_core::sessions::terminal::terminal_key(&session);

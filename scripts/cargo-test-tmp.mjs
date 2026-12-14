@@ -25,8 +25,8 @@ export function leftovers(root, { readdirSync, lstatSync } = fs) {
   });
 }
 
-export function runExitCode(cargoStatus, entries) {
-  return cargoStatus || Number(entries.length > 0);
+export function runExitCode(cargoStatus, entries, homeIssues = []) {
+  return cargoStatus || Number(entries.length > 0 || homeIssues.length > 0);
 }
 
 export function removeRunRoot(candidate, runRoot, testTmp, remove = fs.rmdirSync) {
@@ -52,12 +52,39 @@ export function testTmpRoot(systemTmp) {
   return join(systemTmp, "agent-console-tests", "test-tmp");
 }
 
-export function cargoEnv(env, runRoot) {
-  return { ...env, TMP: runRoot, TEMP: runRoot, TMPDIR: runRoot };
+export function cargoEnv(env, runRoot, realHome) {
+  const home = join(runRoot, "home");
+  const redirected = { USERPROFILE: home, HOME: home, TMP: runRoot, TEMP: runRoot, TMPDIR: runRoot };
+  const toolPaths = {
+    CARGO_HOME: join(realHome, ".cargo"),
+    RUSTUP_HOME: join(realHome, ".rustup"),
+    GIT_CONFIG_GLOBAL: join(realHome, ".gitconfig"),
+  };
+  const removed = new Set([
+    "CLAUDE_CONFIG_DIR", "CODEX_HOME", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN", "AWS_BEARER_TOKEN_BEDROCK",
+  ]);
+  const child = Object.create(null);
+  for (const [name, value] of Object.entries(env)) {
+    const key = name.toUpperCase();
+    if (Object.hasOwn(toolPaths, key)) toolPaths[key] = value ?? toolPaths[key];
+    else if (!Object.hasOwn(redirected, key) && !removed.has(key)) {
+      child[name] = value;
+    }
+  }
+  return { ...child, ...toolPaths, ...redirected };
 }
 
-export function homeProblems() {
-  return [];
+export function homeProblems(home, { lstatSync } = fs) {
+  return [".claude", ".claude.json", ".codex"].map((name) => join(home, name)).filter((path) => {
+    try {
+      lstatSync(path);
+      return true;
+    } catch (error) {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    }
+  });
 }
 
 function main(args) {
@@ -67,9 +94,12 @@ function main(args) {
   if (!fs.lstatSync(testTmp).isDirectory()) throw new Error("test-tmp must be a directory");
   const runRoot = fs.mkdtempSync(join(testTmp, "run-"));
   const created = fs.statSync(runRoot, { bigint: true });
+  const home = join(runRoot, "home");
+  fs.mkdirSync(home);
+  const homeCreated = fs.lstatSync(home, { bigint: true });
   const cargo = spawnSync("cargo", ["test", "--workspace", "--all-features", ...args], {
     cwd: repo,
-    env: cargoEnv(process.env, runRoot),
+    env: cargoEnv(process.env, runRoot, os.homedir()),
     stdio: "inherit",
     windowsHide: true,
   });
@@ -77,9 +107,17 @@ function main(args) {
   if (cargo.error) console.error(`Could not run Cargo: ${cargo.error.code ?? cargo.error.message}`);
   if (cargo.signal) console.error(`Cargo stopped on signal ${cargo.signal}`);
   try {
-    if (!fs.lstatSync(testTmp).isDirectory() || !fs.lstatSync(runRoot).isDirectory()) {
+    const current = fs.lstatSync(runRoot, { bigint: true });
+    if (!fs.lstatSync(testTmp).isDirectory() || !current.isDirectory() || !sameFolder(created, current)) {
       throw new Error("the test temp folder was replaced");
     }
+    const homeNow = fs.lstatSync(home, { bigint: true });
+    if (!homeNow.isDirectory() || !sameFolder(homeCreated, homeNow)) {
+      throw new Error("the test home folder was replaced");
+    }
+    const homeIssues = homeProblems(home);
+    for (const path of homeIssues) console.error(`System default login path in test home: ${JSON.stringify(path)}`);
+    if (fs.readdirSync(home).length === 0) fs.rmdirSync(home);
     const entries = leftovers(runRoot);
     if (entries.length === 0) {
       if (!sameFolder(created, fs.statSync(runRoot, { bigint: true }))) throw new Error("the run folder was replaced");
@@ -90,7 +128,7 @@ function main(args) {
         console.error(`${JSON.stringify(entry.name)} — ${entry.size} bytes, app.db=${entry.hasAppDb}, .git=${entry.hasGit}`);
       }
     }
-    return runExitCode(cargoStatus, entries);
+    return runExitCode(cargoStatus, entries, homeIssues);
   } catch (error) {
     console.error(`Could not inspect or remove the test temp folder: ${error.message}`);
     return cargoStatus || 1;

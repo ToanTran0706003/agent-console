@@ -123,5 +123,7 @@ test('a_primary_folder_in_the_test_home_fails_the_run', () => {
   assert.equal(runExitCode(0, [], found), 1);
   assert.equal(runExitCode(37, [], found), 37);
   assert.deepEqual(homeProblems(home, { lstatSync: () => { throw Object.assign(new Error('absent'), { code: 'ENOENT' }); } }), []);
+  const denied = Object.assign(new Error('access denied'), { code: 'EACCES' });
+  assert.throws(() => homeProblems(home, { lstatSync: () => { throw denied; } }), { code: 'EACCES' });
   assert.equal(runExitCode(0, [], []), 0);
 });

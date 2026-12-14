@@ -226,6 +226,10 @@ impl ChatRuntime {
             .and_then(|account| account.config_dir)
     }
 
+    pub(crate) fn primary_dir(&self, provider: Provider) -> Option<PathBuf> {
+        self.accounts.primary_dir(provider).ok()
+    }
+
     pub fn new(
         sessions: Arc<SessionService>,
         accounts: Arc<AccountService>,
