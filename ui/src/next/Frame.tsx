@@ -66,7 +66,10 @@ export function Frame() {
           <dt>{t("details.host")}</dt><dd title={host?.name}>{host?.name}</dd>
           {selected.worktree && <><dt>{t("details.branch")}</dt><dd title={selected.worktree.branch}>{selected.worktree.branch}</dd></>}
         </dl>
-        <span>{t("state." + selected.state)}</span>
+        <span className="session-state">
+          <span className="indicator" data-state={selected.state} aria-hidden="true" />
+          {t("state." + selected.state)}
+        </span>
       </> : t(rows.length ? "next.frame.empty" : "sidebar.noSessions")}
     </aside>}
     <footer>
