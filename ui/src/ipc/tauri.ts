@@ -557,6 +557,10 @@ export class TauriApi implements Api {
     return invoke<void>("pty_ack", { sessionId, subscription, units });
   }
 
+  terminalSendText(id: string, text: string): Promise<void> {
+    return invoke<void>("terminal_send_text", { id, text });
+  }
+
   ptyWrite(sessionId: string, data: string): Promise<void> {
     return invoke<void>("pty_write", { sessionId, data });
   }

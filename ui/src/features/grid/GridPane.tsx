@@ -34,6 +34,7 @@ export function GridPane(props: {
   peek: SessionPeek | undefined;
   /** A team lead's counts (`teamCounts`), the same line its sidebar card has. */
   team?: TeamCounts;
+  hosted?: boolean;
   selected: boolean;
   onSelect: () => void;
   onOpen: () => void;
@@ -50,8 +51,9 @@ export function GridPane(props: {
   const pending = peek?.pending_permission ?? null;
   // a terminal session runs the agent in its PTY and a blank one has none: there is no chat to answer
   const chat = s.mode === "chat" && s.agent !== "blank";
-  // a terminal whose program runs takes the line as keystrokes; asleep or exited it has no PTY, so it is opened instead
-  const typeable = chat || LIVE.has(s.state);
+  const terminal = s.mode === "terminal" && s.agent !== "blank" && LIVE.has(s.state);
+  const typeable = chat || terminal;
+  const blocked = terminal && (s.host_id !== "local" || !props.hosted);
   const visual = statusVisual(s);
   // asleep with nothing unread: nothing to read or answer, so the pane is its title, its state and the reply box (S-SV-1)
   const quiet = s.state === "sleeping" && !s.unread && !pending;
@@ -59,18 +61,19 @@ export function GridPane(props: {
 
   const submit = async (steer: boolean) => {
     const body = text.trim();
-    if (body === "" || sending.current) return;
+    if (!typeable || blocked || body === "" || sending.current) return;
     sending.current = true;
-    setText("");
+    if (chat) setText("");
     try {
       if (chat) {
         const outcome = await api.sessionSend(s.id, body, [], steer);
         if (outcome.type === "queued") flash(t("grid.queued"));
       } else {
-        await api.ptyWrite(s.id, body + "\r"); // the line and its Enter, as if typed in the terminal
+        await api.terminalSendText(s.id, body);
+        setText(now => now === text ? "" : now);
       }
     } catch (e) {
-      setText(now => (now === "" ? body : `${body} ${now}`)); // nothing went: the message comes back
+      if (chat) setText(now => (now === "" ? body : `${body} ${now}`)); // nothing went: the message comes back
       const said = describeError(e);
       flash(said, signInAgainFor(said, s.agent));
     } finally {
@@ -153,19 +156,22 @@ export function GridPane(props: {
           className={`${selected ? "input input-compact" : "gp-reply-line"} gp-reply`}
           type="text"
           value={text}
+          aria-disabled={blocked || undefined}
           aria-label={t("grid.replyTo", { title: s.title })}
           placeholder={t(selected ? chat ? "grid.reply" : "grid.typeTerminal" : "look12.reply")}
           onChange={e => setText(e.target.value)}
           onKeyDown={onKeyDown}
           onFocus={onSelect}
-        /> : (
+        /> : null}
+        {!typeable || terminal ? (
           // no chat to answer: the same row, the same size, and the one thing to do here is open the terminal
           <button type="button" className="btn btn-outline btn-sm gp-open" onClick={onOpen}>
             <Icon name="terminal" size={14} />
-            {t("grid.openTerminal")}
+            {t("m33.openTerminal")}
           </button>
-        )}
+        ) : null}
       </div>
+      {blocked && <div className="gp-need">{t("m33.unhostedReply")}</div>}
     </div>
   );
 }

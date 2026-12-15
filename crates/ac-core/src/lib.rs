@@ -123,6 +123,10 @@ pub struct Core {
 }
 
 impl Core {
+    pub fn terminal_send_text(&self, id: &str, text: &str) -> Result<()> {
+        self.terminal.send_text(&self.sessions.get(id)?, text)
+    }
+
     /// A read-only split-view peek, with a bounded backlog tail only for shell terminals.
     pub fn session_peek(&self, id: &str) -> Result<model::SessionPeek> {
         let session = self.sessions.get(id)?;

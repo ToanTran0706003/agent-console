@@ -2482,6 +2482,11 @@ export class FakeApi implements Api {
     if (this.ptys.has(sessionId)) this.ptys.set(sessionId, () => {});
   }
 
+  async terminalSendText(id: string, text: string): Promise<void> {
+    this.log("terminalSendText", id, text);
+    throw new Error("[input_refused_prompt] terminal input refused");
+  }
+
   async ptyWrite(sessionId: string, data: string): Promise<void> {
     const provision = this.provisionPtys.get(sessionId);
     if (provision) {

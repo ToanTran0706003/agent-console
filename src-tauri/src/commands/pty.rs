@@ -139,6 +139,12 @@ pub async fn pty_ack(
         .map_err(|error| ipc_error(&error))
 }
 
+#[tauri::command]
+pub async fn terminal_send_text(app: AppHandle, id: String, text: String) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.terminal_send_text(&id, &text)).await
+}
+
 /// A key never takes a blocking thread: `pty_write` only queues it for the PTY's writer thread (S-RS-3).
 #[tauri::command]
 pub async fn pty_write(app: AppHandle, session_id: String, data: String) -> Result<(), String> {

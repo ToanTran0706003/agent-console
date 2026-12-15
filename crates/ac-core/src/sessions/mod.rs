@@ -1,6 +1,7 @@
 use crate::error::ErrorCode;
 pub mod codex_thread;
 pub(crate) mod hooks;
+pub(crate) mod input_guard;
 pub mod peek;
 pub mod queue;
 pub mod router;

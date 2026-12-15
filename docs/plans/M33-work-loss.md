@@ -48,11 +48,21 @@ Each task owns its entry in `docs/plans/ROADMAP.md` and its checkbox in this pla
 
 ## M33-T01 — Guard text sent into an agent terminal
 
-- [ ] Done after lead review.
+Added `crates/ac-core/tests/terminal_runtime.rs` because its real PTY regression expected a hook alone to authorize automated input.
+
+Added `ui/src/features/grid/SplitView.test.tsx` because the running-terminal test required direct PTY input from a Codex pane.
+
+Added `src-tauri/src/main.rs` because it owns the Tauri command registration.
+
+Added `ui/src/i18n/i18n.test.ts` because the required Vietnamese wording refers to a terminal host process.
+
+Added `ui/src/ipc/errorText.test.ts` and both `st08` dictionaries to register the new code in the exhaustive bilingual error table.
+
+- [x] Implementation and checks complete. Lead review requested.
 
 **Why:** Automated grid input at `GridPane.tsx:60-75` currently shares the direct key route. Check policy and expectSeq at dequeue because readiness can change while input waits.
 
-**Files:** Create `crates/ac-core/src/sessions/input_guard.rs` and `ui/src/features/grid/GridPane.guard.test.tsx`. Modify `crates/ac-core/src/sessions/mod.rs` (module declaration and runtime-facing send), `crates/ac-core/src/sessions/terminal.rs:979-1006,1391-1432,1783-1836,1908-1999,2237-2244` (guard map, worker delivery and test seams), `crates/ac-core/src/pty.rs:302-315,327-344,348-399,1044-1086,2385ff` (owned job, writer, enqueue and cancellation test), `crates/ac-core/src/lib.rs` (Core entry), `crates/ac-core/src/error.rs`, `src-tauri/src/commands/pty.rs`, `src-tauri/src/commands/mod.rs`, `ui/src/ipc/api.ts`, `ui/src/ipc/tauri.ts`, `ui/src/ipc/fake.ts`, `ui/src/ipc/errorText.ts`, `ui/src/features/grid/GridPane.tsx:60-78`, `ui/src/i18n/vi.ts`, `ui/src/i18n/en.ts`. Test in the new guard module and existing terminal runtime tests. This task owns only automated input; T06 owns activity acknowledgement.
+**Files:** Create `crates/ac-core/src/sessions/input_guard.rs` and `ui/src/features/grid/GridPane.guard.test.tsx`. Modify `crates/ac-core/src/sessions/mod.rs` (module declaration and runtime-facing send), `crates/ac-core/src/sessions/terminal.rs:979-1006,1391-1432,1783-1836,1908-1999,2237-2244` (guard map, worker delivery and test seams), `crates/ac-core/tests/terminal_runtime.rs`, `crates/ac-core/src/pty.rs:302-315,327-344,348-399,1044-1086,2385ff` (owned job, writer, enqueue and cancellation test), `crates/ac-core/src/lib.rs` (Core entry), `crates/ac-core/src/error.rs`, `src-tauri/src/commands/pty.rs`, `src-tauri/src/main.rs`, `ui/src/ipc/api.ts`, `ui/src/ipc/tauri.ts`, `ui/src/ipc/fake.ts`, `ui/src/ipc/errorText.ts`, `ui/src/ipc/errorText.test.ts`, `ui/src/i18n/i18n.test.ts`, `ui/src/i18n/settings/st08.en.ts`, `ui/src/i18n/settings/st08.vi.ts`, `ui/src/features/grid/GridPane.tsx:60-78`, `ui/src/features/grid/SplitView.test.tsx:433-445`, `ui/src/i18n/vi.ts`, `ui/src/i18n/en.ts`. Test in the new guard module and existing terminal runtime tests. This task owns only automated input; T06 owns activity acknowledgement.
 
 **Interfaces:** Consumes `SessionState` (`model.rs:424-434`) and replaces the borrowed pre-enqueue guard contract of `PtyManager::write_gated` (`pty.rs:1044-1067`). Produces in the new module `GuardState { state: SessionState, run_token: String, reported_run_token: String, output_seq: u64, classified_seq: u64, pending_permission: bool, pending_question: bool }` and `pub(crate) fn check_no_prompt(state: &GuardState, expect_seq: u64) -> Result<()>`. Produces `Core::terminal_send_text(&self, id: &str, text: &str) -> Result<()>`, IPC `terminal_send_text { id, text } -> ()`, `Api.terminalSendText(id: string, text: string): Promise<void>`, and `ErrorCode::InputRefusedPrompt`. `GuardState` is Core-internal, not an IPC type. Its seq is a monotonic output-byte count per run; M34 supplies its host counter through the same input, with no caller change.
 

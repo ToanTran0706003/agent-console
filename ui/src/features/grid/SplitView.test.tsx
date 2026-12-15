@@ -429,19 +429,17 @@ test("an Enter that confirms an IME composition is not a send", async () => {
   expect(api.calls.some(c => c.name === "sessionSend")).toBe(false);
 });
 
-// User 21/11/2026: a terminal whose program is running is answered from its pane too: the line goes to the terminal with Enter.
-test("a running terminal session's pane types the line into its terminal", async () => {
+test("an unhosted terminal pane keeps the typed draft and disables submission", async () => {
   const api = new FakeApi();
   api.sessions.find(s => s.id === "s-sleep")!.state = "waiting_input";
   const { user } = await renderGrid(api);
-  const box = within(paneOf(await panes(), "s-sleep")).getByRole("textbox");
-  expect(box).toHaveAttribute("placeholder", "Trả lời…");
-  await user.click(box);
-  expect(box).toHaveAttribute("placeholder", "Gõ vào terminal…");
+  const pane = within(paneOf(await panes(), "s-sleep"));
+  const box = pane.getByRole("textbox");
   await user.type(box, "ls -la{Enter}");
-  expect(api.calls.filter(c => c.name === "ptyWrite").map(c => c.args)).toEqual([["s-sleep", "ls -la\r"]]);
-  expect(api.calls.some(c => c.name === "sessionSend")).toBe(false);
-  expect(box).toHaveValue("");
+  expect(pane.getByText("Không thể trả lời tại đây vì terminal này chưa được tiến trình máy chủ quản lý. Hãy nhập trực tiếp trong terminal.")).toBeVisible();
+  expect(box).toHaveAttribute("aria-disabled", "true");
+  expect(api.calls.filter(c => ["ptyWrite", "terminalSendText", "sessionSend"].includes(c.name))).toEqual([]);
+  expect(box).toHaveValue("ls -la");
 });
 
 // User 21/11/2026: a terminal pane and a chat pane side by side must have the same shape: the reply box's row holds an

@@ -276,6 +276,7 @@ fn main() {
             commands::pty::pty_detach,
             commands::pty::pty_ack,
             commands::pty::pty_write,
+            commands::pty::terminal_send_text,
             commands::pty::pty_resize,
             commands::pty::pty_list,
             commands::pty::pty_kill,

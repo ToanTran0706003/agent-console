@@ -107,6 +107,7 @@ const codes = {
   pty_input_failed: true,
   pty_input_stalled: true,
   pty_not_attached: true,
+  input_refused_prompt: true,
   pty_not_found: true,
   pty_start_cancelled: true,
   reauth_other_account: true,

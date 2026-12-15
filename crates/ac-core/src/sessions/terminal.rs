@@ -17,6 +17,7 @@ use crate::settings::SettingsService;
 use crate::team::{launch::TerminalTeamArgs, TeamService};
 use crate::{CoreError, Result};
 
+use super::input_guard::{refused, Delivery, GuardState, Trackers};
 use super::runtime::{RemoteTerminalContext, RuntimeReporter, SessionRuntime};
 use super::state::StateInput;
 
@@ -888,6 +889,9 @@ struct WorkerStartup {
 
 /// What one look at a worker's startup writes (`TerminalRuntime::plan_worker`).
 struct WorkerStep {
+    previous_task: Option<String>,
+    previous_paste: Option<Instant>,
+    previous_retry: bool,
     claim: Option<(String, String)>,
     writes: Vec<String>,
     advanced: Result<bool>,
@@ -1092,6 +1096,9 @@ const OSC_7501: &[u8] = b"7501;";
 const OSC_7501_LIMIT: usize = 256;
 
 pub struct ActivityTracker {
+    pub(crate) guard: GuardState,
+    #[cfg(test)]
+    pub(crate) hosted: Option<bool>,
     run: Arc<()>,
     /// Keeps this session's reports in the order they were decided (S-RS-10): taken before `trackers` is let go and
     /// held while they are sent. Lock order: `trackers`, then `report`; nothing takes `trackers` inside a report.
@@ -1114,8 +1121,20 @@ pub struct ActivityTracker {
 }
 
 impl ActivityTracker {
+    pub(crate) fn is_hosted(&self) -> bool {
+        // Until M34 provides positive evidence for this run, fail closed.
+        #[cfg(test)]
+        if let Some(hosted) = self.hosted {
+            return hosted;
+        }
+        false
+    }
+
     pub fn new(idle_after: Duration) -> Self {
         Self {
+            guard: GuardState::new(),
+            #[cfg(test)]
+            hosted: None,
             run: Arc::new(()),
             report: Arc::new(Mutex::new(())),
             retry_episode: None,
@@ -1145,6 +1164,8 @@ impl ActivityTracker {
         if bytes.is_empty() {
             return Vec::new();
         }
+        self.guard.invalidate();
+        self.guard.output_seq += bytes.len() as u64;
         let mut activities = Vec::new();
         // A team worker's state is hook-driven (Claude) or OSC-driven (Codex), not guessed from its output.
         if !self.busy && self.worker.is_none() && !self.osc_leads() {
@@ -1153,7 +1174,8 @@ impl ActivityTracker {
         }
         self.last_bytes = Some(now);
         let mut rang = false;
-        for &byte in bytes {
+        for (index, &byte) in bytes.iter().enumerate() {
+            let before = activities.len();
             if self.c2 && (0x80..0xa0).contains(&byte) {
                 // A C1 control is U+0080..U+009F, `C2 80..C2 9F` in UTF-8, and means the ESC sequence of the same
                 // letter: U+009D is ESC ], U+009C is ESC \. A lone 0x9D or 0x9C ends some other character (ờ is
@@ -1168,6 +1190,12 @@ impl ActivityTracker {
                 self.scan(byte - 0x40, &mut activities);
             } else {
                 rang |= self.scan(byte, &mut activities);
+            }
+            if let Some(Activity::Codex(state)) = activities.get(before) {
+                self.guard.pending_permission = *state == CodexOsc::Blocked;
+                if *state == CodexOsc::Idle && index + 1 == bytes.len() {
+                    self.guard.classify_idle();
+                }
             }
             self.c2 = byte == 0xc2;
         }
@@ -1364,7 +1392,7 @@ pub struct TerminalRuntime {
     // SessionService owns the router and this runtime. A weak back-reference
     // avoids keeping that entire cycle (and its PTYs) alive after Core is dropped.
     reporter: OnceLock<Weak<dyn RuntimeReporter>>,
-    trackers: Mutex<HashMap<String, ActivityTracker>>,
+    trackers: Trackers,
     operations: Mutex<HashMap<String, Weak<Mutex<()>>>>,
     exited: Condvar,
     weak_self: Weak<TerminalRuntime>,
@@ -1408,7 +1436,7 @@ impl TerminalRuntime {
             after_reconnect_read: Mutex::new(None),
             #[cfg(test)]
             clock_skew_s: std::sync::atomic::AtomicU64::new(0),
-            trackers: Mutex::new(HashMap::new()),
+            trackers: Trackers::default(),
             operations: Mutex::new(HashMap::new()),
             exited: Condvar::new(),
             weak_self: weak.clone(),
@@ -1427,8 +1455,8 @@ impl TerminalRuntime {
                 let ready = runtime
                     .team()
                     .is_some_and(|team| crate::team::hooks::is_ready(&team, &id));
-                runtime.tick_worker(&id, ready, |text, gate| {
-                    runtime.pty.write_gated(&id, text, gate)
+                runtime.tick_worker(&id, ready, |guard, text, gate| {
+                    runtime.pty.write_gated(guard, text, gate)
                 });
                 let mut trackers = runtime.trackers.lock().unwrap();
                 let activities = trackers
@@ -1786,9 +1814,9 @@ impl TerminalRuntime {
         &self,
         id: &str,
         ready: bool,
-        write: impl FnMut(&str, &mut dyn FnMut() -> Result<()>) -> Result<()>,
+        mut write: impl FnMut(Delivery, &str, &mut dyn FnMut() -> Result<()>) -> Result<()>,
     ) {
-        let (run, team, mut step) = {
+        let (run, team, mut step, guard) = {
             let mut trackers = self.trackers.lock().unwrap();
             let Some(tracker) = trackers.get_mut(id) else {
                 return;
@@ -1796,9 +1824,16 @@ impl TerminalRuntime {
             let Some((team, step)) = self.plan_worker(id, tracker, ready) else {
                 return;
             };
-            (tracker.run.clone(), team, step)
+            (
+                tracker.run.clone(),
+                team,
+                step,
+                Delivery::capture(&self.trackers, id, &tracker.guard),
+            )
         };
-        let written = self.write_worker(&team, id, &mut step, write);
+        let written = self.write_worker(&team, id, &mut step, |text, gate| {
+            write(guard.clone(), text, gate)
+        });
         let mut trackers = self.trackers.lock().unwrap();
         // A tracker that ended (or a new run) meanwhile: its claim was released when it was dropped (an Enter that went
         // out was acknowledged in `write_worker` all the same).
@@ -1818,8 +1853,8 @@ impl TerminalRuntime {
         let ready = self
             .team()
             .is_some_and(|team| crate::team::hooks::is_ready(&team, id));
-        self.advance_worker_with(id, tracker, ready, |text, gate| {
-            self.pty.write_gated(id, text, gate)
+        self.advance_worker_with(id, tracker, ready, |guard, text, gate| {
+            self.pty.write_gated(guard, text, gate)
         });
     }
 
@@ -1830,10 +1865,13 @@ impl TerminalRuntime {
         id: &str,
         tracker: &mut ActivityTracker,
         ready: bool,
-        write: impl FnMut(&str, &mut dyn FnMut() -> Result<()>) -> Result<()>,
+        mut write: impl FnMut(Delivery, &str, &mut dyn FnMut() -> Result<()>) -> Result<()>,
     ) {
         if let Some((team, mut step)) = self.plan_worker(id, tracker, ready) {
-            let written = self.write_worker(&team, id, &mut step, write);
+            let guard = Delivery::capture(&self.trackers, id, &tracker.guard);
+            let written = self.write_worker(&team, id, &mut step, |text, gate| {
+                write(guard.clone(), text, gate)
+            });
             self.settle_worker(&team, id, tracker, &step, written);
         }
     }
@@ -1856,6 +1894,9 @@ impl TerminalRuntime {
             }
         }
         let mut writes = Vec::new();
+        let previous_task = startup.task.clone();
+        let previous_paste = startup.pasted;
+        let previous_retry = startup.retried;
         let before = startup.submitted;
         let warned = startup.warned;
         let mut permits = std::mem::take(&mut startup.delivery_permits);
@@ -1892,6 +1933,9 @@ impl TerminalRuntime {
         Some((
             team,
             WorkerStep {
+                previous_task,
+                previous_paste,
+                previous_retry,
                 claim,
                 writes,
                 advanced,
@@ -1946,7 +1990,11 @@ impl TerminalRuntime {
                 }
                 Ok(())
             });
-            if marked && result.as_ref().is_err_and(crate::agents::is_unsent) {
+            if marked
+                && result.as_ref().is_err_and(|e| {
+                    crate::agents::is_unsent(e) || e.code() == ErrorCode::InputRefusedPrompt
+                })
+            {
                 team.terminal_unsent(queue_id);
             }
             result?;
@@ -1982,6 +2030,15 @@ impl TerminalRuntime {
             Ok(true) if startup.agent == AgentKind::Codex => team.terminal_open_terminal(id),
             Ok(true) => team.terminal_trust_wait(id),
             Ok(false) => {}
+            Err(error) if error.code() == ErrorCode::InputRefusedPrompt => {
+                // Planning moved the task forward, but the writer proved no bytes went out.
+                if step.previous_task.is_some() {
+                    startup.task.clone_from(&step.previous_task);
+                    startup.delivery_permits.clear();
+                }
+                startup.pasted = step.previous_paste;
+                startup.retried = step.previous_retry;
+            }
             Err(_) => {
                 startup.task = None;
                 startup.pasted = None;
@@ -2240,7 +2297,9 @@ impl TerminalRuntime {
         let ready = self
             .team()
             .is_some_and(|team| crate::team::hooks::is_ready(&team, id));
-        self.tick_worker(id, ready, |text, gate| self.pty.write_gated(id, text, gate));
+        self.tick_worker(id, ready, |guard, text, gate| {
+            self.pty.write_gated(guard, text, gate)
+        });
     }
 
     #[cfg(test)]
@@ -2275,7 +2334,8 @@ impl TerminalRuntime {
             .unwrap()
             .timing
             .paste_gap = Duration::ZERO;
-        self.tick_worker(id, true, write);
+        let mut write = write;
+        self.tick_worker(id, true, |_, text, gate| write(text, gate));
     }
 
     #[cfg(test)]
@@ -3971,9 +4031,40 @@ impl TerminalRuntime {
         }
     }
 
+    pub(crate) fn send_text(&self, session: &Session, text: &str) -> Result<()> {
+        if session.host_id != "local"
+            || session.mode != SessionMode::Terminal
+            || session.agent == AgentKind::Blank
+            || session.state != SessionState::WaitingInput
+        {
+            return Err(refused());
+        }
+        let id = &session.id;
+        let guard = {
+            let map = self.trackers.lock().unwrap();
+            let tracker = map.get(id).ok_or_else(refused)?;
+            Delivery::capture(&self.trackers, id, &tracker.guard)
+        };
+        guard.check(false)?;
+        validate_team_task(text)?;
+        let _permits = self.maintenance_permits(session)?;
+        self.pty.write_gated(
+            guard,
+            &format!("\x1b[200~{text}\x1b[201~\r"),
+            &mut || Ok(()),
+        )
+    }
+
+    fn manual_input(&self, key: &str) {
+        if let Some(tracker) = self.trackers.lock().unwrap().get_mut(key) {
+            tracker.guard.invalidate();
+        }
+    }
+
     /// Keystrokes and pastes from the Terminal tab: to the session's own PTY (`terminal_key`).
     pub fn write(&self, session: &Session, data: &str) -> Result<()> {
         let permits = self.maintenance_permits(session)?;
+        self.manual_input(&terminal_key(session));
         self.pty.write_keys(&terminal_key(session), data, permits)
     }
 
@@ -3993,6 +4084,7 @@ impl TerminalRuntime {
         })?;
         let permits =
             crate::hosts::maintenance::permits_for_hosts(hosts.iter().map(String::as_str), &[])?;
+        self.manual_input(&key);
         self.pty.write_keys(&key, data, permits)
     }
 
@@ -5713,10 +5805,106 @@ mod tests {
         (data, core, worker)
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn m33_unhosted_blocks_automated_input() {
+        use std::sync::mpsc;
+        struct Sink(mpsc::Sender<Vec<u8>>);
+        impl std::io::Write for Sink {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.send(bytes.to_vec()).unwrap();
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let (_data, core, mut worker) = hold_worker_rig();
+        let id = &worker.id;
+        worker.state = SessionState::WaitingInput;
+        core.pty
+            .open(
+                id,
+                PtySpec {
+                    program: "cmd.exe".into(),
+                    args: vec!["/D".into(), "/Q".into()],
+                    cwd: _data.path().into(),
+                    env: vec![],
+                    env_remove: vec![],
+                    cols: 80,
+                    rows: 24,
+                },
+                PtyHooks::none(),
+            )
+            .unwrap();
+        let (tx, rx) = mpsc::channel();
+        core.pty.writer_for_test(id, Box::new(Sink(tx)));
+        let runtime = &core.terminal;
+        runtime.test_terminal_worker(id, AgentKind::Claude, false);
+        runtime.queue_team_task(id, "queued", None).unwrap();
+        let before = core.sessions.transcript_tail(id, 100).unwrap().len();
+        for (hosted, state) in [
+            (None, SessionState::WaitingInput),
+            (Some(false), SessionState::WaitingInput),
+            (Some(true), SessionState::Working),
+            (Some(true), SessionState::NeedsPermission),
+        ] {
+            {
+                let mut map = runtime.trackers.lock().unwrap();
+                let tracker = map.get_mut(id).unwrap();
+                tracker.hosted = hosted;
+                tracker.guard.output_seq += 1;
+                tracker.guard.classify_idle();
+                tracker.guard.state = state;
+            }
+            assert_eq!(
+                runtime.send_text(&worker, "yes").unwrap_err().code(),
+                ErrorCode::InputRefusedPrompt
+            );
+            runtime.test_tick(id);
+            let map = runtime.trackers.lock().unwrap();
+            let startup = map[id].worker.as_ref().unwrap();
+            assert_eq!(startup.task.as_deref(), Some("queued"));
+            assert!(startup.submitted.is_none() && !startup.taken);
+        }
+        assert_eq!(
+            core.sessions.transcript_tail(id, 100).unwrap().len(),
+            before
+        );
+        runtime.write(&worker, "focused").unwrap();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), b"focused");
+        assert!(runtime.send_text(&worker, "yes").is_err());
+        let classify = || {
+            let mut map = runtime.trackers.lock().unwrap();
+            let tracker = map.get_mut(id).unwrap();
+            tracker.guard.output_seq += 1;
+            tracker.guard.classify_idle();
+            tracker.worker.as_mut().unwrap().timing.paste_gap = Duration::ZERO;
+        };
+        classify();
+        runtime.test_tick(id);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+            b"\x1b[200~Task: queued\x1b[201~"
+        );
+        runtime.test_tick(id);
+        assert!(rx.try_recv().is_err());
+        classify();
+        runtime.test_tick(id);
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), b"\r");
+        classify();
+        runtime.send_text(&worker, "yes").unwrap();
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+            b"\x1b[200~yes\x1b[201~\r"
+        );
+        core.pty.kill(id).unwrap();
+    }
+
     /// One look of the tick thread at the worker, with a writer that runs the gate and records what it writes.
     fn tick_recorded(core: &crate::Core, id: &str, ready: bool) -> Vec<String> {
         let mut writes = Vec::new();
-        core.terminal.tick_worker(id, ready, |text, gate| {
+        core.terminal.tick_worker(id, ready, |_, text, gate| {
             gate()?;
             writes.push(text.to_owned());
             Ok(())

@@ -103,6 +103,7 @@ const TITLES: Record<ErrorCode, Key> = {
   pty_input_failed: "error.code.pty_input_failed",
   pty_input_stalled: "error.code.pty_input_stalled",
   pty_not_attached: "error.code.pty_not_attached",
+  input_refused_prompt: "m33.inputRefused",
   pty_not_found: "error.code.pty_not_found",
   pty_start_cancelled: "error.code.pty_start_cancelled",
   reauth_other_account: "error.code.reauth_other_account",

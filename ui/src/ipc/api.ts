@@ -346,6 +346,7 @@ export interface Api {
    */
   ptyAck(sessionId: string, subscription: number, units: number): Promise<void>;
   /** Keystrokes and pastes. Rejects when the PTY has exited. */
+  terminalSendText(id: string, text: string): Promise<void>;
   ptyWrite(sessionId: string, data: string): Promise<void>;
   ptyResize(sessionId: string, cols: number, rows: number): Promise<void>;
   ptyList(): Promise<PtyInfo[]>;

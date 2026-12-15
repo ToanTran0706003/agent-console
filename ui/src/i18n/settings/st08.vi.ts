@@ -1,3 +1,4 @@
+import { vi } from "../vi";
 import type { ErrorCode } from "../../bindings/ErrorCode";
 
 export default {
@@ -103,6 +104,7 @@ export default {
   "error.code.pty_input_failed": "Đầu vào của terminal đã đóng",
   "error.code.pty_input_stalled": "Terminal đang không nhận phím",
   "error.code.pty_not_attached": "Terminal chưa được mở",
+  "error.code.input_refused_prompt": vi["m33.inputRefused"],
   "error.code.pty_not_found": "Không tìm thấy terminal",
   "error.code.pty_start_cancelled": "Đã huỷ khởi chạy terminal",
   "error.code.reauth_other_account": "Lần đăng nhập đó là của tài khoản khác",
