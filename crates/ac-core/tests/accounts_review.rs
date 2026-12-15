@@ -1359,9 +1359,36 @@ fn restart_on_choice_resumes_the_codex_thread_on_the_new_account() {
         "a switch keeps a running Codex terminal"
     );
     assert_eq!(s.account_of(&session.id).as_deref(), Some(a.id.as_str()));
-    let restarted = s.core.restart_on_choice(&session.id).unwrap();
-    assert_eq!(take_args(&args), ["resume", CODEX_THREAD]);
-    assert_eq!(take_codex_home(&env), b.config_dir);
+    let (phase, phases) = mpsc::channel();
+    let (release, gate) = mpsc::channel();
+    s.core.pty.probe_exit(
+        &session.id,
+        Box::new(move |alive| {
+            let _ = phase.send(alive);
+            let _ = gate.recv_timeout(Duration::from_secs(5));
+        }),
+    );
+    let restarted = std::thread::scope(|scope| {
+        let restart = scope.spawn(|| s.core.restart_on_choice(&session.id));
+        for live in [true, false] {
+            assert_eq!(phases.recv_timeout(Duration::from_secs(8)).unwrap(), live);
+            // Allow two restart polls before releasing each stage of the old exit.
+            std::thread::sleep(Duration::from_millis(45));
+            assert_eq!(s.core.pty.is_alive(&session.id), live);
+            assert!(!restart.is_finished(), "early completion, live={live}");
+            release.send(()).unwrap();
+        }
+        restart.join().unwrap().unwrap()
+    });
+    assert!(take_args(&args) == ["resume", CODEX_THREAD]);
+    assert!(take_codex_home(&env) == b.config_dir);
+    let successor = s.pty_of(&session.id).unwrap();
+    assert_ne!(Some(&successor), running.as_ref());
+    assert_eq!(
+        s.core.wake_session(&session.id).unwrap_err().code(),
+        ErrorCode::PtyAlreadyAlive
+    );
+    assert_eq!(s.pty_of(&session.id), Some(successor));
     assert_eq!(restarted.account_id.as_deref(), Some(b.id.as_str()));
     assert!(s.core.pty.is_alive(&session.id), "restarted in place");
     assert_eq!(
