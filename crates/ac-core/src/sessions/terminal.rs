@@ -4465,6 +4465,17 @@ impl SessionRuntime for TerminalRuntime {
                 }
             } else if self.is_running(session_id) {
                 self.sleep_locked(session_id)?;
+                // The PTY clears its live flag after draining output, possibly after kill returns.
+                let trackers = self.trackers.lock().unwrap();
+                let (_trackers, _) = self
+                    .exited
+                    .wait_timeout_while(trackers, crate::agents::process::KILL_WAIT, |_| {
+                        self.is_running(session_id)
+                    })
+                    .unwrap();
+                if self.is_running(session_id) {
+                    return Err(CoreError::DeadlineExceeded);
+                }
             }
             // M27-T01: a shell of the session's terminal tabs runs in its folder, which the deletion may remove
             self.end_session_tabs(session_id)?;
