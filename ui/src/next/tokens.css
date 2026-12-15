@@ -1,0 +1,82 @@
+[data-ui="next"] {
+  --frame: #0c0e11;
+  --panel: #13161a;
+  --bar: #191c21;
+  --pop: #1b1e24;
+  --raised: #2c313a;
+  --pane: var(--frame);
+  --ink: #dce0e5;
+  --soft: #b2b8c2;
+  --mute: #8b929d;
+  --rule: #252930;
+  --attention: #dec184;
+  --running: #8fae7c;
+  --added: #a1c181;
+  --removed: #dc868b;
+  --claude: #d97757;
+  --codex: #e6e8ec;
+  --surface-hover: color-mix(in srgb, var(--ink) 5%, transparent);
+  --field: var(--surface-hover);
+  --selection: color-mix(in srgb, var(--ink) 9%, transparent);
+  --active-tab: var(--frame);
+  --primary: var(--ink);
+  --on-primary: var(--frame);
+
+  --sans: "Hanken Grotesk", "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --code-family: "Cascadia Mono", Consolas, monospace;
+  --regular: 400;
+  --medium: 500;
+  --body-size: 13px;
+  --body-line: 20px;
+  --secondary-size: 12px;
+  --secondary-line: 16px;
+  --footer-size: 12px;
+  --heading-size: 16px;
+  --heading-line: 24px;
+  --code: var(--regular) var(--body-size)/var(--body-line) var(--code-family);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --radius-control: 4px;
+  --radius-container: 8px;
+  --radius-tab: 0;
+
+  --layer-base: 0;
+  --layer-content: 1;
+  --layer-seam: 2;
+  --layer-chrome: 5;
+  --layer-floating: 6;
+  --layer-drop: 19;
+  --layer-insertion: 20;
+  --layer-drag: 21;
+  --layer-menu: 30;
+  --layer-overlay: 40;
+  --layer-notice: 999;
+  --duration: 140ms;
+  --drop-curve: cubic-bezier(.22,1,.36,1);
+  --seam-duration: 160ms;
+  --seam-delay: 120ms;
+
+  color-scheme: dark;
+  color: var(--ink);
+  background: var(--frame);
+  font-family: var(--sans);
+  font-weight: var(--regular);
+  font-size: var(--body-size);
+  line-height: var(--body-line);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+[data-ui="next"] :focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ui="next"], [data-ui="next"] *, [data-ui="next"] *::before, [data-ui="next"] *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
