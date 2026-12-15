@@ -103,3 +103,8 @@ The following timing variants, buffering and additional UI copy are deferred. Re
 - [x] Run the script, source guard, fake account and full repository checks. Real sign-ins and remote CI runs are separate. Do not change restart logic without a reproduced cause.
 
 P4 passed locally on Windows with 26 script tests, 2,853 Rust tests (36 ignored), type checking, lint, formatting, traceability and 4,379 UI tests. Only Claude supports the headless helpers. Both providers ran through the picker, worker, shell wrappers, chat and terminal. M30-T07a remains open for two consecutive CI runs. The P1 race did not reproduce.
+
+## P1-T09a — Isolate direct Cargo wrapper tests
+
+- [x] Reproduce the System default wrapper mismatch with synthetic parent overrides under direct Cargo. Run both shells without those overrides in the test process only, preserving production inheritance and other concurrent tests.
+- [x] Recheck the direct invocation, the isolated runner and full repository checks.

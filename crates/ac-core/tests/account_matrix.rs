@@ -865,11 +865,26 @@ fn wait_for_file(file: &Path, what: &str) -> String {
     }
 }
 
-// S-AC-2 (M30-T03b): `claude` typed in a terminal tab (cmd) and in a chat session's shell (the default shell, PowerShell)
-// runs through Termplex's wrapper on the choice, read again at each run: on A, then on B after `select_account`, in the
-// same shells. Each shell must find the wrapper first before anything is typed, so no other `claude` ever starts here.
+// S-AC-2: both CLIs must resolve to the test wrappers in cmd and PowerShell before we run them.
 #[test]
 fn account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice() {
+    // System default inherits the parent's folders. Isolate this test without changing parallel tests' environment.
+    if ["CLAUDE_CONFIG_DIR", "CODEX_HOME"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+    {
+        let status = ac_core::proc::cmd(std::env::current_exe().unwrap())
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("CODEX_HOME")
+            .args([
+                "--exact",
+                "account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice",
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success(), "isolated wrapper test failed");
+        return;
+    }
     let m = Matrix::new();
     m.choose(Column::A, false);
     let session = m.session(false, AgentKind::Claude, SessionMode::Chat, "shells");
