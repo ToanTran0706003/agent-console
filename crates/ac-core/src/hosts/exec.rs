@@ -46,9 +46,145 @@ fn refuse(why: &str) -> CoreError {
 /// A distro, SSH alias or container name, checked again: [`valid_target`], and no `@-` anywhere (after the `@` of
 /// `user@host` ssh reads the host, and `a@-oProxyCommand=x` would make it an option). A stored row is not trusted
 /// (`host_from_row` checks nothing), and a name is never taken from the id.
-fn plain_name(name: Option<&str>) -> Result<&str> {
+pub(super) fn plain_name(name: Option<&str>) -> Result<&str> {
     name.filter(|n| valid_target(n) && !n.contains("@-"))
         .ok_or_else(|| refuse("the host has no valid name"))
+}
+
+fn pinned_algorithms(ep: &crate::model::SshEndpoint) -> Result<&'static str> {
+    use super::endpoint::invalid;
+    use std::io::Read;
+    let mut data = String::new();
+    let file = super::sshkey::open_checked(&ep.known_hosts, false).map_err(|_| invalid())?;
+    file.take(65537)
+        .read_to_string(&mut data)
+        .map_err(|_| invalid())?;
+    if data.len() > 65536 {
+        return Err(invalid());
+    }
+    let key = if ep.port == 22 {
+        ep.address.clone()
+    } else {
+        format!("[{}]:{}", ep.address, ep.port)
+    };
+    let mut matched = None;
+    for line in data.lines() {
+        let mut parts = line.split_ascii_whitespace();
+        let (Some(name), Some(kind), Some(blob), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err(invalid());
+        };
+        if blob.len() < 32
+            || !blob
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
+        {
+            return Err(invalid());
+        }
+        let algorithms = match kind {
+            "ssh-ed25519" => "ssh-ed25519",
+            "ecdsa-sha2-nistp256" => "ecdsa-sha2-nistp256",
+            "ecdsa-sha2-nistp384" => "ecdsa-sha2-nistp384",
+            "ecdsa-sha2-nistp521" => "ecdsa-sha2-nistp521",
+            "ssh-rsa" => "rsa-sha2-512,rsa-sha2-256",
+            _ => return Err(invalid()),
+        };
+        if name == key && matched.replace(algorithms).is_some() {
+            return Err(invalid());
+        }
+    }
+    matched.ok_or_else(invalid)
+}
+
+fn ssh_transport(host: &Host) -> Result<Vec<OsString>> {
+    use super::endpoint::{ssh_path, validate};
+    validate(host)?;
+    let mut args = Vec::from(
+        [
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=8",
+            "-o",
+            "ServerAliveInterval=10",
+            "-o",
+            "ServerAliveCountMax=3",
+            "-o",
+            "ControlMaster=no",
+            "-o",
+            "ControlPath=none",
+        ]
+        .map(OsString::from),
+    );
+    if host.ssh_config_route || host.ssh_endpoint.is_some() {
+        args.extend(
+            ["-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no"].map(OsString::from),
+        );
+    }
+    let destination = if let Some(ep) = &host.ssh_endpoint {
+        let algorithms = pinned_algorithms(ep)?;
+        let trust = ssh_path(&ep.known_hosts)?;
+        if let Some(path) = &ep.key_path {
+            args.extend(["-F", "none", "-o", "IdentitiesOnly=yes", "-i"].map(OsString::from));
+            args.push(ssh_path(path)?.into());
+        } else {
+            // Keep alias identity selection, but never let config redirect the saved endpoint.
+            args.extend(
+                [
+                    "-o",
+                    "ProxyCommand=none",
+                    "-o",
+                    "CanonicalizeHostname=no",
+                    "-o",
+                    "KnownHostsCommand=none",
+                    "-o",
+                    "PermitLocalCommand=no",
+                    "-o",
+                ]
+                .map(OsString::from),
+            );
+            args.push(format!("HostName={}", ep.address).into());
+            args.push("-o".into());
+            args.push(
+                format!(
+                    "HostKeyAlias={}",
+                    if ep.port == 22 {
+                        ep.address.clone()
+                    } else {
+                        format!("[{}]:{}", ep.address, ep.port)
+                    }
+                )
+                .into(),
+            );
+        }
+        args.extend(
+            [
+                "-p",
+                &ep.port.to_string(),
+                "-l",
+                &ep.user,
+                "-o",
+                "PreferredAuthentications=publickey",
+                "-o",
+                "PubkeyAuthentication=yes",
+                "-o",
+                "GlobalKnownHostsFile=none",
+                "-o",
+                "VerifyHostKeyDNS=no",
+                "-o",
+            ]
+            .map(OsString::from),
+        );
+        args.push(format!("UserKnownHostsFile=\"{trust}\"").into());
+        args.push("-o".into());
+        args.push(format!("HostKeyAlgorithms={algorithms}").into());
+        host.target.as_deref().unwrap_or(&ep.address)
+    } else {
+        plain_name(host.target.as_deref())?
+    };
+    args.extend(["--", destination].map(OsString::from));
+    Ok(args)
 }
 
 /// A Docker container name, checked again: [`plain_name`], and no `@` at all (the one rule of a container that a distro and
@@ -141,7 +277,7 @@ pub fn host_argv(
             ("docker", argv.map(OsString::from).collect())
         }
         HostKind::Ssh => {
-            let alias = plain_name(host.target.as_deref())?;
+            let mut argv = ssh_transport(host)?;
             // ponytail: the remote login shell must be POSIX (sh, bash, dash, zsh), the only ones that were tried
             // (PROTOCOLS "Remote hosts" answer 1). fish and csh read a backslash inside single quotes as an escape,
             // so a word with a backslash is refused (fail closed) rather than quoted; csh has other rules (`!`, a
@@ -153,27 +289,8 @@ pub fn host_argv(
                 ));
             }
             let command = words.iter().map(|word| sh_quote(word)).collect::<Vec<_>>();
-            let argv = [
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ConnectTimeout=8",
-                "-o",
-                "ServerAliveInterval=10",
-                "-o",
-                "ServerAliveCountMax=3",
-                "-o",
-                "ControlMaster=no",
-                "-o",
-                "ControlPath=none",
-                "--",
-                alias,
-            ];
-            let argv = argv.into_iter().map(OsString::from);
-            (
-                "ssh.exe",
-                argv.chain([OsString::from(command.join(" "))]).collect(),
-            )
+            argv.push(command.join(" ").into());
+            ("ssh.exe", argv)
         }
     };
     Ok((PathBuf::from(exe), argv))
@@ -225,30 +342,12 @@ pub fn ssh_forward_argv(host: &Host, local: u16, remote: u16) -> Result<(PathBuf
     if local == 0 || remote == 0 {
         return Err(refuse("a port is 1 to 65535"));
     }
-    let alias = plain_name(host.target.as_deref())?;
+    let mut argv = ssh_transport(host)?;
     let spec = format!("127.0.0.1:{local}:127.0.0.1:{remote}");
-    let argv = [
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ConnectTimeout=8",
-        "-o",
-        "ServerAliveInterval=10",
-        "-o",
-        "ServerAliveCountMax=3",
-        "-o",
-        "ExitOnForwardFailure=yes",
-        "-o",
-        "ControlMaster=no",
-        "-o",
-        "ControlPath=none",
-        "-N",
-        "-L",
-        &spec,
-        "--",
-        alias,
-    ];
-    let argv = argv.into_iter().map(OsString::from).collect();
+    // Preserve the established option order for configured aliases.
+    argv.splice(8..8, ["-o", "ExitOnForwardFailure=yes"].map(OsString::from));
+    let end = argv.len() - 2;
+    argv.splice(end..end, ["-N", "-L", &spec].map(OsString::from));
     Ok((PathBuf::from("ssh.exe"), argv))
 }
 
@@ -310,6 +409,9 @@ pub(crate) mod rows {
             distro: Some(distro.into()),
             enabled: true,
             target: None,
+            ssh_endpoint: None,
+            ssh_config_route: false,
+            ssh_checked: None,
             work_root: None,
         }
     }
@@ -322,6 +424,9 @@ pub(crate) mod rows {
             distro: None,
             enabled: true,
             target: Some(alias.into()),
+            ssh_endpoint: None,
+            ssh_config_route: false,
+            ssh_checked: Some(false),
             work_root: None,
         }
     }
@@ -334,6 +439,9 @@ pub(crate) mod rows {
             distro: None,
             enabled: true,
             target: Some(name.into()),
+            ssh_endpoint: None,
+            ssh_config_route: false,
+            ssh_checked: None,
             work_root: None,
         }
     }
@@ -502,6 +610,19 @@ mod tests {
     // S-VM-7
     // `--` stands right before the alias and no `-o` follows it; BatchMode means no prompt, ever; a link that says
     // nothing for 30 s (3 keepalives, 10 s apart) ends ssh with exit code 255.
+    #[test]
+    fn ssh_checked_transport_never_downgrades_or_follows_an_alternate_route() {
+        let mut host = ssh("fixture");
+        host.id = "ssh:direct:38b41b84-90ce-4dd9-82c5-3008f08e4531".into();
+        assert!(
+            host_argv(&host, None, "true", &[]).is_err(),
+            "direct id cannot fall back to an alias"
+        );
+        assert!(ssh_forward_argv(&host, 1, 2).is_err());
+        host.target = None;
+        assert!(host_argv(&host, None, "true", &[]).is_err());
+    }
+
     #[test]
     fn ssh_batchmode_and_double_dash() {
         for alias in ["build-box", "user@build-box.lan", "0", "a@b"] {

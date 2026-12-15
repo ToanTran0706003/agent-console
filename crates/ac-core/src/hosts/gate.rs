@@ -569,6 +569,9 @@ pub(crate) mod tests {
                 name: "pretend".into(),
                 distro: Some("ac-test-pretend".into()),
                 target: None,
+                ssh_endpoint: None,
+                ssh_config_route: false,
+                ssh_checked: None,
                 work_root: None,
                 enabled: true,
             };

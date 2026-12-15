@@ -1,6 +1,7 @@
 use crate::error::ErrorCode;
 pub mod boot;
 pub mod conversation;
+pub(crate) mod endpoint;
 pub mod exec;
 pub mod gate;
 pub mod health;
@@ -18,7 +19,7 @@ use std::sync::Arc;
 use rusqlite::{params, OptionalExtension};
 
 use crate::db::Db;
-use crate::model::{Host, HostKind, HostPatch};
+use crate::model::{Host, HostKind, HostPatch, SshEndpoint};
 use crate::{proc, CoreError, Result};
 
 /// WSL output is UTF-16LE (a Unix `wsl` and test fixtures may print UTF-8).
@@ -258,7 +259,9 @@ pub fn ssh_aliases() -> Vec<String> {
         .unwrap_or_default()
 }
 
-const HOST_COLUMNS: &str = "id, kind, name, distro, enabled, target, work_root";
+const HOST_SELECT: &str = "SELECT h.id, h.kind, h.name, h.distro, h.enabled, h.target, h.work_root,
+    h.ssh_config_route, h.ssh_requires_endpoint, e.address, e.port, e.user, e.key_path
+    FROM hosts h LEFT JOIN ssh_endpoints e ON h.id=e.host_id";
 
 type HostRow = (
     String,
@@ -268,6 +271,9 @@ type HostRow = (
     bool,
     Option<String>,
     Option<String>,
+    bool,
+    bool,
+    Option<SshEndpoint>,
 );
 
 fn read_host_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<HostRow> {
@@ -279,10 +285,50 @@ fn read_host_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<HostRow> {
         r.get(4)?,
         r.get(5)?,
         r.get(6)?,
+        r.get(7)?,
+        r.get(8)?,
+        match r.get::<_, Option<String>>(9)? {
+            Some(address) => Some(SshEndpoint {
+                address,
+                port: r
+                    .get::<_, i64>(10)
+                    .ok()
+                    .and_then(|p| p.try_into().ok())
+                    .unwrap_or(0),
+                user: r.get(11)?,
+                key_path: r.get::<_, Option<String>>(12)?.map(PathBuf::from),
+                known_hosts: PathBuf::new(),
+            }),
+            None => None,
+        },
     ))
 }
 
-fn host_from_row((id, kind, name, distro, enabled, target, work_root): HostRow) -> Result<Host> {
+fn host_from_row(
+    conn: &rusqlite::Connection,
+    (
+        id,
+        kind,
+        name,
+        distro,
+        enabled,
+        target,
+        work_root,
+        ssh_config_route,
+        requires_endpoint,
+        mut ssh_endpoint,
+    ): HostRow,
+) -> Result<Host> {
+    if requires_endpoint != ssh_endpoint.is_some() {
+        return Err(endpoint::invalid());
+    }
+    if let Some(ep) = &mut ssh_endpoint {
+        ep.known_hosts = Path::new(conn.path().ok_or_else(endpoint::invalid)?)
+            .parent()
+            .ok_or_else(endpoint::invalid)?
+            .join("ssh")
+            .join("known_hosts");
+    }
     let kind = match kind.as_str() {
         "local" => HostKind::Local,
         "wsl" => HostKind::Wsl,
@@ -295,7 +341,7 @@ fn host_from_row((id, kind, name, distro, enabled, target, work_root): HostRow) 
             ))
         }
     };
-    Ok(Host {
+    let host = Host {
         id,
         kind,
         name,
@@ -303,7 +349,14 @@ fn host_from_row((id, kind, name, distro, enabled, target, work_root): HostRow) 
         enabled,
         target,
         work_root,
-    })
+        ssh_checked: (kind == HostKind::Ssh).then_some(requires_endpoint),
+        ssh_endpoint,
+        ssh_config_route,
+    };
+    if requires_endpoint || ssh_config_route || host.id.starts_with("ssh:direct:") {
+        endpoint::validate(&host)?;
+    }
+    Ok(host)
 }
 
 /// The machines sessions run on. `local` always exists; WSL distros are added by [`HostService::detect`] and start
@@ -347,12 +400,12 @@ impl HostService {
     pub fn list(&self) -> Result<Vec<Host>> {
         let conn = self.db.conn();
         let mut stmt = conn.prepare(&format!(
-            "SELECT {HOST_COLUMNS} FROM hosts ORDER BY kind != 'local', name COLLATE NOCASE, id"
+            "{HOST_SELECT} ORDER BY h.kind != 'local', h.name COLLATE NOCASE, h.id"
         ))?;
         let rows = stmt.query_map([], read_host_row)?;
         let mut hosts = Vec::new();
         for row in rows {
-            let host = host_from_row(row?)?;
+            let host = host_from_row(&conn, row?)?;
             if host.kind == HostKind::Wsl && host.distro.as_deref().is_some_and(is_hidden_distro) {
                 continue;
             }
@@ -362,16 +415,18 @@ impl HostService {
     }
 
     pub fn get(&self, id: &str) -> Result<Host> {
-        let row = self
-            .db
-            .conn()
+        let conn = self.db.conn();
+        let row = conn
             .query_row(
-                &format!("SELECT {HOST_COLUMNS} FROM hosts WHERE id = ?1"),
+                &format!("{HOST_SELECT} WHERE h.id = ?1"),
                 [id],
                 read_host_row,
             )
             .optional()?;
-        host_from_row(row.ok_or_else(|| CoreError::NotFound(format!("host {id:?}")))?)
+        host_from_row(
+            &conn,
+            row.ok_or_else(|| CoreError::NotFound(format!("host {id:?}")))?,
+        )
     }
 
     /// Asks `wsl.exe -l -q` which distros exist and adds the unseen ones as disabled hosts. A missing
@@ -755,6 +810,9 @@ mod tests {
                 distro: None,
                 enabled: true,
                 target: Some("build-box".into()),
+                ssh_endpoint: None,
+                ssh_config_route: false,
+                ssh_checked: Some(false),
                 work_root: None,
             }
         );

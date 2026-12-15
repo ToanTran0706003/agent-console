@@ -6281,6 +6281,9 @@ printf '%s\n' 'printf "fallback\n"' | sh -c "$T_NATIVE" sh shell"#,
             name: "Demo".into(),
             distro: Some("ac-test-demo".into()),
             target: None,
+            ssh_endpoint: None,
+            ssh_config_route: false,
+            ssh_checked: None,
             work_root: None,
             enabled: true,
         };
@@ -7315,6 +7318,9 @@ echo "$T_ALT $T_MODE"
             distro: Some("FixtureDistro".into()),
             enabled: true,
             target: Some("fixture".into()),
+            ssh_endpoint: None,
+            ssh_config_route: false,
+            ssh_checked: None,
             work_root: Some("/srv/work".into()),
         };
         let mut session = mk_session(id, SessionMode::Terminal);
@@ -7725,6 +7731,9 @@ echo "$T_ALT $T_MODE"
             distro: Some("FixtureDistro".into()),
             enabled: true,
             target: Some("fixture".into()),
+            ssh_endpoint: None,
+            ssh_config_route: false,
+            ssh_checked: None,
             work_root: Some("/srv/work".into()),
         };
         let remote = Arc::new(Remote(host.clone()));

@@ -4323,6 +4323,9 @@ PATH="$FAKE_BIN:$PATH"; export PATH TMUX_TMPDIR; sh -c "$SCAN" sh "$PROC_ROOT""#
             name: "Demo".into(),
             distro: Some("ac-test-demo".into()),
             target: None,
+            ssh_endpoint: None,
+            ssh_config_route: false,
+            ssh_checked: None,
             work_root: None,
             enabled: true,
         };

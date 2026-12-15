@@ -28,7 +28,7 @@ fn reject_reparse(metadata: &std::fs::Metadata) -> Result<()> {
 }
 
 // OPEN_REPARSE_POINT inspects the link itself; withholding delete sharing pins the opened path.
-fn open_checked(path: &Path, directory: bool) -> Result<std::fs::File> {
+pub(super) fn open_checked(path: &Path, directory: bool) -> Result<std::fs::File> {
     reject_reparse(&std::fs::symlink_metadata(path)?)?;
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
@@ -191,6 +191,9 @@ pub fn install_argv(target: &str, key: &str) -> Result<Vec<String>> {
         distro: None,
         enabled: true,
         target: Some(destination.into()),
+        ssh_endpoint: None,
+        ssh_config_route: false,
+        ssh_checked: Some(false),
         work_root: None,
     };
     // Reuse the reviewed transport's script validation and remote quoting. Only this password terminal drops

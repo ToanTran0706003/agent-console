@@ -196,3 +196,122 @@ fn detect_keeps_what_the_user_enabled_and_lists_this_computer_first() {
     );
     assert_eq!(hosts[2].distro.as_deref(), Some("Ubuntu"));
 }
+
+#[test]
+fn ssh_endpoint_migration_preserves_linked_alias_and_checked_transport() {
+    use ac_core::{
+        db::Db,
+        hosts::{
+            exec::{host_argv, ssh_forward_argv},
+            HostService,
+        },
+    };
+    let dir = temp_dir();
+    let path = dir.path().join("agent-console.db");
+    {
+        let old = Db::open_at_version(&path, 30);
+        old.conn().execute_batch(
+            "INSERT INTO hosts(id,kind,name,enabled,target,work_root) VALUES ('ssh:old','ssh','old',0,'old','/work');
+             INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','p','C:/fixture','repo','red','t');
+             INSERT INTO repos(id,project_id,name,path,default_branch) VALUES ('r','p','r','C:/fixture','main');
+             INSERT INTO repo_hosts(repo_id,host_id,repo_path) VALUES ('r','ssh:old','/repo');"
+        ).unwrap();
+    }
+    let id = "ssh:direct:38b41b84-90ce-4dd9-82c5-3008f08e4531";
+    for first in [true, false] {
+        let db = Arc::new(Db::open(&path).unwrap());
+        let hosts = HostService::new(db.clone());
+        let old = hosts.get("ssh:old").unwrap();
+        assert!(!old.enabled);
+        assert_eq!(old.target.as_deref(), Some("old"));
+        assert_eq!(old.work_root.as_deref(), Some("/work"));
+        assert_eq!(
+            hosts.repo_path("r", &old.id).unwrap().as_deref(),
+            Some("/repo")
+        );
+        assert_eq!(serde_json::to_value(&old).unwrap()["ssh_checked"], false);
+        if first {
+            let trust = dir.path().join("ssh");
+            std::fs::create_dir(&trust).unwrap();
+            std::fs::write(trust.join("known_hosts"), "[host.test]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n").unwrap();
+            db.conn().execute("INSERT INTO hosts(id,kind,name,ssh_requires_endpoint) VALUES (?1,'ssh','fixture',1)",[id]).unwrap();
+            db.conn().execute("INSERT INTO ssh_endpoints(host_id,address,port,user,key_path) VALUES (?1,'host.test',2222,'Dev',?2)",rusqlite::params![id,dir.path().join("private 100% 字").to_str().unwrap()]).unwrap();
+        }
+        let direct = hosts.get(id).unwrap();
+        assert_eq!(
+            ac_core::monitor::service::probe_candidates(vec![direct.clone()]).len(),
+            1
+        );
+        let json = serde_json::to_value(&direct).unwrap();
+        assert_eq!(json["ssh_checked"], true);
+        assert!(!json.to_string().contains("private"));
+        for (_, args) in [
+            host_argv(&direct, None, "true", &[]).unwrap(),
+            ssh_forward_argv(&direct, 8000, 80).unwrap(),
+        ] {
+            for arg in [
+                "host.test",
+                "2222",
+                "Dev",
+                "StrictHostKeyChecking=yes",
+                "HostKeyAlgorithms=ssh-ed25519",
+            ] {
+                assert!(args.iter().any(|a| a == arg), "missing {arg}");
+            }
+        }
+        if !first {
+            db.conn().execute_batch("INSERT INTO hosts(id,kind,name,target,ssh_requires_endpoint) VALUES ('ssh:simple','ssh','simple','simple',1);
+                INSERT INTO ssh_endpoints(host_id,address,port,user) VALUES ('ssh:simple','host.test',2222,'Other');
+                INSERT INTO hosts(id,kind,name,target,ssh_config_route) VALUES ('ssh:route','ssh','route','route',1);").unwrap();
+            let simple = hosts.get("ssh:simple").unwrap();
+            assert_eq!(serde_json::to_value(&simple).unwrap()["ssh_checked"], true);
+            let (_, args) = host_argv(&simple, None, "true", &[]).unwrap();
+            assert!(args.iter().any(|a| a == "HostName=host.test"));
+            let route = hosts.get("ssh:route").unwrap();
+            assert_eq!(serde_json::to_value(&route).unwrap()["ssh_checked"], false);
+            let (_, args) = host_argv(&route, None, "true", &[]).unwrap();
+            assert!(args.iter().any(|a| a == "UpdateHostKeys=no"));
+            db.conn()
+                .execute("DELETE FROM ssh_endpoints WHERE host_id='ssh:simple'", [])
+                .unwrap();
+            assert!(
+                matches!(
+                    hosts.get("ssh:simple"),
+                    Err(ac_core::CoreError::Coded {
+                        code: ErrorCode::SshEndpointInvalid,
+                        ..
+                    })
+                ),
+                "missing checked metadata must not fall back to a legacy alias"
+            );
+            assert!(hosts.list().is_err());
+            db.conn()
+                .execute(
+                    "UPDATE ssh_endpoints SET address='-invalid' WHERE host_id=?1",
+                    [id],
+                )
+                .unwrap();
+            assert!(hosts.get(id).is_err());
+            db.conn()
+                .execute(
+                    "UPDATE ssh_endpoints SET address='host.test' WHERE host_id=?1",
+                    [id],
+                )
+                .unwrap();
+            hosts.remove(id).unwrap();
+            assert_eq!(
+                db.conn()
+                    .query_row("SELECT count(*) FROM ssh_endpoints", [], |row| row
+                        .get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+            assert!(!db
+                .conn()
+                .prepare("PRAGMA foreign_key_check")
+                .unwrap()
+                .exists([])
+                .unwrap());
+        }
+    }
+}

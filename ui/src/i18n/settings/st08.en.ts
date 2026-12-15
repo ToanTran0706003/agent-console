@@ -64,6 +64,7 @@ export default {
   "error.code.invalid_conversation_response": "The conversation lookup returned an invalid response",
   "error.code.invalid_draft_agent_json": "The agent returned an invalid draft format",
   "error.code.invalid_git_url": "The Git URL is invalid",
+  "error.code.ssh_endpoint_invalid": "The saved SSH connection details are missing or invalid. Check the machine again.",
   "error.code.invalid_host_target": "The host address is invalid",
   "error.code.invalid_host_work_folder": "The host's working folder is invalid",
   "error.code.invalid_project_name": "The project name is invalid",
