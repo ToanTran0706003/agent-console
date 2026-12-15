@@ -15,7 +15,7 @@ it("checks every screen against the design rules", () => {
 });
 
 it.each(["color: #abc", "fill:rgb(1 2 3)", "padding: 3px", "width: 43px",
-  "font-size: 14px", "font: 400 16px/20px sans-serif", "z-index: 4",
+  "font-size: 14px", "font: 400 15px/20px sans-serif", "z-index: 4",
   "<div style={{color: ink}} />", "<div style={styles} />"])("rejects %s", source => {
   expect(violations(source.startsWith("<") ? "./example.tsx" : "./example.css", source)).not.toEqual([]);
 });
@@ -23,7 +23,12 @@ it.each(["color: #abc", "fill:rgb(1 2 3)", "padding: 3px", "width: 43px",
 it.each([
   ["./tokens.css", "--radius-control: 7px"], ["./a.css", "border-radius: 12px"],
   ["./tokens.css", "--space-2: 6px"], ["./a.css", "padding: 10px"],
-  ["./a.css", "height: 22px"], ["./a.css", "font-size: 13px"],
+  ["./a.css", "height: 22px"], ["./a.css", "font-size: 13.5px"],
+  ["./a.css", "height: 26px"], ["./a.css", "min-height: 30px"], ["./a.css", "max-height: 34px"],
+  ["./a.css", "height: 18px"], ["./tokens.css", "--row-height: 30px"],
+  ["./a.css", "font-size: 12.5px"], ["./a.css", "font-size: var(--unknown)"],
+  ["./a.css", "font: 400 13.5px/20px sans-serif"], ["./a.css", "font-size: 20px"],
+  ["./a.css", "height: 2rem"], ["./a.css", "height: var(--random)"],
   ["./a.css", "@import url(https://example.test/font.css)"],
   ["./tokens.css", "--other: #abc"], ["./tokens.css", "--layer-menu: 5"],
   ["./a.css", "@media screen { a { margin: 0\n 11px } }"],
@@ -37,6 +42,8 @@ it.each([
 
 it.each([
   ["./tokens.css", "--ink: #dce0e5; --layer-menu: 30"],
+  ["./a.css", "font-size: 13px; height: 32px; max-height: 100%"],
+  ["./a.css", "font: 500 16px/24px sans-serif; height: 36px"],
   ["./a.css", "/* color: #fff */ a { padding: 4px 8px; z-index: var(--layer-menu) }"],
   ["./a.tsx", "<div style={{flexGrow: node.fraction}} />"],
 ])("allows %s with %s", (path, source) => {
@@ -51,8 +58,8 @@ const layers: Record<string, number> = {
 const palette = /^--(frame|panel|bar|pop|raised|ink|soft|mute|rule|attention|running|added|removed|claude|codex)$/;
 const literal = /#[\da-f]{3,8}\b|\brgba?\s*\(/i;
 const spacing = [0, 4, 8, 12, 16];
-const type = [12, 12.5, 13.5];
-const geometry = [0, 1, 2, 4, 6, 8, 12, 14, 16, 18, 20, 24, 26, 28, 30, 32, 34, 36, 40, 76, 164, 200, 256, 264, 420];
+const type = [12, 13, 16];
+const geometry = [0, 1, 2, 4, 6, 8, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 76, 164, 200, 256, 264, 420];
 
 function violations(path: string, source: string): string[] {
   const errors: string[] = [];
@@ -76,13 +83,15 @@ function violations(path: string, source: string): string[] {
     if (literal.test(value) && !(tokens && palette.test(property) && /^#[\da-f]{6}$/i.test(value))) bad();
     if (property.startsWith("--layer-") && (!tokens || String(layers[property.slice(8)]) !== value)) bad();
     if (property === "z-index" && !Object.keys(layers).some(key => value === "var(--layer-" + key + ")")) bad();
-    if (property === "font-size" && !/^(?:1[23](?:\.5)?px|var\(--(?:body|secondary|footer)-size\))$/.test(value)) bad();
-    if (property === "font" && value !== "inherit" && !/\b(?:12|12\.5|13\.5)px\//.test(value)) bad();
+    if (property === "font-size" && !/^(?:1[236]px|var\(--(?:body|secondary|footer|heading)-size\))$/.test(value)) bad();
+    if (property === "font" && value !== "inherit" && !/\b(?:12px\/16|13px\/20|16px\/24)px\b/.test(value)) bad();
+    if (/(^|-)height$/.test(property) && property !== "line-height" &&
+        !/^(?:0|auto|none|100%|100vh|(?:20|28|32|36)px|var\(--(?:row|toolbar|footer|button|field|close)-height\))$/.test(value)) bad();
     const allowed = /^(margin|padding|gap|row-gap|column-gap|--space-)/.test(property) ? spacing
       : /radius/.test(property) ? [0, 4, 8]
-      : property === "height" ? [0, 1, 2, 4, 6, 8, 12, 14, 16, 20, 24, 26, 28, 30, 32, 34, 36]
+      : property === "height" ? [0, 20, 28, 32, 36]
       : /^(font-size|--.*-size)$/.test(property) ? type
-      : property === "font" ? [...type, 18, 20] : geometry;
+      : property === "font" ? [...type, 20, 24] : geometry;
     for (const px of value.matchAll(/(\d*\.?\d+)px\b/g)) {
       if (!allowed.includes(Number(px[1]))) bad();
     }
