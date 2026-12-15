@@ -9,7 +9,7 @@
 - [x] In `accounts_review.rs`, delay the old fake process exit and immediately restart on account B. Distinguish a live PTY from a pending exit callback. Verify exactly one successor resumes the original thread and reject duplicate starts.
 - [x] Run 200 attempts unless the race reproduces. Change production code only for a demonstrated cause.
 
-All 200 attempts passed. The restart waited while the old PTY was live, then waited for the tracker to clear after the live flag fell. The successor resumed the same thread on B. Only the deliberate duplicate wake returned `PtyAlreadyAlive`. The original failure remains unexplained.
+All 200 attempts passed. The restart waited while the old PTY was live, then waited for the tracker to clear after the live flag fell. The successor resumed the same thread on B. Only the deliberate duplicate wake returned `PtyAlreadyAlive`. The original restart race remains open and unreproduced in 200/200 gated runs. The exit probe is compiled only with the testing feature.
 
 The following clock probes would require a controllable restart clock or new synthetic exit behavior. The test gates the PTY and callback directly.
 
@@ -88,3 +88,9 @@ The following timing variants, buffering and additional UI copy are deferred. Re
 | Deferred | `R-3eca5f1866a4c25b` | Show terminal creation failure | “Terminal creation failed” |
 | Deferred | `R-14cc01625bc67cb7` | Bound multiplexer attachment lookup to 1,000 ms | — |
 | Deferred | `R-083350e59d438fd4` | Limit secondary multiplexer query to 1,000 ms | — |
+
+## P1-T03 — Identify the machine that owns sign-in
+
+- [x] In HostPanel and PrepareHost, show the named host's CLI and sign-in checks. Distinguish installation, sign-in, unknown status and readiness. Offer Quick Terminal only on an eligible host, on request. Recheck after sign-in.
+- [x] In CreateWorktreeDialog, explain which machine to fix and how. Test that local sign-in cannot authorize remote creation and Blank requires no CLI login. Keep host configuration and account selection unchanged.
+- [x] Run the fake host and create tests, type checking and repository checks. Keep both languages in sync.

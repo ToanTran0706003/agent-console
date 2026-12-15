@@ -314,7 +314,7 @@ test.each(["blank", "claude"] as const)("remote Create checks only the selected 
   if (agent === "blank") {
     await waitFor(() => expect(creations).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ host_id: hostId, agent })));
   } else {
-    expect(await screen.findByRole("alert")).toHaveTextContent("Hãy đăng nhập Claude trên máy.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Đăng nhập Claude Code trên Build box");
     expect(creations).not.toHaveBeenCalled();
   }
 });
@@ -364,4 +364,25 @@ test("a missing mapping blocks mouse and shortcut creation until the selected re
   await waitFor(() => expect(creations).toHaveBeenCalled());
   const input: CreateSessionInput = creations.mock.calls[0]![0];
   expect(input).toMatchObject({ repo_id: "a-mobile", host_id: hostId, mode: "terminal" });
+});
+
+test.each([
+  ["missing", null, null, "Cài Codex trên Build box"],
+  ["signed out", "installed", false, "Đăng nhập Codex trên Build box"],
+  ["unknown", "installed", null, "Không thể xác nhận đăng nhập Codex trên Build box"],
+] as const)("remote Codex %s cannot borrow this computer's sign-in", async (_, cli, signedIn, remedy) => {
+  const api = remoteApi();
+  expect((await api.authStatus("codex", null)).state).toBe("logged_in");
+  await api.hostSetRepoPath(hostId, "a-api", "/srv/repos/api");
+  api.seed.hostPreflight.codex = cli;
+  api.seed.hostPreflight.signed_in.codex = signedIn;
+  const createSession = vi.spyOn(api, "sessionCreate");
+  const quick = vi.spyOn(api, "hostQuickTerminal");
+  const { user } = await openDialog(api, hostId);
+  await user.selectOptions(screen.getByLabelText("Agent"), "codex");
+  await waitFor(() => expect(create()).toBeEnabled());
+  await user.click(create());
+  expect(await screen.findByRole("alert")).toHaveTextContent(remedy);
+  expect(createSession).not.toHaveBeenCalled();
+  expect(quick).not.toHaveBeenCalled();
 });
