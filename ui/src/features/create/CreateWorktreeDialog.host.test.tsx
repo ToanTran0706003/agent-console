@@ -88,6 +88,20 @@ test("remote selection waits for its mapping, reads and plans on that host, and 
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+test.each(["claude", "codex", "blank"] as const)("creates a %s terminal on the selected SSH host", async agent => {
+  const api = remoteApi();
+  api.seed.hostPreflight.codex = "codex-test";
+  api.seed.hostPreflight.signed_in.codex = true;
+  await api.hostSetRepoPath(hostId, "a-api", "/srv/repos/api");
+  const creations = vi.spyOn(api, "sessionCreate");
+  const { user } = await openDialog(api, hostId);
+  await waitFor(() => expect(create()).toBeEnabled());
+  await user.selectOptions(screen.getByLabelText(t("create.agent")), agent);
+  await user.click(create());
+  await waitFor(() => expect(creations).toHaveBeenCalledTimes(1));
+  expect(creations.mock.calls[0]![0]).toMatchObject({ host_id: hostId, repo_id: "a-api", agent, mode: "terminal" });
+});
+
 test("Advanced uses an explicitly selected remote base branch", async () => {
   const api = remoteApi();
   await api.hostSetRepoPath(hostId, "a-api", "/srv/repos/api");
