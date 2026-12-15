@@ -9,6 +9,7 @@ import { useSessions } from "../state/sessions";
 import { useUi } from "../state/ui";
 import { flash } from "../ui/flash";
 import { Icon } from "../ui/Icon";
+import type { Action } from "./shortcuts";
 import { Pane } from "./Pane";
 import { ProviderMark } from "./ProviderMark";
 
@@ -27,6 +28,15 @@ export function Frame() {
   const project = useProjects(s => s.projects.find(p => p.id === selected?.project_id));
   const rows = Object.values(sessions);
   const go = (id: string | null) => { if (id) useUi.getState().openSession(id); };
+  const search: Action = { id: "palette", label: t("next.actions.search"), icon: "search", run: () => useUi.getState().setPaletteOpen(true) };
+  const sidebar: Action = { id: "sidebar", label: t("next.frame.left"), icon: "sidebar",
+    run: () => { setLeft(!left); if (overlay()) setRight(false); } };
+  const details: Action = { id: "details", label: t("next.frame.right"), icon: "sidebarRight",
+    run: () => { setRight(!right); if (overlay()) setLeft(false); } };
+  const back: Action = { id: "nav-back", label: t("next.frame.back"), icon: "chevl",
+    reason: !nav.canBack ? t("next.actions.disabled") : undefined, run: () => go(nav.back()) };
+  const forward: Action = { id: "nav-forward", label: t("next.frame.forward"), icon: "chevr",
+    reason: !nav.canForward ? t("next.actions.disabled") : undefined, run: () => go(nav.forward()) };
   const [pending, setPending] = useState<string | null>(null);
   async function invoke(action: "windowMinimize" | "windowToggleMaximize" | "windowClose") {
     if (pending) return;
@@ -41,14 +51,14 @@ export function Frame() {
       <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
         <rect width="9" height="20" rx="3" /><rect x="11" width="9" height="9" rx="3" /><rect x="11" y="11" width="9" height="9" rx="3" />
       </svg>
-      <button title={t("next.frame.left")} aria-pressed={left} onClick={() => { setLeft(!left); if (overlay()) setRight(false); }}><Icon name="sidebar" /></button>
-      <button title={t("next.frame.back")} disabled={!nav.canBack} onClick={() => go(nav.back())}><Icon name="chevl" /></button>
-      <button title={t("next.frame.forward")} disabled={!nav.canForward} onClick={() => go(nav.forward())}><Icon name="chevr" /></button>
+      <button title={sidebar.label} aria-pressed={left} onClick={sidebar.run}><Icon name={sidebar.icon!} /></button>
+      <button title={back.label} disabled={!!back.reason} onClick={back.run}><Icon name={back.icon!} /></button>
+      <button title={forward.label} disabled={!!forward.reason} onClick={forward.run}><Icon name={forward.icon!} /></button>
     </header>
-    {left && <Projects onSelect={id => { go(id); if (overlay()) setLeft(false); }} />}
-    <main><Pane /></main>
+    {left && <Projects search={search} onSelect={id => { go(id); if (overlay()) setLeft(false); }} />}
+    <main><Pane frame={[search, back, forward, sidebar, details]} /></main>
     <div className="tools right-tools" data-tauri-drag-region>
-      <button title={t("next.frame.right")} aria-pressed={right} onClick={() => { setRight(!right); if (overlay()) setLeft(false); }}><Icon name="sidebarRight" /></button>
+      <button title={details.label} aria-pressed={right} onClick={details.run}><Icon name={details.icon!} /></button>
       <button title={t("titlebar.minimize")} disabled={!!pending} aria-busy={pending === "windowMinimize"} onClick={() => void invoke("windowMinimize")}>
         <svg width="12" height="12" aria-hidden="true"><path d="M1 6h10" stroke="currentColor" /></svg>
       </button>
@@ -81,7 +91,7 @@ export function Frame() {
   </div>;
 }
 
-function Projects({ onSelect }: { onSelect: (id: string) => void }) {
+function Projects({ search, onSelect }: { search: Action; onSelect: (id: string) => void }) {
   const api = useApi();
   const t = useT();
   const projects = useProjects();
@@ -93,7 +103,7 @@ function Projects({ onSelect }: { onSelect: (id: string) => void }) {
   const failed = stores.filter(s => s.error);
   const rows = Object.values(sessions.byId);
   return <nav aria-label={t("next.frame.projects")}>
-    <h2>{t("next.frame.projects")}</h2>
+    <h2>{t("next.frame.projects")}<button title={search.label} onClick={search.run}><Icon name={search.icon!} /></button></h2>
     {stores.some(s => s.loading) ? <div role="status" aria-busy="true">{t("next.frame.loading")}</div>
       : failed.length ? <div role="alert">{t("next.frame.failed")}
         <button onClick={() => failed.forEach(s => void s.load(api).catch(() => undefined))}>{t("next.frame.retry")}</button>

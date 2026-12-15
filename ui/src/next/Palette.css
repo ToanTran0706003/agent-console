@@ -1,0 +1,99 @@
+/* @scale-checked */
+body[data-ui="next"] nav h2 button { margin-left: auto; width: 28px; height: 28px; justify-content: center; padding: 0; }
+body[data-ui="next"] .palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-overlay);
+  display: flex;
+  justify-content: center;
+  align-items: start;
+  background: color-mix(in srgb, var(--frame) 60%, transparent);
+}
+body[data-ui="next"] .palette {
+  display: flex;
+  flex-direction: column;
+  width: min(45rem, calc(100% - 32px));
+  max-block-size: 80vh;
+  margin-block-start: 10vh;
+  background: var(--pop);
+  border: 1px solid var(--raised);
+  border-radius: var(--radius-container);
+  box-shadow: 0 16px 40px color-mix(in srgb, var(--frame) 60%, transparent);
+}
+body[data-ui="next"] .command-input, body[data-ui="next"] .command-help {
+  display: flex;
+  align-items: center;
+  padding: 8px 16px;
+  gap: 12px;
+  color: var(--soft);
+}
+body[data-ui="next"] .command-input { border-bottom: 1px solid var(--rule); }
+body[data-ui="next"] .palette input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+  padding: 0 8px;
+}
+body[data-ui="next"] .palette input::placeholder { color: var(--soft); }
+body[data-ui="next"] .palette [role="listbox"] { overflow-y: auto; max-block-size: 35rem; padding: 4px 0; }
+body[data-ui="next"] .palette h2 { padding: 0 16px; color: var(--soft); }
+body[data-ui="next"] .palette [role="option"] {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 16px;
+  gap: 8px;
+  cursor: pointer;
+}
+body[data-ui="next"] .palette [role="option"] .indicator { margin: 0 4px; }
+body[data-ui="next"] .palette [role="option"]:hover { background: var(--surface-hover); }
+body[data-ui="next"] .palette [role="option"]:is([aria-selected="true"], :active) { background: var(--selection); }
+body[data-ui="next"] .palette [role="option"][aria-disabled="true"] { color: var(--soft); cursor: default; }
+body[data-ui="next"] .palette [role="option"] :is(span, small), body[data-ui="next"] .command-input button {
+  min-width: 0;
+  white-space: nowrap;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+}
+body[data-ui="next"] .palette [role="option"] small { color: var(--soft); }
+body[data-ui="next"] .palette [role="option"] small:last-child { margin-left: auto; flex: none; max-width: 45%; }
+body[data-ui="next"] .palette [role="option"] small:not(:last-child) { flex: 1; }
+body[data-ui="next"] .palette p { padding: 12px 16px; color: var(--soft); overflow-wrap: anywhere; }
+body[data-ui="next"] .command-help {
+  border-top: 1px solid var(--rule);
+  font-size: var(--secondary-size);
+  line-height: var(--secondary-line);
+  flex-wrap: wrap;
+}
+body[data-ui="next"] .palette:has(.rename-session) { width: min(420px, calc(100% - 32px)); }
+body[data-ui="next"] .rename-session { padding: 16px; }
+body[data-ui="next"] .rename-session label {
+  display: grid;
+  gap: 8px;
+  font-size: var(--heading-size);
+  line-height: var(--heading-line);
+  font-weight: var(--medium);
+}
+body[data-ui="next"] .rename-session input { font-size: var(--body-size); font-weight: var(--regular); }
+body[data-ui="next"] .rename-session > div { display: flex; gap: 8px; justify-content: end; margin-top: 16px; }
+body[data-ui="next"] .rename-session button[type="submit"] { background: var(--primary); color: var(--on-primary); }
+body[data-ui="next"] .tab-commands {
+  width: min(22rem, calc(100vw - 16px));
+  z-index: var(--layer-menu);
+  background: var(--pop);
+  color: var(--ink);
+  padding: 8px;
+  border-radius: var(--radius-container);
+  border: 1px solid var(--raised);
+}
+body[data-ui="next"] .tab-commands button { height: 32px; justify-content: start; }
+body[data-ui="next"] .tab-commands button:disabled { color: var(--mute); opacity: 1; }
+body[data-ui="next"] .tab-commands button:focus-visible { background: var(--selection); }
+body[data-ui="next"] .tab-commands .i { width: 16px; height: auto; }
+body[data-ui="next"] .tab-commands button:not(:has(svg))::before { content: ""; width: 16px; flex: none; }
+body[data-ui="next"] .tab-commands kbd { font: inherit; color: var(--soft); }

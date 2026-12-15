@@ -3,6 +3,14 @@ import type { en } from "./en";
 
 /** Address the user as "bạn". Keep in English: agent, commit, push, merge, worktree, repo, model, token, test, build. Translate: branch → nhánh, file → tệp, app → ứng dụng, install → cài. */
 export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
+  "next.actions.search": "Tìm kiếm",
+  "next.actions.recent": "Gần đây",
+  "next.actions.files": "Tìm tệp",
+  "next.actions.noMatch": "Không tìm thấy kết quả. Thử từ khoá khác.",
+  "next.actions.disabled": "Chưa khả dụng",
+  "next.actions.rename": "Đổi tên phiên",
+  "next.actions.move": "Chuyển tab sang khung kế tiếp",
+  "next.actions.conflict": "Trùng phím tắt",
   "next.frame.projects": "Dự án",
   "next.frame.back": "Quay lại",
   "next.frame.forward": "Tiến tới",
