@@ -9,8 +9,9 @@ pub mod maintenance;
 pub mod ports;
 pub mod preflight;
 pub mod reboot;
-#[allow(dead_code)] // Enrollment invokes file checks and acquires leases in P1-T03.
+pub(crate) mod ssh_check;
 pub(crate) mod ssh_identity;
+mod ssh_trust;
 pub mod sshkey;
 pub mod watchdog;
 
@@ -456,6 +457,24 @@ impl HostService {
     /// Adds a Docker container as a host (`docker:<name>`), under the same rules as [`HostService::add_ssh`].
     pub fn add_docker(&self, container: &str) -> Result<Host> {
         self.add_remote("docker", "container name", container)
+    }
+
+    pub(crate) fn insert_configured_alias(&self, alias: &str) -> Result<Host> {
+        exec::plain_name(Some(alias))?;
+        let id = format!("ssh:{alias}");
+        let added = self.db.conn().execute(
+            "INSERT INTO hosts(id,kind,name,enabled,target,ssh_config_route)
+             SELECT ?1,'ssh',?2,1,?2,1 WHERE NOT EXISTS (SELECT 1 FROM hosts WHERE name=?2 COLLATE NOCASE)
+             ON CONFLICT(id) DO NOTHING",
+            params![id, alias],
+        )?;
+        if added == 0 {
+            return Err(CoreError::coded(
+                ErrorCode::HostAlreadyExists,
+                "Host already exists",
+            ));
+        }
+        self.get(&id)
     }
 
     /// `kind` is the stored kind and the id prefix; `what` names the target in the messages, which never repeat the input

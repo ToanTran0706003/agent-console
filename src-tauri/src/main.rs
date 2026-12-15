@@ -178,6 +178,10 @@ fn main() {
             commands::projects::branch_name_preview,
             commands::hosts::hosts_list,
             commands::hosts::hosts_detect,
+            commands::hosts::ssh_check_start,
+            commands::hosts::ssh_check_step,
+            commands::hosts::ssh_check_cancel,
+            commands::hosts::ssh_host_load_key,
             commands::hosts::hosts_add_ssh,
             commands::hosts::hosts_add_docker,
             commands::hosts::host_update,
@@ -347,6 +351,16 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building Termplex")
         .run(|app, event| {
+            if let tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Destroyed,
+                ..
+            } = &event
+            {
+                if let Ok(core) = state::core(app) {
+                    core.ssh_cancel_window(label);
+                }
+            }
             // Destroying the only window (window_recreate) raises ExitRequested: it is not a quit.
             if let tauri::RunEvent::ExitRequested { api, code, .. } = &event {
                 // Only that exit has no code; an explicit quit (`AppHandle::exit`) carries one and goes through.

@@ -1,3 +1,7 @@
+import type { SshDraft } from "../bindings/SshDraft";
+import type { SshAction } from "../bindings/SshAction";
+import type { SshCheck } from "../bindings/SshCheck";
+import type { SshProblem } from "../bindings/SshProblem";
 import type { DeliveryRow } from "../bindings/DeliveryRow";
 import type { DeliveryItem } from "../bindings/DeliveryItem";
 import type { ChatImage } from "../bindings/ChatImage";
@@ -1298,6 +1302,112 @@ export class FakeApi implements Api {
     return structuredClone(this.seed.hosts);
   }
 
+  readonly sshConfiguredRoutes = new Set<string>();
+  readonly sshEncryptedKeys = new Set<string>();
+  private readonly sshChecks = new Map<string, { draft: SshDraft; tuple: string; result: SshCheck; expires: number }>();
+  private readonly sshTuples = new Map<string, string>();
+  private readonly sshPins = new Set<string>();
+
+  async sshCheckStart(draft: SshDraft): Promise<SshCheck> {
+    this.log("sshCheckStart", draft.kind);
+    const fail = (problem: SshProblem): SshCheck => ({ kind: "failed", step: "port", id: null, problem });
+    const id = crypto.randomUUID();
+    let tuple: string;
+    let result: SshCheck = { kind: "next", id, step: "port" };
+    if (draft.kind === "alias") {
+      const { alias } = draft;
+      if (!validTarget(alias) || alias.includes("@-")) return fail("invalid");
+      const existing = this.seed.hosts.find(h => h.id === "ssh:" + alias);
+      if (existing) return { kind: "existing", host: structuredClone(existing) };
+      if (!this.seed.sshAliases.includes(alias)) return fail("alias_unresolved");
+      tuple = JSON.stringify([alias.toLowerCase(), 22, "dev"]);
+      if (this.sshConfiguredRoutes.has(draft.alias)) result = { kind: "configured_route", id, alias: draft.alias };
+    } else {
+      let address = draft.address.trim().toLowerCase().replace(/\.$/, "").replace(/^\[(.+:.+)\]$/, "$1");
+      const user = draft.user.trim();
+      const name = draft.name.trim();
+      if (!name || name.length > 80 || !draft.key_path || !Number.isInteger(draft.port) || draft.port < 1 || draft.port > 65535 ||
+          !/^[a-z0-9_][a-z0-9_.-]{0,63}$/i.test(user) || !address || address.length > 253 ||
+          /[\r\n\t]/.test(draft.name + draft.address + draft.user)) return fail("invalid");
+      if (address.includes(":")) {
+        try { address = new URL("http://[" + address + "]").hostname.slice(1, -1); } catch { return fail("invalid"); }
+      } else if (address.split(".").some(label => !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)) ||
+          (/^[\d.]+$/.test(address) && (address.split(".").length !== 4 || address.split(".").some(n => +n > 255 || String(+n) !== n)))) return fail("invalid");
+      draft = { ...draft, name, address, user };
+      tuple = JSON.stringify([address, draft.port, user]);
+    }
+    if (result.kind !== "configured_route") {
+      const existing = this.seed.hosts.find(h => this.sshTuples.get(h.id) === tuple);
+      if (existing) return { kind: "existing", host: structuredClone(existing) };
+    }
+    const name = draft.kind === "alias" ? draft.alias : draft.name;
+    if (this.seed.hosts.some(h => h.name.toLowerCase() === name.toLowerCase())) return fail("name_taken");
+    if (draft.kind === "direct") {
+      if (/\.ppk$/i.test(draft.key_path)) return fail("ppk");
+      if (/\.(zip|rar|7z|tar|gz|tgz|bz2|xz)$/i.test(draft.key_path)) return fail("archive");
+    }
+    this.sshChecks.set(id, { draft: structuredClone(draft), tuple, result, expires: Date.now() + 300000 });
+    return structuredClone(result);
+  }
+
+  async sshCheckStep(id: string, action: SshAction, remember: boolean): Promise<SshCheck> {
+    this.log("sshCheckStep", id, action, remember);
+    const check = this.sshChecks.get(id);
+    const fail = (problem: SshProblem): SshCheck => {
+      this.sshChecks.delete(id);
+      return { kind: "failed", id, step: check?.result.kind === "next" ? check.result.step : "port", problem };
+    };
+    if (!check || check.expires <= Date.now() || (remember && action !== "load_key")) return fail("stale");
+    const { draft, tuple, result } = check;
+    const [address, port] = JSON.parse(tuple) as [string, number, string];
+    const pin = JSON.stringify([address, port]);
+    const next = (value: SshCheck) => {
+      check.expires = Date.now() + 300000;
+      check.result = value;
+      return structuredClone(value);
+    };
+    if (result.kind === "next" && action === "advance") {
+      switch (result.step) {
+        case "port": return next({ kind: "next", id, step: "fingerprint" });
+        case "fingerprint": return next(this.sshPins.has(pin) ? { kind: "next", id, step: "login" } :
+          { kind: "trust", id, address, port, algorithm: "ssh-ed25519", fingerprint: "SHA256:fixture" });
+        case "login": return next(draft.kind === "direct" && this.sshEncryptedKeys.has(draft.key_path) ?
+          { kind: "needs_agent", id } : { kind: "next", id, step: "system" });
+        case "system": return next({ kind: "next", id, step: "tools" });
+        case "tools": return next({ kind: "ready", id, facts: { os: "Linux", cpu: 4, ram_mib: 8192, disk_free_mib: 4096, tmux: true, claude: false, codex: true } });
+      }
+    }
+    if (result.kind === "trust" && action === "confirm") {
+      this.sshPins.add(pin);
+      return next({ kind: "next", id, step: "login" });
+    }
+    if (result.kind === "needs_agent" && action === "load_key") return next({ kind: "next", id, step: "system" });
+    const route = result.kind === "configured_route";
+    if (!(route && action === "save_route") && !(result.kind === "ready" && action === "save")) return fail("stale");
+    if (draft.kind === "alias" && (this.sshConfiguredRoutes.has(draft.alias) !== route || !this.seed.sshAliases.includes(draft.alias))) return fail("stale");
+    this.sshChecks.delete(id);
+    const existing = this.seed.hosts.find(h => (!route && this.sshTuples.get(h.id) === tuple) || (draft.kind === "alias" && h.id === "ssh:" + draft.alias));
+    if (existing) return { kind: "existing", host: structuredClone(existing) };
+    const name = draft.kind === "alias" ? draft.alias : draft.name;
+    if (this.seed.hosts.some(h => h.name.toLowerCase() === name.toLowerCase())) return fail("name_taken");
+    const host: Host = { id: draft.kind === "alias" ? "ssh:" + draft.alias : "ssh:direct:" + crypto.randomUUID(),
+      name, kind: "ssh", target: draft.kind === "alias" ? draft.alias : null, work_root: null, enabled: true, distro: null, ssh_checked: !route };
+    if (!route) this.sshTuples.set(host.id, tuple);
+    this.seed.hosts.push(host);
+    return { kind: "saved", host: structuredClone(host) };
+  }
+
+  async sshCheckCancel(id: string): Promise<void> {
+    this.log("sshCheckCancel", id);
+    this.sshChecks.delete(id);
+  }
+
+  async sshHostLoadKey(hostId: string, remember: boolean): Promise<SshProblem | null> {
+    this.log("sshHostLoadKey", hostId, remember);
+    return this.seed.hosts.some(h => h.id === hostId && h.kind === "ssh" && !h.target && h.ssh_checked) ? null : "invalid";
+  }
+
+
   /** The fake finds no new distros. */
   async hostsDetect(): Promise<Host[]> {
     this.log("hostsDetect");
@@ -1353,6 +1463,7 @@ export class FakeApi implements Api {
     if (this.sessions.some(session => session.host_id === id) || this.remoteRepoPaths.get(id)?.size) {
       throw new Error("[host_in_use] this host is used by sessions or projects");
     }
+    this.sshTuples.delete(id);
     this.seed.hosts = this.seed.hosts.filter(h => h.id !== id);
     this.forwards.delete(id);
   }

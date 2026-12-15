@@ -286,3 +286,65 @@ test.each([
   });
   await expect(api.hostOpenVscode("synthetic-host", "/srv/w")).rejects.toThrow();
 });
+
+test("SSH enrollment requires explicit trust and a ready save, never records the selected path", async () => {
+  const api = new FakeApi();
+  const draft = { kind: "direct", address: "Box.test.", user: "Dev", port: 22, name: "Test", key_path: "C:/fixture/key" } as const;
+  expect(typeof api.sshCheckStart).toBe("function");
+  const start = await api.sshCheckStart(draft);
+  if (start.kind !== "next") throw new Error("expected a port check");
+  const step = (action: "advance" | "confirm" | "save") => api.sshCheckStep(start.id, action, false);
+  expect(await step("advance")).toMatchObject({ kind: "next", step: "fingerprint" });
+  expect(await step("advance")).toMatchObject({ kind: "trust", address: "box.test" });
+  expect(await step("confirm")).toMatchObject({ kind: "next", step: "login" });
+  expect(await step("advance")).toMatchObject({ kind: "next", step: "system" });
+  expect(await step("advance")).toMatchObject({ kind: "next", step: "tools" });
+  expect(await step("advance")).toMatchObject({ kind: "ready" });
+  expect((await api.hostsList()).some(h => h.kind === "ssh")).toBe(false);
+  const result = await step("save");
+  expect(result).toMatchObject({ kind: "saved", host: { ssh_checked: true, target: null } });
+  expect(JSON.stringify(result)).not.toContain(draft.key_path);
+  expect(await step("save")).toMatchObject({ kind: "failed", problem: "stale" });
+  expect(await api.sshCheckStart({ ...draft, name: "another" })).toMatchObject({ kind: "existing" });
+});
+
+test("SSH aliases require the same classification when saved", async () => {
+  const api = new FakeApi();
+  api.seed.sshAliases.push("bastion");
+  api.sshConfiguredRoutes.add("bastion");
+  const draft = { kind: "alias", alias: "bastion" } as const;
+  const start = await api.sshCheckStart(draft);
+  if (start.kind !== "configured_route") throw new Error("expected configured route");
+  api.sshConfiguredRoutes.clear();
+  expect(await api.sshCheckStep(start.id, "save_route", false)).toMatchObject({ kind: "failed", problem: "stale" });
+  api.sshConfiguredRoutes.add("bastion");
+  const next = await api.sshCheckStart(draft);
+  if (next.kind !== "configured_route") throw new Error("expected configured route");
+  expect(await api.sshCheckStep(next.id, "save_route", false)).toMatchObject({ kind: "saved", host: { ssh_checked: false } });
+});
+
+test("SSH encrypted drafts pause for explicit load and cannot resume after cancel", async () => {
+  const api = new FakeApi();
+  const draft = { kind: "direct", address: "box.invalid", user: "dev", port: 22, name: "Fixture", key_path: "C:/fixture/key" } as const;
+  api.sshEncryptedKeys.add(draft.key_path);
+  const start = await api.sshCheckStart(draft);
+  if (start.kind !== "next") throw new Error("expected a port check");
+  for (const action of ["advance", "advance", "confirm"] as const) await api.sshCheckStep(start.id, action, false);
+  expect(await api.sshCheckStep(start.id, "advance", false)).toMatchObject({ kind: "needs_agent" });
+  expect(await api.sshCheckStep(start.id, "load_key", true)).toMatchObject({ kind: "next", step: "system" });
+  await api.sshCheckCancel(start.id);
+  expect(await api.sshCheckStep(start.id, "advance", false)).toMatchObject({ kind: "failed", problem: "stale" });
+  expect(JSON.stringify(api.calls)).not.toContain(draft.key_path);
+});
+
+test("SSH fake recognizes an alias for an already checked endpoint", async () => {
+  const api = new FakeApi();
+  api.seed.sshAliases.push("box");
+  const draft = { kind: "direct", address: "box", user: "dev", port: 22, name: "Fixture", key_path: "C:/fixture/key" } as const;
+  const start = await api.sshCheckStart(draft);
+  if (start.kind !== "next") throw new Error("expected a port check");
+  for (const action of ["advance", "advance", "confirm", "advance", "advance", "advance", "save"] as const) {
+    await api.sshCheckStep(start.id, action, false);
+  }
+  expect(await api.sshCheckStart({ kind: "alias", alias: "box" })).toMatchObject({ kind: "existing" });
+});

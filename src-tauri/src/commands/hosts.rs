@@ -1,4 +1,4 @@
-use ac_core::model::{Host, HostPatch};
+use ac_core::model::{Host, HostPatch, SshAction, SshCheck, SshDraft, SshProblem};
 use tauri::AppHandle;
 
 use crate::state;
@@ -17,6 +17,61 @@ pub async fn hosts_detect(app: AppHandle) -> Result<Vec<Host>, String> {
         .await
         .map_err(super::join)?
         .map_err(|error| super::ipc_error(&error))
+}
+
+#[tauri::command]
+pub async fn ssh_check_start(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    draft: SshDraft,
+) -> Result<SshCheck, String> {
+    let core = state::core(&app)?;
+    let owner = window.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || core.ssh_check_start(&owner, draft))
+        .await
+        .map_err(super::join)
+}
+
+#[tauri::command]
+pub async fn ssh_check_step(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+    action: SshAction,
+    remember: bool,
+) -> Result<SshCheck, String> {
+    let core = state::core(&app)?;
+    let owner = window.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || core.ssh_check_step(&owner, &id, action, remember))
+        .await
+        .map_err(super::join)
+}
+
+#[tauri::command]
+pub async fn ssh_check_cancel(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    let owner = window.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || core.ssh_check_cancel(&owner, &id))
+        .await
+        .map_err(super::join)
+}
+
+#[tauri::command]
+pub async fn ssh_host_load_key(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    host_id: String,
+    remember: bool,
+) -> Result<Option<SshProblem>, String> {
+    let core = state::core(&app)?;
+    let owner = window.label().to_owned();
+    tauri::async_runtime::spawn_blocking(move || core.ssh_host_load_key(&owner, &host_id, remember))
+        .await
+        .map_err(super::join)
 }
 
 /// The core checks the alias (`hosts::valid_target`); nothing is run or contacted.

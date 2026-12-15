@@ -1,3 +1,7 @@
+import type { SshDraft } from "../bindings/SshDraft";
+import type { SshAction } from "../bindings/SshAction";
+import type { SshCheck } from "../bindings/SshCheck";
+import type { SshProblem } from "../bindings/SshProblem";
 import type { DeliveryRow } from "../bindings/DeliveryRow";
 import type { DeliveryItem } from "../bindings/DeliveryItem";
 import type { ChatImage } from "../bindings/ChatImage";
@@ -226,6 +230,11 @@ export interface Api {
   /** The machines sessions can run on: this computer first, then WSL distros (disabled until set up). */
   hostsList(): Promise<Host[]>;
   /** Looks for WSL distros and adds the new ones as disabled hosts; resolves with the whole list. */
+  sshCheckStart(draft: SshDraft): Promise<SshCheck>;
+  sshCheckStep(id: string, action: SshAction, remember: boolean): Promise<SshCheck>;
+  sshCheckCancel(id: string): Promise<void>;
+  sshHostLoadKey(hostId: string, remember: boolean): Promise<SshProblem | null>;
+
   hostsDetect(): Promise<Host[]>;
   /** Adds an SSH host (`ssh:<alias>`, enabled, no work folder). Rejects an alias that is not `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$` or is already a host (S-VM-8). */
   hostsAddSsh(alias: string): Promise<Host>;

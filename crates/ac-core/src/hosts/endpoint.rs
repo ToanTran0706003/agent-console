@@ -134,7 +134,6 @@ impl HostService {
         lookup(&self.db.conn(), endpoint)
     }
 
-    #[allow(dead_code)] // Called by the enrollment flow in P1-T03.
     pub(crate) fn insert_checked(&self, host: &Host) -> Result<Host> {
         validate(host)?;
         let ep = host.ssh_endpoint.as_ref().ok_or_else(invalid)?;

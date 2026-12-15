@@ -1,3 +1,7 @@
+import type { SshDraft } from "../bindings/SshDraft";
+import type { SshAction } from "../bindings/SshAction";
+import type { SshCheck } from "../bindings/SshCheck";
+import type { SshProblem } from "../bindings/SshProblem";
 import type { DeliveryRow } from "../bindings/DeliveryRow";
 import type { DeliveryItem } from "../bindings/DeliveryItem";
 import type { WindowEvent } from "../bindings/WindowEvent";
@@ -340,6 +344,19 @@ export class TauriApi implements Api {
 
   monitorWatch(hostId: string): Promise<void> {
     return invoke<void>("monitor_watch", { hostId });
+  }
+
+  sshCheckStart(draft: SshDraft): Promise<SshCheck> {
+    return invoke("ssh_check_start", { draft });
+  }
+  sshCheckStep(id: string, action: SshAction, remember: boolean): Promise<SshCheck> {
+    return invoke("ssh_check_step", { id, action, remember });
+  }
+  sshCheckCancel(id: string): Promise<void> {
+    return invoke("ssh_check_cancel", { id });
+  }
+  sshHostLoadKey(hostId: string, remember: boolean): Promise<SshProblem | null> {
+    return invoke("ssh_host_load_key", { hostId, remember });
   }
 
   hostsDetect(): Promise<Host[]> {

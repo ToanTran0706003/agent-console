@@ -1666,3 +1666,89 @@ pub struct DeliveryRow {
     pub seq: i64,
     pub retry: DeliveryRetry,
 }
+
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub enum SshDraft {
+    Direct {
+        address: String,
+        port: u16,
+        user: String,
+        key_path: String,
+        name: String,
+    },
+    Alias {
+        alias: String,
+    },
+}
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SshStep {
+    Port,
+    Fingerprint,
+    Login,
+    System,
+    Tools,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SshFacts {
+    pub os: String,
+    pub cpu: u32,
+    pub ram_mib: u32,
+    pub disk_free_mib: u32,
+    pub tmux: bool,
+    pub claude: bool,
+    pub codex: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum SshCheck {
+    Next {
+        id: String,
+        step: SshStep,
+    },
+    Trust {
+        id: String,
+        address: String,
+        port: u16,
+        algorithm: String,
+        fingerprint: String,
+    },
+    NeedsAgent {
+        id: String,
+    },
+    ConfiguredRoute {
+        id: String,
+        alias: String,
+    },
+    Failed {
+        id: Option<String>,
+        step: SshStep,
+        problem: SshProblem,
+    },
+    Existing {
+        host: Host,
+    },
+    Ready {
+        id: String,
+        facts: SshFacts,
+    },
+    Saved {
+        host: Host,
+    },
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SshAction {
+    Advance,
+    Confirm,
+    LoadKey,
+    SaveRoute,
+    Save,
+}

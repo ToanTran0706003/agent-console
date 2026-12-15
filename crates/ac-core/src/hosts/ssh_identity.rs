@@ -70,7 +70,7 @@ impl CheckedKey {
     }
 }
 
-fn open_key(path: &Path) -> Result<CheckedKey, SshProblem> {
+pub(super) fn open_key(path: &Path) -> Result<CheckedKey, SshProblem> {
     super::endpoint::ssh_path(path).map_err(|_| KeyInvalid)?;
     match path
         .extension()
@@ -166,7 +166,7 @@ fn system_dir() -> Result<PathBuf, SshProblem> {
     Err(Unavailable)
 }
 
-fn tool(exe: &str) -> Result<std::process::Command, SshProblem> {
+pub(super) fn tool(exe: &str) -> Result<std::process::Command, SshProblem> {
     let system = system_dir()?;
     let program = if exe == "sc.exe" {
         system.join(exe)
@@ -460,6 +460,18 @@ impl AgentLeases {
         key: &CheckedKey,
         remember: bool,
     ) -> Result<(), SshProblem> {
+        self.acquire_inner(owner, key, remember, true)
+    }
+    pub(super) fn acquire_loaded(&self, owner: &str, key: &CheckedKey) -> Result<(), SshProblem> {
+        self.acquire_inner(owner, key, false, false)
+    }
+    fn acquire_inner(
+        &self,
+        owner: &str,
+        key: &CheckedKey,
+        remember: bool,
+        allow_console: bool,
+    ) -> Result<(), SshProblem> {
         key.revalidate()?;
         if !key.encrypted {
             return Ok(());
@@ -489,6 +501,9 @@ impl AgentLeases {
             key.revalidate()?;
             if !self.loaded(key)? {
                 lease.loaded_here = false;
+                if !allow_console {
+                    return Err(AgentAddFailed);
+                }
                 let added = self.agent.add_visible(key);
                 let present = self.agent.contains(key).map_err(|_| AgentCleanupFailed)?;
                 if added.is_err() && present {
@@ -655,6 +670,20 @@ mod tests {
             self.loaded.store(false, SeqCst);
             Ok(())
         }
+    }
+    #[test]
+    fn vanished_identity_never_opens_console_on_advance() {
+        let agent = FakeSshAgent::new(AgentStatus::Running, true);
+        let leases = AgentLeases::new(agent.clone());
+        let dir = crate::testing::temp_dir();
+        let key = fixture(dir.path(), true);
+        assert!(leases.loaded(&key).unwrap());
+        agent.loaded.store(false, SeqCst);
+        assert_eq!(
+            leases.acquire_loaded("check", &key),
+            Err(SshProblem::AgentAddFailed)
+        );
+        assert_eq!(agent.consoles.load(SeqCst), 0);
     }
     #[test]
     fn temporary_identity_survives_reconnect_and_last_session_releases_it() {
