@@ -1,6 +1,7 @@
 use crate::error::ErrorCode;
 pub mod codex_thread;
 mod deletion;
+pub(crate) mod delivery;
 pub(crate) mod hooks;
 pub(crate) mod input_guard;
 pub mod peek;
@@ -2070,7 +2071,7 @@ impl SessionService {
         ev: AgentEvent,
         remaining: Option<StateInput<'_>>,
     ) -> Result<TranscriptItem> {
-        self.append_event_after_commit(id, ev, remaining, || {})
+        self.append_event_after_commit(id, ev, remaining, |_, _| Ok(()), |_| {})
     }
 
     /// Updates in-memory state after persistence, while transcript opens are still excluded.
@@ -2079,7 +2080,8 @@ impl SessionService {
         id: &str,
         ev: AgentEvent,
         remaining: Option<StateInput<'_>>,
-        after_commit: impl FnOnce(),
+        before_commit: impl FnOnce(&rusqlite::Transaction<'_>, i64) -> Result<()>,
+        after_commit: impl FnOnce(i64),
     ) -> Result<TranscriptItem> {
         if matches!(ev, AgentEvent::Unknown { .. }) {
             return Err(CoreError::coded(
@@ -2176,8 +2178,9 @@ impl SessionService {
             };
             queries::append(&tx, &session, &item, self.on_screen(focused.as_deref(), id))?;
             let session = queries::get(&tx, id)?;
+            before_commit(&tx, item.seq)?;
             tx.commit()?;
-            after_commit();
+            after_commit(item.seq);
 
             (item, session)
         };

@@ -911,13 +911,27 @@ impl ClaudeHandle {
 
 impl super::AgentHandle for ClaudeHandle {
     fn send(&mut self, text: &str, attachments: &[String]) -> Result<()> {
+        self.submit_direct(text, attachments, false, &mut || Ok(()))?
+            .expect("Claude writer receipt")
+            .wait()
+    }
+
+    fn submit_direct(
+        &mut self,
+        text: &str,
+        attachments: &[String],
+        _steer: bool,
+        gate: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<Option<super::process::Pending>> {
         let effort = self.initial_effort.clone();
         self.restore_settings(effort.as_deref())?;
         let attachments = attachments
             .iter()
             .map(|p| Attachment::from_path(p))
             .collect::<Result<Vec<_>>>()?;
-        self.process.write_line(&encode_user(text, &attachments)?)
+        let line = encode_user(text, &attachments)?;
+        gate()?;
+        self.process.submit(&line).map(Some)
     }
 
     fn steer(&mut self, text: &str, attachments: &[String]) -> Result<()> {
@@ -945,7 +959,7 @@ impl super::AgentHandle for ClaudeHandle {
             .cloned()
             .ok_or_else(|| crate::CoreError::NotFound(request_id.into()))?;
         let line = encode_permission_suggested(request_id, decision, &input)?;
-        self.process.write_line(&line)?;
+        self.process.submit(&line)?.wait()?;
         self.pending.lock().unwrap().remove(request_id);
         Ok(())
     }
@@ -959,7 +973,8 @@ impl super::AgentHandle for ClaudeHandle {
             .cloned()
             .ok_or_else(|| crate::CoreError::NotFound(request_id.into()))?;
         self.process
-            .write_line(&encode_question_answer(request_id, &questions, answers))?;
+            .submit(&encode_question_answer(request_id, &questions, answers))?
+            .wait()?;
         self.asked.lock().unwrap().remove(request_id);
         Ok(())
     }

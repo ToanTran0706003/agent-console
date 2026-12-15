@@ -155,7 +155,7 @@ pub(crate) struct LineWriter {
 }
 
 /// A line on its way to the pipe: [`Pending::wait`] says what became of it.
-pub(crate) struct Pending {
+pub struct Pending {
     rx: mpsc::Receiver<Result<()>>,
     taken: Arc<AtomicBool>,
     wait: Duration,
@@ -226,6 +226,24 @@ impl LineWriter {
 }
 
 impl Pending {
+    /// A timeout here transfers the still-live receipt to the background waiter.
+    pub(crate) fn poll(&self, timeout: Duration) -> Option<Result<()>> {
+        match self.rx.recv_timeout(timeout) {
+            Ok(result) => Some(result),
+            Err(mpsc::RecvTimeoutError::Timeout) => None,
+            Err(_) if !self.taken.swap(true, Ordering::AcqRel) => {
+                Some(Err(CoreError::Process(UNSENT.into())))
+            }
+            Err(_) => Some(Err(CoreError::Process(
+                "agent input write did not finish".into(),
+            ))),
+        }
+    }
+
+    pub(crate) fn cancel_unwritten(&self) -> bool {
+        !self.taken.swap(true, Ordering::AcqRel)
+    }
+
     /// What became of the line. `Err` that [`super::is_unsent`] knows: nothing of it went out (the writer was gone, the
     /// pipe failed before its first byte, or the writer never took it, and now never will). Any other `Err` may follow a
     /// partial delivery.

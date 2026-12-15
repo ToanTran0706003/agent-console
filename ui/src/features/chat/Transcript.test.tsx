@@ -380,3 +380,13 @@ test("every seeded session has a transcript that renders", async () => {
     unmount();
   }
 });
+
+test("delivery status follows the causal sequence even for equal messages", async () => {
+  const api = new FakeApi();
+  api.seed.transcripts["s-run"] = [1, 2].map(seq => ({ seq, at: new Date().toISOString(), event: { type: "user_message", text: "same", attachments: [], steered: false } }));
+  api.deliveries = [{ seq: 2, retry: "retry", item: { id: "d", session_id: "s-run", state: "attempted", error: null, request_id: null } }];
+  renderWithApi(<Transcript sessionId="s-run" />, api);
+  await act(async () => { await useTranscript.getState().fetch(api, "s-run"); });
+  const messages = screen.getAllByText("same");
+  expect(screen.getByText("Not sure it was sent").closest(".tr-anchor")).toBe(messages[1]!.closest(".tr-anchor"));
+});

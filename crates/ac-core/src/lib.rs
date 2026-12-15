@@ -124,7 +124,7 @@ pub struct Core {
 
 impl Core {
     pub fn terminal_send_text(&self, id: &str, text: &str) -> Result<()> {
-        self.terminal.send_text(&self.sessions.get(id)?, text)
+        self.send_terminal_attempt(id, text, None)
     }
 
     /// A read-only split-view peek, with a bounded backlog tail only for shell terminals.

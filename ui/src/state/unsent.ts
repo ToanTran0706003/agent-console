@@ -159,7 +159,7 @@ export const useUnsent = create<UnsentState>()(persist((set, get) => ({
   settleFrom(sessionId, text, seq) {
     const sending = get().sendingBySession[sessionId];
     if (!sending || text !== sending.draft.text.trim()) return false;
-    if (seq !== null && sending.afterSeq !== null && seq <= sending.afterSeq) return false;
+    if (seq !== null) return false;
     return get().finishSend(sessionId, sending.draft);
   },
   finishSend(sessionId, draft, restore) {

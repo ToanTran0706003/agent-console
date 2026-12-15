@@ -4031,7 +4031,21 @@ impl TerminalRuntime {
         }
     }
 
+    pub(crate) fn delivery_token(&self, id: &str) -> String {
+        self.trackers
+            .lock()
+            .unwrap()
+            .get(id)
+            .map(|tracker| tracker.guard.run_token.clone())
+            .unwrap_or_default()
+    }
+
+    #[cfg(test)]
     pub(crate) fn send_text(&self, session: &Session, text: &str) -> Result<()> {
+        self.send_text_for_run(session, text, &self.delivery_token(&session.id))
+    }
+
+    pub(crate) fn send_text_for_run(&self, session: &Session, text: &str, run: &str) -> Result<()> {
         if session.host_id != "local"
             || session.mode != SessionMode::Terminal
             || session.agent == AgentKind::Blank
@@ -4042,7 +4056,10 @@ impl TerminalRuntime {
         let id = &session.id;
         let guard = {
             let map = self.trackers.lock().unwrap();
-            let tracker = map.get(id).ok_or_else(refused)?;
+            let tracker = map
+                .get(id)
+                .filter(|t| t.guard.run_token == run)
+                .ok_or_else(refused)?;
             Delivery::capture(&self.trackers, id, &tracker.guard)
         };
         guard.check(false)?;
