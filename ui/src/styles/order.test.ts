@@ -5,17 +5,14 @@ import base from "./base.css?raw";
 const uncommented = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "");
 const sheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
 
-test("global styles load once, in order, before application modules", () => {
-  const imports = [...uncommented(main).matchAll(/^import\s+(?:[^;]*?\s+from\s+)?["']([^"']+)["'];/gm)]
-    .map(match => match[1]!);
-  const local = imports.filter(path => path.startsWith("."));
-  expect(local.slice(0, 3)).toEqual([
-    "./styles/tokens.css",
-    "./styles/base.css",
-    "./ui/primitives.css",
-  ]);
-  for (const path of local.slice(0, 3)) expect(local.filter(value => value === path)).toHaveLength(1);
-  expect(local).toContain("./app/App");
+test("currentApp loads global styles once, in order, before the current application", () => {
+  const source = uncommented(main);
+  const body = source.match(/async function currentApp\(\)\s*\{([^}]+)\}/)?.[1] ?? "";
+  const imports = [...body.matchAll(/(await|return)\s+import\(["']([^"']+)["']\)/g)];
+  const expected = ["./styles/tokens.css", "./styles/base.css", "./ui/primitives.css", "./app/App"];
+  expect(imports.map(match => match[2])).toEqual(expected);
+  expect(imports.map(match => match[1])).toEqual(["await", "await", "await", "return"]);
+  for (const path of expected) expect(source.split(path), path).toHaveLength(2);
 });
 
 test("base keeps fonts but does not inline another copy of primitives", () => {

@@ -1,0 +1,100 @@
+import { expect, it } from "vitest";
+
+const sources = import.meta.glob<string>(["./**/*.css", "./**/*.tsx"], {
+  query: "?raw", import: "default", eager: true,
+});
+
+it("documents the design scale before screens use it", () => {
+  expect(Object.keys(import.meta.glob("./*.md"))).toContain("./DESIGN-RULES.md");
+});
+
+it("checks every screen against the design rules", () => {
+  for (const [path, source] of Object.entries(sources)) {
+    expect(violations(path, source), path).toEqual([]);
+  }
+});
+
+it.each(["color: #abc", "fill:rgb(1 2 3)", "padding: 3px", "width: 43px",
+  "font-size: 14px", "font: 400 15px/20px sans-serif", "z-index: 4",
+  "<div style={{color: ink}} />", "<div style={styles} />"])("rejects %s", source => {
+  expect(violations(source.startsWith("<") ? "./example.tsx" : "./example.css", source)).not.toEqual([]);
+});
+
+it.each([
+  ["./tokens.css", "--radius-control: 7px"], ["./a.css", "border-radius: 12px"],
+  ["./tokens.css", "--space-2: 6px"], ["./a.css", "padding: 10px"],
+  ["./a.css", "height: 22px"], ["./a.css", "font-size: 13.5px"],
+  ["./a.css", "height: 26px"], ["./a.css", "min-height: 30px"], ["./a.css", "max-height: 34px"],
+  ["./a.css", "height: 18px"], ["./tokens.css", "--row-height: 30px"],
+  ["./a.css", "font-size: 12.5px"], ["./a.css", "font-size: var(--unknown)"],
+  ["./a.css", "font: 400 13.5px/20px sans-serif"], ["./a.css", "font-size: 20px"],
+  ["./a.css", "height: 2rem"], ["./a.css", "height: var(--random)"],
+  ["./a.css", "@import url(https://example.test/font.css)"],
+  ["./tokens.css", "--other: #abc"], ["./tokens.css", "--layer-menu: 5"],
+  ["./a.css", "@media screen { a { margin: 0\n 11px } }"],
+  ["./a.css", "padding: var(--x, 30px)"], ["./a.css", "color: var(--ink, #fff)"],
+  ["./a.css", "font-size: 2rem"], ["./a.css", "z-index: var(--layer-wrong)"],
+  ["./a.tsx", '<svg fill="#123456" />'], ["./a.tsx", "<div style={{...x}}/>"],
+  ["./a.tsx", "<div style={{width: 32}}/>"], ["./a.tsx", "<div {...props}/>"],
+])("reports file, line and property in %s for %s", (path, source) => {
+  expect(violations(path, source)[0]).toMatch(/^\.\/\S+:\d+: .+/);
+});
+
+it.each([
+  ["./tokens.css", "--ink: #dce0e5; --layer-menu: 30"],
+  ["./a.css", "font-size: 13px; height: 32px; max-height: 100%"],
+  ["./a.css", "font: 500 16px/24px sans-serif; height: 36px"],
+  ["./a.css", "/* color: #fff */ a { padding: 4px 8px; z-index: var(--layer-menu) }"],
+  ["./a.tsx", "<div style={{flexGrow: node.fraction}} />"],
+])("allows %s with %s", (path, source) => {
+  expect(violations(path, source)).toEqual([]);
+});
+
+
+const layers: Record<string, number> = {
+  base: 0, content: 1, seam: 2, chrome: 5, floating: 6, drop: 19, insertion: 20,
+  drag: 21, menu: 30, overlay: 40, notice: 999,
+};
+const palette = /^--(frame|panel|bar|pop|raised|ink|soft|mute|rule|attention|running|added|removed|claude|codex)$/;
+const literal = /#[\da-f]{3,8}\b|\brgba?\s*\(/i;
+const spacing = [0, 4, 8, 12, 16];
+const type = [12, 13, 16];
+const geometry = [0, 1, 2, 4, 6, 8, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 76, 164, 200, 256, 264, 420];
+
+function violations(path: string, source: string): string[] {
+  const errors: string[] = [];
+  const report = (index: number, property: string) =>
+    errors.push(path + ":" + source.slice(0, index).split("\n").length + ": " + property);
+  const text = source.replace(/\/\*[\s\S]*?\*\//g, comment => comment.replace(/[^\n]/g, " "));
+  if (path.endsWith(".tsx")) {
+    const jsx = text.replace(/\/\/[^\n]*/g, comment => " ".repeat(comment.length));
+    for (const match of jsx.matchAll(/#[\da-f]{3,8}\b|\brgba?\s*\(|\{\s*\.\.\.|\bstyle\s*=/gi)) {
+      if (/^style/i.test(match[0]) && /^style\s*=\s*\{\{\s*(flexGrow|width|height|flexBasis):\s*[a-z_$][\w$]*(\.[\w$]+)*\s*\}\}/i.test(jsx.slice(match.index))) continue;
+      report(match.index!, match[0]);
+    }
+    return errors;
+  }
+  for (const match of text.matchAll(/@import|@font-face|url\(\s*["']?https?:/gi)) report(match.index!, match[0]);
+  for (const match of text.matchAll(/([\w-]+)\s*:\s*([^;{}]+)/g)) {
+    const [, property = "", raw = ""] = match;
+    const value = raw.trim();
+    const tokens = path === "./tokens.css";
+    const bad = () => report(match.index!, property);
+    if (literal.test(value) && !(tokens && palette.test(property) && /^#[\da-f]{6}$/i.test(value))) bad();
+    if (property.startsWith("--layer-") && (!tokens || String(layers[property.slice(8)]) !== value)) bad();
+    if (property === "z-index" && !Object.keys(layers).some(key => value === "var(--layer-" + key + ")")) bad();
+    if (property === "font-size" && !/^(?:1[236]px|var\(--(?:body|secondary|footer|heading)-size\))$/.test(value)) bad();
+    if (property === "font" && value !== "inherit" && !/\b(?:12px\/16|13px\/20|16px\/24)px\b/.test(value)) bad();
+    if (/(^|-)height$/.test(property) && property !== "line-height" &&
+        !/^(?:0|auto|none|100%|100vh|(?:20|28|32|36)px|var\(--(?:row|toolbar|footer|button|field|close)-height\))$/.test(value)) bad();
+    const allowed = /^(margin|padding|gap|row-gap|column-gap|--space-)/.test(property) ? spacing
+      : /radius/.test(property) ? [0, 4, 8]
+      : property === "height" ? [0, 20, 28, 32, 36]
+      : /^(font-size|--.*-size)$/.test(property) ? type
+      : property === "font" ? [...type, 20, 24] : geometry;
+    for (const px of value.matchAll(/(\d*\.?\d+)px\b/g)) {
+      if (!allowed.includes(Number(px[1]))) bad();
+    }
+  }
+  return errors;
+}

@@ -1,0 +1,117 @@
+import { useState } from "react";
+import { useT } from "../i18n";
+import { useApi } from "../ipc/context";
+import { describeError } from "../ipc/errorText";
+import { useHosts } from "../state/hosts";
+import { useNav } from "../state/nav";
+import { useProjects } from "../state/projects";
+import { useSessions } from "../state/sessions";
+import { useUi } from "../state/ui";
+import { flash } from "../ui/flash";
+import { Icon } from "../ui/Icon";
+import { Pane } from "./Pane";
+import { ProviderMark } from "./ProviderMark";
+
+const overlay = () => window.matchMedia("(max-width: 44em)").matches;
+
+export function Frame() {
+  const api = useApi();
+  const t = useT();
+  const [left, setLeft] = useState(() => !useUi.getState().sidebarCollapsed);
+  const [right, setRight] = useState(() => !overlay() && window.innerWidth >= 900);
+  const nav = useNav();
+  const current = useUi(s => s.currentSessionId);
+  const sessions = useSessions(s => s.byId);
+  const selected = current ? sessions[current] : undefined;
+  const host = useHosts(s => s.hosts.find(h => h.id === selected?.host_id));
+  const project = useProjects(s => s.projects.find(p => p.id === selected?.project_id));
+  const rows = Object.values(sessions);
+  const go = (id: string | null) => { if (id) useUi.getState().openSession(id); };
+  const [pending, setPending] = useState<string | null>(null);
+  async function invoke(action: "windowMinimize" | "windowToggleMaximize" | "windowClose") {
+    if (pending) return;
+    setPending(action);
+    try { await api[action](); }
+    catch (error) { flash(describeError(error), { kind: "error" }); }
+    finally { setPending(null); }
+  }
+
+  return <div className="desktop" data-left={left} data-right={right}>
+    <header className="tools left-tools" data-tauri-drag-region>
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+        <rect width="9" height="20" rx="3" /><rect x="11" width="9" height="9" rx="3" /><rect x="11" y="11" width="9" height="9" rx="3" />
+      </svg>
+      <button title={t("next.frame.left")} aria-pressed={left} onClick={() => { setLeft(!left); if (overlay()) setRight(false); }}><Icon name="sidebar" /></button>
+      <button title={t("next.frame.back")} disabled={!nav.canBack} onClick={() => go(nav.back())}><Icon name="chevl" /></button>
+      <button title={t("next.frame.forward")} disabled={!nav.canForward} onClick={() => go(nav.forward())}><Icon name="chevr" /></button>
+    </header>
+    {left && <Projects onSelect={id => { go(id); if (overlay()) setLeft(false); }} />}
+    <main><Pane /></main>
+    <div className="tools right-tools" data-tauri-drag-region>
+      <button title={t("next.frame.right")} aria-pressed={right} onClick={() => { setRight(!right); if (overlay()) setLeft(false); }}><Icon name="sidebarRight" /></button>
+      <button title={t("titlebar.minimize")} disabled={!!pending} aria-busy={pending === "windowMinimize"} onClick={() => void invoke("windowMinimize")}>
+        <svg width="12" height="12" aria-hidden="true"><path d="M1 6h10" stroke="currentColor" /></svg>
+      </button>
+      <button title={t("titlebar.maximize")} disabled={!!pending} aria-busy={pending === "windowToggleMaximize"} onClick={() => void invoke("windowToggleMaximize")}>
+        <svg width="12" height="12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" stroke="currentColor" fill="none" /></svg>
+      </button>
+      <button title={t("titlebar.close")} disabled={!!pending} aria-busy={pending === "windowClose"} onClick={() => void invoke("windowClose")}><Icon name="x" size={14} /></button>
+    </div>
+    {right && <aside className="details" aria-label={t("details.title")}>
+      <h2>{t("details.title")}</h2>
+      {selected ? <>
+        <div className="summary"><ProviderMark agent={selected.agent} /><span title={selected.title}>{selected.title}</span></div>
+        <dl>
+          <dt>{t("details.project")}</dt><dd title={project?.name}>{project?.name}</dd>
+          <dt>{t("details.host")}</dt><dd title={host?.name}>{host?.name}</dd>
+          {selected.worktree && <><dt>{t("details.branch")}</dt><dd title={selected.worktree.branch}>{selected.worktree.branch}</dd></>}
+        </dl>
+        <span>{t("state." + selected.state)}</span>
+      </> : t(rows.length ? "next.frame.empty" : "sidebar.noSessions")}
+    </aside>}
+    <footer>
+      <span>{t("next.frame.status", { n: rows.length })}</span>
+      <span>{t("status.counts", { working: rows.filter(s => s.state === "working").length,
+        needYou: rows.filter(s => s.state === "needs_permission" || s.state === "waiting_input").length })}</span>
+      {selected && <span title={selected.title}>{selected.title}</span>}
+    </footer>
+  </div>;
+}
+
+function Projects({ onSelect }: { onSelect: (id: string) => void }) {
+  const api = useApi();
+  const t = useT();
+  const projects = useProjects();
+  const sessions = useSessions();
+  const hosts = useHosts();
+  const current = useUi(s => s.currentSessionId);
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const stores = [projects, sessions, hosts];
+  const failed = stores.filter(s => s.error);
+  const rows = Object.values(sessions.byId);
+  return <nav aria-label={t("next.frame.projects")}>
+    <h2>{t("next.frame.projects")}</h2>
+    {stores.some(s => s.loading) ? <div role="status" aria-busy="true">{t("next.frame.loading")}</div>
+      : failed.length ? <div role="alert">{t("next.frame.failed")}
+        <button onClick={() => failed.forEach(s => void s.load(api).catch(() => undefined))}>{t("next.frame.retry")}</button>
+      </div> : !rows.length ? <div className="empty-list">{t("sidebar.noSessions")}
+        <button onClick={() => [projects, sessions].forEach(s => void s.load(api).catch(() => undefined))}>{t("changes.refresh")}</button>
+      </div> : null}
+    {projects.projects.filter(p => !p.hidden).map(project => {
+      const items = rows.filter(s => s.project_id === project.id);
+      const open = !collapsed.includes(project.id);
+      return <section key={project.id}>
+        <button className="project-row" aria-expanded={open} title={project.name}
+          onClick={() => setCollapsed(open ? [...collapsed, project.id] : collapsed.filter(id => id !== project.id))}>
+          <Icon name="chevd" size={14} /><span>{project.name}</span><small>{items.length}</small>
+        </button>
+        {open && items.map(s => <button key={s.id} data-session={s.id} className="session-row"
+          aria-label={s.title} aria-current={s.id === current} title={s.title + " · " + t("state." + s.state)}
+          onClick={() => onSelect(s.id)}>
+          <span className="indicator" data-state={s.state} role="img" aria-label={t("state." + s.state)} />
+          <span>{s.title}</span><ProviderMark agent={s.agent} />
+        </button>)}
+      </section>;
+    })}
+  </nav>;
+}

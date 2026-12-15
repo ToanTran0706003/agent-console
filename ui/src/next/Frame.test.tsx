@@ -1,0 +1,169 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { renderWithApi } from "../test/render";
+import { previewFake } from "../ipc/preview";
+import { useUi } from "../state/ui";
+import { useTabs } from "../state/tabs";
+import App from "./App";
+
+async function setup() {
+  const api = previewFake("workspaces");
+  api.seed.settings.language = "en";
+  for (const id of ["s-wait", "s-a1", "s-a2"])
+    await api.tabsOpen({ kind: "session", session_id: id, target: null });
+  const result = renderWithApi(<App />, api);
+  await screen.findByRole("tab", { name: "Báo cáo doanh thu" });
+  return result;
+}
+
+const tabs = () => screen.getAllByRole("tablist");
+const button = (name: string) => screen.getByRole("button", { name });
+const names = () => tabs().map(list => within(list).queryAllByRole("tab").map(tab => tab.getAttribute("aria-label")));
+
+it("keeps selection and focus independent, switches workspaces and closes only a tab", async () => {
+  const { user, api } = await setup();
+  await user.click(button("Split right"));
+  expect(names()).toEqual([["Sửa lỗi đơn hàng"], ["Báo cáo doanh thu"]]);
+  expect(screen.getAllByRole("tab", { selected: true })).toHaveLength(2);
+  await user.click(screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" }));
+  expect(useUi.getState().currentSessionId).toBe("s-a1");
+  await user.click(button("Tối ưu truy vấn"));
+  await screen.findByRole("tab", { name: "Tối ưu truy vấn" });
+  expect(names()).toEqual([["Sửa lỗi đơn hàng", "Tối ưu truy vấn"], ["Báo cáo doanh thu"]]);
+  await user.click(button("UAT-95 làm tròn tiền"));
+  expect(tabs()).toHaveLength(1);
+  await user.click(button("Báo cáo doanh thu"));
+  expect(tabs()).toHaveLength(2);
+  expect(screen.getByRole("tab", { name: "Tối ưu truy vấn" })).toHaveAttribute("aria-selected", "true");
+  const second = screen.getByRole("tab", { name: "Báo cáo doanh thu" });
+  act(() => second.focus());
+  await user.keyboard("{Delete}");
+  expect(tabs()).toHaveLength(1);
+  expect(screen.getByRole("tab", { selected: true })).toHaveFocus();
+  expect(api.seed.sessions.some(s => s.id === "s-a2")).toBe(true);
+  expect(api.calls.some(c => c.name === "sessionDelete")).toBe(false);
+});
+
+it("supports arrow navigation, nested splits, keyboard moves and bounded separators", async () => {
+  const { user } = await setup();
+  const first = screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" });
+  act(() => first.focus());
+  await user.keyboard("{ArrowLeft}");
+  expect(screen.getByRole("tab", { name: "Báo cáo doanh thu" })).toHaveFocus();
+  await user.keyboard("{ArrowRight}{Enter}");
+  expect(useUi.getState().currentSessionId).toBe("s-a1");
+  await user.click(button("Split down"));
+  const seam = screen.getByRole("separator");
+  expect(seam).toHaveAttribute("aria-orientation", "horizontal");
+  act(() => seam.focus());
+  await user.keyboard("{ArrowDown}{Shift>}{ArrowDown}{/Shift}");
+  expect(seam).toHaveAttribute("aria-valuenow", "62");
+  await user.keyboard("{Shift>}{ArrowUp>6/}{/Shift}");
+  expect(seam).toHaveAttribute("aria-valuenow", "15");
+  await user.click(screen.getAllByRole("button", { name: "Split right" })[1]!);
+  expect(tabs()).toHaveLength(3);
+  await user.click(screen.getByRole("button", { name: "Move Sửa lỗi đơn hàng to next pane" }));
+  expect(tabs()).toHaveLength(2);
+  expect(screen.getAllByRole("tab")).toHaveLength(2);
+});
+
+it("cancels drag, preserves order on rejected writes and reveals rail controls", async () => {
+  const { user, api } = await setup();
+  const before = names();
+  const first = screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" });
+  fireEvent.dragStart(first);
+  fireEvent.dragEnd(first);
+  expect(names()).toEqual(before);
+  vi.spyOn(api, "tabsPin").mockRejectedValueOnce(new Error("offline"));
+  await user.click(button("Pin Báo cáo doanh thu"));
+  await waitFor(() => expect(useTabs.getState().pinned.size).toBe(0));
+  expect(names()).toEqual(before);
+  await user.click(button("Toggle projects"));
+  await user.click(button("Toggle details"));
+  expect(button("Toggle projects")).toBeVisible();
+  expect(button("Toggle details")).toBeVisible();
+  await user.click(button("Minimize"));
+  expect(api.calls.some(c => c.name === "windowMinimize")).toBe(true);
+});
+
+it("pins, reorders by keyboard, drops between panes and restores a single strip on remount", async () => {
+  const { user, api, unmount } = await setup();
+  await user.click(button("Pin Báo cáo doanh thu"));
+  expect(names()).toEqual([["Báo cáo doanh thu", "Sửa lỗi đơn hàng"]]);
+  await user.click(button("Unpin Báo cáo doanh thu"));
+  act(() => screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" }).focus());
+  await user.keyboard("{Control>}{Shift>}{ArrowLeft}{/Shift}{/Control}");
+  expect(names()).toEqual([["Sửa lỗi đơn hàng", "Báo cáo doanh thu"]]);
+  await user.click(button("Split right"));
+  const source = screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" });
+  const target = tabs().find(list => !list.contains(source))!;
+  fireEvent.dragStart(source);
+  fireEvent.dragOver(target);
+  fireEvent.drop(target);
+  expect(tabs()).toHaveLength(1);
+  expect(screen.getAllByRole("tab")).toHaveLength(2);
+  await user.click(button("Split right"));
+  expect(tabs()).toHaveLength(2);
+  unmount();
+  renderWithApi(<App />, api);
+  await screen.findByRole("tab", { name: "Sửa lỗi đơn hàng" });
+  expect(tabs()).toHaveLength(1);
+  expect(screen.getAllByRole("tab")).toHaveLength(2);
+});
+
+it("ignores composing key events and handles pointer cancellation without resizing afterward", async () => {
+  const { user } = await setup();
+  const tab = screen.getByRole("tab", { name: "Báo cáo doanh thu" });
+  fireEvent.keyDown(tab, { key: "Delete", isComposing: true });
+  expect(screen.getAllByRole("tab")).toHaveLength(2);
+  await user.click(button("Split right"));
+  const seam = screen.getByRole("separator");
+  seam.setPointerCapture = vi.fn();
+  seam.releasePointerCapture = vi.fn();
+  vi.spyOn(seam.parentElement!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
+  fireEvent.pointerDown(seam, { pointerId: 7, clientX: 50 });
+  fireEvent.pointerMove(seam, { pointerId: 7, clientX: 95 });
+  expect(seam).toHaveAttribute("aria-valuenow", "85");
+  fireEvent.pointerCancel(seam, { pointerId: 7 });
+  fireEvent.pointerMove(seam, { pointerId: 7, clientX: 20 });
+  expect(seam).toHaveAttribute("aria-valuenow", "85");
+  expect(seam.releasePointerCapture).toHaveBeenCalledWith(7);
+});
+
+it("keeps keyboard focus after a split and activates the other pane from its body", async () => {
+  const { user } = await setup();
+  const split = button("Split right");
+  act(() => split.focus());
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("tab", { name: "Báo cáo doanh thu" })).toHaveFocus();
+  await user.click(screen.getAllByRole("tabpanel")[0]!);
+  expect(useUi.getState().currentSessionId).toBe("s-a1");
+  await user.click(button("Back"));
+  expect(useUi.getState().currentSessionId).toBe("s-a2");
+  await user.click(button("Forward"));
+  expect(useUi.getState().currentSessionId).toBe("s-a1");
+});
+
+it("disables a pending window command and reports its rejection", async () => {
+  const { user, api } = await setup();
+  let reject!: (reason: Error) => void;
+  vi.spyOn(api, "windowToggleMaximize").mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+  await user.click(button("Maximize"));
+  expect(button("Maximize")).toBeDisabled();
+  act(() => reject(new Error("offline")));
+  await screen.findByRole("alert");
+  expect(button("Maximize")).toBeEnabled();
+});
+
+it("keeps a narrow workspace reachable after selecting a session or opening details", async () => {
+  const narrow = vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+  try {
+    const { user } = await setup();
+    await user.click(button("Sửa lỗi đơn hàng"));
+    expect(screen.queryByRole("navigation")).toBeNull();
+    await user.click(button("Toggle projects"));
+    await user.click(button("Toggle details"));
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.getByRole("complementary")).toBeVisible();
+  } finally { narrow.mockRestore(); }
+});
