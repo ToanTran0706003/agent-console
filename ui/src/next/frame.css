@@ -99,7 +99,7 @@ body[data-ui="next"] :is(button span, .summary span, dd, code, footer span) {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-body[data-ui="next"] .summary { display: flex; align-items: center; gap: 8px; color: var(--ink); max-width: 100%; min-width: 0; }
+body[data-ui="next"] .session-state, body[data-ui="next"] .summary { display: flex; align-items: center; gap: 8px; color: var(--ink); max-width: 100%; min-width: 0; }
 body[data-ui="next"] .details .summary { margin: 12px 0; }
 body[data-ui="next"] dl { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: baseline; gap: 8px 12px; margin-bottom: 12px; }
 body[data-ui="next"] dt { color: var(--mute); }
@@ -114,7 +114,7 @@ body[data-ui="next"] .split[data-axis="down"] { flex-direction: column; }
 body[data-ui="next"] .split > div { flex-basis: 0; }
 body[data-ui="next"] .split > .seam {
   flex: 0 0 1px;
-  background: var(--mute);
+  background: var(--rule);
   position: relative;
   overflow: visible;
   cursor: col-resize;
@@ -123,7 +123,8 @@ body[data-ui="next"] .split > .seam {
 }
 body[data-ui="next"] .split[data-axis="down"] > .seam { cursor: row-resize; }
 body[data-ui="next"] .seam::after { content: ""; position: absolute; inset: -4px; transition: background-color var(--seam-duration) var(--seam-delay); }
-body[data-ui="next"] .seam:hover::after, body[data-ui="next"] .seam:focus-visible::after { background: var(--selection); }
+body[data-ui="next"] .seam:hover, body[data-ui="next"] .seam:active { background: var(--mute); }
+body[data-ui="next"] .seam:hover::after, body[data-ui="next"] .seam:active::after { background: var(--selection); }
 body[data-ui="next"] .pane { display: flex; flex-direction: column; position: relative; background: var(--pane); }
 body[data-ui="next"] .pane[data-over="true"]::after {
   content: "";

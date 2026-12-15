@@ -1,3 +1,4 @@
+import css from "./frame.css?raw";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { renderWithApi } from "../test/render";
@@ -166,4 +167,15 @@ it("keeps a narrow workspace reachable after selecting a session or opening deta
     expect(screen.queryByRole("navigation")).toBeNull();
     expect(screen.getByRole("complementary")).toBeVisible();
   } finally { narrow.mockRestore(); }
+});
+
+it("uses the quiet rule until the separator is hovered or dragged", () => {
+  expect(css.match(/\.split > \.seam\s*\{([^}]+)\}/)?.[1]).toContain("background: var(--rule)");
+  expect(css).toMatch(/\.seam:hover,\s*[^{}]*\.seam:active\s*\{\s*background: var\(--mute\)/);
+});
+
+it("pairs the details state with the session list indicator", async () => {
+  await setup();
+  const details = within(screen.getByRole("complementary"));
+  expect(details.getByText("Error").querySelector(".indicator")).toHaveAttribute("data-state", "error");
 });
