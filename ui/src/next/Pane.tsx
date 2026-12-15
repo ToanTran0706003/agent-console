@@ -7,16 +7,19 @@ import { useUi } from "../state/ui";
 import { composing } from "../ui/hotkeys";
 import { Icon } from "../ui/Icon";
 import { leaves, move, reconcile, resize, split, type Branch, type Layout, type Leaf, type Node } from "./panes";
+import { Actions } from "./Actions";
+import type { Action } from "./shortcuts";
 import { ProviderMark } from "./ProviderMark";
 
 const empty = reconcile(undefined, [], null);
 
-export function Pane() {
+export function Pane({ frame }: { frame: Action[] }) {
   const t = useT();
   const workspace = useTabs(s => s.workspaces.find(w => w.key === s.current));
   const sessions = useSessions(s => s.byId);
   const [saved, setSaved] = useState<{ workspace?: Workspace; layouts: Map<string, Layout> }>({ layouts: new Map() });
   const drag = useRef<{ id: string; workspace: string } | null>(null);
+  const [anchor, setAnchor] = useState<HTMLButtonElement>();
   const [over, setOver] = useState<string | null>(null);
   const tabs = workspace?.tabs ?? [];
   const ids = tabs.map(tab => tab.id);
@@ -74,6 +77,11 @@ export function Pane() {
   }
   function tabKey(event: KeyboardEvent<HTMLButtonElement>, tab: TabRef, item: Leaf) {
     if (composing(event)) return;
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      event.preventDefault();
+      setAnchor(event.currentTarget);
+      return;
+    }
     const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
     if (step) {
       event.preventDefault();
@@ -87,6 +95,32 @@ export function Pane() {
     }
   }
 
+  function splitPane(node: Leaf, axis: "right" | "down") {
+    const active = tabs.find(tab => tab.id === node.active);
+    if (!active) return;
+    if (active.id !== workspace?.active) useUi.getState().openTab(active);
+    restoreFocus.current = true;
+    commit(split(layout, node.key, axis));
+  }
+  const pinTab = (tab: TabRef) => useTabs.getState().pin(tab.id, !tab.pinned);
+  const nextPane = (node: Leaf) => items[(items.indexOf(node) + 1) % items.length]!;
+  const focused = items.find(item => item.key === layout.focus)!;
+  const selected = tabs.find(tab => tab.id === focused.active);
+  const unavailable = t("next.actions.disabled");
+  const splits = (["right", "down"] as const).map(axis => ({
+    id: "split-" + axis, axis, label: t(axis === "right" ? "next.pane.splitRight" : "next.pane.splitDown"),
+    reason: selected ? undefined : unavailable, run: () => splitPane(focused, axis),
+  }));
+  const paneActions: Action[] = [
+    ...splits,
+    { id: "move-pane", label: t("next.actions.move"), icon: "chevr", reason: selected && items.length > 1 ? undefined : unavailable,
+      run: () => selected && transfer(selected.id, nextPane(focused).key) },
+    { id: "pin-tab", label: t(selected?.pinned ? "session.unpin" : "session.pin"), icon: "pin",
+      reason: selected ? undefined : unavailable, run: () => selected && pinTab(selected) },
+    { id: "close-tab", label: t("settings.shortcut.close-tab"), icon: "x",
+      reason: selected && !selected.pinned ? undefined : unavailable, run: () => selected && close(selected) },
+  ];
+
   function renderNode(node: Node): React.ReactNode {
     if ("first" in node) {
       const remainder = 1 - node.fraction;
@@ -98,7 +132,7 @@ export function Pane() {
     }
     const active = tabs.find(tab => tab.id === node.active);
     const session = active && sessions[active.session_id];
-    const next = items[(items.indexOf(node) + 1) % items.length]!;
+    const next = nextPane(node);
     return <section className="pane" key={node.key} data-focused={layout.focus === node.key}
       data-over={over === node.key} onDragOver={event => {
         if (drag.current?.workspace !== workspace?.key || !drag.current) return;
@@ -127,12 +161,17 @@ export function Pane() {
                 tabIndex={id === node.active ? 0 : -1} draggable aria-keyshortcuts="Control+Shift+ArrowLeft Control+Shift+ArrowRight Delete"
                 onDragStart={() => { if (workspace) drag.current = { id, workspace: workspace.key }; }}
                 onDragEnd={() => { drag.current = null; setOver(null); }}
+                aria-haspopup="menu" onContextMenu={event => {
+                  event.preventDefault();
+                  event.currentTarget.focus();
+                  setAnchor(event.currentTarget);
+                }}
                 onFocus={() => activate(node, id)} onClick={() => activate(node, id)}
                 onKeyDown={event => tabKey(event, tab, node)}>
                 {owner && <ProviderMark agent={owner.agent} />}<span>{title}</span>
               </button>
               <button className="tab-action" title={pin} aria-pressed={tab.pinned}
-                onClick={() => useTabs.getState().pin(id, !tab.pinned)}><Icon name="pin" size={12} /></button>
+                onClick={() => pinTab(tab)}><Icon name="pin" size={12} /></button>
               {items.length > 1 && <button className="tab-action" title={t("next.pane.move", { title })}
                 onClick={() => transfer(id, next.key)}><Icon name="chevr" size={12} /></button>}
               {!tab.pinned && <button className="tab-action tab-close" title={t("next.pane.close", { title })}
@@ -140,13 +179,8 @@ export function Pane() {
             </div>;
           })}
         </div>
-        {(["right", "down"] as const).map(axis => <button key={axis} disabled={!active}
-          title={t(axis === "right" ? "next.pane.splitRight" : "next.pane.splitDown")}
-          onClick={() => {
-            if (active && active.id !== workspace?.active) useUi.getState().openTab(active);
-            restoreFocus.current = true;
-            commit(split(layout, node.key, axis));
-          }}>
+        {splits.map(({ axis, label, run }) => <button key={axis} disabled={!active}
+          title={label} onClick={node === focused ? run : () => splitPane(node, axis)}>
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
             <rect x="1.5" y="1.5" width="13" height="13" rx="1" />
             <path d={axis === "right" ? "M8 2v12" : "M2 8h12"} />
@@ -163,7 +197,9 @@ export function Pane() {
       </div>
     </section>;
   }
-  return <div className="tree" ref={root}>{renderNode(layout.tree)}</div>;
+  return <div className="tree" ref={root}>{renderNode(layout.tree)}
+    <Actions items={frame.concat(paneActions)} active={selected} workspace={workspace} anchor={anchor} closeMenu={() => setAnchor(undefined)} />
+  </div>;
 }
 
 function Seam({ node, change }: { node: Branch; change: (fraction: number) => void }) {

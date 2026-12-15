@@ -2,6 +2,14 @@ import { APP_NAME } from "../app/constants";
 
 /** English dictionary, and the source of every key: `vi.ts` must have exactly the same ones. */
 export const en = {
+  "next.actions.search": "Search",
+  "next.actions.recent": "Recent",
+  "next.actions.files": "Search files",
+  "next.actions.noMatch": "No matches. Try a different search.",
+  "next.actions.disabled": "Unavailable",
+  "next.actions.rename": "Rename session",
+  "next.actions.move": "Move tab to next pane",
+  "next.actions.conflict": "Shortcut conflict",
   "next.frame.projects": "Projects",
   "next.frame.back": "Back",
   "next.frame.forward": "Forward",

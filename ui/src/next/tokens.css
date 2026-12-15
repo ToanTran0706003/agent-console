@@ -68,6 +68,28 @@
   font-variant-numeric: lining-nums tabular-nums;
 }
 
+/* Chromium's standard thin scrollbar still draws arrow buttons on Windows. */
+[data-ui="next"] ::-webkit-scrollbar {
+  width: var(--space-2);
+  block-size: var(--space-2);
+  background: transparent;
+}
+[data-ui="next"] ::-webkit-scrollbar-button { display: none; }
+[data-ui="next"] ::-webkit-scrollbar-thumb {
+  background: var(--mute);
+  border-radius: var(--radius-control);
+}
+[data-ui="next"] ::-webkit-scrollbar-thumb:hover { background: var(--soft); }
+[data-ui="next"] ::-webkit-scrollbar-thumb:active { background: var(--ink); }
+[data-ui="next"] ::-webkit-scrollbar-corner { background: transparent; }
+
+@supports not selector(::-webkit-scrollbar) {
+  [data-ui="next"] * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--mute) transparent;
+  }
+}
+
 [data-ui="next"] :focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 1px;

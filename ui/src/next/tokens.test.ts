@@ -48,3 +48,15 @@ it("checks text and essential graphics against actual opaque and composited surf
   expect(contrast("rule", "frame")).toBeLessThan(3);
   expect(contrast("frame", "ink")).toBeGreaterThanOrEqual(4.5);
 });
+
+it("uses a single thin scrollbar theme across next UI scroll areas and portals", () => {
+  const theme = css.match(/\[data-ui="next"\] \*\s*\{([^}]+)\}/)?.[1] ?? "";
+  expect(theme).toContain("scrollbar-width: thin");
+  expect(theme).toContain("scrollbar-color: var(--mute) transparent");
+  expect(css).toMatch(/\[data-ui="next"\] ::-webkit-scrollbar-button\s*\{\s*display: none;/);
+  expect(css).toMatch(/::-webkit-scrollbar-thumb\s*\{\s*background: var\(--mute\)/);
+  const styles = import.meta.glob<string>("./**/*.css", { query: "?raw", import: "default", eager: true });
+  for (const [path, source] of Object.entries(styles)) {
+    if (path !== "./tokens.css") expect(source, path).not.toMatch(/scrollbar-color:|scrollbar-width:\s*thin|::-webkit-scrollbar/);
+  }
+});
