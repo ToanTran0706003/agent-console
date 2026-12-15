@@ -290,3 +290,31 @@ fn m33_delete_shared_worktree_keeps_other_session_and_files() {
     assert_eq!(std::fs::read_to_string(note).unwrap(), "shared");
     assert_eq!(stage(&core), "RowsRemoved");
 }
+
+#[test]
+fn m33_delete_retry_after_restart_stops_again() {
+    let repo = TestRepo::new();
+    let (core, rt, s) = fixture(&repo);
+    let note = Path::new(&s.cwd).join("late.txt");
+    *rt.edit.lock().unwrap() = Some(note.clone());
+    assert!(core.sessions.delete(&s.id, false).is_err());
+    assert_eq!(stage(&core), "Stopped");
+    assert_eq!(rt.stops.load(SeqCst), 1);
+
+    std::fs::remove_file(note).unwrap();
+    rt.start(&s).unwrap();
+    core.sessions.delete(&s.id, false).unwrap();
+    assert_eq!(rt.stops.load(SeqCst), 2);
+    assert_eq!(stage(&core), "RowsRemoved");
+    assert!(core.sessions.get(&s.id).is_err());
+    let pending: usize = core
+        .db
+        .conn()
+        .query_row(
+            "SELECT count(*) FROM deletion_journal WHERE session_id=?1 AND stage!='RowsRemoved'",
+            [&s.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(pending, 0);
+}

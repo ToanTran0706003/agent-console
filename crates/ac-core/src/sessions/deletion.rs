@@ -313,7 +313,7 @@ impl SessionService {
             LocalFilesRule::Cleanup => "Cleanup".into(),
             LocalFilesRule::Shown(list) => serde_json::json!(list).to_string(),
         };
-        let mut job = if let Some((job, original)) = prior {
+        let mut job = if let Some((mut job, original)) = prior {
             // Startup may finish a missing checkout, never authorize a new removal.
             if job.worktree_path != Path::new(path)
                 || original.identity != target.identity
@@ -347,10 +347,16 @@ impl SessionService {
                 return Err(changed());
             }
             if !replay {
-                self.db.conn().execute(
-                    "UPDATE deletion_journal SET local_files=?1 WHERE id=?2",
-                    params![choice, job.id],
-                )?;
+                // A previous stop only proves that the previous run ended.
+                let update = if matches!(job.stage, DeleteStage::Checked | DeleteStage::Stopped)
+                    && self.runtime.is_running(id)
+                {
+                    job.stage = DeleteStage::Checked;
+                    "UPDATE deletion_journal SET local_files=?1,stage='Checked',error=NULL WHERE id=?2"
+                } else {
+                    "UPDATE deletion_journal SET local_files=?1 WHERE id=?2"
+                };
+                self.db.conn().execute(update, params![choice, job.id])?;
             }
             job
         } else {
