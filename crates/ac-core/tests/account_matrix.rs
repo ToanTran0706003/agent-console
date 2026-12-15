@@ -868,14 +868,28 @@ fn wait_for_file(file: &Path, what: &str) -> String {
 // S-AC-2: both CLIs must resolve to the test wrappers in cmd and PowerShell before we run them.
 #[test]
 fn account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice() {
-    // System default inherits the parent's folders. Isolate this test without changing parallel tests' environment.
-    if ["CLAUDE_CONFIG_DIR", "CODEX_HOME"]
-        .iter()
-        .any(|name| std::env::var_os(name).is_some())
-    {
-        let status = ac_core::proc::cmd(std::env::current_exe().unwrap())
-            .env_remove("CLAUDE_CONFIG_DIR")
-            .env_remove("CODEX_HOME")
+    // Each shell inherits only a private Windows profile. Never mutate the parallel test harness.
+    if std::env::var_os("AC_WRAPPER_TEST_CHILD").is_none() {
+        let profile = temp_dir();
+        let mut child = ac_core::proc::cmd(std::env::current_exe().unwrap());
+        child.env_clear();
+        for name in ["PATH", "SystemRoot", "ComSpec", "PATHEXT"] {
+            if let Some(value) = std::env::var_os(name) {
+                child.env(name, value);
+            }
+        }
+        for name in [
+            "HOME",
+            "USERPROFILE",
+            "TEMP",
+            "TMP",
+            "APPDATA",
+            "LOCALAPPDATA",
+        ] {
+            child.env(name, profile.path());
+        }
+        let status = child
+            .env("AC_WRAPPER_TEST_CHILD", "1")
             .args([
                 "--exact",
                 "account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice",
@@ -885,9 +899,20 @@ fn account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice() {
         assert!(status.success(), "isolated wrapper test failed");
         return;
     }
+    assert!(
+        !std::env::vars_os().any(|(key, _)| {
+            let key = key.to_string_lossy().to_ascii_uppercase();
+            ["CLAUDE_", "CODEX_", "ORCA_"]
+                .iter()
+                .any(|prefix| key.starts_with(prefix))
+        }),
+        "provider variable reached wrapper child"
+    );
     let m = Matrix::new();
     m.choose(Column::A, false);
     let session = m.session(false, AgentKind::Claude, SessionMode::Chat, "shells");
+    // Only the two shells should be live. A running chat agent would require DC-68 approval.
+    m.core.chat.sleep(&session.id).unwrap();
     let tab = m
         .core
         .tabs_open(TabTarget {
@@ -950,6 +975,16 @@ fn account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice() {
             m.core
                 .select_account(provider, account.map(|a| a.id.as_str()))
                 .unwrap();
+            assert!(
+                m.core
+                    .accounts
+                    .current(provider)
+                    .unwrap()
+                    .as_ref()
+                    .map(|a| &a.id)
+                    == account.map(|a| &a.id),
+                "selection pending {provider:?} {column:?}"
+            );
             let want = account.and_then(|a| a.config_dir.as_deref());
             for (row, _, write) in &shells {
                 let _ = std::fs::remove_file(&m.env_json);

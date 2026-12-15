@@ -108,3 +108,8 @@ P4 passed locally on Windows with 26 script tests, 2,853 Rust tests (36 ignored)
 
 - [x] Reproduce the System default wrapper mismatch with synthetic parent overrides under direct Cargo. Run both shells without those overrides in the test process only, preserving production inheritance and other concurrent tests.
 - [x] Recheck the direct invocation, the isolated runner and full repository checks.
+
+## P1-T09b — Give wrapper shells a private test profile
+
+- [x] Prove inherited provider variables reach the old child with synthetic flags. Clear the child environment, allow only Windows runtime essentials, and use a disposable home and temp folder.
+- [x] Keep the two shells active without a separate chat agent. Verify direct Cargo and isolated runner results before handoff.
