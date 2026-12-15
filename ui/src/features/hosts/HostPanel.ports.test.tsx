@@ -168,3 +168,45 @@ test("Quick Terminal labels the xterm input, retains Esc/Tab and lets Ctrl+Tab l
   expect(handleKey(new KeyboardEvent("keydown", { key: "Tab", ctrlKey: true, shiftKey: true, cancelable: true }))).toBe(false);
   expect(screen.getByRole("button", { name: "Đóng Terminal nhanh" })).toHaveFocus();
 });
+
+test("SSH sign-in belongs to the chosen machine and refreshes after Quick Terminal closes", async () => {
+  const host = hosts[2]!;
+  const { api, user, quick } = await openPanel(host);
+  const report = structuredClone(api.seed.provisionReports!["wsl:Ubuntu"]!);
+  report.hostId = host.id;
+  api.seed.provisionReports![host.id] = report;
+  report.items.find(i => i.key === "claude")!.state = "ready";
+  const signIn = report.items.find(i => i.key === "claude_signed_in")!;
+  signIn.state = "missing";
+  const check = vi.spyOn(api, "provisionCheck");
+  await user.click(screen.getByRole("button", { name: "Chuẩn bị máy" }));
+  expect(await screen.findByText(/Đăng nhập trên Shared display name/)).toBeVisible();
+  const row = (agent: string) => within(screen.getByRole("group", { name: `Đăng nhập ${agent}` }));
+  expect(row("Claude").getByText("Chưa đăng nhập")).toBeVisible();
+  expect(row("Codex").queryByRole("button")).toBeNull();
+  expect(quick).not.toHaveBeenCalled();
+  await user.click(row("Claude").getByRole("button", { name: /Mở Terminal nhanh/ }));
+  await waitFor(() => expect(quick).toHaveBeenCalledExactlyOnceWith(host.id, 80, 24, expect.any(Function)));
+  signIn.state = "ready";
+  await user.click(screen.getByRole("button", { name: "Đóng Terminal nhanh" }));
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+  expect(row("Claude").getByText("Sẵn sàng")).toBeVisible();
+  signIn.state = "unknown";
+  await user.click(screen.getByRole("button", { name: "Kiểm tra lại đăng nhập" }));
+  expect(await row("Claude").findByText(/Không thể xác nhận/)).toBeVisible();
+  expect(quick).toHaveBeenCalledTimes(1);
+});
+
+test("SSH without a work folder cannot open a sign-in terminal", async () => {
+  const host = { ...hosts[2]!, work_root: null };
+  const { api, user, quick } = await openPanel(host);
+  const report = structuredClone(api.seed.provisionReports!["wsl:Ubuntu"]!);
+  report.hostId = host.id;
+  api.seed.provisionReports![host.id] = report;
+  report.items.find(i => i.key === "claude")!.state = "ready";
+  await user.click(screen.getByRole("button", { name: "Chuẩn bị máy" }));
+  const row = within(await screen.findByRole("group", { name: "Đăng nhập Claude" }));
+  expect(row.queryByRole("button", { name: /Terminal nhanh/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Terminal nhanh" })).toBeDisabled();
+  expect(quick).not.toHaveBeenCalled();
+});

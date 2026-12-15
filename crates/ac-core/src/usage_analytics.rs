@@ -155,6 +155,7 @@ struct CachedUsage {
 }
 
 pub struct UsageAnalytics {
+    accounts: Arc<crate::accounts::AccountService>,
     db: Arc<Db>,
     settings: Arc<SettingsService>,
     reader: Arc<dyn TranscriptReader>,
@@ -176,8 +177,13 @@ impl UsageAnalytics {
         Ok(())
     }
 
-    pub fn new(db: Arc<Db>, settings: Arc<SettingsService>) -> Self {
+    pub fn new(
+        db: Arc<Db>,
+        settings: Arc<SettingsService>,
+        accounts: Arc<crate::accounts::AccountService>,
+    ) -> Self {
         Self {
+            accounts,
             reader: Arc::new(FileReader { db: db.clone() }),
             db,
             settings,
@@ -219,32 +225,14 @@ impl UsageAnalytics {
 
     fn roots(&self, settings: &UsageSettings) -> Result<Vec<(Provider, PathBuf)>> {
         let mut roots = Vec::new();
-        for (provider, enabled, var, fallback) in [
-            (
-                Provider::Claude,
-                settings.claude_enabled,
-                "CLAUDE_CONFIG_DIR",
-                ".claude",
-            ),
-            (
-                Provider::Codex,
-                settings.codex_enabled,
-                "CODEX_HOME",
-                ".codex",
-            ),
+        for (provider, enabled) in [
+            (Provider::Claude, settings.claude_enabled),
+            (Provider::Codex, settings.codex_enabled),
         ] {
             if !enabled {
                 continue;
             }
-            let system = std::env::var_os(var)
-                .filter(|v| !v.is_empty())
-                .map(PathBuf::from)
-                .or_else(|| {
-                    std::env::var_os("USERPROFILE")
-                        .or_else(|| std::env::var_os("HOME"))
-                        .map(|home| PathBuf::from(home).join(fallback))
-                });
-            if let Some(root) = system {
+            if let Ok(root) = self.accounts.primary_dir(provider) {
                 roots.push((provider, root));
             }
             let conn = self.db.conn();
@@ -954,6 +942,7 @@ mod tests {
         let settings = Arc::new(SettingsService::new(db.clone(), RecordingSink::new()));
         (
             UsageAnalytics {
+                accounts: Arc::new(crate::accounts::AccountService::new(db.clone())),
                 db,
                 settings,
                 reader: spy.clone(),
@@ -1251,6 +1240,7 @@ mod tests {
         assert_eq!(spy.0.lock().unwrap().len(), 2);
         let db = Arc::new(Db::open(&db_path).unwrap());
         let reopened = UsageAnalytics {
+            accounts: Arc::new(crate::accounts::AccountService::new(db.clone())),
             settings: Arc::new(SettingsService::new(db.clone(), RecordingSink::new())),
             db,
             reader: spy.clone(),

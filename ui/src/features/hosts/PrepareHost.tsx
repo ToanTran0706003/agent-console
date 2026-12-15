@@ -26,7 +26,7 @@ function command(item: ProvisionItem, root: string | null): string | null {
   return null;
 }
 
-export function PrepareHost({ host, eligible, onQuickTerminal }: { host: Host; eligible: boolean; onQuickTerminal: () => void }) {
+export function PrepareHost({ host, eligible, quickOpen, onQuickTerminal }: { host: Host; eligible: boolean; quickOpen: boolean; onQuickTerminal: (() => void) | undefined }) {
   const api = useApi();
   const t = useT();
   const sessions = useSessions(s => s.byId);
@@ -36,6 +36,11 @@ export function PrepareHost({ host, eligible, onQuickTerminal }: { host: Host; e
   const [refresh, setRefresh] = useState(0);
   const [confirm, setConfirm] = useState(false);
   const [install, setInstall] = useState<ProvisionKey[] | null>(null);
+  const wasOpen = useRef(quickOpen);
+  useEffect(() => {
+    if (wasOpen.current && !quickOpen && eligible && !install && !confirm) setRefresh(n => n + 1);
+    wasOpen.current = quickOpen;
+  }, [quickOpen, eligible, install, confirm]);
   const [copied, setCopied] = useState<ProvisionKey | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const copyGeneration = useRef(0);
@@ -97,13 +102,20 @@ export function PrepareHost({ host, eligible, onQuickTerminal }: { host: Host; e
         <p className={report.ready ? "prepare-summary ready" : "prepare-summary"}>{summary}</p>
         {groups.map(group => <section key={group.title}>
           <h4>{t(`op14.group.${group.title}`)}</h4>
+          {group.title === "agent" && <>
+            <p className="prepare-description">{t("op14.scope", { host: host.name })}</p>
+            <button type="button" className="btn btn-outline btn-sm" disabled={!!install || confirm} onClick={() => setRefresh(n => n + 1)}>{t("op14.recheck")}</button>
+          </>}
           {group.keys.map(key => {
             const item = report.items.find(row => row.key === key);
             if (!item) return null;
             const name = t(`op14.item.${key}`);
-            const copyCommand = item.state !== "ready" && (!item.fixable || !installable.includes(key) || sudo === "none") ? command(item, host.work_root) : null;
+            const provider = key === "claude_signed_in" ? "claude" : key === "codex_signed_in" ? "codex" : null;
+            const installed = !provider || report.items.some(row => row.key === provider && row.state === "ready");
+            const copyCommand = installed && item.state !== "ready" && (!item.fixable || !installable.includes(key) || sudo === "none") ? command(item, host.work_root) : null;
             return <div key={key} role="group" aria-label={name} className="prepare-row">
-              <div className="prepare-row-title"><strong>{name}</strong><span className={`badge ${item.state === "ready" ? "badge-success" : item.state === "missing" ? "badge-warning" : ""}`} aria-label={item.state === "unknown" ? t("op14.unknown") : undefined}>{item.state === "unknown" ? "—" : t(`op14.state.${item.state}`)}</span></div>
+              <div className="prepare-row-title"><strong>{name}</strong><span className={`badge ${item.state === "ready" ? "badge-success" : item.state === "missing" ? "badge-warning" : ""}`} aria-label={item.state === "unknown" ? t("op14.unknown") : undefined}>{item.state === "unknown" ? "—" : provider && item.state === "missing" ? t("op14.signedOut") : t(`op14.state.${item.state}`)}</span></div>
+              {provider && installed && item.state !== "ready" && <p className="prepare-description">{t(item.state === "missing" ? "op14.login" : "op14.unverified", { agent: t(`agent.${provider}`), host: host.name })}</p>}
               {detail(item) && <p className="prepare-description">{detail(item)}</p>}
               {copyCommand && <>
                 <pre className="prepare-command"><code>{copyCommand}</code></pre>
@@ -115,7 +127,7 @@ export function PrepareHost({ host, eligible, onQuickTerminal }: { host: Host; e
                     copyTimer.current = setTimeout(() => setCopied(null), 2000);
                   }, () => { if (generation === copyGeneration.current) setError("unknown"); });
                 }}>{t(copied === key ? "op14.copied" : "op14.copy")}</button>
-                  {!install && <button type="button" className="btn btn-ghost btn-sm" aria-label={`${t("op14.quick")} · ${name}`} onClick={onQuickTerminal}>{t("op14.quick")}</button>}</div>
+                  {!install && onQuickTerminal && <button type="button" className="btn btn-ghost btn-sm" aria-label={`${t("op14.quick")} · ${name}`} onClick={onQuickTerminal}>{t("op14.quick")}</button>}</div>
               </>}
             </div>;
           })}

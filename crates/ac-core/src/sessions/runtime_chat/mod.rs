@@ -226,6 +226,10 @@ pub struct ChatRuntime {
 }
 
 impl ChatRuntime {
+    pub(crate) fn primary_dir(&self, provider: Provider) -> Result<PathBuf> {
+        self.accounts.primary_dir(provider)
+    }
+
     /// The login folder of the account the next launch of `provider` uses (`None`: the CLI's own, which the team service
     /// looks for in the environment): where a Codex lead's own `config.toml` is, for the team's check of its server name.
     pub(crate) fn default_config_dir(&self, provider: Provider) -> Option<String> {

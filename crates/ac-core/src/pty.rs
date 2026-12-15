@@ -421,7 +421,12 @@ fn exited(key: &str) -> CoreError {
     CoreError::coded(ErrorCode::PtyExited, format!("PTY exited: {key}"))
 }
 
+#[cfg(feature = "testing")]
+type ExitProbe = Box<dyn FnMut(bool) + Send>;
+
 struct Entry {
+    #[cfg(feature = "testing")]
+    exit_probe: Mutex<Option<ExitProbe>>,
     info: PtyInfo,
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     /// Taken (so the writer thread ends) when the program exits.
@@ -760,6 +765,8 @@ impl PtyManager {
         #[cfg(not(windows))]
         let job = crate::proc::JobGuard::default();
         let entry = Arc::new(Entry {
+            #[cfg(feature = "testing")]
+            exit_probe: Mutex::new(None),
             info: PtyInfo {
                 id: key.into(),
                 pid: child.process_id(),
@@ -868,7 +875,17 @@ impl PtyManager {
                 .ok()
                 .and_then(std::result::Result::ok)
                 .map(|status| status.exit_code() as i32);
+            #[cfg(feature = "testing")]
+            let mut probe = entry.exit_probe.lock().unwrap().take();
+            #[cfg(feature = "testing")]
+            if let Some(probe) = &mut probe {
+                probe(true);
+            }
             entry.alive.store(false, Ordering::Release);
+            #[cfg(feature = "testing")]
+            if let Some(probe) = &mut probe {
+                probe(false);
+            }
             (hooks.on_exit)(code);
         });
         Ok(())
@@ -1128,6 +1145,11 @@ impl PtyManager {
             .ok_or_else(|| CoreError::coded(ErrorCode::PtyExited, format!("PTY exited: {key}")))?
             .resize(size(cols, rows))
             .map_err(pty_error)
+    }
+
+    #[cfg(feature = "testing")]
+    pub fn probe_exit(&self, key: &str, probe: ExitProbe) {
+        *self.entry(key).unwrap().exit_probe.lock().unwrap() = Some(probe);
     }
 
     pub fn kill(&self, key: &str) -> Result<()> {

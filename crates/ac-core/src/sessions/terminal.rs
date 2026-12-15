@@ -5525,6 +5525,155 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn three_sessions_on_one_ssh_host() {
+        let f = restore_fixture();
+        let rt = &f.runtime;
+        let mut terminal = rt.settings.get().unwrap().terminal;
+        terminal.max_terminals = 3;
+        rt.settings
+            .set(crate::model::SettingsPatch {
+                terminal: Some(terminal),
+                ..Default::default()
+            })
+            .unwrap();
+        f.db.conn().execute_batch(
+            "UPDATE sessions SET lost_reason=NULL;
+             INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at)
+             SELECT '019a9c20-1234-7000-8000-000000000002',project_id,worktree_id,host_id,'two',creature,'codex',mode,state,created_at,updated_at FROM sessions
+             UNION ALL
+             SELECT '019a9c20-1234-7000-8000-000000000003',project_id,worktree_id,host_id,'three',creature,'blank',mode,state,created_at,updated_at FROM sessions;",
+        ).unwrap();
+        let transport = SystemRetryTransport(CommandRetryIo::default());
+        let ids = [
+            f.id.as_str(),
+            "019a9c20-1234-7000-8000-000000000002",
+            "019a9c20-1234-7000-8000-000000000003",
+        ];
+        // Fake the detached create at the guarded command boundary. The attach uses
+        // the real PTY and exit callback with a local stand-in for each SSH client.
+        for (id, tool) in ids.into_iter().zip(["claude", "codex", "shell"]) {
+            let session = f.sessions.get(id).unwrap();
+            let context = rt.remote_context(&session).unwrap().unwrap();
+            assert_eq!(context.host.id, "ssh:demo");
+            let (program, args) =
+                guarded_remote_argv(&context, &session, RemoteTerminalAction::New).unwrap();
+            transport
+                .0
+                .capture(&context.host, &program, &args, &|| Ok(()))
+                .unwrap();
+            // The fake attach adapter requires a live episode even for the initial client.
+            let mut initial = Retry::new(Instant::now());
+            initial.busy = true;
+            let token = initial.token.clone();
+            rt.retries.lock().unwrap().insert(id.into(), initial);
+            rt.retry_one_with(id, &token, &transport);
+            assert!(rt.pty.is_alive(id));
+            let commands = transport.0.commands.lock().unwrap();
+            let create = commands[commands.len() - 3].last().unwrap();
+            let name = format!("ac-{}", &id[28..]);
+            assert!(create.contains(&format!("'new-session' '-d' '-s' '{name}'")));
+            assert!(create.contains(&format!("'sh' '{tool}'")));
+            let attach = commands.last().unwrap().last().unwrap();
+            assert!(attach.contains(&format!("'attach-session' '-t' '={name}'")));
+            assert!([create, attach]
+                .iter()
+                .all(|cmd| cmd.contains(&format!("'ac-{id}'"))));
+        }
+        assert_eq!(rt.pty.list().len(), 3);
+        rt.retry_tick(Instant::now() + Duration::from_secs(3));
+        assert!(rt.retries.lock().unwrap().is_empty());
+        let progress = |phase: &str| {
+            for (index, id) in ids.iter().enumerate() {
+                // The caret disappears only when the shell executes the input.
+                rt.pty
+                    .write(id, &format!("echo {phase}^done{index}\r"))
+                    .unwrap();
+            }
+            let deadline = Instant::now() + Duration::from_secs(5);
+            for (index, id) in ids.iter().enumerate() {
+                let marker = format!("{phase}done{index}");
+                loop {
+                    let output = rt.pty.backlog_tail(id, 4096).unwrap();
+                    if output.contains(&marker) {
+                        if phase == "after" {
+                            assert!(!output.contains("beforedone"));
+                            assert!(!output.contains("unsent"));
+                        }
+                        break;
+                    }
+                    assert!(Instant::now() < deadline, "no output from client {index}");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        };
+        progress("before");
+        let drop_clients = |clients: &[&str]| {
+            for id in clients {
+                rt.pty.write(id, "exit 255\r").unwrap();
+            }
+            let deadline = Instant::now() + Duration::from_secs(4);
+            for &id in clients {
+                loop {
+                    if let Some(retry) = rt.retries.lock().unwrap().get_mut(id) {
+                        // Drive the retry ourselves so the timer never dispatches real SSH.
+                        retry.busy = true;
+                        break;
+                    }
+                    assert!(Instant::now() < deadline, "no retry after transport drop");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                assert_eq!(
+                    f.sessions.get(id).unwrap().state,
+                    SessionState::Disconnected
+                );
+            }
+        };
+        drop_clients(&ids);
+        assert!(rt.pty.list().is_empty());
+        for id in ids {
+            assert!(rt.pty.write(id, "echo unsent\r").is_err());
+            let token = rt.retries.lock().unwrap()[id].token.clone();
+            rt.retry_one_with(id, &token, &transport);
+        }
+        assert_eq!(rt.pty.list().len(), 3);
+        progress("after");
+        {
+            let commands = transport.0.commands.lock().unwrap();
+            assert_eq!(commands.len(), 15);
+            for (i, pair) in commands[9..].chunks_exact(2).enumerate() {
+                let initial = commands[3 * i + 2].last().unwrap();
+                let check = pair[0].last().unwrap();
+                assert!(check.contains("'has-session'"));
+                assert!(check.contains(&format!("'ac-{}'", ids[i])));
+                assert!(check.contains(&format!("'=ac-{}'", &ids[i][28..])));
+                assert!(pair[1].last().unwrap() == initial);
+                assert!(pair
+                    .iter()
+                    .flatten()
+                    .all(|arg| !arg.contains("new-session")));
+            }
+        }
+        rt.retry_tick(Instant::now() + Duration::from_secs(3));
+        drop_clients(&ids[..1]);
+        let missing = PretendRetry {
+            missing: true,
+            ..Default::default()
+        };
+        let token = rt.retries.lock().unwrap()[&f.id].token.clone();
+        rt.retry_one_with(&f.id, &token, &missing);
+        assert_eq!(*missing.calls.lock().unwrap(), ["has-session"]);
+        assert_eq!(f.sessions.get(&f.id).unwrap().state, SessionState::Exited);
+        assert!(rt.reconnect_plan(&f.id).is_none());
+        assert!(!rt.pty.is_alive(&f.id));
+        rt.begin_shutdown();
+        for id in &ids[1..] {
+            assert!(rt.pty.is_alive(id));
+            rt.pty.kill(id).unwrap();
+        }
+    }
+
     // S-UB-13
     #[test]
     fn auto_reconnect_attach_only() {
@@ -7485,6 +7634,8 @@ echo "$T_ALT $T_MODE"
     fn ssh_255_is_disconnected() {
         use crate::model::HostKind;
         for (host, code, expected) in [
+            (HostKind::Ssh, None, "disconnected"),
+            (HostKind::Ssh, Some(1), "exited"),
             (HostKind::Ssh, Some(255), "disconnected"),
             (HostKind::Ssh, Some(0), "exited"),
             (HostKind::Wsl, Some(1), "disconnected"),
@@ -7495,6 +7646,9 @@ echo "$T_ALT $T_MODE"
                 serde_json::to_value(remote_terminal_exit_state(host, code)).unwrap(),
                 expected
             );
+            if host == HostKind::Ssh {
+                assert_eq!(transport_dropped(host, code), code == Some(255));
+            }
         }
     }
 

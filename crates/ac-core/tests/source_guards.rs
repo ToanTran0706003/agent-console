@@ -438,3 +438,33 @@ fn old_app_name_is_gone() {
     assert_eq!(config["identifier"], "com.agentconsole.app");
     assert!(old.is_empty(), "old product name in shipped code: {old:?}");
 }
+
+// S-AC-14: primary login discovery must honor the account service's test isolation.
+#[test]
+fn home_folders_resolve_in_one_place() {
+    let direct: BTreeSet<_> = shipped_lines()
+        .into_iter()
+        .filter(|(file, _, line)| {
+            !file.ends_with("/accounts.rs")
+                && ["USERPROFILE", "HOME"].iter().any(|name| {
+                    let code = line.split("//").next().unwrap_or("");
+                    code.contains(&format!("var_os(\"{name}\")"))
+                        || code.contains(&format!("var(\"{name}\")"))
+                })
+        })
+        .map(|(file, _, _)| file)
+        .collect();
+    // These look up SSH, WSL, diagnostics redaction or import configuration, never CLI credentials.
+    for file in direct {
+        assert!(
+            matches!(
+                file.as_str(),
+                "crates/ac-core/src/hosts/mod.rs"
+                    | "crates/ac-core/src/monitor/info.rs"
+                    | "crates/ac-core/src/orca_import.rs"
+                    | "src-tauri/src/commands/app.rs"
+            ),
+            "direct home lookup in {file}"
+        );
+    }
+}

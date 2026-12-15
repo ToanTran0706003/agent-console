@@ -1,4 +1,10 @@
 export default {
+  "op14.scope": "Sign-in on {host} is separate from accounts on this computer.",
+  "op14.recheck": "Recheck sign-in",
+  "op14.signedOut": "Signed out",
+  "op14.installCli": "Install {agent} on {host} and try again.",
+  "op14.login": "Sign in to {agent} on {host} using Quick Terminal, then check again.",
+  "op14.unverified": "Could not confirm {agent} sign-in on {host}. Check again in Prepare host.",
   "op14.title": "Prepare host",
   "op14.announcement": "Check result: {summary}",
   "op14.description": "Check the tools and folder needed for sessions. Install only when you choose.",

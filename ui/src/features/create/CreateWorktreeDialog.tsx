@@ -341,14 +341,14 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
           return;
         }
         if (!blank) {
+          const scope = { agent: t(`agent.${agent}`), host: hostName(host) };
           if (check[agent] === null) {
-            setError(t("vm22.missingCli", { agent: t(`agent.${agent}`) }));
+            setError(t("op14.installCli", scope));
             return;
           }
           const status = check.signed_in[agent];
           if (status !== true) {
-            const reason = status === false ? "NotSignedIn" : "SignInUnknown";
-            setError(t(`vm21.failure.${agent}${reason}`));
+            setError(t(status === false ? "op14.login" : "op14.unverified", scope));
             return;
           }
         }
@@ -732,6 +732,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
                 </label>
               ) : null}
             </div>
+            {remote && !blank && <p className="cw-help">{t("op14.scope", { host: hostName(host) })}</p>}
             {missingCli ? <p className="settings-description settings-error" role="status"><Icon name="alert" size={12} /> {t(agent === "claude" ? "a2a.claudeMissing" : "a2a.codexMissing")}</p> : null}
             {!blank && !remote ? (
               <div className={team ? "cw-field" : undefined}>
