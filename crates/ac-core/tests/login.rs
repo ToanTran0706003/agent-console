@@ -1092,3 +1092,31 @@ fn the_same_codex_email_in_another_workspace_is_added() {
         "the first account's folder changed"
     );
 }
+
+// S-AC-4: the login process already succeeded, but its identity reply arrives after cancellation.
+#[test]
+fn cancelled_login_discards_a_late_successful_identity_reply() {
+    let s = signed_in(Provider::Claude);
+    let before = files(&s.folder);
+    let folder_time = std::fs::metadata(&s.folder).unwrap().modified().unwrap();
+    let primary = primaries(s.dir.path());
+    let program = s.dir.path().join("claude-reauth.cmd");
+    let script = std::fs::read_to_string(&program).unwrap().replace(
+        ":status\r\n",
+        ":status\r\necho ready>\"%~dp0checking\"\r\n:check\r\nif not exist \"%~dp0release\" goto check\r\n",
+    );
+    std::fs::write(program, script).unwrap();
+    std::thread::scope(|scope| {
+        let login = scope.spawn(|| s.again(Provider::Claude, "late"));
+        wait_until("identity check", || s.dir.path().join("checking").exists());
+        s.core.login.cancel_account_login("late");
+        std::fs::write(s.dir.path().join("release"), "").unwrap();
+        assert!(login
+            .join()
+            .unwrap()
+            .unwrap_err()
+            .to_string()
+            .contains("cancelled"));
+    });
+    s.unchanged(&before, folder_time, &primary, "late identity");
+}

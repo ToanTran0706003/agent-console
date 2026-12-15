@@ -19,6 +19,8 @@ export function leftovers(root, { readdirSync, lstatSync } = fs) {
         for (const child of readdirSync(path)) pending.push(join(path, child));
       } else if (stat.isFile()) {
         entry.size += stat.size;
+      } else {
+        entry.hasLink = true;
       }
     }
     return entry;
@@ -52,6 +54,29 @@ export function testTmpRoot(systemTmp) {
   return join(systemTmp, "agent-console-tests", "test-tmp");
 }
 
+export function testEnvironment(runRoot, source, originalHome) {
+  const home = join(runRoot, "home");
+  const env = { ...source };
+  const remove = new Set(["HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "CODEX_HOME",
+    "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "AWS_BEARER_TOKEN_BEDROCK"]);
+  for (const key of Object.keys(env)) {
+    if (remove.has(key.toUpperCase())) delete env[key];
+  }
+  for (const [name, fallback] of [["CARGO_HOME", ".cargo"], ["RUSTUP_HOME", ".rustup"], ["GIT_CONFIG_GLOBAL", ".gitconfig"]]) {
+    if (!Object.keys(env).some(key => key.toUpperCase() === name)) env[name] = join(originalHome, fallback);
+  }
+  return { ...env, HOME: home, USERPROFILE: home, TMP: runRoot, TEMP: runRoot, TMPDIR: runRoot };
+}
+
+export function primaryEntries(names) {
+  return names.filter(name => [".claude", ".claude.json", ".codex"].includes(name.toLowerCase()));
+}
+
+export function disposableProfileEntry(entry) {
+  return entry.name === "AppData" && !entry.hasAppDb && !entry.hasGit && !entry.hasLink;
+}
+
+
 function main(args) {
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const testTmp = testTmpRoot(os.tmpdir());
@@ -59,9 +84,12 @@ function main(args) {
   if (!fs.lstatSync(testTmp).isDirectory()) throw new Error("test-tmp must be a directory");
   const runRoot = fs.mkdtempSync(join(testTmp, "run-"));
   const created = fs.statSync(runRoot, { bigint: true });
+  const env = testEnvironment(runRoot, process.env, os.homedir());
+  fs.mkdirSync(env.HOME);
+  const createdHome = fs.statSync(env.HOME, { bigint: true });
   const cargo = spawnSync("cargo", ["test", "--workspace", "--all-features", ...args], {
     cwd: repo,
-    env: { ...process.env, TMP: runRoot, TEMP: runRoot, TMPDIR: runRoot },
+    env,
     stdio: "inherit",
     windowsHide: true,
   });
@@ -72,12 +100,25 @@ function main(args) {
     if (!fs.lstatSync(testTmp).isDirectory() || !fs.lstatSync(runRoot).isDirectory()) {
       throw new Error("the test temp folder was replaced");
     }
+    if (!sameFolder(created, fs.lstatSync(runRoot, { bigint: true })) ||
+        !sameFolder(createdHome, fs.lstatSync(env.HOME, { bigint: true }))) {
+      throw new Error("the test root or home was replaced");
+    }
+    const names = fs.readdirSync(env.HOME);
+    const forbidden = primaryEntries(names);
+    for (const name of forbidden) console.error(`Forbidden test home entry: home/${name}`);
+    if (forbidden.length) return runExitCode(cargoStatus, forbidden);
+    // Windows PowerShell writes its cache and command history inside the disposable profile.
+    for (const entry of leftovers(env.HOME)) {
+      if (disposableProfileEntry(entry)) fs.rmSync(join(env.HOME, "AppData"), { recursive: true, maxRetries: 3 });
+    }
+    if (!fs.readdirSync(env.HOME).length) fs.rmdirSync(env.HOME);
     const entries = leftovers(runRoot);
     if (entries.length === 0) {
       if (!sameFolder(created, fs.statSync(runRoot, { bigint: true }))) throw new Error("the run folder was replaced");
       if (!removeRunRoot(runRoot, runRoot, testTmp)) throw new Error("invalid run folder");
     } else {
-      console.error(`Temporary files remain in ${JSON.stringify(runRoot)}:`);
+      console.error("Temporary files remain in the test run directory:");
       for (const entry of entries) {
         console.error(`${JSON.stringify(entry.name)} — ${entry.size} bytes, app.db=${entry.hasAppDb}, .git=${entry.hasGit}`);
       }

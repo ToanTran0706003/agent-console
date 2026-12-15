@@ -94,3 +94,12 @@ The following timing variants, buffering and additional UI copy are deferred. Re
 - [x] In HostPanel and PrepareHost, show the named host's CLI and sign-in checks. Distinguish installation, sign-in, unknown status and readiness. Offer Quick Terminal only on an eligible host, on request. Recheck after sign-in.
 - [x] In CreateWorktreeDialog, explain which machine to fix and how. Test that local sign-in cannot authorize remote creation and Blank requires no CLI login. Keep host configuration and account selection unchanged.
 - [x] Run the fake host and create tests, type checking and repository checks. Keep both languages in sync.
+
+## P1-T04 — Isolate test homes and complete the fake account matrix
+
+- [x] Give Cargo tests a private home, keep tool caches and Git configuration usable, remove inherited login overrides, and fail on any primary CLI folder or file in that home. Test the runner with synthetic inputs only.
+- [x] Guard home lookup in shipped code. Route team launch and usage discovery through the existing account service and its test overrides.
+- [x] Exercise System default, A and B for both providers, including live wrappers, helper launches and conversation resumption. Verify wrong-person reauthentication, cancelled or stale login and removal during launch without fallback. Keep the three-minute login limit.
+- [x] Run the script, source guard, fake account and full repository checks. Real sign-ins and remote CI runs are separate. Do not change restart logic without a reproduced cause.
+
+P4 passed locally on Windows with 26 script tests, 2,853 Rust tests (36 ignored), type checking, lint, formatting, traceability and 4,379 UI tests. Only Claude supports the headless helpers. Both providers ran through the picker, worker, shell wrappers, chat and terminal. M30-T07a remains open for two consecutive CI runs. The P1 race did not reproduce.

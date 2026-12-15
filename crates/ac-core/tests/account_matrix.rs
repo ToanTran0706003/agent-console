@@ -34,13 +34,17 @@ const SPAWN_PATHS: &[(&str, &[Row])] = &[
             Row::TeamWorker,
         ],
     ),
-    ("crates/ac-core/src/agents/codex.rs", &[Row::ChatCodex]),
+    (
+        "crates/ac-core/src/agents/codex.rs",
+        &[Row::ChatCodex, Row::TeamWorkerCodex],
+    ),
     (
         "crates/ac-core/src/sessions/terminal.rs",
         &[
             Row::TerminalClaude,
             Row::TerminalCodex,
             Row::PlusInWorktree,
+            Row::PlusInWorktreeCodex,
             Row::TerminalWake,
         ],
     ),
@@ -69,7 +73,9 @@ enum Row {
     TerminalClaude,
     TerminalCodex,
     PlusInWorktree,
+    PlusInWorktreeCodex,
     TeamWorker,
+    TeamWorkerCodex,
     FirstPrompt,
     CommitMessage,
     LedgerDraft,
@@ -84,7 +90,7 @@ enum Row {
 /// The rows of `account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice`: a shell runs on, then switches.
 const SHELL_ROWS: [Row; 2] = [Row::TerminalTab, Row::ChatShell];
 
-const ROWS: [Row; 12] = [
+const ROWS: [Row; 14] = [
     Row::ChatClaude,
     Row::ChatCodex,
     Row::ChatRestart,
@@ -92,7 +98,9 @@ const ROWS: [Row; 12] = [
     Row::TerminalClaude,
     Row::TerminalCodex,
     Row::PlusInWorktree,
+    Row::PlusInWorktreeCodex,
     Row::TeamWorker,
+    Row::TeamWorkerCodex,
     Row::FirstPrompt,
     Row::CommitMessage,
     Row::LedgerDraft,
@@ -108,7 +116,10 @@ const CONVERSATION: &str = "conversation-of-the-first-launch";
 impl Row {
     fn provider(self) -> Provider {
         match self {
-            Row::ChatCodex | Row::TerminalCodex => Provider::Codex,
+            Row::ChatCodex
+            | Row::TerminalCodex
+            | Row::PlusInWorktreeCodex
+            | Row::TeamWorkerCodex => Provider::Codex,
             _ => Provider::Claude,
         }
     }
@@ -547,13 +558,17 @@ impl Matrix {
                 self.stop(&session.id);
                 launch
             }
-            Row::PlusInWorktree => {
+            Row::PlusInWorktree | Row::PlusInWorktreeCodex => {
                 // "+" in the worktree of a session that is already there
                 let first = self.session(true, AgentKind::Blank, SessionMode::Chat, &name);
                 let created = self.core.create_session(CreateSessionInput {
                     project_id: self.repo_project.id.clone(),
                     worktree_id: first.worktree.as_ref().map(|w| w.id.clone()),
-                    agent: AgentKind::Claude,
+                    agent: if row == Row::PlusInWorktree {
+                        AgentKind::Claude
+                    } else {
+                        AgentKind::Codex
+                    },
                     mode: SessionMode::Terminal,
                     ..Default::default()
                 });
@@ -568,19 +583,24 @@ impl Matrix {
                 }
                 launch
             }
-            Row::TeamWorker => {
+            Row::TeamWorker | Row::TeamWorkerCodex => {
+                let agent = if row == Row::TeamWorker {
+                    AgentKind::Claude
+                } else {
+                    AgentKind::Codex
+                };
                 let lead = self.create(CreateSessionInput {
                     project_id: self.repo_project.id.clone(),
                     team: Some(true),
                     name: Some(name.clone()),
-                    agent: AgentKind::Claude,
+                    agent,
                     ..Default::default()
                 });
                 let reply = self.core.team.create_worker(
                     &lead.id,
                     CreateWorkerArgs {
                         title: "Matrix".into(),
-                        agent: AgentKind::Claude,
+                        agent,
                         task: "Report the login folder.".into(),
                         edit: false,
                     },
@@ -809,15 +829,15 @@ impl ShellKind {
         }
     }
 
-    /// Writes where the shell finds `claude` into `probe` (written, then renamed into place).
-    fn locate(self, probe: &Path) -> String {
+    /// Check the wrapper before dispatching anything from the shell.
+    fn locate(self, cli: &str, probe: &Path) -> String {
         match self {
             ShellKind::Cmd => format!(
-                "where claude > \"{0}.partial\" 2>&1 & move /y \"{0}.partial\" \"{0}\" >nul\r",
+                "where {cli} > \"{0}.partial\" 2>&1 & move /y \"{0}.partial\" \"{0}\" >nul\r",
                 probe.display()
             ),
             ShellKind::PowerShell => format!(
-                "(Get-Command claude -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source \
+                "(Get-Command {cli} -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source \
                  | Set-Content -Encoding ascii -LiteralPath '{0}.partial'; Move-Item -Force -LiteralPath '{0}.partial' \
                  -Destination '{0}'\r",
                 probe.display()
@@ -885,52 +905,49 @@ fn account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice() {
             Box::new(|line| m.core.pty.write(&chat_shell, line).unwrap()),
         ),
     ];
-    let wrapper = m.data.path().join("shell").join("bin").join("claude.cmd");
-    // the same file, whatever spelling the shell reports it in (a temp folder may reach the test as an 8.3 short name)
-    let is_wrapper = |found: &str| {
-        let wrapper = std::fs::canonicalize(&wrapper).unwrap();
-        std::fs::canonicalize(found).is_ok_and(|found| found == wrapper)
-    };
-    for (row, kind, write) in &shells {
-        assert!(SHELL_ROWS.contains(row));
-        write(&kind.set_report(&m.env_json));
-        let probe = m.data.path().join(format!("{row:?}.where"));
-        write(&kind.locate(&probe));
-        let found = wait_for_file(&probe, &format!("{row:?}: where `claude` is"));
-        // `where` also lists the sh wrapper beside it, which cmd never runs: a name with no extension of PATHEXT
-        let first = found
-            .lines()
-            .map(str::trim)
-            .find(|line| Path::new(line).extension().is_some())
-            .unwrap_or_default();
-        assert!(
-            is_wrapper(first),
-            "{row:?}: the shell finds `claude` at {found:?}, not Termplex's wrapper {wrapper:?}"
-        );
-    }
-    let mut wrong = Vec::new();
-    for column in [Column::A, Column::B] {
-        let account = m.account(Provider::Claude, column).unwrap();
-        m.core
-            .select_account(Provider::Claude, Some(&account.id))
-            .unwrap();
-        let want = m.expected(Provider::Claude, column);
-        for (row, _, write) in &shells {
-            let _ = std::fs::remove_file(&m.env_json);
-            write("claude\r");
-            match m.launched() {
-                None => wrong.push(format!("{row:?} on {column:?}: no fake agent started")),
-                Some(env) => {
-                    let got = env["claude"].as_str().map(str::to_owned);
-                    if got.as_deref() != Some(want.as_str()) {
-                        wrong.push(format!("{row:?} on {column:?}: {got:?}, want {want:?}"));
-                    }
-                }
+    for provider in [Provider::Claude, Provider::Codex] {
+        let cli = variable(provider);
+        let wrapper = m
+            .data
+            .path()
+            .join("shell")
+            .join("bin")
+            .join(format!("{cli}.cmd"));
+        let wrapper = std::fs::canonicalize(wrapper).unwrap();
+        for (row, kind, write) in &shells {
+            assert!(SHELL_ROWS.contains(row));
+            write(&kind.set_report(&m.env_json));
+            let probe = m.data.path().join(format!("{row:?}-{cli}.where"));
+            write(&kind.locate(cli, &probe));
+            let found = wait_for_file(&probe, "wrapper lookup");
+            let first = found
+                .lines()
+                .map(str::trim)
+                .find(|line| Path::new(line).extension().is_some())
+                .unwrap_or_default();
+            assert!(
+                std::fs::canonicalize(first).is_ok_and(|found| found == wrapper),
+                "{row:?}: {cli} did not resolve to the fake wrapper"
+            );
+        }
+        for column in COLUMNS {
+            let account = m.account(provider, column);
+            m.core
+                .select_account(provider, account.map(|a| a.id.as_str()))
+                .unwrap();
+            let want = account.and_then(|a| a.config_dir.as_deref());
+            for (row, _, write) in &shells {
+                let _ = std::fs::remove_file(&m.env_json);
+                write(&format!("{cli}\r"));
+                let env = m.launched().expect("fake wrapper did not run");
+                assert!(
+                    env[cli].as_str() == want,
+                    "wrong wrapper {row:?} {provider:?} {column:?}"
+                );
             }
         }
     }
     m.core.pty.kill_all();
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 // S-AC-2: the list the source guard compares with names each row once.
@@ -958,11 +975,8 @@ fn a_signed_out_account_is_refused_on_every_launch_path() {
     let mut wrong = Vec::new();
     for row in ROWS {
         m.choose(Column::B, false);
-        if let Some(env) = m.run(row, Column::B, false) {
-            wrong.push(format!(
-                "{row:?} on B: a fake agent started on {}",
-                env[variable(row.provider())]
-            ));
+        if m.run(row, Column::B, false).is_some() {
+            wrong.push(format!("{row:?} on B: unexpected launch"));
         }
         // the refusal names B's account; the first prompt falls back to its own name, as on any helper failure
         let outcome = m.outcome.take();
@@ -971,7 +985,11 @@ fn a_signed_out_account_is_refused_on_every_launch_path() {
             && !(outcome.contains("Sign in to this account again")
                 && outcome.contains(label.as_str()))
         {
-            wrong.push(format!("{row:?} on B: {outcome}"));
+            wrong.push(format!(
+                "{row:?} on B: sign-in message={}, names account={}",
+                outcome.contains("Sign in to this account again"),
+                outcome.contains(label.as_str())
+            ));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -1083,4 +1101,112 @@ fn managed_claude_launches_never_see_the_api_key() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+// S-AC-16: each Codex successor must keep the original thread, including a switch back to System default.
+#[test]
+fn account_matrix_switch_rows_resume_on_every_path() {
+    const THREAD: &str = "01a1e4aa-a550-7443-916f-f463151a6e61";
+    let m = Matrix::new();
+    for provider in [Provider::Claude, Provider::Codex] {
+        m.core
+            .accounts
+            .set_primary_for_test(provider, m.system[index(provider)].clone());
+    }
+    m.core.share_account_history().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/protocol/codex-app-server-turn.jsonl");
+    let resume = m.data.path().join("resume.jsonl");
+    std::fs::write(
+        &resume,
+        std::fs::read_to_string(fixture)
+            .unwrap()
+            .replace("thread/start", "thread/resume"),
+    )
+    .unwrap();
+    for column in COLUMNS {
+        for (mode, restart) in [
+            (SessionMode::Chat, true),
+            (SessionMode::Chat, false),
+            (SessionMode::Terminal, false),
+        ] {
+            let log = m
+                .data
+                .path()
+                .join(format!("{column:?}-{restart}-rpc.jsonl"));
+            let configure = |choice, second| {
+                m.choose(choice, false);
+                let mut launch = m.core.settings.get().unwrap().agents_launch;
+                let env = &mut launch.codex.env;
+                if mode == SessionMode::Terminal || second {
+                    let path = if mode == SessionMode::Terminal {
+                        m.data.path().join("gate.jsonl")
+                    } else {
+                        resume.clone()
+                    };
+                    env.iter_mut()
+                        .find(|(name, _)| name == "AC_FAKE_FIXTURE")
+                        .unwrap()
+                        .1 = path.to_string_lossy().into_owned();
+                }
+                if mode == SessionMode::Chat && second {
+                    env.push(("AC_FAKE_LOG".into(), log.to_string_lossy().into_owned()));
+                }
+                m.core
+                    .settings
+                    .set(SettingsPatch {
+                        agents_launch: Some(launch),
+                        ..Default::default()
+                    })
+                    .unwrap();
+            };
+            configure(column.before(), false);
+            let session = m.session(
+                false,
+                AgentKind::Codex,
+                mode,
+                &format!("{mode:?}-{column:?}-{restart}"),
+            );
+            if mode == SessionMode::Chat {
+                m.core
+                    .chat
+                    .send(&session.id, "hello", vec![], false)
+                    .unwrap();
+            }
+            let first = m.launched().expect("first launch");
+            assert!(first["codex"].as_str() == Some(&m.expected(Provider::Codex, column.before())));
+            m.take_args();
+            if !restart {
+                m.core.sleep_session(&session.id).unwrap();
+                wait_for(|| !m.core.pty.is_alive(&session.id), "old process exit");
+            }
+            m.core.sessions.set_agent_ref(&session.id, THREAD).unwrap();
+            configure(column, true);
+            if restart {
+                m.core.chat.restart(&session.id).unwrap();
+            } else {
+                m.core.wake_session(&session.id).unwrap();
+            }
+            let next = m.launched().expect("successor");
+            assert!(next["codex"].as_str() == Some(&m.expected(Provider::Codex, column)));
+            if mode == SessionMode::Terminal {
+                assert!(m.take_args() == ["resume", THREAD]);
+            } else {
+                m.take_args();
+                wait_for(
+                    || {
+                        std::fs::read_to_string(&log)
+                            .unwrap_or_default()
+                            .lines()
+                            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                            .any(|v| {
+                                v["method"] == "thread/resume" && v["params"]["threadId"] == THREAD
+                            })
+                    },
+                    "resume of the original Codex thread",
+                );
+            }
+            m.stop(&session.id);
+        }
+    }
 }
