@@ -262,6 +262,32 @@ pub enum HostKind {
     Docker,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SshProblem {
+    Invalid,
+    NameTaken,
+    Ppk,
+    Archive,
+    KeyInvalid,
+    AliasUnresolved,
+    Unavailable,
+    Unreachable,
+    Timeout,
+    Changed,
+    TrustFailed,
+    Login,
+    Permissions,
+    AgentDisabled,
+    AgentStopped,
+    AgentAddFailed,
+    AgentCleanupFailed,
+    ProbeFailed,
+    Stale,
+    SaveFailed,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct SshEndpoint {
     pub address: String,

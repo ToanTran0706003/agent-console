@@ -9,6 +9,8 @@ pub mod maintenance;
 pub mod ports;
 pub mod preflight;
 pub mod reboot;
+#[allow(dead_code)] // Enrollment invokes file checks and acquires leases in P1-T03.
+pub(crate) mod ssh_identity;
 pub mod sshkey;
 pub mod watchdog;
 
@@ -364,6 +366,7 @@ fn host_from_row(
 /// it on purpose. Nothing here starts a process: `ssh`, `docker` and `wsl` are never run by the code of this module
 /// except the harmless `wsl.exe -l -q` of `detect`.
 pub struct HostService {
+    pub(crate) identities: Arc<ssh_identity::AgentLeases>,
     db: Arc<Db>,
     last_preflight: std::sync::Mutex<
         std::collections::HashMap<String, (Host, crate::monitor::Preflight, std::time::Instant)>,
@@ -375,6 +378,9 @@ pub struct HostService {
 impl HostService {
     pub fn new(db: Arc<Db>) -> HostService {
         HostService {
+            identities: Arc::new(ssh_identity::AgentLeases::new(Arc::new(
+                ssh_identity::WindowsSshAgent,
+            ))),
             db,
             last_preflight: Default::default(),
             forwards: ports::Forwards::default(),
@@ -534,6 +540,7 @@ impl HostService {
         if enabled == Some(false) {
             // a host that is switched off is asked nothing, and its port forwards (M11-T19) end with it
             self.forwards.stop_host(id);
+            self.identities.end(id);
         }
         self.get(id)
     }

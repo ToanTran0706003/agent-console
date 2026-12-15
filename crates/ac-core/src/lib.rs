@@ -432,6 +432,7 @@ impl Core {
             tracing::warn!("could not share account history: {error}");
         }
         terminal.set_accounts(accounts.clone());
+        terminal.set_identities(hosts.identities.clone());
         let router = Arc::new(
             RuntimeRouter::new(terminal.clone(), Arc::new(NoopRuntime))
                 .with_accounts(accounts.clone()),
@@ -1155,6 +1156,7 @@ impl Core {
         self.chat.shutdown();
         self.login.shutdown();
         self.pty.kill_all();
+        self.hosts.identities.shutdown();
         self.power
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -1164,6 +1166,7 @@ impl Core {
 
 impl Drop for Core {
     fn drop(&mut self) {
+        self.hosts.identities.shutdown();
         self.cleanup.stop();
         self.team.shutdown();
         self.reboots.shutdown();
