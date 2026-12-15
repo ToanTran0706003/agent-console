@@ -1,3 +1,5 @@
+import type { DeliveryRow } from "../bindings/DeliveryRow";
+import type { DeliveryItem } from "../bindings/DeliveryItem";
 import type { WindowEvent } from "../bindings/WindowEvent";
 import type { ChatImage } from "../bindings/ChatImage";
 import type { StorageInfo } from "../bindings/StorageInfo";
@@ -555,6 +557,16 @@ export class TauriApi implements Api {
 
   ptyAck(sessionId: string, subscription: number, units: number): Promise<void> {
     return invoke<void>("pty_ack", { sessionId, subscription, units });
+  }
+
+  deliveryList(sessionId: string): Promise<DeliveryRow[]> {
+    return invoke<DeliveryRow[]>("delivery_list", { sessionId });
+  }
+  deliveryRetry(id: string): Promise<DeliveryItem> {
+    return invoke<DeliveryItem>("delivery_retry", { id });
+  }
+  deliveryDiscard(id: string): Promise<void> {
+    return invoke<void>("delivery_discard", { id });
   }
 
   terminalSendText(id: string, text: string): Promise<void> {

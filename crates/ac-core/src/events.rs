@@ -44,6 +44,9 @@ pub enum CoreEvent {
         id: String,
         delta: String,
     },
+    DeliveryChanged {
+        session_id: String,
+    },
     QueueChanged {
         session_id: String,
         items: Vec<QueuedMessage>,
@@ -102,6 +105,7 @@ impl CoreEvent {
             CoreEvent::SessionRemoved { .. } => "session-removed",
             CoreEvent::TranscriptAppended { .. } => "transcript-appended",
             CoreEvent::AssistantDelta { .. } => "assistant-delta",
+            CoreEvent::DeliveryChanged { .. } => "delivery-changed",
             CoreEvent::QueueChanged { .. } => "queue-changed",
             CoreEvent::CommandsChanged { .. } => "commands-changed",
             CoreEvent::TermEnded { .. } => "term-ended",
@@ -134,6 +138,9 @@ impl CoreEvent {
                 delta,
             } => {
                 serde_json::json!({ "session_id": session_id, "id": id, "delta": delta })
+            }
+            CoreEvent::DeliveryChanged { session_id } => {
+                serde_json::json!({ "session_id": session_id })
             }
             CoreEvent::QueueChanged { session_id, items } => {
                 serde_json::json!({ "session_id": session_id, "items": items })

@@ -1,3 +1,4 @@
+import { DeliveryStatus, useDeliveries } from "../chat/DeliveryStatus";
 import { useRef, useState, type KeyboardEvent, type Ref } from "react";
 import type { PermissionDecision } from "../../bindings/PermissionDecision";
 import type { Session } from "../../bindings/Session";
@@ -52,6 +53,7 @@ export function GridPane(props: {
   // a terminal session runs the agent in its PTY and a blank one has none: there is no chat to answer
   const chat = s.mode === "chat" && s.agent !== "blank";
   const terminal = s.mode === "terminal" && s.agent !== "blank" && LIVE.has(s.state);
+  const deliveries = useDeliveries(s.mode === "terminal" && s.agent !== "blank" ? s.id : undefined);
   const typeable = chat || terminal;
   const blocked = terminal && (s.host_id !== "local" || !props.hosted);
   const visual = statusVisual(s);
@@ -171,6 +173,7 @@ export function GridPane(props: {
           </button>
         ) : null}
       </div>
+      {deliveries.map(row => <DeliveryStatus key={row.item.id} row={row} blocked={!terminal || blocked} />)}
       {blocked && <div className="gp-need">{t("m33.unhostedReply")}</div>}
     </div>
   );

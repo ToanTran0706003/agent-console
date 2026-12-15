@@ -4343,6 +4343,9 @@ impl TeamOps for TeamService {
         // The agent runs by now (or does not): the place it was given is not needed any more.
         drop(place);
         Ok(match sent? {
+            SendOutcome::Attempted { .. } => {
+                return Err(CoreError::Conflict("delivery_uncertain".into()))
+            }
             SendOutcome::Sent => json!({"status": "sent"}),
             SendOutcome::Queued { .. } => json!({"status": "queued"}),
         })

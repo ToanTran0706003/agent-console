@@ -102,7 +102,7 @@ export function wireStores(api: Api): () => void {
       const ended = pending !== undefined && endsDraft(pending.id, item.event);
       if (ended) deltas.delete(session_id);
       useTranscript.getState().append(session_id, item, ended);
-      if (item.event.type === "user_message") useUnsent.getState().settleFrom(session_id, item.event.text, item.seq);
+      // The transcript records intent before the writer confirms delivery.
     }),
     subscribeLedger(api),
     api.on("app://quit-requested", flushDrafts),

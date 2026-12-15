@@ -808,6 +808,15 @@ fn blocked_handle_does_not_block_another_session() {
 // S-CH-1: sending to a CLI that never reads stdin must leave Sleep responsive.
 #[tokio::test]
 async fn nonreading_agent_does_not_block_send_or_sleep() {
+    check_blocked_send(true).await;
+}
+
+#[tokio::test]
+async fn blocked_send_is_delivered_only_after_the_writer_confirms() {
+    check_blocked_send(false).await;
+}
+
+async fn check_blocked_send(sleep_while_blocked: bool) {
     let dir = ac_core::testing::temp_dir();
     let gate = dir.path().join("stdin.gate");
     let t = rt(
@@ -822,33 +831,62 @@ async fn nonreading_agent_does_not_block_send_or_sleep() {
     let chat = t.core.chat.clone();
     let id = t.session.id.clone();
     let (send_tx, send_rx) = std::sync::mpsc::channel();
-    let (sleep_tx, sleep_rx) = std::sync::mpsc::channel();
+    // Fill the unread pipe without timing multi-megabyte transcript serialization on a busy test host.
+    let body = "x".repeat(512 * 1024);
     let worker = std::thread::spawn(move || {
-        let sent = chat.send(&id, &"x".repeat(2 * 1024 * 1024), vec![], false);
+        let sent = chat.send(&id, &body, vec![], false);
         send_tx.send(sent).unwrap();
-        let start = std::time::Instant::now();
-        let slept = chat.sleep(&id);
-        sleep_tx.send((slept, start.elapsed())).unwrap();
     });
     let sent = send_rx.recv_timeout(Duration::from_secs(1));
-    if sent.is_err() {
-        std::fs::write(gate.with_extension("release"), b"release").unwrap();
-    }
-    let slept = sleep_rx.recv_timeout(Duration::from_secs(5));
+    let rows = t.core.delivery_list(&t.session.id).unwrap();
+    let sleep = sleep_while_blocked.then(|| {
+        let chat = t.core.chat.clone();
+        let id = t.session.id.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(chat.sleep(&id));
+        });
+        rx.recv_timeout(Duration::from_secs(5))
+    });
+    std::fs::write(gate.with_extension("release"), b"release").unwrap();
     worker.join().unwrap();
+    let outcome = sent
+        .expect("send blocked on the agent's full stdin pipe")
+        .unwrap();
+    assert_eq!(rows.len(), 1);
     assert_eq!(
-        sent.expect("send blocked on the agent's full stdin pipe")
-            .unwrap(),
-        ac_core::model::SendOutcome::Sent
+        rows[0].item.state,
+        ac_core::model::MessageDeliveryState::Attempted
     );
-    let (session, elapsed) = slept.expect("sleep blocked behind a stdin write");
-    assert!(elapsed < Duration::from_secs(5));
-    assert_eq!(session.unwrap().state, SessionState::Sleeping);
     assert_eq!(
-        t.core.sessions.get(&t.session.id).unwrap().state,
-        SessionState::Sleeping
+        outcome,
+        ac_core::model::SendOutcome::Attempted {
+            id: rows[0].item.id.clone()
+        }
     );
-    assert!(!t.core.chat.is_running(&t.session.id));
+    if let Some(slept) = sleep {
+        let session = slept.expect("sleep blocked behind a stdin write").unwrap();
+        assert_eq!(session.state, SessionState::Sleeping);
+        assert_eq!(
+            t.core.sessions.get(&t.session.id).unwrap().state,
+            SessionState::Sleeping
+        );
+        assert!(!t.core.chat.is_running(&t.session.id));
+        return;
+    }
+    wait_until(|| {
+        t.core
+            .db
+            .conn()
+            .query_row(
+                "SELECT state='delivered' FROM delivery WHERE id=?1",
+                [&rows[0].item.id],
+                |r| r.get::<_, bool>(0),
+            )
+            .unwrap()
+    })
+    .await;
+    t.core.chat.sleep(&t.session.id).unwrap();
 }
 
 #[test]
