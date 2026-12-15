@@ -37,7 +37,7 @@ test("ui_pong_rejection_does_not_stop_following_pings", async () => {
 });
 
 // S-RS-13
-test("own_row_settles_a_send_whose_answer_was_lost", () => {
+test("user_message_does_not_settle_a_send_before_confirmation", () => {
   const api = new FakeApi();
   const store = useUnsent.getState();
   store.reset();
@@ -51,7 +51,7 @@ test("own_row_settles_a_send_whose_answer_was_lost", () => {
     row(11, "another message");
     expect(useUnsent.getState().sendingBySession.s?.draft).toBe(draft);
     row(12, "own message");
-    expect(useUnsent.getState().sendingBySession.s).toBeUndefined();
+    expect(useUnsent.getState().sendingBySession.s?.draft).toBe(draft);
   } finally { off(); }
 });
 

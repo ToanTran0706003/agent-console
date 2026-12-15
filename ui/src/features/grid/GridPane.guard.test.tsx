@@ -35,3 +35,13 @@ test("hosted refusal preserves yes and offers Open terminal without retry", asyn
   expect(send).toHaveBeenCalledOnce();
   expect(api.calls.some(c => c.name === "ptyWrite")).toBe(false);
 });
+
+test("unhosted terminal recovery allows discard but cannot send again", async () => {
+  const { api, user } = pane(false);
+  api.deliveries = [{ seq: 4, retry: "retry", item: { id: "d", session_id: "s-sleep", state: "failed", error: null, request_id: null } }];
+  api.emit("delivery-changed", { session_id: "s-sleep" });
+  expect(await screen.findByRole("button", { name: "Gửi lại" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Bỏ" }));
+  await waitFor(() => expect(screen.queryByText("Không gửi được")).toBeNull());
+  expect(api.calls.some(c => c.name === "deliveryRetry")).toBe(false);
+});

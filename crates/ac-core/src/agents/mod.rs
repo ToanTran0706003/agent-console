@@ -46,6 +46,17 @@ pub trait AgentHandle: Send {
             self.send(text, attachments)
         }
     }
+    /// A direct user send may outlive the IPC call. Synchronous handles already confirmed on return.
+    fn submit_direct(
+        &mut self,
+        text: &str,
+        attachments: &[String],
+        steer: bool,
+        gate: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<Option<process::Pending>> {
+        self.send_gated(text, attachments, steer, gate)?;
+        Ok(None)
+    }
     fn interrupt(&mut self) -> Result<()>;
     fn answer_permission(&mut self, request_id: &str, decision: &PermissionDecision) -> Result<()>;
     /// Answers a question the agent asked (`Inbound::QuestionAsk`): per question the labels picked or the text typed,

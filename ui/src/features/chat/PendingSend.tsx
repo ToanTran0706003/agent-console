@@ -3,6 +3,7 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { useUnsent, type Sending } from "../../state/unsent";
 import { MessageBubble } from "./MessageBubble";
+import { SendAgainButton } from "./DeliveryStatus";
 import { deliver, SENDING_LABEL_AFTER_MS } from "./send";
 
 export function PendingSend(props: { sessionId: string; placement: "transcript" | "queue" }) {
@@ -45,12 +46,12 @@ const PendingStatus = memo(function PendingStatus({ sessionId, sending, busy }: 
   };
   return (
     <div className="pending-send-status">
-          <span role="status" aria-live="polite" title={sending.uncertain ? t("rs.send.uncertainHint") : undefined}>
-            {sending.uncertain ? t("rs.send.uncertain") : busy ? t("rs.send.busy") : shownAt === sending.startedAt ? t("rs.send.sending") : null}
-            {sending.uncertain ? <span className="sr-only"> {t("rs.send.uncertainHint")}</span> : null}
+          <span role="status" aria-live="polite" title={sending.uncertain ? t("m33.resendWarning") : undefined}>
+            {sending.uncertain ? t("m33.deliveryAttempted") : busy ? t("rs.send.busy") : shownAt === sending.startedAt ? t("rs.send.sending") : null}
+            {sending.uncertain ? <span className="sr-only"> {t("m33.resendWarning")}</span> : null}
           </span>
           {sending.uncertain ? <>
-            <button type="button" className="btn btn-default btn-xs" onClick={retry}>{t("rs.send.retry")}</button>
+            <SendAgainButton onSend={retry} />
             <button type="button" className="btn btn-outline btn-xs" onClick={e => {
               const state = useUnsent.getState();
               if (state.sendingBySession[sessionId]?.clientId !== sending.clientId) return;

@@ -14,6 +14,7 @@ import { Icon } from "../../ui/Icon";
 import { ErrorState } from "../../ui/ErrorState";
 import { Tooltip } from "../../ui/Tooltip";
 import { agentError, foldSubagentRuns, foldTurns, groupIncremental, noticeText, type Block, type GroupCache, type TaskBlock } from "./group";
+import { DeliveryStatus, useDeliveries } from "./DeliveryStatus";
 import { MessageBubble } from "./MessageBubble";
 import { PendingSend } from "./PendingSend";
 import { PermissionCard } from "./PermissionCard";
@@ -191,6 +192,7 @@ export function ChatEmptyState({ transcript = false }: { transcript?: boolean })
 export function Transcript(props: { sessionId: string; sendCount?: number }) {
   const t = useT();
   const api = useApi();
+  const deliveries = useDeliveries(props.sessionId);
   const items = useTranscript(s => s.bySession[props.sessionId]) ?? NONE;
   const lineage = useTranscript(s => s.lineage[props.sessionId]);
   const status = useTranscript(s => s.status[props.sessionId]);
@@ -452,6 +454,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
               <div className="tr-anchor" data-transcript-row={anchorKey(block)} tabIndex={-1}>
                 <ErrorBoundary fallback="row">
                   <BlockView sessionId={props.sessionId} block={block} listRef={listRef} onToggleTurn={toggleTurn} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
+                  {deliveries.filter(row => row.seq === keyOf(block)).map(row => <DeliveryStatus key={row.item.id} row={row} />)}
                 </ErrorBoundary>
               </div>
             </Fragment>

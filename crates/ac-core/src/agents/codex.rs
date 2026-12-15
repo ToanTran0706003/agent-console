@@ -1163,7 +1163,8 @@ impl CodexHandle {
     }
 
     fn turn(&self, text: &str, attachments: &[String], steer: bool) -> Result<()> {
-        self.turn_gated(text, attachments, steer, &mut || Ok(()))
+        self.turn_gated(text, attachments, steer, &mut || Ok(()))?
+            .wait()
     }
 
     fn turn_gated(
@@ -1172,7 +1173,7 @@ impl CodexHandle {
         attachments: &[String],
         steer: bool,
         gate: &mut dyn FnMut() -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<super::process::Pending> {
         let thread_id = self.thread_id()?;
         let active_turn = self
             .state
@@ -1217,13 +1218,23 @@ impl CodexHandle {
             "turn/start"
         };
         gate()?;
-        self.request_acked(method, params)
+        let line = encode_request(self.next_id.fetch_add(1, Ordering::Relaxed), method, params);
+        self.process
+            .lock()
+            .unwrap()
+            .as_ref()
+            .expect("spawned process")
+            .submit(&line)
     }
 
     /// Like `request`, but returns when the writer thread has written the line or could not: the `Ok` of a turn says the
     /// agent has it, and `agents::is_unsent` tells an `Err` that put nothing in the pipe from one that may be a cut line.
     fn request_acked(&self, method: &str, params: Value) -> Result<()> {
         let line = encode_request(self.next_id.fetch_add(1, Ordering::Relaxed), method, params);
+        self.write_confirmed(&line)
+    }
+
+    fn write_confirmed(&self, line: &str) -> Result<()> {
         // The lock goes before the wait: the reader of the agent's output takes it to answer the agent.
         let pending = self
             .process
@@ -1231,7 +1242,7 @@ impl CodexHandle {
             .unwrap()
             .as_ref()
             .expect("spawned process")
-            .submit(&line)?;
+            .submit(line)?;
         pending.wait()
     }
 }
@@ -1244,7 +1255,16 @@ impl AgentHandle for CodexHandle {
         steer: bool,
         gate: &mut dyn FnMut() -> Result<()>,
     ) -> Result<()> {
-        self.turn_gated(text, attachments, steer, gate)
+        self.turn_gated(text, attachments, steer, gate)?.wait()
+    }
+    fn submit_direct(
+        &mut self,
+        text: &str,
+        attachments: &[String],
+        steer: bool,
+        gate: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<Option<super::process::Pending>> {
+        self.turn_gated(text, attachments, steer, gate).map(Some)
     }
     fn send(&mut self, text: &str, attachments: &[String]) -> Result<()> {
         self.turn(text, attachments, false)
@@ -1273,12 +1293,14 @@ impl AgentHandle for CodexHandle {
             .get(request_id)
             .cloned()
             .ok_or_else(|| CoreError::NotFound(request_id.into()))?;
-        self.write_line(&encode_permission(request_id, decision, &params)?)?;
+        self.write_confirmed(&encode_permission(request_id, decision, &params)?)?;
         self.state.lock().unwrap().permissions.remove(request_id);
         if let PermissionDecision::Deny {
             reason: Some(reason),
         } = decision
         {
+            // The denial already reached the pipe, even if its separate explanation writes zero bytes.
+            let partial = |_| CoreError::Process("denial explanation delivery is uncertain".into());
             let reason = format!("Denied: {reason}");
             let root = self.state.lock().unwrap().thread_id.clone();
             let child = params["threadId"]
@@ -1293,10 +1315,11 @@ impl AgentHandle for CodexHandle {
                             "expectedTurnId": turn_id,
                             "input": user_input(&reason, &[]),
                         }),
-                    )?;
+                    )
+                    .map_err(partial)?;
                 }
             } else {
-                self.steer(&reason, &[])?;
+                self.steer(&reason, &[]).map_err(partial)?;
             }
         }
         Ok(())
@@ -1308,9 +1331,12 @@ impl AgentHandle for CodexHandle {
             .lock()
             .unwrap()
             .questions
-            .remove(request_id)
+            .get(request_id)
+            .cloned()
             .ok_or_else(|| CoreError::NotFound(request_id.into()))?;
-        self.write_line(&encode_question_answer(request_id, &ids, answers))
+        self.write_confirmed(&encode_question_answer(request_id, &ids, answers))?;
+        self.state.lock().unwrap().questions.remove(request_id);
+        Ok(())
     }
 
     /// Nothing to ask: the policy goes with the next `turn/start`, so the change is the session's at once.

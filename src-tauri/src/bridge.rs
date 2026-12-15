@@ -92,7 +92,8 @@ const RESYNC_RETRY_MS: [u64; 5] = [50, 100, 200, 500, 1_000];
 fn merge_key(ev: &CoreEvent) -> Option<(&'static str, String)> {
     let key = match ev {
         CoreEvent::SessionChanged(session) => session.id.clone(),
-        CoreEvent::QueueChanged { session_id, .. }
+        CoreEvent::DeliveryChanged { session_id }
+        | CoreEvent::QueueChanged { session_id, .. }
         | CoreEvent::CommandsChanged { session_id, .. }
         | CoreEvent::ModelsChanged { session_id, .. } => session_id.clone(),
         CoreEvent::TeamChanged(view) => view.lead_id.clone(),
