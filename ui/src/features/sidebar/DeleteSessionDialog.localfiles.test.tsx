@@ -110,3 +110,32 @@ test("bulk_delete_keeps_a_session_with_local_files_and_says_why", async () => {
   expect(api.sessions.some(s => s.id === kept.id)).toBe(true);
   expect(api.calls.filter(c => c.name === "sessionDeletePreview")).toEqual([]);
 });
+test("dirty refusal invalidates the local-only acknowledgement", async () => {
+  const { api, session } = withPreview(two);
+  const { user } = renderWithApi(<DeleteSessionDialog session={session} onClose={vi.fn()} />, api);
+  const tick = await screen.findByRole("checkbox", { name: "Delete these files too" });
+  await user.click(tick);
+  api.setDeletePreview(session.id, { local_files: two, uncommitted: ["notes.txt"], uncommitted_total: 1 });
+  await user.click(screen.getByRole("button", { name: "Delete session" }));
+  expect(await screen.findByText("notes.txt")).toBeVisible();
+  expect(tick).not.toBeChecked();
+  expect(screen.getByRole("button", { name: "Delete session" })).toBeDisabled();
+});
+
+test("an incomplete deletion keeps the session and offers a fresh retry", async () => {
+  const { api, session } = withPreview(two);
+  vi.spyOn(api, "sessionDelete").mockRejectedValueOnce(new Error("[deadline_exceeded] timeout"));
+  const onClose = vi.fn();
+  const { user } = renderWithApi(<DeleteSessionDialog session={session} onClose={onClose} />, api);
+  const tick = await screen.findByRole("checkbox", { name: "Delete these files too" });
+  const remove = screen.getByRole("button", { name: "Delete session" });
+  await user.click(tick);
+  await user.click(remove);
+  expect(await screen.findByText("Deletion did not finish. Your session is kept. Retry deletion after checking the error.")).toBeVisible();
+  expect(api.sessions).toContain(session);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(tick).not.toBeChecked();
+  await user.click(tick);
+  await user.click(remove);
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+});

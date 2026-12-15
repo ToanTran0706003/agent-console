@@ -2681,18 +2681,27 @@ impl SessionRuntime for ChatRuntime {
         self.stop_locked(session_id)
     }
 
-    fn stop_then(&self, session_id: &str, change: &mut dyn FnMut() -> Result<()>) -> Result<()> {
+    fn with_delete_lock(
+        &self,
+        session_id: &str,
+        change: &mut crate::sessions::runtime::DeleteOperation<'_>,
+    ) -> Result<()> {
         let agent = self.agent(session_id);
         let _operation = agent
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if self.is_running(session_id) {
-            self.sleep_locked(session_id)?;
-        } else {
-            self.stop_locked(session_id)?;
-        }
-        change()
+        change(&mut |stopped| {
+            if stopped {
+                return Ok(());
+            }
+            if self.is_running(session_id) {
+                self.sleep_locked(session_id)?;
+            } else {
+                self.stop_locked(session_id)?;
+            }
+            Ok(())
+        })
     }
 
     fn forget(&self, session_id: &str) -> Result<()> {

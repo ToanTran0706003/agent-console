@@ -408,6 +408,7 @@ export const en = {
   "grid.shortcuts": "Shortcuts",
   "grid.keys": "← → ↑ ↓ or J K pick a pane · A allow · D deny · R or Enter type a reply · Esc leave the box · O open the session",
   "grid.reply": "Reply…",
+  "m33.deleteIncomplete": "Deletion did not finish. Your session is kept. Retry deletion after checking the error.",
   "m33.unhostedReply": "Replies are disabled because the terminal host isn’t managing this terminal. Type in the terminal instead.",
   "m33.inputRefused": "The agent is asking something. Answer it in the terminal first.",
   "m33.openTerminal": "Open terminal",

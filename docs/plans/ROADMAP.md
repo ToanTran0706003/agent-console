@@ -703,7 +703,7 @@ CEO chốt 09/12/2026 sau đợt kiểm tra backend: ba cách làm mất việc 
 ### M33 — Giữ lại công việc khi thao tác thất bại
 Plan: `docs/plans/M33-work-loss.md`.
 - [x] M33-T01 Kiểm tra trước khi gửi văn bản tự động vào terminal của agent
-- [ ] M33-T02 Từ chối xoá trước khi dừng phiên và ghi nhật ký từng bước xoá
+- [x] M33-T02 Từ chối xoá trước khi dừng phiên và ghi nhật ký từng bước xoá
 - [ ] M33-T03 Ghi lại tin nhắn và câu trả lời trước khi gửi
 - [ ] M33-T04 Lưu bản nháp và danh sách tệp đính kèm trong SQLite
 - [ ] M33-T05 Giữ terminal và tab khi không dừng được tiến trình

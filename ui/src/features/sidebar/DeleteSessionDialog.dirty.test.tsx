@@ -54,3 +54,25 @@ test("a dirty worktree's refusal names its first five files", async () => {
   );
   expect(api.sessions.some(s => s.id === session.id)).toBe(true);
 });
+test.each(["Cancel", "Escape"])("m33_delete_cancel_names_loss_and_preserves_work %s", async action => {
+  const api = new FakeApi();
+  const session = api.sessions.find(s => s.id === "s-a3")!;
+  session.state = "working";
+  api.setDeletePreview(session.id, {
+    uncommitted: ["notes.txt"], uncommitted_total: 1,
+    local_files: { paths: ["cache.bin"], total: 1, complete: true },
+  });
+  const onClose = vi.fn();
+  const { user } = renderWithApi(<DeleteSessionDialog session={session} onClose={onClose} />, api);
+  expect(await screen.findByText("notes.txt")).toBeVisible();
+  expect(screen.getByText("cache.bin")).toBeVisible();
+  expect(screen.getByText(`Delete the session “${session.title}” and its worktree ${session.cwd}?`)).toBeVisible();
+  await user.click(screen.getByRole("checkbox", { name: "Delete these files too" }));
+  if (action === "Escape") await user.keyboard("{Escape}");
+  else await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(onClose).toHaveBeenCalledOnce();
+  const deleteCalls = api.calls.filter(c => c.name === "sessionDelete");
+  expect(deleteCalls).toHaveLength(0);
+  expect(api.calls.filter(c => ["sessionSleep", "sessionStop", "ptyKill", "tabsClose"].includes(c.name))).toHaveLength(0);
+  expect(api.sessions).toContain(session);
+});

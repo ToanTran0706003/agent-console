@@ -490,6 +490,7 @@ impl Core {
             settings.clone(),
             sink.clone(),
         ));
+        sessions.resume_deletions()?;
         sessions.recover_after_restart()?;
         // An install that already holds a project or an account is not on its first run (S-OB-2): the welcome flow is not for it.
         if !settings.get()?.onboarding_done

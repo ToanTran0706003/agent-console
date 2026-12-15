@@ -4415,7 +4415,11 @@ impl SessionRuntime for TerminalRuntime {
         self.stop_locked(session_id)
     }
 
-    fn stop_then(&self, session_id: &str, change: &mut dyn FnMut() -> Result<()>) -> Result<()> {
+    fn with_delete_lock(
+        &self,
+        session_id: &str,
+        change: &mut crate::sessions::runtime::DeleteOperation<'_>,
+    ) -> Result<()> {
         let operation = self.operation(session_id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
         // An exit callback can run while deletion is still removing the worktree.
@@ -4430,26 +4434,42 @@ impl SessionRuntime for TerminalRuntime {
             .is_some();
         // Serialize durable deletion with begin_shutdown; shutdown itself still only detaches.
         let _shutdown_fence = remote.then(|| self.quick.lock().unwrap());
-        if remote {
-            if self
-                .shutting_down
-                .load(std::sync::atomic::Ordering::Acquire)
-            {
-                return Err(remote_refused());
+        change(&mut |stopped| {
+            if stopped {
+                if remote {
+                    let session = self
+                        .reporter()
+                        .ok_or_else(remote_refused)?
+                        .terminal_session(session_id)?
+                        .ok_or_else(remote_refused)?;
+                    let context = self.remote_context(&session)?.ok_or_else(remote_refused)?;
+                    if !remote_server_empty(&context, &session)? {
+                        return Err(remote_refused());
+                    }
+                }
+                return Ok(());
             }
-            self.stop_locked(session_id)?;
-            if self
-                .shutting_down
-                .load(std::sync::atomic::Ordering::Acquire)
-            {
-                return Err(remote_refused());
+            if remote {
+                if self
+                    .shutting_down
+                    .load(std::sync::atomic::Ordering::Acquire)
+                {
+                    return Err(remote_refused());
+                }
+                self.stop_locked(session_id)?;
+                if self
+                    .shutting_down
+                    .load(std::sync::atomic::Ordering::Acquire)
+                {
+                    return Err(remote_refused());
+                }
+            } else if self.is_running(session_id) {
+                self.sleep_locked(session_id)?;
             }
-        } else if self.is_running(session_id) {
-            self.sleep_locked(session_id)?;
-        }
-        // M27-T01: a shell of the session's terminal tabs runs in its folder, which the deletion may remove
-        self.end_session_tabs(session_id)?;
-        change()
+            // M27-T01: a shell of the session's terminal tabs runs in its folder, which the deletion may remove
+            self.end_session_tabs(session_id)?;
+            Ok(())
+        })
     }
 
     fn is_running(&self, session_id: &str) -> bool {

@@ -342,6 +342,9 @@ pub(crate) fn delete(conn: &mut Connection, s: &Session) -> Result<()> {
             )?;
         }
     }
+    if tx.execute("UPDATE deletion_journal SET stage='RowsRemoved',error=NULL WHERE session_id=?1 AND stage='FilesRemoved'", [&s.id])? != 1 {
+        return Err(CoreError::Conflict("deletion stage changed".into()));
+    }
     tx.execute("DELETE FROM sessions WHERE id = ?1", [&s.id])?;
     if s.team == Some(TeamRole::Lead) {
         forget_deleted_team_budgets(&tx)?;

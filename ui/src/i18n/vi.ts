@@ -396,6 +396,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "grid.shortcuts": "Phím tắt",
   "grid.keys": "← → ↑ ↓ hoặc J K chọn ô · A cho phép · D từ chối · R hoặc Enter gõ trả lời · Esc thoát ô gõ · O mở phiên",
   "grid.reply": "Trả lời…",
+  "m33.deleteIncomplete": "Chưa xoá xong. Phiên của bạn vẫn được giữ lại. Kiểm tra lỗi rồi thử xoá lại.",
   "m33.unhostedReply": "Không thể trả lời tại đây vì terminal này chưa được tiến trình máy chủ quản lý. Hãy nhập trực tiếp trong terminal.",
   "m33.inputRefused": "Agent đang hỏi bạn. Hãy trả lời trong terminal trước.",
   "m33.openTerminal": "Mở terminal",

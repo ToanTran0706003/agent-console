@@ -21,6 +21,9 @@ const REMOVE_REMOTE_WORKTREE: &str = r#"
     changes=$(git -C "$2" -c core.fsmonitor=false status --porcelain --untracked-files=all --ignored=matching) || exit 97
     [ -z "$changes" ] || exit 97
     verify_worktree "$1" "$2" "$3" || exit 97
+    identity=$(stat --printf='%d:%i:%W,' -- "$2" "$admin" "$2/.git") || exit 97
+    if [ "$4" = check ]; then printf '%s' "$identity"; exit 0; fi
+    [ -z "$5" ] || [ "$identity" = "$5" ] || exit 97
     git -C "$3" -c core.fsmonitor=false worktree remove "$2" || exit 97
     printf removed
 "#;
@@ -98,25 +101,38 @@ impl super::Runner {
     where
         F: FnMut(&Path, &[std::ffi::OsString]) -> Result<String, GitError>,
     {
+        self.worktree_operation(repo, path, None, capture)
+            .map(|result| result == "removed")
+    }
+
+    pub(crate) fn worktree_operation<F>(
+        &self,
+        repo: &str,
+        path: &str,
+        expected: Option<&str>,
+        capture: &mut F,
+    ) -> Result<String, GitError>
+    where
+        F: FnMut(&Path, &[std::ffi::OsString]) -> Result<String, GitError>,
+    {
+        let check = expected == Some("");
         let (host, repo, root) = self.host_context(repo)?;
         let path = super::posix_path(path)?;
         if path.rsplit_once('/').map(|(parent, _)| parent) != Some(root.as_str()) {
             return Err(super::remote_refusal());
         }
-        let (program, argv) = crate::hosts::exec::host_argv(
-            host,
-            Some(&repo),
-            "sh",
-            &["-c", &remove_remote_script(), "sh", &root, &path, &repo],
-        )
-        .map_err(|_| super::remote_refusal())?;
-        match capture(&program, &argv)
-            .map_err(|_| super::remote_refusal())?
-            .as_str()
-        {
-            "removed" => Ok(true),
-            "" => Ok(false),
-            _ => Err(super::remote_refusal()),
+        let script = remove_remote_script();
+        let mut args = vec!["-c", &script, "sh", &root, &path, &repo];
+        if let Some(identity) = expected {
+            args.extend([if check { "check" } else { "remove" }, identity]);
+        }
+        let (program, argv) = crate::hosts::exec::host_argv(host, Some(&repo), "sh", &args)
+            .map_err(|_| super::remote_refusal())?;
+        let result = capture(&program, &argv).map_err(|_| super::remote_refusal())?;
+        if check || result.is_empty() || result == "removed" {
+            Ok(result)
+        } else {
+            Err(super::remote_refusal())
         }
     }
 }
@@ -509,6 +525,76 @@ fn same_folder(a: &Path, b: &Path) -> bool {
     } else {
         a == b
     }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Registration {
+    admin: PathBuf,
+    created: std::time::SystemTime,
+    checkout: std::time::SystemTime,
+    link: std::time::SystemTime,
+    head: String,
+    backlink: String,
+}
+
+/// Bind a retry to the linked checkout and its Git administration directory.
+pub(crate) fn registration(repo: &Path, path: &Path) -> crate::Result<String> {
+    let invalid = || crate::CoreError::Conflict("worktree registration changed".into());
+    let metadata = match path.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()),
+        other => other?,
+    };
+    if !metadata.is_dir() || metadata.is_symlink() {
+        return Err(invalid());
+    }
+    let dot = path.join(".git");
+    let link = dot.symlink_metadata()?;
+    if !link.is_file() {
+        return Err(invalid());
+    }
+    let admin = canonical(Path::new(
+        run_git(path, &["rev-parse", "--absolute-git-dir"])?.trim(),
+    ))?;
+    let common = canonical(Path::new(
+        run_git(
+            repo,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )?
+        .trim(),
+    ))?;
+    if !admin
+        .parent()
+        .is_some_and(|p| same_folder(p, &common.join("worktrees")))
+    {
+        return Err(invalid());
+    }
+    let backlink = std::fs::read_to_string(admin.join("gitdir"))?;
+    if !same_folder(&canonical(&admin.join(backlink.trim()))?, &canonical(&dot)?) {
+        return Err(invalid());
+    }
+    let head = run_git(path, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    serde_json::to_string(&Registration {
+        created: admin.metadata()?.created()?,
+        admin,
+        checkout: metadata.created()?,
+        link: link.created()?,
+        head,
+        backlink,
+    })
+    .map_err(|_| invalid())
+}
+
+// A missing folder alone does not prove that Git has not reassigned its registration.
+pub(crate) fn verify_missing_registration(original: &str) -> crate::Result<()> {
+    let invalid = || crate::CoreError::Conflict("worktree registration changed".into());
+    let old: Registration = serde_json::from_str(original).map_err(|_| invalid())?;
+    if old.admin.try_exists()?
+        && (old.admin.metadata()?.created()? != old.created
+            || std::fs::read_to_string(old.admin.join("gitdir"))? != old.backlink)
+    {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 pub fn remove_worktree(repo: &Path, path: &Path, force: bool) -> Result<(), GitError> {

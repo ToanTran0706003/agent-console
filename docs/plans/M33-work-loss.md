@@ -100,7 +100,9 @@ Preserve `write_worker`/`write_steps` (1908–1959) claim ownership, handoff bef
 
 ## M33-T02 — Refuse deletion before stop; journal each destructive stage
 
-- [ ] Done after lead review.
+Lead decision: keep existing checkouts pending a fresh Delete. Resume missing owned paths and FilesRemoved only after identity checks. Added `crates/ac-core/src/sessions/runtime.rs`, `router.rs` and `runtime_chat/mod.rs` to preflight under the existing locks and skip a proven stop. Added `crates/ac-core/src/db/sessions.rs` to mark RowsRemoved in the final session transaction after the S-RS-9 transcript batches. Updated the registered migration count in `crates/ac-core/tests/core_open.rs` for 0031.
+
+- [x] Implementation and checks complete. Lead review requested.
 
 **Why:** `sessions/mod.rs:1939-1988` stops before removal can refuse. Safety preview is not authorisation to delete a later changed checkout.
 
