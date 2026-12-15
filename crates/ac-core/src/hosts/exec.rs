@@ -135,6 +135,8 @@ fn ssh_transport(host: &Host) -> Result<Vec<OsString>> {
                     "-o",
                     "ProxyCommand=none",
                     "-o",
+                    "ProxyJump=none",
+                    "-o",
                     "CanonicalizeHostname=no",
                     "-o",
                     "KnownHostsCommand=none",

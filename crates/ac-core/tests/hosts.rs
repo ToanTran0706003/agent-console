@@ -267,10 +267,12 @@ fn ssh_endpoint_migration_preserves_linked_alias_and_checked_transport() {
             assert_eq!(serde_json::to_value(&simple).unwrap()["ssh_checked"], true);
             let (_, args) = host_argv(&simple, None, "true", &[]).unwrap();
             assert!(args.iter().any(|a| a == "HostName=host.test"));
+            assert!(args.iter().any(|a| a == "ProxyJump=none"));
             let route = hosts.get("ssh:route").unwrap();
             assert_eq!(serde_json::to_value(&route).unwrap()["ssh_checked"], false);
             let (_, args) = host_argv(&route, None, "true", &[]).unwrap();
             assert!(args.iter().any(|a| a == "UpdateHostKeys=no"));
+            assert!(!args.iter().any(|a| a == "ProxyJump=none"));
             db.conn()
                 .execute("DELETE FROM ssh_endpoints WHERE host_id='ssh:simple'", [])
                 .unwrap();
