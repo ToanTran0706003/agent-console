@@ -63,7 +63,6 @@ body[data-ui="next"] :is(nav, .details) {
   grid-row: 2;
   min-width: 0;
   overflow: auto;
-  scrollbar-width: thin;
   background: var(--panel);
   padding: 8px;
 }
