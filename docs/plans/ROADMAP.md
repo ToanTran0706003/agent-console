@@ -66,10 +66,13 @@ Chữ J: M16 song song với M13 và M14, chỉ ở các task đánh dấu ∥M1
 | M30 | **Tài khoản như app tham chiếu** (người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi tài khoản chưa được chứng minh): không bao giờ đăng xuất hay làm hỏng một đăng nhập có sẵn (chỉ đăng nhập trong thư mục do Termplex tạo, đăng nhập lại qua thư mục tạm); lịch sử dùng chung cho mọi tài khoản (junction vào `~/.claude` và `~/.codex`); một lựa chọn tài khoản cho mọi tiến trình, kể cả `claude`/`codex` gõ trong tab terminal; đổi tài khoản vẫn giữ hội thoại (tiếp tục bằng `--resume`, hỏi Giữ nguyên / Khởi động lại cho terminal Claude, chip cho terminal Codex); chặn chạy nhầm tài khoản; ma trận CLI giả trong CI và một lần chạy thật trên thư mục dùng một lần | M27-T01 (tab terminal, đã gộp); chặn bản 0.3.0 | – | [M30-accounts.md](M30-accounts.md) |
 | M31 | **Chặn phát hành: chat, trạng thái và terminal** (người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi các chức năng chính chưa được chứng minh): số liệu hạn mức Claude đọc đúng các khung CLI gửi; hết hạn mức thì chat ghi rõ cùng giờ có lại, phiên giữ hạn mức, thông báo ghi "Đã hết hạn mức" thay cho "Đã xong lượt"; hàng đợi tạm dừng và nói lý do sau khi hết hạn mức, lượt gặp lỗi hay bấm Dừng (nút Gửi tiếp); lỗi kèm các dòng stderr cuối của agent; cuộc trò chuyện đã lưu bị mất thì nói rõ và cho Bắt đầu cuộc trò chuyện mới; phiên Terminal Claude làm tiếp cuộc trò chuyện ở mọi đường khởi động lại; có thông báo khi cửa sổ ở phía sau, thu nhỏ hay ẩn vào khay; test agent giả và test thật chứng minh chat nhớ cuộc trò chuyện sau khi khởi động lại ứng dụng; thoát bình thường không đánh dấu phiên Terminal là lỗi; xem phiên Terminal không tự khởi chạy agent; đóng tab của agent đang chạy thì hỏi; yêu cầu cho phép khi phiên đang chờ hay đang khởi chạy thành Cần cho phép; panic để lại dấu vết | M30-T04a (T02b, T04), M30-T05a (T03a), M30-T04c (T09); chặn bản 0.3.0 | T05, T11, T12 chạy song song với các task khác | [M31-release-blockers.md](M31-release-blockers.md) |
 | M32 | **An toàn worktree trước 0.3.0** (CEO chốt 09/12/2026 sau đợt kiểm tra backend: ba cách làm mất việc phải sửa trước khi phát hành): nhánh chỉ có trên remote (`origin/x`) thành nhánh cục bộ `x` theo dõi nó, không bao giờ là HEAD tách rời, và xoá không bỏ mất commit không thuộc nhánh nào; Bỏ thay đổi chỉ bỏ phần chưa stage (khôi phục từ index), không xoá tệp đang nằm trong index, phần bị bỏ vào Thùng rác; xoá phiên liệt kê tệp chỉ có trong worktree (`.env` đã sửa, tệp dữ liệu cục bộ…) và chỉ xoá khi bạn đánh dấu "Xoá luôn các tệp này"; worktree hỏng (repo bị chuyển hoặc đổi tên) vẫn xoá được phiên và giữ thư mục; lỗi xoá worktree còn thay đổi chưa commit nêu tên tệp | Không; chặn bản 0.3.0 | Song song với M30 (không sửa cùng hàm); M32-T02 song song với mọi task | [M32-worktree-safety.md](M32-worktree-safety.md) |
+| M33 | **Giữ lại công việc khi thao tác thất bại**. Giữ bản nháp và tệp đính kèm, báo rõ khi chưa biết tin đã gửi hay chưa, tránh dừng nhầm phiên, xoá nhầm dữ liệu hoặc mất thay đổi khi commit. | Làm trước các việc còn mở | Tuần tự T01 → T17 | [M33-work-loss.md](M33-work-loss.md) |
 
 ## Thứ tự hiện tại (09/12/2026)
 
 Thứ tự này thắng quy tắc "milestone thấp nhất còn mở" của AGENTS.md (người dùng chốt: phát hành trước).
+
+- **Làm M33 trước** (chủ dự án chốt 15/12/2026). Chỉ tạo bản dựng nội bộ. Mỗi task một PR, viết và chạy test để thấy lỗi trước khi sửa.
 
 0. **M28 đợt 1 trước bản 0.3.0** (người dùng chốt 08/12/2026: chờ đợt 1 rồi mới phát hành). Bản 0.3.0 cũng chờ M27-T01…T06c và M27-T08b: tab terminal (cả trong worktree WSL, người dùng chốt 09/12/2026), menu "+" (cả phần chọn agent, người dùng chốt 09/12/2026), nhiều phiên chung một worktree (người dùng chốt 08/12/2026 tối: "chờ tab mới rồi mới phát hành"). M22-T03 chạy lại trên bản build cuối sau M28, M27-T01…T06, M30 và M31.
    - **M30 Tài khoản như app tham chiếu chặn bản 0.3.0** (người dùng chốt 09/12/2026: chưa phát hành 0.3.0 khi tài khoản chưa được chứng minh). Làm theo thứ tự M30-T01a → T07b, mỗi task một PR; an toàn đăng nhập (T01a, T01b) làm trước hết. M22-T03, T04 và T05 chạy sau M30. M30-T07b (chạy thật với CLI thật) chờ bạn có tài khoản Claude và Codex thử riêng; tài khoản chính của bạn chỉ được hỏi trạng thái.
@@ -696,6 +699,26 @@ CEO chốt 09/12/2026 sau đợt kiểm tra backend: ba cách làm mất việc 
 - [x] M32-T03 Hộp xoá phiên liệt kê tệp chỉ có trong worktree (Git bỏ qua, không phải thư mục build lại được, không phải bản sao y hệt thư mục chính; `.env` lên đầu), nút Xoá chờ bạn đánh dấu "Xoá luôn các tệp này"; core từ chối xoá khi chưa được xác nhận; dọn dẹp giữ quy tắc riêng (R+U)
 - [x] M32-T04 Worktree hỏng (repo bị chuyển hoặc đổi tên, mục quản trị bị gỡ, mất tệp `.git`) vẫn xoá được phiên; thư mục được giữ nguyên trên đĩa và hộp xoá nói rõ điều đó (R+U)
 - [x] M32-T05 Xoá worktree còn thay đổi chưa commit: hộp xoá và thông báo lỗi nêu tên tệp; chỉ liệt kê, không thêm nút bỏ hết hay xoá cưỡng bức (R+U)
+
+### M33 — Giữ lại công việc khi thao tác thất bại
+Plan: `docs/plans/M33-work-loss.md`.
+- [x] M33-T01 Kiểm tra trước khi gửi văn bản tự động vào terminal của agent
+- [x] M33-T02 Từ chối xoá trước khi dừng phiên và ghi nhật ký từng bước xoá
+- [x] M33-T03 Ghi lại tin nhắn và câu trả lời trước khi gửi
+- [ ] M33-T04 Lưu bản nháp và danh sách tệp đính kèm trong SQLite
+- [ ] M33-T05 Giữ terminal và tab khi không dừng được tiến trình
+- [ ] M33-T06 Chỉ ghi nhận hoạt động của shell sau khi gửi dữ liệu thành công
+- [ ] M33-T07 Phân biệt lỗi khởi chạy với lỗi ghi sổ sau khi đã khởi chạy
+- [ ] M33-T08 Ẩn nút Thử lại khi worker Terminal không hỗ trợ
+- [ ] M33-T09 Không ghi đè dữ liệu bằng giá trị mặc định khi đọc thất bại
+- [ ] M33-T10 Giữ câu trả lời ở màn hình tổng quan khi chuyển trang hoặc gửi lỗi
+- [ ] M33-T11 Nêu rõ những tin sẽ mất và hỏi trước khi xoá toàn bộ hàng đợi
+- [ ] M33-T12 Chặn xoá khi lưu trữ thất bại, chỉ cho bỏ qua lần lỗi đã xác nhận
+- [ ] M33-T13 Ghi nhận việc xoá chưa hoàn tất khi không dọn được tệp còn sót
+- [ ] M33-T14 Báo khi commit khác nội dung đã xem và cho hoàn tác an toàn
+- [ ] M33-T15 Xem trước khi gỡ dự án và chỉ dừng phiên sau khi giao dịch thành công
+- [ ] M33-T16 Chỉ xoá nhánh khi đầu nhánh khớp bản xem trước và có bằng chứng đã gộp
+- [ ] M33-T17 Khôi phục nguyên văn bản nháp SQL và báo lỗi lưu
 
 ## Sau v1 (chưa lập plan)
 

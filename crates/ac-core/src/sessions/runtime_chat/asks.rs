@@ -9,10 +9,13 @@ use serde_json::Value;
 use super::ChatRuntime;
 use crate::agents::event::{AgentEvent, AskQuestion, PermissionDecision};
 use crate::ids::new_id;
+use crate::sessions::delivery::{self, Response};
 use crate::sessions::state::StateInput;
 use crate::{CoreError, Result};
 
+#[derive(Clone)]
 pub(super) struct PendingAsk {
+    pub(super) seq: i64,
     pub(super) token: String,
     /// The questions of a question (S-CH-11); `None` for a permission request.
     pub(super) questions: Option<Vec<AskQuestion>>,
@@ -39,142 +42,216 @@ impl ChatRuntime {
         self.resolve_question(id, request_id, answers, false, None)
     }
 
-    /// Takes the pending ask of that kind (a late answer, or the wrong kind, finds nothing); `check` can refuse it and leave it open.
-    fn take_pending(
+    pub(crate) fn live_ask(&self, id: &str, request: &str, run: &str, token: Option<&str>) -> bool {
+        let agent = self.agent(id);
+        let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.active
+            && state.generation == run
+            && self
+                .pending
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(&(id.into(), request.into()))
+                .is_some_and(|a| Some(a.token.as_str()) == token)
+    }
+
+    pub(in crate::sessions) fn retry_answer(
         &self,
         id: &str,
-        request_id: &str,
-        token: Option<&str>,
-        question: bool,
-        check: impl FnOnce(&PendingAsk) -> Result<()>,
-    ) -> Result<(PendingAsk, Option<StateInput<'static>>)> {
-        let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
-        let key = (id.into(), request_id.into());
-        let Some(ask) = pending.get(&key).filter(|ask| {
-            ask.questions.is_some() == question && token.is_none_or(|token| ask.token == token)
-        }) else {
-            return Err(CoreError::Invalid(
-                "This request was already answered".into(),
-            ));
-        };
-        check(ask)?;
-        let ask = pending.remove(&key).expect("checked pending request");
-        let remaining = pending
-            .keys()
-            .any(|(session_id, _)| session_id == id)
-            .then_some(StateInput::InteractiveWait);
-        Ok((ask, remaining))
+        request: &str,
+        token: &str,
+        response: Response,
+        parent: &str,
+    ) -> Result<()> {
+        self.deliver_answer(id, request, response, false, Some(token), Some(parent))
     }
 
     fn resolve_question(
         &self,
         id: &str,
-        request_id: &str,
+        request: &str,
         answers: Option<Vec<Vec<String>>>,
         auto: bool,
         token: Option<&str>,
     ) -> Result<()> {
-        let agent = self.agent(id);
-        let _operation = agent
-            .operation
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        {
-            let _state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
-            let (ask, remaining) = self.take_pending(id, request_id, token, true, |ask| {
-                let asked = ask.questions.as_deref().unwrap_or_default();
-                match &answers {
-                    Some(given)
-                        if given.len() != asked.len()
-                            || given.iter().any(|a| {
-                                a.is_empty() || a.iter().any(|text| text.trim().is_empty())
-                            }) =>
-                    {
-                        Err(CoreError::Invalid("every question needs an answer".into()))
-                    }
-                    _ => Ok(()),
-                }
-            })?;
-            // A secret goes to the agent and never into the transcript.
-            let kept = answers.as_ref().map(|given| {
-                ask.questions
-                    .iter()
-                    .flatten()
-                    .zip(given)
-                    .map(|(q, a)| {
-                        if q.secret {
-                            vec!["••••••".to_string()]
-                        } else {
-                            a.clone()
-                        }
-                    })
-                    .collect()
-            });
-            self.sessions()?.append_event_with_state(
-                id,
-                AgentEvent::QuestionResolved {
-                    request_id: request_id.into(),
-                    answers: kept,
-                    auto,
-                    app_closed: false,
-                },
-                remaining,
-            )?;
-        }
-        let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
-        handle
-            .as_mut()
-            .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?
-            .answer_question(request_id, answers.as_deref())
+        self.deliver_answer(id, request, Response::Question(answers), auto, token, None)
     }
 
     fn resolve(
         &self,
         id: &str,
-        request_id: &str,
+        request: &str,
         decision: PermissionDecision,
         auto: bool,
         token: Option<&str>,
+    ) -> Result<()> {
+        self.deliver_answer(
+            id,
+            request,
+            Response::Permission(decision),
+            auto,
+            token,
+            None,
+        )
+    }
+
+    fn deliver_answer(
+        &self,
+        id: &str,
+        request_id: &str,
+        response: Response,
+        auto: bool,
+        token: Option<&str>,
+        parent: Option<&str>,
     ) -> Result<()> {
         let agent = self.agent(id);
         let _operation = agent
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        {
-            let _state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
-            // The adapter keeps the original input for the protocol answer.
-            let (_, remaining) = self.take_pending(id, request_id, token, false, |ask| {
-                if matches!(
-                    decision,
-                    PermissionDecision::Allow | PermissionDecision::Deny { .. }
-                ) || ask.choices.contains(&decision)
-                {
-                    Ok(())
-                } else {
-                    Err(CoreError::Invalid(
-                        "This permission decision was not offered".into(),
+        let key = (id.to_owned(), request_id.to_owned());
+        let sessions = self.sessions()?;
+        let runtime = self.weak_self.upgrade().ok_or_else(delivery::conflict)?;
+        let attempt = new_id();
+        let (ask, kept, secret) = {
+            let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let ask = self
+                .pending
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(&key)
+                .filter(|a| token.is_none_or(|t| t == a.token))
+                .cloned()
+                .ok_or_else(|| CoreError::Invalid("This request was already answered".into()))?;
+            let mut secret = false;
+            let kept = match (&response, &ask.questions) {
+                (Response::Permission(decision), None) => {
+                    if !matches!(
+                        decision,
+                        PermissionDecision::Allow | PermissionDecision::Deny { .. }
+                    ) && !ask.choices.contains(decision)
+                    {
+                        return Err(CoreError::Invalid(
+                            "This permission decision was not offered".into(),
+                        ));
+                    }
+                    Response::Permission(decision.clone())
+                }
+                (Response::Question(answers), Some(questions)) => {
+                    if answers.as_ref().is_some_and(|given| {
+                        given.len() != questions.len()
+                            || given
+                                .iter()
+                                .any(|a| a.is_empty() || a.iter().any(|s| s.trim().is_empty()))
+                    }) {
+                        return Err(CoreError::Invalid("every question needs an answer".into()));
+                    }
+                    Response::Question(answers.as_ref().map(|given| {
+                        questions
+                            .iter()
+                            .zip(given)
+                            .map(|(q, a)| {
+                                if q.secret {
+                                    secret = true;
+                                    vec!["••••••".to_string()]
+                                } else {
+                                    a.clone()
+                                }
+                            })
+                            .collect()
+                    }))
+                }
+                _ => {
+                    return Err(CoreError::Invalid(
+                        "This request was already answered".into(),
                     ))
                 }
-            })?;
-            // Persist before stdin: a fast tool result must follow its resolution
-            // in the transcript without blocking the reader on the writer lock.
-            self.sessions()?.append_event_with_state(
-                id,
-                AgentEvent::PermissionResolved {
+            };
+            let payload = serde_json::to_string(&kept).map_err(|_| delivery::conflict())?;
+            let mut conn = sessions.db.conn();
+            let tx = conn.transaction()?;
+            delivery::Origin {
+                direct: false,
+                client: None,
+                parent,
+            }
+            .claim(&tx, id)?;
+            tx.execute("INSERT INTO delivery(id,session_id,seq,run_token,request_id,ask_token,state,response,secret,parent_id)
+                VALUES (?1,?2,?3,?4,?5,?6,'attempted',?7,?8,?9)",rusqlite::params![attempt,id,ask.seq,state.generation,request_id,ask.token,payload,secret,parent])?;
+            tx.commit()?;
+            *agent
+                .answering
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(Default::default());
+            (ask, kept, secret)
+        };
+        let result = {
+            let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
+            match (handle.as_mut(), &response) {
+                (Some(h), Response::Permission(decision)) => {
+                    h.answer_permission(request_id, decision)
+                }
+                (Some(h), Response::Question(answers)) => {
+                    h.answer_question(request_id, answers.as_deref())
+                }
+                (None, _) => Err(CoreError::Process(crate::agents::UNSENT.into())),
+            }
+        };
+        let saved = (|| {
+            if let Err(error) = &result {
+                sessions.settle_delivery(
+                    id,
+                    &attempt,
+                    &result,
+                    crate::agents::is_unsent(error) || matches!(error, CoreError::NotFound(_)),
+                )?;
+                if secret {
+                    return Err(CoreError::Process("Answer this question again".into()));
+                }
+                return result;
+            }
+            let _state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let remaining = {
+                let pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+                if pending.get(&key).is_none_or(|a| a.token != ask.token) {
+                    return delivery::confirm(&sessions.db.conn(), &attempt);
+                }
+                pending
+                    .keys()
+                    .any(|k| k.0 == id && k != &key)
+                    .then_some(StateInput::InteractiveWait)
+            };
+            let event = match kept {
+                Response::Permission(decision) => AgentEvent::PermissionResolved {
                     request_id: request_id.into(),
-                    decision: decision.clone(),
+                    decision,
                     auto,
                     app_closed: false,
                 },
+                Response::Question(answers) => AgentEvent::QuestionResolved {
+                    request_id: request_id.into(),
+                    answers,
+                    auto,
+                    app_closed: false,
+                },
+            };
+            sessions.append_event_after_commit(
+                id,
+                event,
                 remaining,
+                |tx, _| delivery::confirm(tx, &attempt),
+                |_| {
+                    self.pending
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .remove(&key);
+                },
             )?;
-        }
-        let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
-        handle
-            .as_mut()
-            .ok_or_else(|| CoreError::NotFound(format!("agent handle {id}")))?
-            .answer_permission(request_id, &decision)
+            Ok(())
+        })();
+        runtime.flush_answer_output(&agent, id);
+        sessions.delivery_changed(id);
+        saved
     }
 
     // Caller holds this session's state lock; never write to a stopped process.
@@ -194,6 +271,9 @@ impl ChatRuntime {
                 .collect::<Vec<_>>()
         };
         let sessions = self.sessions()?;
+        if !requests.is_empty() {
+            sessions.delivery_changed(id);
+        }
         for (request_id, question) in requests {
             sessions.append_event(
                 id,
@@ -244,13 +324,15 @@ impl ChatRuntime {
             id,
             event(request_id.clone(), deadline.to_rfc3339()),
             None,
-            || {
+            |_, _| Ok(()),
+            |seq| {
                 self.pending
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .insert(
                         (id.into(), request_id.clone()),
                         PendingAsk {
+                            seq,
                             token: token.clone(),
                             questions,
                             choices,

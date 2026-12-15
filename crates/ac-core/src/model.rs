@@ -805,6 +805,7 @@ pub struct PtyChunk {
 #[ts(export)]
 pub enum SendOutcome {
     Sent,
+    Attempted { id: String },
     Queued { queued: QueuedMessage },
 }
 
@@ -1578,4 +1579,41 @@ mod tests {
             serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         assert_eq!(back, p, "a patch must survive a JSON round trip");
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum MessageDeliveryState {
+    Attempted,
+    Delivered,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DeliveryItem {
+    pub id: String,
+    pub session_id: String,
+    pub request_id: Option<String>,
+    pub state: MessageDeliveryState,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DeliveryRetry {
+    Retry,
+    Reenter,
+    Ended,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DeliveryRow {
+    pub item: DeliveryItem,
+    #[ts(type = "number")]
+    pub seq: i64,
+    pub retry: DeliveryRetry,
 }

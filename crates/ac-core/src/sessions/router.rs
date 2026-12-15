@@ -88,9 +88,18 @@ impl SessionRuntime for RuntimeRouter {
         terminal || chat
     }
 
-    fn stop_then(&self, session_id: &str, change: &mut dyn FnMut() -> Result<()>) -> Result<()> {
-        self.terminal.stop_then(session_id, &mut || {
-            self.chat().stop_then(session_id, change)
+    fn with_delete_lock(
+        &self,
+        session_id: &str,
+        change: &mut crate::sessions::runtime::DeleteOperation<'_>,
+    ) -> Result<()> {
+        self.terminal.with_delete_lock(session_id, &mut |terminal| {
+            self.chat().with_delete_lock(session_id, &mut |chat| {
+                change(&mut |stopped| {
+                    terminal(stopped)?;
+                    chat(stopped)
+                })
+            })
         })
     }
 

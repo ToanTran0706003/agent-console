@@ -13,7 +13,7 @@ import { useFlash } from "../../ui/flash";
 import { ChatView } from "./ChatView";
 import { SEND_DEADLINE_MS, SENDING_LABEL_AFTER_MS } from "./send";
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 const box = () => screen.getByRole("textbox", { name: /message|nhắn/i });
 const press = (text = "pending message", steer = false) => {
@@ -56,8 +56,8 @@ test("deadline_turns_into_uncertain_with_send_again_and_edit", async () => {
   const { send } = await renderChat();
   press();
   await advance(SEND_DEADLINE_MS);
-  expect(screen.getByText("Chưa rõ đã gửi được chưa")).toBeInTheDocument();
-  expect(screen.getByText("Chưa nhận được trả lời. Gửi lại không làm tin bị gửi hai lần.")).toBeInTheDocument();
+  expect(screen.getByText("Chưa rõ đã gửi hay chưa")).toBeInTheDocument();
+  expect(screen.getByText("Agent có thể đã nhận nội dung này. Gửi lại?")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Gửi lại" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^Sửa$/ })).toBeInTheDocument();
   expect(send).toHaveBeenCalledTimes(1);
@@ -68,11 +68,11 @@ test.each(["sent", "queued"] as const)("late_answer_after_uncertain_settles_the_
   const { resolve } = await renderChat();
   press();
   await advance(SEND_DEADLINE_MS);
-  expect(screen.getByText("Chưa rõ đã gửi được chưa")).toBeInTheDocument();
+  expect(screen.getByText("Chưa rõ đã gửi hay chưa")).toBeInTheDocument();
   const queued = { id: "late-q", session_id: "s-wait", position: 0, text: "pending message", attachments: [] };
   await act(async () => resolve(type === "sent" ? { type } : { type, queued }));
   expect(pending()).toBeUndefined();
-  expect(screen.queryByText("Chưa rõ đã gửi được chưa")).not.toBeInTheDocument();
+  expect(screen.queryByText("Chưa rõ đã gửi hay chưa")).not.toBeInTheDocument();
   if (type === "queued") expect(useQueue.getState().bySession["s-wait"]).toContainEqual(queued);
 });
 
@@ -99,7 +99,9 @@ test("send_again_calls_once_more_and_never_by_itself", async () => {
   press();
   await advance(SEND_DEADLINE_MS * 3);
   expect(send).toHaveBeenCalledTimes(1);
-  const retry = screen.getByRole("button", { name: "Gửi lại" });
+  fireEvent.click(screen.getByRole("button", { name: "Gửi lại" }));
+  expect(send).toHaveBeenCalledTimes(1);
+  const retry = within(screen.getByRole("alertdialog")).getByRole("button", { name: "Gửi lại" });
   fireEvent.click(retry);
   fireEvent.click(retry);
   expect(send).toHaveBeenCalledTimes(2);
@@ -116,6 +118,7 @@ test("send_again_reuses_the_client_id", async () => {
   expect(send).toHaveBeenCalledWith("s-wait", "same", ["a.txt"], true, uuid);
   await advance(SEND_DEADLINE_MS);
   fireEvent.click(screen.getByRole("button", { name: "Gửi lại" }));
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Gửi lại" }));
   expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
 });
 
@@ -148,6 +151,7 @@ test("old_late_error_does_not_restore_while_retry_is_in_flight", async () => {
   await advance(SEND_DEADLINE_MS);
   send.mockReturnValueOnce(new Promise(() => {}));
   fireEvent.click(screen.getByRole("button", { name: "Gửi lại" }));
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Gửi lại" }));
   await act(async () => reject(new Error("old failure")));
   expect(pending()?.uncertain).toBe(false);
   expect(box()).toHaveValue("");

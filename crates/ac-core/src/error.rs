@@ -108,6 +108,7 @@ pub enum ErrorCode {
     PtyExited,
     PtyInputFailed,
     PtyInputStalled,
+    InputRefusedPrompt,
     PtyNotAttached,
     PtyNotFound,
     PtyStartCancelled,

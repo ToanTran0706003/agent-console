@@ -428,3 +428,25 @@ mod tests {
         );
     }
 }
+
+#[tauri::command]
+pub async fn delivery_list(
+    app: AppHandle,
+    session_id: String,
+) -> Result<Vec<ac_core::model::DeliveryRow>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.delivery_list(&session_id)).await
+}
+#[tauri::command]
+pub async fn delivery_retry(
+    app: AppHandle,
+    id: String,
+) -> Result<ac_core::model::DeliveryItem, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.delivery_retry(&id)).await
+}
+#[tauri::command]
+pub async fn delivery_discard(app: AppHandle, id: String) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.delivery_discard(&id)).await
+}

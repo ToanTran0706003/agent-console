@@ -1,3 +1,4 @@
+import { en } from "../en";
 import type { ErrorCode } from "../../bindings/ErrorCode";
 
 export default {
@@ -103,6 +104,7 @@ export default {
   "error.code.pty_input_failed": "The terminal's input has closed",
   "error.code.pty_input_stalled": "The terminal isn't taking input",
   "error.code.pty_not_attached": "The terminal isn't open",
+  "error.code.input_refused_prompt": en["m33.inputRefused"],
   "error.code.pty_not_found": "The terminal couldn't be found",
   "error.code.pty_start_cancelled": "Terminal startup was canceled",
   "error.code.reauth_other_account": "That sign-in was a different account",

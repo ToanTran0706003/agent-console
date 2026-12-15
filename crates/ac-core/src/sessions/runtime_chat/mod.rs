@@ -22,6 +22,7 @@ use crate::team::TeamService;
 use crate::usage::UsageTracker;
 use crate::{CoreError, Result};
 
+use super::delivery::{self, Origin};
 use super::queue::QueueStore;
 use super::runtime::SessionRuntime;
 use super::state::StateInput;
@@ -136,7 +137,15 @@ enum QueueDelivery<'a> {
     Immediate(&'a str),
 }
 
+struct DeferredOutput {
+    generation: String,
+    kind: AgentKind,
+    inbound: Inbound,
+}
+
 struct RunningAgent {
+    // Keep draining stdout while a confirmed answer and its resolution are being recorded.
+    answering: Mutex<Option<VecDeque<DeferredOutput>>>,
     // Outbound operations are serialized per session. Readers never acquire
     // either of these locks, so a full stdin pipe cannot stall stdout draining.
     operation: Mutex<()>,
@@ -154,6 +163,7 @@ struct RunningAgent {
 impl Default for RunningAgent {
     fn default() -> Self {
         Self {
+            answering: Mutex::default(),
             operation: Mutex::default(),
             handle: Mutex::default(),
             state: Mutex::default(),
@@ -824,6 +834,14 @@ impl ChatRuntime {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         if let Some(client_id) = client_id {
+            if let Some(delivered) = delivery::existing(&self.sessions()?.db.conn(), id, client_id)?
+            {
+                return if delivered {
+                    Ok(SendOutcome::Sent)
+                } else {
+                    Err(delivery::conflict())
+                };
+            }
             let answered = agent
                 .sent
                 .lock()
@@ -836,7 +854,21 @@ impl ChatRuntime {
             }
         }
         super::hooks::lifecycle::clear_user_stopped(&self.sessions()?.db.conn(), id)?;
-        let result = self.send_locked(id, text, attachments, steer, None, None, &mut |_| Ok(()));
+        let result = self.send_locked_admitted(
+            id,
+            text,
+            attachments,
+            steer,
+            None,
+            None,
+            &mut |_| Ok(()),
+            &[],
+            Origin {
+                direct: true,
+                client: client_id,
+                parent: None,
+            },
+        );
         let answer = match &result {
             Ok(outcome) => Some(Ok(outcome.clone())),
             Err(error) if crate::agents::is_unsent(error) => None,
@@ -850,6 +882,48 @@ impl ChatRuntime {
             }
         }
         result
+    }
+
+    pub(crate) fn retry_message(
+        &self,
+        id: &str,
+        text: &str,
+        attachments: Vec<String>,
+        steer: bool,
+        parent: &str,
+    ) -> Result<()> {
+        let agent = self.agent(id);
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let sessions = self.sessions()?;
+        let session = sessions.get(id)?;
+        let mut gate = |action| match action {
+            Delivery::Queue(_) => Err(CoreError::Conflict(
+                "Wait for the current turn to finish".into(),
+            )),
+            Delivery::Wake if matches!(session.team, Some(TeamRole::Worker { .. })) => Err(
+                CoreError::Conflict("Wake the worker before retrying".into()),
+            ),
+            _ => Ok(()),
+        };
+        self.send_locked_admitted(
+            id,
+            text,
+            attachments,
+            steer,
+            None,
+            None,
+            &mut gate,
+            &[],
+            Origin {
+                client: None,
+                direct: true,
+                parent: Some(parent),
+            },
+        )?;
+        Ok(())
     }
 
     /// Ends the agent at once and starts it again on the same conversation (S-RS-6: Khởi động lại).
@@ -918,7 +992,17 @@ impl ChatRuntime {
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        self.send_locked_admitted(id, text, Vec::new(), false, None, None, gate, permits)
+        self.send_locked_admitted(
+            id,
+            text,
+            Vec::new(),
+            false,
+            None,
+            None,
+            gate,
+            permits,
+            Origin::default(),
+        )
     }
 
     pub(crate) fn send_claimed(
@@ -944,6 +1028,7 @@ impl ChatRuntime {
             Some(claim),
             gate,
             permits,
+            Origin::default(),
         )
     }
 
@@ -967,6 +1052,7 @@ impl ChatRuntime {
             claim,
             gate,
             &[],
+            Origin::default(),
         )
     }
 
@@ -981,6 +1067,7 @@ impl ChatRuntime {
         claim: Option<(&str, &str)>,
         gate: &mut dyn FnMut(Delivery) -> Result<()>,
         inherited: &[crate::hosts::maintenance::OperationPermit],
+        origin: Origin<'_>,
     ) -> Result<SendOutcome> {
         let drain_generation = match queue_delivery {
             Some(QueueDelivery::Turn(generation, _)) => Some(generation),
@@ -1155,6 +1242,7 @@ impl ChatRuntime {
                 hook(id);
             }
         }
+        let attempt;
         {
             let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
             if !state.active || state.generation != captured {
@@ -1168,14 +1256,7 @@ impl ChatRuntime {
                     },
                 )?;
             }
-            sessions.append_event(
-                id,
-                AgentEvent::UserMessage {
-                    text: text.into(),
-                    attachments: attachments.clone(),
-                    steered: steer,
-                },
-            )?;
+            attempt = sessions.record_message(id, &captured, text, &attachments, steer, origin)?;
             // Publish Working before writing: the reader may deliver a permission
             // or complete the whole turn before the stdin write returns.
             sessions.set_state_input(id, StateInput::UserSent)?;
@@ -1191,6 +1272,12 @@ impl ChatRuntime {
         }
         let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(handle) = handle.as_mut() else {
+            sessions.settle_delivery(
+                id,
+                &attempt,
+                &Err(CoreError::Process(UNSENT.into())),
+                true,
+            )?;
             if let Some(queued_id) = queued_id {
                 sessions.db.conn().execute(
                     "DELETE FROM settings WHERE key='team.sending:' || ?1",
@@ -1204,7 +1291,8 @@ impl ChatRuntime {
             .as_ref()
             .map(|prefix| format!("{prefix}\n\n---\n\n{text}"));
         let text = prefixed.as_deref().unwrap_or(text);
-        let result = handle.send_gated(text, &attachments, steer, &mut || {
+        let mut admitted = false;
+        let mut admit = || {
             let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
             if !state.active || state.generation != captured {
                 return Err(CoreError::Process("agent exited".into()));
@@ -1217,8 +1305,31 @@ impl ChatRuntime {
                     return Err(CoreError::Conflict("delivery_uncertain".into()));
                 }
             }
+            admitted = true;
             Ok(())
-        });
+        };
+        let result = if origin.direct {
+            match handle.submit_direct(text, &attachments, steer, &mut admit) {
+                Ok(Some(receipt)) => match receipt.poll(Duration::from_millis(250)) {
+                    Some(result) => result,
+                    None => {
+                        sessions.delivery_changed(id);
+                        self.watch_delivery(id, &captured, &attempt, receipt);
+                        return Ok(SendOutcome::Attempted { id: attempt });
+                    }
+                },
+                Ok(None) => Ok(()),
+                Err(error) => Err(error),
+            }
+        } else {
+            handle.send_gated(text, &attachments, steer, &mut admit)
+        };
+        sessions.settle_delivery(
+            id,
+            &attempt,
+            &result,
+            !admitted || result.as_ref().is_err_and(crate::agents::is_unsent),
+        )?;
         if let Err(error) = result {
             if let Some(prefix) = prefix {
                 sessions.set_first_message_prefix(id, prefix);
@@ -1270,6 +1381,47 @@ impl ChatRuntime {
             self.emit_queue(id)?;
         }
         Ok(SendOutcome::Sent)
+    }
+
+    fn watch_delivery(
+        &self,
+        id: &str,
+        run: &str,
+        attempt: &str,
+        receipt: crate::agents::process::Pending,
+    ) {
+        let agent = Arc::downgrade(&self.agent(id));
+        let runtime = self.weak_self.clone();
+        let (id, run, attempt) = (id.to_owned(), run.to_owned(), attempt.to_owned());
+        self.rt.spawn_blocking(move || loop {
+            let result = receipt.poll(Duration::from_millis(50));
+            let Some(agent) = agent.upgrade() else {
+                receipt.cancel_unwritten();
+                return;
+            };
+            let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let live = state.active && state.generation == run;
+            let result = match result {
+                Some(result) if live || result.as_ref().is_err_and(crate::agents::is_unsent) => {
+                    result
+                }
+                None if live => continue,
+                _ if receipt.cancel_unwritten() => Err(CoreError::Process(UNSENT.into())),
+                _ => return,
+            };
+            let Some(sessions) = runtime.upgrade().and_then(|r| r.sessions().ok()) else {
+                return;
+            };
+            if let Err(error) = sessions.settle_delivery(
+                &id,
+                &attempt,
+                &result,
+                result.as_ref().is_err_and(crate::agents::is_unsent),
+            ) {
+                tracing::warn!(%id,%error,"cannot record writer confirmation");
+            }
+            return;
+        });
     }
 
     fn emit_queue(&self, id: &str) -> Result<Vec<QueuedMessage>> {
@@ -2373,6 +2525,47 @@ impl ChatRuntime {
         id: &str,
         generation: &str,
         kind: AgentKind,
+        inbound: Inbound,
+    ) {
+        if let Some(queue) = agent
+            .answering
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+        {
+            queue.push_back(DeferredOutput {
+                generation: generation.to_owned(),
+                kind,
+                inbound,
+            });
+            return;
+        }
+        self.apply_callback(agent, id, generation, kind, inbound);
+    }
+
+    fn flush_answer_output(self: &Arc<Self>, agent: &RunningAgent, id: &str) {
+        loop {
+            let next = {
+                let mut queue = agent
+                    .answering
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                let Some(next) = queue.as_mut().and_then(VecDeque::pop_front) else {
+                    *queue = None;
+                    return;
+                };
+                next
+            };
+            self.apply_callback(agent, id, &next.generation, next.kind, next.inbound);
+        }
+    }
+
+    fn apply_callback(
+        self: &Arc<Self>,
+        agent: &RunningAgent,
+        id: &str,
+        generation: &str,
+        kind: AgentKind,
         mut inbound: Inbound,
     ) {
         if let Inbound::Event(
@@ -2681,18 +2874,27 @@ impl SessionRuntime for ChatRuntime {
         self.stop_locked(session_id)
     }
 
-    fn stop_then(&self, session_id: &str, change: &mut dyn FnMut() -> Result<()>) -> Result<()> {
+    fn with_delete_lock(
+        &self,
+        session_id: &str,
+        change: &mut crate::sessions::runtime::DeleteOperation<'_>,
+    ) -> Result<()> {
         let agent = self.agent(session_id);
         let _operation = agent
             .operation
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if self.is_running(session_id) {
-            self.sleep_locked(session_id)?;
-        } else {
-            self.stop_locked(session_id)?;
-        }
-        change()
+        change(&mut |stopped| {
+            if stopped {
+                return Ok(());
+            }
+            if self.is_running(session_id) {
+                self.sleep_locked(session_id)?;
+            } else {
+                self.stop_locked(session_id)?;
+            }
+            Ok(())
+        })
     }
 
     fn forget(&self, session_id: &str) -> Result<()> {
@@ -2875,6 +3077,7 @@ mod lifecycle_tests {
         chat.pending.lock().unwrap().insert(
             ("session".into(), "ask".into()),
             PendingAsk {
+                seq: 1,
                 token: "token".into(),
                 questions: None,
                 choices: vec![],
@@ -3070,6 +3273,212 @@ mod tests {
         assert_eq!(
             core.sessions.get(id).unwrap().state,
             SessionState::WaitingInput
+        );
+    }
+
+    #[test]
+    fn m33_delivery_record_failure_is_uncertain() {
+        let (data, core, session) = maintenance_rig();
+        let id = &session.id;
+        let calls = core.chat.test_successful_handle(id);
+        core.sessions
+            .set_state_input(id, StateInput::Spawned)
+            .unwrap();
+        core.sessions
+            .set_state_input(id, StateInput::TerminalReady)
+            .unwrap();
+        core.db.conn().execute_batch("CREATE TEMP TRIGGER reject_delivery BEFORE UPDATE OF state ON delivery WHEN NEW.state='delivered' BEGIN SELECT RAISE(ABORT,'record failed'); END;").unwrap();
+        assert!(core
+            .chat
+            .send_with_id(id, "keep me", vec![], false, Some("same"))
+            .unwrap_err()
+            .to_string()
+            .contains("record failed"));
+        drop(core);
+        let core = crate::Core::open_with_runtime(
+            data.path(),
+            RecordingSink::new(),
+            Arc::new(crate::sessions::runtime::NoopRuntime),
+        )
+        .unwrap();
+        assert_eq!(
+            core.delivery_list(id).unwrap()[0].item.state,
+            crate::model::MessageDeliveryState::Attempted
+        );
+        assert_eq!(
+            core.db
+                .conn()
+                .query_row("SELECT text FROM delivery WHERE session_id=?1", [id], |r| r
+                    .get::<_, String>(0))
+                .unwrap(),
+            "keep me"
+        );
+        assert!(core
+            .chat
+            .send_with_id(id, "keep me", vec![], false, Some("same"))
+            .is_err());
+        let transport_calls = calls.lock().unwrap().len();
+        assert_eq!(transport_calls, 1);
+    }
+
+    #[test]
+    fn m33_delivery_prewrite_and_partial_failure() {
+        let (_data, core, session) = maintenance_rig();
+        let id = &session.id;
+        let calls = core.chat.test_partial_handle(id);
+        core.sessions
+            .set_state_input(id, StateInput::Spawned)
+            .unwrap();
+        core.sessions
+            .set_state_input(id, StateInput::TerminalReady)
+            .unwrap();
+        core.db.conn().execute_batch("CREATE TEMP TRIGGER reject_delivery BEFORE INSERT ON delivery BEGIN SELECT RAISE(ABORT,'insert failed'); END;").unwrap();
+        assert!(core.chat.send(id, "blocked", vec![], false).is_err());
+        assert!(calls.lock().unwrap().is_empty());
+        assert!(!core
+            .sessions
+            .open(id, 0)
+            .unwrap()
+            .items
+            .iter()
+            .any(|i| matches!(i.event, AgentEvent::UserMessage { .. })));
+        core.db
+            .conn()
+            .execute_batch("DROP TRIGGER reject_delivery")
+            .unwrap();
+        assert!(core.chat.send(id, "maybe", vec![], false).is_err());
+        let row = core.delivery_list(id).unwrap().remove(0);
+        assert_eq!(
+            row.item.state,
+            crate::model::MessageDeliveryState::Attempted
+        );
+        assert_eq!(
+            core.delivery_retry(&row.item.id).unwrap().state,
+            crate::model::MessageDeliveryState::Delivered
+        );
+        assert!(core.delivery_retry(&row.item.id).is_err());
+        assert!(core.delivery_list(id).unwrap().is_empty());
+        assert_eq!(*calls.lock().unwrap(), ["maybe", "maybe"]);
+    }
+
+    #[test]
+    fn m33_secret_answer_requires_reentry() {
+        let (_data, core, session) = maintenance_rig();
+        let id = &session.id;
+        core.chat.test_unsent_handle(id);
+        core.sessions
+            .set_state_input(id, StateInput::UserSent)
+            .unwrap();
+        core.chat
+            .question_ask(
+                id,
+                "ask-1".into(),
+                vec![crate::agents::event::AskQuestion {
+                    header: "Code".into(),
+                    question: "Code?".into(),
+                    options: vec![],
+                    multi_select: false,
+                    allow_other: true,
+                    secret: true,
+                }],
+            )
+            .unwrap();
+        core.chat.test_remove_handle(id);
+        assert!(core
+            .chat
+            .answer_question(id, "ask-1", Some(vec![vec!["never-store-123".into()]]))
+            .is_err());
+        assert!(core
+            .chat
+            .pending
+            .lock()
+            .unwrap()
+            .contains_key(&(id.clone(), "ask-1".into())));
+        let row = core.delivery_list(id).unwrap().remove(0);
+        assert_eq!(row.retry, crate::model::DeliveryRetry::Reenter);
+        assert!(core
+            .delivery_retry(&row.item.id)
+            .unwrap_err()
+            .to_string()
+            .contains("again"));
+        let db = core.db.conn();
+        let leaked:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM delivery WHERE response LIKE '%never-store-123%' OR error LIKE '%never-store-123%' OR text LIKE '%never-store-123%') OR EXISTS(SELECT 1 FROM transcript WHERE event_json LIKE '%never-store-123%')",[],|r|r.get(0)).unwrap();
+        assert!(!leaked);
+        drop(db);
+        core.delivery_discard(&row.item.id).unwrap();
+        assert!(core
+            .chat
+            .pending
+            .lock()
+            .unwrap()
+            .contains_key(&(id.clone(), "ask-1".into())));
+    }
+
+    #[test]
+    fn m33_answer_failure_keeps_pending() {
+        let (_data, core, session) = maintenance_rig();
+        let id = &session.id;
+        core.chat.test_unsent_handle(id);
+        core.sessions
+            .set_state_input(id, StateInput::UserSent)
+            .unwrap();
+        core.chat
+            .permission_ask(id, "ask-1".into(), "Read".into(), Value::Null, vec![])
+            .unwrap();
+        core.chat.test_remove_handle(id);
+        assert!(core
+            .chat
+            .answer_permission(id, "ask-1", PermissionDecision::Deny { reason: None })
+            .is_err());
+        let pending = core
+            .chat
+            .pending
+            .lock()
+            .unwrap()
+            .keys()
+            .map(|(_, key)| (key.clone(), ()))
+            .collect::<std::collections::HashMap<_, _>>();
+        assert!(pending.contains_key("ask-1"));
+        assert!(!core
+            .sessions
+            .open(id, 0)
+            .unwrap()
+            .items
+            .iter()
+            .any(|item| matches!(item.event, AgentEvent::PermissionResolved { .. })));
+    }
+
+    #[test]
+    fn m33_send_failure_does_not_look_delivered() {
+        let (_data, core, session) = maintenance_rig();
+        let id = &session.id;
+        core.chat.test_unsent_handle(id);
+        core.sessions
+            .set_state_input(id, StateInput::Spawned)
+            .unwrap();
+        core.sessions
+            .set_state_input(id, StateInput::TerminalReady)
+            .unwrap();
+        let path = _data.path().join("notes.txt");
+        std::fs::write(&path, "notes").unwrap();
+        let files = vec![path.to_string_lossy().into_owned()];
+        assert!(core.chat.send(id, "keep me", files.clone(), false).is_err());
+        let row: (String, String, String) = core
+            .db
+            .conn()
+            .query_row(
+                "SELECT state,text,attachments FROM delivery WHERE session_id=?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            row,
+            (
+                "failed".into(),
+                "keep me".into(),
+                serde_json::to_string(&files).unwrap()
+            )
         );
     }
 

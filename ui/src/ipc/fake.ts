@@ -1,3 +1,5 @@
+import type { DeliveryRow } from "../bindings/DeliveryRow";
+import type { DeliveryItem } from "../bindings/DeliveryItem";
 import type { ChatImage } from "../bindings/ChatImage";
 import type { StorageInfo } from "../bindings/StorageInfo";
 import type { CompactResult } from "../bindings/CompactResult";
@@ -2482,6 +2484,36 @@ export class FakeApi implements Api {
     if (this.ptys.has(sessionId)) this.ptys.set(sessionId, () => {});
   }
 
+  deliveries: DeliveryRow[] = [];
+  holdNextReceipt = false;
+
+  async deliveryList(sessionId: string): Promise<DeliveryRow[]> {
+    return structuredClone(this.deliveries.filter(r => r.item.session_id === sessionId && r.item.state !== "delivered").sort((a, b) => a.seq - b.seq));
+  }
+
+  async deliveryRetry(id: string): Promise<DeliveryItem> {
+    this.log("deliveryRetry", id);
+    const row = this.deliveries.find(r => r.item.id === id);
+    if (row?.retry !== "retry") throw new Error("delivery unavailable");
+    this.deliveries = this.deliveries.filter(r => r !== row);
+    const item = { ...row.item, id: crypto.randomUUID(), state: "delivered" as const, error: null };
+    this.emit("delivery-changed", { session_id: item.session_id });
+    return item;
+  }
+
+  async deliveryDiscard(id: string): Promise<void> {
+    this.log("deliveryDiscard", id);
+    const row = this.deliveries.find(r => r.item.id === id);
+    if (!row) throw new Error("delivery unavailable");
+    this.deliveries = this.deliveries.filter(r => r !== row);
+    this.emit("delivery-changed", { session_id: row.item.session_id });
+  }
+
+  async terminalSendText(id: string, text: string): Promise<void> {
+    this.log("terminalSendText", id, text);
+    throw new Error("[input_refused_prompt] terminal input refused");
+  }
+
   async ptyWrite(sessionId: string, data: string): Promise<void> {
     const provision = this.provisionPtys.get(sessionId);
     if (provision) {
@@ -3444,6 +3476,13 @@ export class FakeApi implements Api {
     }
     if (steer && session.state === "working") this.appendItem(id, { type: "notice", text: "notice.steered" });
     this.appendItem(id, { type: "user_message", text, attachments: [...attachments], steered: steer });
+    if (this.holdNextReceipt) {
+      this.holdNextReceipt = false;
+      const item: DeliveryItem = { id: crypto.randomUUID(), session_id: id, request_id: null, state: "attempted", error: null };
+      this.deliveries.push({ item, seq: this.seed.transcripts[id]!.at(-1)!.seq, retry: "retry" });
+      this.emit("delivery-changed", { session_id: id });
+      return { type: "attempted", id: item.id };
+    }
     if (!busy) {
       this.moveTo(id, "working");
       this.cancelTurn(id);

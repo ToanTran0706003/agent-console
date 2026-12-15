@@ -16,6 +16,7 @@ test("vi_strings_follow_the_glossary", () => {
     { pattern: /máy chủ(?! SSH)/iu, use: "máy; máy chủ SSH", allow: [
       "notice.codex_elicitation_declined", "db.query.writeWarning", "db.conn.host", "db.conn.ssl.verify-full",
       "db.conn.writeConfirm", "db.error.connect", "db.error.server",
+      "m33.unhostedReply", // The terminal host process, not a machine.
     ] }, // MCP and Database servers are not the app's hosts.
     { pattern: /(?<![\p{L}\p{N}_])app(?![\p{L}\p{N}_])/iu, use: "ứng dụng" },
     { pattern: /(?<![\p{L}\p{N}_./-])file(?![\p{L}\p{N}_-]|\.\p{L})/iu, use: "tệp" },

@@ -424,3 +424,39 @@ test("the_tooltip_names_the_host", async () => {
   // the pointer's tooltip waits 500 ms; a loaded machine gets more than the default second
   expect((await screen.findByRole("tooltip", {}, { timeout: 5000 })).textContent).toBe("Terminal 1 · Ubuntu");
 });
+test("m33_unknown_busy_close_requires_confirmation", async () => {
+  const { api } = await seeded(2, "terminal");
+  expect(api.seed.settings.general.confirm_close_running).toBe(true);
+  vi.spyOn(api, "termRunningWork").mockRejectedValueOnce(new Error("probe failed"))
+    .mockImplementationOnce(() => new Promise<boolean>(() => {}));
+  await ready(api);
+  const retained = () => {
+    for (const n of [1, 2]) expect(screen.getByRole("tab", { name: `Terminal ${n}` })).toBeInTheDocument();
+    const closeCalls = calls(api, "tabsClose");
+    expect(closeCalls).toHaveLength(0);
+    expect(calls(api, "ptyKill")).toHaveLength(0);
+  };
+  await closeX(1);
+  const dialog = await stopDialog();
+  retained();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Huỷ" }));
+  await waitFor(noDialog);
+  retained();
+  const tab = await terminalTab(2);
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(tab.querySelector(".session-tab-close")!);
+    await act(() => vi.advanceTimersByTimeAsync(3999));
+    noDialog();
+    retained();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(screen.getByRole("alertdialog", { name: "Dừng lệnh đang chạy?" })).toBeVisible();
+    retained();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    noDialog();
+    retained();
+  } finally {
+    vi.useRealTimers();
+  }
+});

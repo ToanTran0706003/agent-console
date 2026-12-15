@@ -23,6 +23,8 @@ export async function deliver(api: Api, sessionId: string): Promise<void> {
   const owns = () => useUnsent.getState().sendingBySession[sessionId]?.clientId === clientId;
   const settle = (outcome: SendOutcome) => {
     if (!owns() || !useUnsent.getState().finishSend(sessionId, draft)) return;
+    // The durable attempt now owns the payload. DeliveryStatus follows its writer receipt.
+    if (outcome.type === "attempted") return;
     if (outcome.type === "queued") {
       const queue = useQueue.getState().bySession[sessionId] ?? [];
       if (!queue.some(m => m.id === outcome.queued.id)) useQueue.getState().set(sessionId, [...queue, outcome.queued]);

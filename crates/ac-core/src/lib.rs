@@ -123,6 +123,10 @@ pub struct Core {
 }
 
 impl Core {
+    pub fn terminal_send_text(&self, id: &str, text: &str) -> Result<()> {
+        self.send_terminal_attempt(id, text, None)
+    }
+
     /// A read-only split-view peek, with a bounded backlog tail only for shell terminals.
     pub fn session_peek(&self, id: &str) -> Result<model::SessionPeek> {
         let session = self.sessions.get(id)?;
@@ -486,6 +490,7 @@ impl Core {
             settings.clone(),
             sink.clone(),
         ));
+        sessions.resume_deletions()?;
         sessions.recover_after_restart()?;
         // An install that already holds a project or an account is not on its first run (S-OB-2): the welcome flow is not for it.
         if !settings.get()?.onboarding_done

@@ -1,3 +1,5 @@
+import type { DeliveryRow } from "../bindings/DeliveryRow";
+import type { DeliveryItem } from "../bindings/DeliveryItem";
 import type { ChatImage } from "../bindings/ChatImage";
 import type { TabsState } from "../bindings/TabsState";
 import type { TabTarget } from "../bindings/TabTarget";
@@ -110,6 +112,7 @@ export type EventPayload = {
   "open-session": { id: string };
   "ledger-changed": LedgerBadge;
   // M4 chat
+  "delivery-changed": { session_id: string };
   "queue-changed": { session_id: string; items: QueuedMessage[] };
   "assistant-delta": { session_id: string; id: string; delta: string };
   // slash commands (S-CH-10)
@@ -346,6 +349,10 @@ export interface Api {
    */
   ptyAck(sessionId: string, subscription: number, units: number): Promise<void>;
   /** Keystrokes and pastes. Rejects when the PTY has exited. */
+  deliveryList(sessionId: string): Promise<DeliveryRow[]>;
+  deliveryRetry(id: string): Promise<DeliveryItem>;
+  deliveryDiscard(id: string): Promise<void>;
+  terminalSendText(id: string, text: string): Promise<void>;
   ptyWrite(sessionId: string, data: string): Promise<void>;
   ptyResize(sessionId: string, cols: number, rows: number): Promise<void>;
   ptyList(): Promise<PtyInfo[]>;

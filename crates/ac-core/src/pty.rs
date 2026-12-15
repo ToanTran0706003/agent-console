@@ -1,5 +1,6 @@
 use crate::error::ErrorCode;
 use crate::hosts::maintenance::OperationPermit;
+use crate::sessions::input_guard::Delivery;
 use crate::{CoreError, Result};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
@@ -305,11 +306,10 @@ enum InputJob {
         data: String,
         permits: Vec<OperationPermit>,
     },
-    /// A gated write (a team task): written at most once, and never after its caller gave up (`taken`, as the agents'
-    /// `LineWriter` does).
+    /// Automated no-prompt input. Manual input always uses Keys.
     Gated {
         data: String,
-        taken: Arc<AtomicBool>,
+        guard: Delivery,
         reply: mpsc::Sender<Result<()>>,
     },
 }
@@ -380,17 +380,22 @@ fn write_input(
                 write(&data, &mut 0)?;
                 drop(held);
             }
-            InputJob::Gated { data, taken, reply } => {
-                if taken.swap(true, Ordering::AcqRel) {
-                    // its caller gave up: nothing of it is written
+            InputJob::Gated { data, guard, reply } => {
+                if let Err(error) = guard.check(true) {
+                    if let Err(lost) = reply.send(Err(error)) {
+                        guard.lost_reply(&lost.0);
+                    }
                     continue;
                 }
                 let mut sent = 0;
                 let result = write(&data, &mut sent);
-                let _ = reply.send(result.as_ref().map(|_| ()).map_err(|e| match sent {
+                let outcome = result.as_ref().map(|_| ()).map_err(|e| match sent {
                     0 => CoreError::Process(format!("{}: {e}", crate::agents::UNSENT)),
                     _ => CoreError::Process(format!("terminal input write was cut short: {e}")),
-                }));
+                });
+                if let Err(lost) = reply.send(outcome) {
+                    guard.lost_reply(&lost.0);
+                }
                 result?;
             }
         }
@@ -1040,13 +1045,15 @@ impl PtyManager {
 
     /// Refusals before the gate (no writer, the program ended) have not handed any bytes off. After the gate, an `Err`
     /// that `agents::is_unsent` knows put no byte in the terminal; any other may follow a partial write. The write
-    /// waits its turn behind the keys before it, at most [`WRITE_WAIT`]; one its caller gave up on is never written.
+    /// waits behind earlier keys. A timeout after enqueue leaves delivery uncertain.
     pub(crate) fn write_gated(
         &self,
-        key: &str,
+        guard: Delivery,
         data: &str,
         gate: &mut dyn FnMut() -> Result<()>,
     ) -> Result<()> {
+        guard.check(false)?;
+        let key = &guard.id;
         let jobs = {
             let entry = self.entry(key)?;
             let input = entry.writer.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1059,10 +1066,9 @@ impl PtyManager {
         };
         gate()?;
         let (reply, answer) = mpsc::channel();
-        let taken = Arc::new(AtomicBool::new(false));
         let queued = jobs.try_send(InputJob::Gated {
             data: data.to_owned(),
-            taken: taken.clone(),
+            guard,
             reply,
         });
         // the thread may end once the PTY's own sender is gone
@@ -1075,10 +1081,6 @@ impl PtyManager {
         }
         match answer.recv_timeout(self.write_wait()) {
             Ok(result) => result,
-            // nobody took it, so nobody will write it
-            Err(_) if !taken.swap(true, Ordering::AcqRel) => {
-                Err(CoreError::Process(crate::agents::UNSENT.into()))
-            }
             Err(_) => Err(CoreError::Process(
                 "terminal input write did not finish".into(),
             )),
@@ -2378,37 +2380,97 @@ mod tests {
         );
     }
 
-    // S-RS-3, S-UB-5: the writer is busy with keys; a gated write's caller gives up (unsent), and the writer, once
-    // free, never writes it.
-    #[cfg(windows)]
     #[test]
-    fn a_gated_write_its_caller_gave_up_is_never_written() {
-        let pty = gated_pty("gave-up");
-        *pty.manager.write_wait.lock().unwrap() = Duration::from_millis(100);
-        let writing = pty.manager.clone();
-        let first = std::thread::spawn(move || writing.write("gave-up", "a"));
-        pty.entered.recv_timeout(Duration::from_secs(5)).unwrap();
-        let writing = pty.manager.clone();
-        let (answer_tx, answer) = mpsc::channel();
-        let gated = std::thread::spawn(move || {
-            let _ = answer_tx.send(writing.write_gated("gave-up", "b", &mut || Ok(())));
-        });
-        let answer = answer.recv_timeout(Duration::from_secs(1));
-        pty.release.send(()).unwrap();
-        first.join().unwrap().unwrap();
-        gated.join().unwrap();
-        pty.manager.write("gave-up", "c").unwrap();
-        let calls = written_until(&pty.writes, "c");
-        pty.manager.kill_all();
-        assert_eq!(
-            calls.concat(),
-            "ac",
-            "the writer wrote a gated write whose caller was told it was not sent"
-        );
-        assert!(
-            matches!(&answer, Ok(Err(error)) if crate::agents::is_unsent(error)),
-            "{answer:?}"
-        );
+    fn m33_guard_rechecks_at_writer() {
+        use crate::sessions::terminal::ActivityTracker;
+        for change in [
+            "output",
+            "permission",
+            "question",
+            "restart",
+            "manual",
+            "host",
+            "ready",
+            "drop-ready",
+            "drop-stale",
+        ] {
+            let mut tracker = ActivityTracker::new(Duration::ZERO);
+            tracker.hosted = Some(true);
+            tracker.guard.output_seq = 42;
+            tracker.guard.classify_idle();
+            let trackers = Arc::new(Mutex::new(std::collections::HashMap::new()));
+            let guard = Delivery::capture(&trackers, "s", &tracker.guard);
+            trackers.lock().unwrap().insert("s".to_owned(), tracker);
+            let (jobs, queue) = mpsc::channel();
+            let (release, wait) = mpsc::channel();
+            let writes = Arc::new(Mutex::new(Vec::new()));
+            let sink = GatedSink {
+                entered: None,
+                release: None,
+                writes: writes.clone(),
+            };
+            let writer = std::thread::spawn(move || {
+                wait.recv().unwrap();
+                write_input(Box::new(sink), &queue, &Mutex::new(None)).unwrap();
+            });
+            let enqueue = || {
+                let (reply, answer) = mpsc::channel();
+                jobs.send(InputJob::Gated {
+                    data: "yes".into(),
+                    guard: guard.clone(),
+                    reply,
+                })
+                .unwrap();
+                answer
+            };
+            let answer = enqueue();
+            let second = (change == "ready").then(enqueue);
+            let answer = (!change.starts_with("drop")).then_some(answer);
+            {
+                let mut map = trackers.lock().unwrap();
+                let current = map.get_mut("s").unwrap();
+                match change {
+                    "output" | "drop-stale" => current.guard.output_seq += 1,
+                    "permission" => current.guard.pending_permission = true,
+                    "question" => current.guard.pending_question = true,
+                    "manual" => current.guard.invalidate(),
+                    "restart" => {
+                        current.guard.run_token = "other".into();
+                        current.guard.classify_idle();
+                    }
+                    "host" => current.hosted = Some(false),
+                    _ => {}
+                }
+            }
+            drop(jobs);
+            release.send(()).unwrap();
+            writer.join().unwrap();
+            let written = writes.lock().unwrap().concat().into_bytes();
+            if matches!(change, "ready" | "drop-ready") {
+                assert_eq!(written, b"yes");
+                if let Some(answer) = answer {
+                    answer.recv().unwrap().unwrap();
+                }
+            } else {
+                assert_eq!(written, b"");
+                if let Some(answer) = answer {
+                    assert_eq!(
+                        answer.recv().unwrap().unwrap_err().code(),
+                        ErrorCode::InputRefusedPrompt
+                    );
+                }
+            }
+            if let Some(second) = second {
+                assert_eq!(
+                    second.recv().unwrap().unwrap_err().code(),
+                    ErrorCode::InputRefusedPrompt
+                );
+            }
+            assert_eq!(
+                guard.lost_outcomes.load(Ordering::Relaxed),
+                usize::from(change.starts_with("drop"))
+            );
+        }
     }
 
     // S-SH-4 (M27-T08b): the job of a WSL shell holds `wsl.exe` alone however busy the distro is, so a live one always counts

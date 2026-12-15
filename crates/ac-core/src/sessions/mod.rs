@@ -1,6 +1,9 @@
 use crate::error::ErrorCode;
 pub mod codex_thread;
+mod deletion;
+pub(crate) mod delivery;
 pub(crate) mod hooks;
+pub(crate) mod input_guard;
 pub mod peek;
 pub mod queue;
 pub mod router;
@@ -1237,6 +1240,9 @@ impl SessionService {
             hooks::lifecycle::recover_after_restart(&self.db, &self.sink, remote.as_ref())?;
         if self.settings.get()?.worktree.auto_resume_on_restart {
             for id in resume {
+                if self.deletion_pending(&id)? {
+                    continue;
+                }
                 let session = self.set_state_input(&id, StateInput::Woke)?;
                 if let Err(error) = self.runtime.start(&session) {
                     self.append_event(
@@ -1936,161 +1942,6 @@ impl SessionService {
         self.delete_inner(id, delete_branch, Some(check), LocalFilesRule::Cleanup)
     }
 
-    fn delete_inner(
-        &self,
-        id: &str,
-        delete_branch: bool,
-        check: Option<&DeleteCheck<'_>>,
-        local_files: LocalFilesRule<'_>,
-    ) -> Result<bool> {
-        let reservation = self
-            .worktrees
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let session = self.get(id)?;
-        if let Some(check) = check {
-            check(&session)?;
-        }
-        let mut branch_deleted = false;
-        let mut orphaned_workers = Vec::new();
-        let mut lost_changed = false;
-        self.runtime.stop_then(id, &mut || {
-            let fresh = self.get(id)?;
-            if check.is_some() && fresh != session {
-                return Err(CoreError::coded(
-                    ErrorCode::SessionChangedDuringDeletion, "session changed during deletion; preview again",
-                ));
-            }
-            if let Some(check) = check {
-                check(&fresh)?;
-            }
-            let removing_worktree = match &session.worktree {
-                Some(w) if !self.worktree_is_shared(&session, w)? => Some(w),
-                _ => None,
-            };
-            if let Some(w) = removing_worktree {
-                let project = self.projects.get(&session.project_id)?;
-                let repo = project
-                    .repos
-                    .iter()
-                    .find(|r| r.id == w.repo_id)
-                    .ok_or_else(|| CoreError::NotFound(format!("repository {}", w.repo_id)))?;
-                if let Some(remote_repo) = self.remote_worktree_repo(&session)? {
-                    let host = crate::hosts::HostService::new(self.db.clone()).get(&session.host_id)?;
-                    let runner = git::Runner::Host(host);
-                    let (_, _, root) = runner.host_context(&remote_repo)?;
-                    if w.path != format!("{root}/ac-wt-{}", w.id) {
-                        return Err(git::remote_refusal().into());
-                    }
-                    git::validate_ref_argument(&w.branch)?;
-                    let removed = runner.remove_worktree_with(&remote_repo, &w.path, false, &mut |program, argv| runner.capture(program, argv))?;
-                    if delete_branch && removed {
-                        branch_deleted = runner.run_git(Path::new(&remote_repo), &["branch", "-d", &w.branch]).is_ok();
-                    }
-                } else if worktree::is_broken(Path::new(&repo.path), Path::new(&w.path))? {
-                    // S-SB-7: Git can no longer read the worktree (the repo moved or was renamed, its admin entry or its
-                    // `.git` file is gone). Nothing on disk is touched: no check, no archive script, no unlink, no
-                    // `git worktree remove`, no prune (a repository-wide prune can drop other sessions' entries) and no
-                    // `git branch -d`. Only the session goes, and no branch was deleted.
-                    tracing::info!(id = %session.id, path = %w.path, "worktree git can no longer read: session removed, folder kept");
-                } else {
-                    let path = Path::new(&w.path);
-                    if path.exists() {
-                        let status = crate::git::status::status(path)?;
-                        if !status.files.is_empty() {
-                            return Err(dirty_refusal(&status.files));
-                        }
-                        // S-SB-7: a detached HEAD may hold commits that no branch, remote branch or tag reaches;
-                        // removing the worktree would lose them (a session from before S-CW-10, or `git switch --detach`).
-                        if status.branch == "(detached)" {
-                            let count = git::run_git(
-                                path,
-                                &["rev-list", "--count", "HEAD", "--not", "--branches", "--remotes", "--tags"],
-                            )?;
-                            let count: u64 = count.trim().parse().map_err(|_| {
-                                CoreError::Git(format!("unexpected rev-list count: {}", count.trim()))
-                            })?;
-                            if count > 0 {
-                                return Err(CoreError::coded(
-                                    ErrorCode::WorktreeCommitsOnNoBranch,
-                                    format!("{count} commits on no branch"),
-                                ));
-                            }
-                        }
-                        // S-SB-7: files Git ignores that exist only here go only with the user's tick on the list
-                        // they saw, read again now that the agent has stopped. Cleanup applies its own rule.
-                        let refused = |shown: Option<&LocalOnlyFiles>| -> Result<bool> {
-                            let fresh = git::local_files::local_only_files(path, Path::new(&repo.path))?;
-                            Ok(fresh != LocalOnlyFiles::default() && shown != Some(&fresh))
-                        };
-                        let refuse = match local_files {
-                            LocalFilesRule::Refuse => refused(None)?,
-                            LocalFilesRule::Shown(shown) => refused(Some(shown))?,
-                            LocalFilesRule::Cleanup => false,
-                        };
-                        if refuse {
-                            return Err(CoreError::coded(
-                                ErrorCode::WorktreeHasLocalFiles,
-                                "worktree has local-only files that are not in git",
-                            ));
-                        }
-                    }
-                    hooks::worktree::before_remove(&project, Path::new(&repo.path), &session)?;
-                    worktree::remove_worktree(Path::new(&repo.path), path, false)?;
-                    if delete_branch {
-                        // A branch that does not exist locally (a row from before S-CW-10 names `origin/x`) is not kept:
-                        // there is nothing to keep, so the window does not say "Branch kept".
-                        branch_deleted = match worktree::local_branch_exists(Path::new(&repo.path), &w.branch)
-                            .and_then(|exists| {
-                                if exists {
-                                    worktree::delete_branch(Path::new(&repo.path), &w.branch)
-                                } else {
-                                    Ok(true)
-                                }
-                            }) {
-                            Ok(deleted) => deleted,
-                            Err(error) => {
-                                tracing::warn!(id = %session.id, branch = %w.branch, %error, "worktree removed; branch deletion failed");
-                                false
-                            }
-                        };
-                    }
-                }
-            }
-            queries::delete_transcript_in_batches(&self.db, id)?;
-            {
-                let mut focused = self.focused.lock().unwrap_or_else(PoisonError::into_inner);
-                let mut conn = self.db.conn();
-                let worker_ids = conn
-                    .prepare("SELECT id FROM sessions WHERE team_lead_id = ?1")?
-                    .query_map([id], |r| r.get::<_, String>(0))?
-                    .collect::<rusqlite::Result<Vec<_>>>()?;
-                lost_changed = conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM sessions WHERE lost_reason IS NOT NULL AND (id=?1 OR team_lead_id=?1))",
-                    [id],
-                    |row| row.get(0),
-                )?;
-                queries::delete(&mut conn, &session)?;
-                for worker_id in worker_ids {
-                    orphaned_workers.push(queries::get(&conn, &worker_id)?);
-                }
-                if focused.as_deref() == Some(id) {
-                    *focused = None;
-                }
-            }
-            Ok(())
-        })?;
-        drop(reservation);
-        for worker in orphaned_workers {
-            self.sink.emit(CoreEvent::SessionChanged(worker));
-        }
-        if lost_changed {
-            self.sink.emit(CoreEvent::LostChanged);
-        }
-        self.forget_removed(&session)?;
-        Ok(branch_deleted)
-    }
-
     pub(crate) fn forget_removed(&self, session: &Session) -> Result<()> {
         let id = session.id.as_str();
         if matches!(session.team, Some(TeamRole::Worker { .. })) {
@@ -2220,7 +2071,7 @@ impl SessionService {
         ev: AgentEvent,
         remaining: Option<StateInput<'_>>,
     ) -> Result<TranscriptItem> {
-        self.append_event_after_commit(id, ev, remaining, || {})
+        self.append_event_after_commit(id, ev, remaining, |_, _| Ok(()), |_| {})
     }
 
     /// Updates in-memory state after persistence, while transcript opens are still excluded.
@@ -2229,7 +2080,8 @@ impl SessionService {
         id: &str,
         ev: AgentEvent,
         remaining: Option<StateInput<'_>>,
-        after_commit: impl FnOnce(),
+        before_commit: impl FnOnce(&rusqlite::Transaction<'_>, i64) -> Result<()>,
+        after_commit: impl FnOnce(i64),
     ) -> Result<TranscriptItem> {
         if matches!(ev, AgentEvent::Unknown { .. }) {
             return Err(CoreError::coded(
@@ -2326,8 +2178,9 @@ impl SessionService {
             };
             queries::append(&tx, &session, &item, self.on_screen(focused.as_deref(), id))?;
             let session = queries::get(&tx, id)?;
+            before_commit(&tx, item.seq)?;
             tx.commit()?;
-            after_commit();
+            after_commit(item.seq);
 
             (item, session)
         };

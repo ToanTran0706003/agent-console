@@ -303,7 +303,7 @@ fn round1_real_terminal_stop_revokes_worker_token_and_files() {
 
 // S-TEAM-12
 #[test]
-fn round1_real_terminal_ready_pastes_then_submits_and_output_preserves_stop() {
+fn round1_real_terminal_unhosted_refuses_task_and_output_preserves_stop() {
     let (t, lead, worker, log) = terminal_team(Duration::from_secs(30));
     wait_until(Duration::from_secs(5), || log.exists());
     hook(&t, &worker, "SessionStart");
@@ -311,27 +311,20 @@ fn round1_real_terminal_ready_pastes_then_submits_and_output_preserves_stop() {
         t.core.sessions.get(&worker.id).unwrap().state,
         SessionState::WaitingInput
     );
-    let start = Instant::now();
-    wait_until(Duration::from_secs(5), || {
-        t.core
-            .pty
-            .subscribe(&worker.id, Box::new(|_| {}))
-            .unwrap()
-            .contains("terminal-task-marker")
-    });
-    // The fake program has echoed the pasted task, but its line reader has not
-    // received the separate submit CR yet. This exercises the actual PTY writer.
+    // Let the 500 ms worker tick and the 800 ms paste gap elapse. A hook alone
+    // cannot authorize either a paste (visible in the echo) or a submit (the log).
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(!t
+        .core
+        .pty
+        .subscribe(&worker.id, Box::new(|_| {}))
+        .unwrap()
+        .contains("terminal-task-marker"));
     assert!(std::fs::read_to_string(&log).unwrap().is_empty());
-    wait_until(Duration::from_secs(5), || {
-        std::fs::read_to_string(&log)
-            .unwrap()
-            .contains("terminal-task-marker")
-    });
-    assert!(start.elapsed() >= Duration::from_millis(800));
     assert_ne!(
         t.core.team.status(&lead.id).unwrap()["workers"][0]["state"],
         "done",
-        "CR alone must not report a worker done before UserPromptSubmit"
+        "a refused task must not report a worker done"
     );
     hook(&t, &worker, "UserPromptSubmit");
     assert_eq!(

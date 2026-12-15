@@ -58,6 +58,18 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
   const [round, setRound] = useState(0);
   const [tick, setTick] = useState(false);
   const [changed, setChanged] = useState(false);
+  const pendingKey = `ac.deletePending.${session.id}`;
+  const [incomplete, setIncomplete] = useState(() => {
+    try { return localStorage.getItem(pendingKey) === "1"; } catch { return false; }
+  });
+
+  // Remember an interrupted dialog across reloads. Core alone decides whether a deletion may resume.
+  function rememberPending(pending: boolean) {
+    try {
+      if (pending) localStorage.setItem(pendingKey, "1");
+      else localStorage.removeItem(pendingKey);
+    } catch { /* Storage may be unavailable. Keep the in-window error and retry. */ }
+  }
 
   useEffect(() => {
     if (!goes) return;
@@ -87,16 +99,23 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
     setBusy(true);
     try {
       const wantBranch = worktree !== null && alsoBranch && keptFolder === null;
+      rememberPending(true);
       const branchDeleted = await (listed ? api.sessionDelete(session.id, wantBranch, listed) : api.sessionDelete(session.id, wantBranch));
+      rememberPending(false);
       flash(keptFolder !== null ? t("m32t04.folderKept", { path: keptFolder })
         : wantBranch && !branchDeleted ? `${t("session.deleted")}. ${t("session.branchKept")}` : t("session.deleted"));
       onDeleted?.();
       onClose();
     } catch (e) {
+      setTick(false);
       const code = describeError(e).code;
+      if (!incomplete && (code === "worktree_has_local_files" || code === "worktree_dirty")) {
+        rememberPending(false);
+      } else {
+        setIncomplete(true);
+      }
       if (code === "worktree_has_local_files") {
         // the files changed after the dialog asked (an agent wrote one): ask again and wait for a new tick
-        setTick(false);
         setChanged(true);
         setRound(n => n + 1);
       } else if (code === "worktree_dirty" && goes) {
@@ -132,6 +151,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
         </>
       }
     >
+      {incomplete ? <p className="modal-error">{t("m33.deleteIncomplete")}</p> : null}
       {goes && checking && files === null ? <p className="modal-description">{t("m32t03.checking")}</p> : null}
       {goes && !checking && checkError !== null ? <p className="modal-error">{t("m32t03.checkFailed", { error: checkError })}</p> : null}
       {changes ? (

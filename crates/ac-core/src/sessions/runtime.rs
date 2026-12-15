@@ -89,6 +89,9 @@ pub trait RuntimeReporter: Send + Sync {
     fn exited(&self, session_id: &str, code: Option<i32>);
 }
 
+/// Called under both operation locks. Pass true to verify an already stopped job without stopping it again.
+pub type DeleteOperation<'a> = dyn FnMut(&mut dyn FnMut(bool) -> Result<()>) -> Result<()> + 'a;
+
 /// Process lifecycle seam; session persistence and worktrees belong to `SessionService`.
 pub trait SessionRuntime: Send + Sync {
     /// Whether this session has an open chat permission request or question.
@@ -124,9 +127,18 @@ pub trait SessionRuntime: Send + Sync {
         }
         Ok(())
     }
-    fn stop_then(&self, session_id: &str, change: &mut dyn FnMut() -> Result<()>) -> Result<()> {
-        self.stop(session_id)?;
-        change()
+    fn with_delete_lock(
+        &self,
+        session_id: &str,
+        change: &mut crate::sessions::runtime::DeleteOperation<'_>,
+    ) -> Result<()> {
+        change(&mut |stopped| {
+            if stopped {
+                Ok(())
+            } else {
+                self.stop(session_id)
+            }
+        })
     }
     fn forget(&self, _session_id: &str) -> Result<()> {
         Ok(())
