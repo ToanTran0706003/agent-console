@@ -20,3 +20,10 @@ fn branch_picker_round_trips_a_branch_with_a_tag() {
         assert!(matches!(picked, PickedBranch::Local), "{name}");
     }
 }
+
+#[test]
+#[ignore = "BUG-core-b-03: remote mount names lose consecutive spaces"]
+fn remote_disk_mount_preserves_internal_spaces() {
+    let disks = ac_core::monitor::remote::parse_df("/dev/sdb1 1000 100 900 10% /mnt/a  b");
+    assert_eq!(disks[0].mount, "/mnt/a  b");
+}
