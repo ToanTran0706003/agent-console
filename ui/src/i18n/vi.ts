@@ -699,6 +699,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "m33.unhostedReply": "Không thể trả lời tại đây vì terminal này chưa được tiến trình máy chủ quản lý. Hãy nhập trực tiếp trong terminal.",
   "m33.inputRefused": "Agent đang hỏi bạn. Hãy trả lời trong terminal trước.",
   "m33.openTerminal": "Mở terminal",
+  "m33.closeFailed": "Chưa dừng được terminal này. Tab vẫn mở để bạn thử lại.",
   "grid.replyTo": "Trả lời {title}",
   "grid.openTerminal": "Mở terminal",
   "grid.typeTerminal": "Gõ vào terminal…",

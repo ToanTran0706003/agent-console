@@ -712,6 +712,7 @@ export const en = {
   "m33.unhostedReply": "Replies are disabled because the terminal host isn’t managing this terminal. Type in the terminal instead.",
   "m33.inputRefused": "The agent is asking something. Answer it in the terminal first.",
   "m33.openTerminal": "Open terminal",
+  "m33.closeFailed": "Could not stop this terminal. It is kept open so you can retry.",
   "grid.replyTo": "Reply to {title}",
   "grid.openTerminal": "Open terminal",
   "grid.typeTerminal": "Type into the terminal…",

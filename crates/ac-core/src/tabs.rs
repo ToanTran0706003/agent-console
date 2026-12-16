@@ -304,9 +304,12 @@ pub fn activate(db: &Db, tab: Option<&str>) -> Result<Option<WorkspaceTabs>> {
     Ok(opened)
 }
 
-/// Removes the tabs (an id that is not a tab is skipped). A workspace left with no tab is no longer open. The shell of a
-/// terminal tab is ended by the caller (`Core::tabs_close`).
+/// Removes the tabs whose shells have already stopped or never started (missing ids are skipped).
+/// A workspace left with no tab is no longer open.
 pub fn close(db: &Db, ids: &[String]) -> Result<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
     let mut conn = db.conn();
     let tx = conn.transaction()?;
     {

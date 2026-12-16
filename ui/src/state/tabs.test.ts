@@ -1,10 +1,12 @@
 import { beforeEach, expect, test } from "vitest";
 import type { TabTarget } from "../bindings/TabTarget";
+import { setLanguage } from "../i18n";
 import { setCurrentApi } from "../ipc/context";
 import { FakeApi } from "../ipc/fake";
 import { shareWorkspace } from "../test/factories";
 import { useFlash } from "../ui/flash";
 import { useTabs, type Workspace } from "./tabs";
+import { useUi } from "./ui";
 
 let api: FakeApi;
 const store = () => useTabs.getState();
@@ -169,6 +171,40 @@ test("each_action_is_one_core_call_in_order", async () => {
   expect(writes()).toEqual(["tabsPin", "tabsMove", "tabsClose", "tabsClose", "tabsActivate", "tabsOpen"]);
   expect(strip()).toEqual(["s-a2", "s-a1"]);
   expect(await saved()).toEqual({ workspaces: [{ key: "wt:wt-s-a1", tabs: ["s-a2", "s-a1"], active: "s-a1" }], current: "wt:wt-s-a1" });
+});
+test("m33_partial_close_keeps_only_the_failed_terminal_and_offers_a_retry", async () => {
+  const terminal: TabTarget = { session_id: "s-a1", kind: "terminal", target: null };
+  const a = (await api.tabsOpen(terminal)).active!;
+  const b = (await api.tabsOpen(terminal)).active!;
+  await store().load(api);
+  const close = api.tabsClose.bind(api);
+  api.tabsClose = async ids => {
+    await close(ids.filter(id => id !== b));
+    throw `[io] m33.closeFailed ${JSON.stringify([b])}`;
+  };
+  const get = api.tabsGet.bind(api);
+  api.tabsGet = async () => { throw new Error("tabs could not be read"); };
+  const language = useUi.getState().languageSetting;
+  setLanguage("en");
+  try {
+    store().close([a, b]);
+    expect(store().strip).toEqual([]);
+    await settle();
+    expect(store().strip.map(tab => tab.id)).toEqual([b]);
+    expect(store().closed.map(entry => entry.tab.id)).toEqual([a]);
+    expect(useFlash.getState().messages.at(-1)).toMatchObject({
+      text: "Could not stop this terminal. It is kept open so you can retry.",
+      kind: "error",
+    });
+    api.tabsClose = close;
+    api.tabsGet = get;
+    store().close([b]);
+    await settle();
+    expect(store().strip).toEqual([]);
+    expect((await api.tabsGet()).workspaces).toEqual([]);
+  } finally {
+    setLanguage(language);
+  }
 });
 
 // S-SH-7: pin moves the tab to the end of the pinned group, unpin to the start of the rest
