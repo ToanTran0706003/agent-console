@@ -405,7 +405,16 @@ impl HostService {
                     ))
                 }
             }
-            HostKind::Ssh => self.forwards.open(host, port),
+            HostKind::Ssh => {
+                // Keep the fresh lookup and registration atomic with host disable and removal.
+                let operation = self.db.host_operation(&host.id);
+                let _operation = operation
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let current = self.get(&host.id)?;
+                require_enabled(&current)?;
+                self.forwards.open(&current, port)
+            }
         }
     }
 }
@@ -943,7 +952,6 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    #[ignore = "BUG-core-b-12: disabling a host between lookup and open leaves a forward"]
     fn bughunt_disable_between_forward_lookup_and_open() {
         let mut svc = service();
         svc.forwards = forwards_of(ping, Duration::from_millis(200));
