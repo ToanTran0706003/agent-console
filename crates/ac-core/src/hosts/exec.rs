@@ -97,10 +97,27 @@ fn pinned_algorithms(ep: &crate::model::SshEndpoint) -> Result<&'static str> {
     matched.ok_or_else(invalid)
 }
 
-fn ssh_transport(host: &Host) -> Result<Vec<OsString>> {
+fn ssh_transport(host: &Host, forward_stdin: bool) -> Result<Vec<OsString>> {
     use super::endpoint::{ssh_path, validate};
     validate(host)?;
-    let mut args = Vec::from(
+    let mut args = Vec::new();
+    if forward_stdin {
+        args.extend(
+            [
+                "-T",
+                "-o",
+                "IgnoreUnknown=StdinNull,ForkAfterAuthentication",
+                "-o",
+                "StdinNull=no",
+                "-o",
+                "ForkAfterAuthentication=no",
+                "-o",
+                "PermitLocalCommand=no",
+            ]
+            .map(OsString::from),
+        );
+    }
+    args.extend(
         [
             "-o",
             "BatchMode=yes",
@@ -242,6 +259,25 @@ pub fn host_argv(
     program: &str,
     args: &[&str],
 ) -> Result<(PathBuf, Vec<OsString>)> {
+    host_argv_inner(host, cwd, program, args, false)
+}
+
+/// Attaches raw stdin for the guarded commit; the caller still owns the pipe and admission.
+pub(crate) fn host_argv_with_stdin(
+    host: &Host,
+    program: &str,
+    args: &[&str],
+) -> Result<(PathBuf, Vec<OsString>)> {
+    host_argv_inner(host, None, program, args, true)
+}
+
+fn host_argv_inner(
+    host: &Host,
+    cwd: Option<&str>,
+    program: &str,
+    args: &[&str],
+    forward_stdin: bool,
+) -> Result<(PathBuf, Vec<OsString>)> {
     if cwd.is_some_and(|cwd| !valid_work_root(cwd)) {
         return Err(refuse("the work folder is not an absolute path"));
     }
@@ -273,13 +309,14 @@ pub fn host_argv(
             let folder = cwd.into_iter().flat_map(|cwd| ["-w", cwd]);
             let argv = ["exec"]
                 .into_iter()
+                .chain(forward_stdin.then_some("-i"))
                 .chain(folder)
                 .chain([name])
                 .chain(words);
             ("docker", argv.map(OsString::from).collect())
         }
         HostKind::Ssh => {
-            let mut argv = ssh_transport(host)?;
+            let mut argv = ssh_transport(host, forward_stdin)?;
             // ponytail: the remote login shell must be POSIX (sh, bash, dash, zsh), the only ones that were tried
             // (PROTOCOLS "Remote hosts" answer 1). fish and csh read a backslash inside single quotes as an escape,
             // so a word with a backslash is refused (fail closed) rather than quoted; csh has other rules (`!`, a
@@ -344,7 +381,7 @@ pub fn ssh_forward_argv(host: &Host, local: u16, remote: u16) -> Result<(PathBuf
     if local == 0 || remote == 0 {
         return Err(refuse("a port is 1 to 65535"));
     }
-    let mut argv = ssh_transport(host)?;
+    let mut argv = ssh_transport(host, false)?;
     let spec = format!("127.0.0.1:{local}:127.0.0.1:{remote}");
     // Preserve the established option order for configured aliases.
     argv.splice(8..8, ["-o", "ExitOnForwardFailure=yes"].map(OsString::from));
@@ -607,6 +644,39 @@ mod tests {
                 "10"
             ])
         );
+    }
+
+    #[test]
+    fn commit_transports_forward_stdin_without_a_terminal() {
+        let args = ["commit", "-F", "-"];
+        let (program, argv) = host_argv_with_stdin(&docker("box"), "git", &args).unwrap();
+        assert_eq!(program, Path::new("docker"));
+        assert_eq!(argv, os(&["exec", "-i", "box", "git", "commit", "-F", "-"]));
+
+        let host = wsl("Distro");
+        assert_eq!(
+            host_argv_with_stdin(&host, "git", &args).unwrap(),
+            host_argv(&host, None, "git", &args).unwrap()
+        );
+
+        let host = ssh("example");
+        let (program, argv) = host_argv_with_stdin(&host, "git", &args).unwrap();
+        assert_eq!(program, Path::new("ssh.exe"));
+        assert_eq!(
+            argv[..9],
+            os(&[
+                "-T",
+                "-o",
+                "IgnoreUnknown=StdinNull,ForkAfterAuthentication",
+                "-o",
+                "StdinNull=no",
+                "-o",
+                "ForkAfterAuthentication=no",
+                "-o",
+                "PermitLocalCommand=no"
+            ])
+        );
+        assert_eq!(argv[9..], host_argv(&host, None, "git", &args).unwrap().1);
     }
 
     // S-VM-7

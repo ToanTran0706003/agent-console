@@ -6,8 +6,10 @@ pub mod worktree;
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::Stdio;
+use std::time::Duration;
 
 use crate::error::ErrorCode;
+use crate::hosts::gate::{remaining, CommandDeadline, HostGate, Priority};
 use crate::{proc, CoreError};
 
 /// Selects the execution machine; remote paths are POSIX strings, never local filesystem paths.
@@ -89,19 +91,33 @@ impl Runner {
         program: &str,
         args: &[&str],
     ) -> Result<(std::path::PathBuf, Vec<std::ffi::OsString>), GitError> {
+        self.host_argv_for(cwd, program, args, false)
+    }
+
+    fn host_argv_for(
+        &self,
+        cwd: &str,
+        program: &str,
+        args: &[&str],
+        forward_stdin: bool,
+    ) -> Result<(std::path::PathBuf, Vec<std::ffi::OsString>), GitError> {
         if let Self::HostWorktree { host, repo, path } = self {
             let (_, repo, root) = Self::Host(host.clone()).host_context(repo)?;
             if cwd != path || posix_path(path)? != *path {
                 return Err(remote_refusal());
             }
-            let script = format!("{TRUSTED_WORK_ROOT}{WORKTREE_GUARD}\ncd -- \"$2\" || exit 97\n[ \"$(pwd -P)\" = \"$2\" ] || exit 97\nverify_worktree \"$1\" \"$2\" \"$3\" || exit 97\nshift 3\nexec \"$@\"");
+            let script = format!("{TRUSTED_WORK_ROOT}{WORKTREE_GUARD}\ncd -- \"$2\" || exit 97\n[ \"$(pwd -P)\" = \"$2\" ] || exit 97\nverify_worktree \"$1\" \"$2\" \"$3\" </dev/null || exit 97\nshift 3\nexec \"$@\"");
             let argv = [
                 ["-c", &script, "sh", &root, path, &repo, program].as_slice(),
                 args,
             ]
             .concat();
-            return crate::hosts::exec::host_argv(host, None, "sh", &argv)
-                .map_err(|_| remote_refusal());
+            return if forward_stdin {
+                crate::hosts::exec::host_argv_with_stdin(host, "sh", &argv)
+            } else {
+                crate::hosts::exec::host_argv(host, None, "sh", &argv)
+            }
+            .map_err(|_| remote_refusal());
         }
         let (host, cwd, _) = self.host_context(cwd)?;
         crate::hosts::exec::host_argv(host, Some(&cwd), program, args).map_err(|_| remote_refusal())
@@ -161,7 +177,43 @@ impl Runner {
     ) -> Result<String, GitError> {
         match self {
             Self::Local => run_git_stdin(cwd, args, input),
-            // Existing bounded proc API has no stdin writer. Do not silently drop input or use an unbounded spawn.
+            Self::HostWorktree { host, .. } if args == ["commit", "-F", "-"] => {
+                let args = ["-c", "core.fsmonitor=false", "commit", "-F", "-"];
+                let (program, argv) = self.host_argv_for(
+                    cwd.to_str().ok_or_else(remote_refusal)?,
+                    "git",
+                    &args,
+                    true,
+                )?;
+                let command = remote_command(&program, &argv);
+                let timeout = Duration::from_secs(30);
+                let _deadline = CommandDeadline::new(timeout);
+                HostGate::global()
+                    .run_with(&host.id, Priority::User, None, || {
+                        if remaining(timeout).is_zero()
+                            || !crate::recovery::wsl_ready(
+                                host,
+                                crate::monitor::remote::read_wsl_running,
+                            )
+                        {
+                            return Err(remote_refusal());
+                        }
+                        let budget = remaining(timeout);
+                        if budget.is_zero() {
+                            return Err(remote_refusal());
+                        }
+                        match proc::run_capture_with_stdin(command, budget, input.as_bytes()) {
+                            Ok((output, Some(0))) if !remaining(timeout).is_zero() => {
+                                Ok(output.stdout)
+                            }
+                            Ok((_, Some(97))) | Err(proc::StdinCaptureError::NotStarted) => {
+                                Err(remote_refusal())
+                            }
+                            _ => Err(GitError::RemoteCommitUncertain),
+                        }
+                    })
+                    .ok_or_else(remote_refusal)?
+            }
             Self::Host(_) | Self::HostWorktree { .. } => Err(remote_refusal()),
         }
     }
@@ -199,10 +251,7 @@ impl Runner {
         codes: &[i32],
         read_running: impl FnOnce() -> Option<Vec<String>>,
     ) -> Result<String, GitError> {
-        let mut command = proc::cmd(program);
-        command.args(argv).stdin(Stdio::null());
-        #[cfg(test)]
-        let command = tests::recording_transport(command);
+        let command = remote_command(program, argv);
         let host = match self {
             Self::Host(host) | Self::HostWorktree { host, .. } => host,
             Self::Local => return Err(remote_refusal()),
@@ -225,6 +274,14 @@ impl Runner {
     }
 }
 
+fn remote_command(program: &Path, argv: &[std::ffi::OsString]) -> std::process::Command {
+    let mut command = proc::cmd(program);
+    command.args(argv);
+    #[cfg(test)]
+    let command = tests::recording_transport(command);
+    command
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
     #[error("git is not installed or not on PATH")]
@@ -241,6 +298,8 @@ pub enum GitError {
     InvalidBaseUpstream(String),
     #[error("Remote Git operation refused")]
     RemoteOperationRefused,
+    #[error("Remote commit outcome is uncertain")]
+    RemoteCommitUncertain,
     #[error("Git refs must not start with '-'")]
     RefStartsWithDash,
     #[error("{detail}")]
@@ -260,7 +319,7 @@ impl GitError {
             Self::RemoteOperationRefused => ErrorCode::RemoteGitOperationRefused,
             Self::RefStartsWithDash => ErrorCode::GitRefStartsWithDash,
             Self::BranchRefused { code, .. } => *code,
-            Self::Failed { .. } | Self::Invalid(_) => ErrorCode::Git,
+            Self::Failed { .. } | Self::Invalid(_) | Self::RemoteCommitUncertain => ErrorCode::Git,
         }
     }
 }
@@ -526,11 +585,12 @@ mod tests {
                 Err(GitError::RemoteOperationRefused)
             ));
         }
-        let result = recorded_commit(id, "cat", MULTILINE_MESSAGE, Duration::from_secs(5));
+        let input = MULTILINE_MESSAGE.repeat(2048);
+        let result = recorded_commit(id, "cat", &input, Duration::from_secs(5));
         assert!(
             result
                 .as_deref()
-                .is_ok_and(|output| output.as_bytes() == MULTILINE_MESSAGE.as_bytes()),
+                .is_ok_and(|output| output.as_bytes() == input.as_bytes()),
             "the verified commit should receive byte-exact stdin before EOF, got {:?}",
             result.err()
         );
@@ -550,7 +610,7 @@ mod tests {
             ("blocked input", "exec sleep 20", Duration::from_millis(300)),
             (
                 "oversized output",
-                "head -c 16777217 /dev/zero; exec sleep 20",
+                "cat >/dev/null; head -c 16777217 /dev/zero",
                 Duration::from_secs(5),
             ),
             (
