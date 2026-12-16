@@ -2,8 +2,8 @@ import { screen, waitFor } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { setLanguage, t } from "../../../../i18n";
 import { renderWithApi } from "../../../../test/render";
-import { SettingsPage } from "../../SettingsPage";
-import { buildSettingsIndex, searchSettings } from "../../filter";
+import { SettingsPage } from "../../../Settings";
+import { buildSettingsIndex, searchSettings } from "../../../../features/settings/filter";
 import { pane } from "../general";
 
 // S-SE-8 (the reference app's appearance.12)

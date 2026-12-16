@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
 import { setLanguage } from "../../i18n";
 import { renderWithApi } from "../../test/render";
-import { SettingsPage } from "./SettingsPage";
+import { SettingsPage } from "../../next/Settings";
 
 beforeEach(() => setLanguage("en"));
 it("lists detected WSL hosts and keeps the local computer enabled", async () => {

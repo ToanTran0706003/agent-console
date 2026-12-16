@@ -23,6 +23,7 @@ import { Machines } from "./Machines";
 import { Handoff } from "./Handoff";
 import { useHotkey } from "../ui/hotkeys";
 import { Pane } from "./Pane";
+import { SettingsPage } from "./Settings";
 import { SessionDetails } from "./SessionDetails";
 
 const overlay = () => window.matchMedia("(max-width: 44em)").matches;
@@ -65,6 +66,15 @@ export function Frame() {
   }
   const go = (id: string | null) => { if (id) useUi.getState().openSession(id); };
   const accounts = accountsAction();
+  const view = useUi(s => s.view);
+  const intent = useUi(s => s.settingsTarget?.intent);
+  const settingsOpen = view === "settings" && intent !== "manage" && intent !== "add";
+  const [manageAccounts, setManageAccounts] = useState(false);
+  const settings: Action = { id: "settings", label: t("sidebar.settings"), icon: "gear", run: () => useUi.getState().openSettings() };
+  function closeSettings() {
+    useUi.getState().closeSettings();
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".left-tools .settings-action")?.focus());
+  }
   const [projectDialog, showProjects] = useState<"add" | "manage">();
   const add: Action = { id: "add-project", label: t("sidebar.addProject"), icon: "folder", run: () => showProjects("add") };
   const manage: Action = { id: "projects", label: t("next.frame.projects"), icon: "folder", run: () => showProjects("manage") };
@@ -97,17 +107,18 @@ export function Frame() {
     finally { setPending(null); }
   }
 
-  return <div className="desktop" data-left={left} data-right={right} data-panel={panel}>
+  return <><div className="desktop" inert={settingsOpen} aria-hidden={settingsOpen || undefined} data-left={left} data-right={right} data-panel={panel}>
     <header className="tools left-tools" data-tauri-drag-region>
       <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
         <rect width="9" height="20" rx="3" /><rect x="11" width="9" height="9" rx="3" /><rect x="11" y="11" width="9" height="9" rx="3" />
       </svg>
+      <button className="settings-action" title={settings.label} aria-label={settings.label} onClick={settings.run}><Icon name="gear" /></button>
       <button title={sidebar.label} aria-pressed={left} onClick={sidebar.run}><Icon name={sidebar.icon!} /></button>
       <button title={back.label} disabled={!!back.reason} onClick={back.run}><Icon name={back.icon!} /></button>
       <button title={forward.label} disabled={!!forward.reason} onClick={forward.run}><Icon name={forward.icon!} /></button>
     </header>
     {left && <ProjectList manage={manage} start={start} machines={machines} search={search} onSelect={id => { go(id); if (overlay()) setLeft(false); }} />}
-    <main><Pane finding={finding} closeFind={() => find(undefined)} frame={[...chatActions, manage, add, machines, search, back, forward, sidebar, details, ...launch]} /></main>
+    <main><Pane finding={finding} closeFind={() => find(undefined)} frame={[...chatActions, manage, add, machines, settings, search, back, forward, sidebar, details, ...launch]} /></main>
     <div className="tools right-tools" data-tauri-drag-region>
       <button title={details.label} aria-pressed={right} onClick={details.run}><Icon name={details.icon!} /></button>
       <button title={t("titlebar.minimize")} disabled={!!pending} aria-busy={pending === "windowMinimize"} onClick={() => void invoke("windowMinimize")}>
@@ -128,7 +139,7 @@ export function Frame() {
         : selected ? <SessionDetails key={selected.id} session={selected} actions={chatActions} /> : t(rows.length ? "next.frame.empty" : "sidebar.noSessions")}
     </aside>}
     {chat && handoff === chat.id && <Handoff key={chat.id} session={chat} close={() => switchTo(undefined)} />}
-    <Accounts />
+    <Accounts manage={manageAccounts} closeManage={() => setManageAccounts(false)} />
     {projectDialog === "add" && <AddProject onDone={() => showProjects(undefined)} onClose={() => showProjects(undefined)} />}
     {projectDialog === "manage" && <Projects initial={selected?.project_id} close={() => showProjects(undefined)} />}
     {creating && <NewSession initial={creating} selected={selected} close={() => create(undefined)} />}
@@ -141,7 +152,9 @@ export function Frame() {
         needYou: rows.filter(s => s.state === "needs_permission" || s.state === "waiting_input").length })}</span>
       {selected && <span title={selected.title}>{selected.title}</span>}
     </footer>
-  </div>;
+  </div>
+    {settingsOpen && <SettingsPage next onClose={closeSettings} openMachines={machines.run} openAccounts={() => setManageAccounts(true)} />}
+  </>;
 }
 
 function ProjectList({ manage, machines, start, search, onSelect }: { manage: Action; start: Action; machines: Action; search: Action; onSelect: (id: string) => void }) {

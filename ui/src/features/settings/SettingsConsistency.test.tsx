@@ -4,7 +4,7 @@ import { beforeEach, expect, it } from "vitest";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
-import { SettingsPage } from "./SettingsPage";
+import { SettingsPage } from "../../next/Settings";
 import { settingsRegistry } from "./registry";
 
 const PANE_CSS = import.meta.glob("./panes/**/*.css", { query: "?raw", import: "default", eager: true }) as Record<string, string>;

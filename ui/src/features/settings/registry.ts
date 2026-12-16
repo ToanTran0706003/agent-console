@@ -30,7 +30,7 @@ export function createSettingsRegistry(modules: Record<string, RegistryModule>):
   };
 }
 
-export const settingsRegistry = createSettingsRegistry(import.meta.glob<RegistryModule>(["./panes/*/index.tsx", "./panes/*/contrib.tsx"], { eager: true }));
+export const settingsRegistry = createSettingsRegistry(import.meta.glob<RegistryModule>(["./panes/*/index.tsx", "./panes/*/contrib.tsx", "../../next/settings/panes/*/index.tsx", "../../next/settings/panes/*/contrib.tsx"], { eager: true }));
 
 /** The first initial of the project's sidebar tile (`monogram` in ProjectRow): its first letter or digit, upper case; `P` when the name has none. */
 const initial = (name: string) => (name.match(/[\p{L}\p{N}]/u)?.[0] ?? "P").toLocaleUpperCase("vi");

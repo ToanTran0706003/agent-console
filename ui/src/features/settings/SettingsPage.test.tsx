@@ -3,7 +3,7 @@ import { beforeEach, expect, it } from "vitest";
 import { setLanguage, t } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
-import { SettingsPage } from "./SettingsPage";
+import { SettingsPage } from "../../next/Settings";
 import { paneEntries, SETTINGS_GROUPS, settingsRegistry, settingsPanes } from "./registry";
 import { buildSettingsIndex, searchSettings } from "./filter";
 import { useUi } from "../../state/ui";

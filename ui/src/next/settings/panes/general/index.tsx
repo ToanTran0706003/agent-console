@@ -12,11 +12,13 @@ import { useSettings } from "../../../../state/settings";
 import { Icon } from "../../../../ui/Icon";
 import { Switch } from "../../../../ui/Switch";
 import { Tooltip } from "../../../../ui/Tooltip";
-import type { PreferenceProps } from "../../controls";
-import { SettingsGroup } from "../../primitives/SettingsGroup";
-import { SettingsRow } from "../../primitives/SettingsRow";
-import type { SettingsPane } from "../../registry";
-import { useSettingsBlock } from "../../useSettingsBlock";
+import type { PreferenceProps } from "../../../../features/settings/controls";
+import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
+import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
+import type { SettingsPane } from "../../../../features/settings/registry";
+import { composing } from "../../../../ui/hotkeys";
+import { useSettingDraft } from "../../useSettingDraft";
+import { useSettingsBlock } from "../../../../features/settings/useSettingsBlock";
 import "./general.css";
 
 const MAX_APPS = 8;
@@ -89,7 +91,7 @@ function AppRow({ app, index, last, draft, onChange, onRemove, onMove }: { app: 
 }
 
 /** S-SE-10: the permission timeout, two confirmations, and the apps a worktree can be opened in. */
-export function GeneralSection({ settings: s, save, errors, visible }: PreferenceProps) {
+export function GeneralSection({ settings: s, save, errors, visible, next }: PreferenceProps) {
   const t = useT();
   const [general, setGeneral] = useSettingsBlock("general");
   const [appearance, setAppearance] = useSettingsBlock("appearance");
@@ -110,7 +112,17 @@ export function GeneralSection({ settings: s, save, errors, visible }: Preferenc
     });
   };
   const [minutes, setMinutes] = useState(String(s.permission_timeout_secs / 60));
+  const timeout = useSettingDraft(String(s.permission_timeout_secs / 60));
   const [invalid, setInvalid] = useState(false);
+  function saveMinutes(text: string) {
+    const n = Number(text);
+    const valid = Number.isInteger(n) && n >= 1 && n <= 120;
+    setInvalid(!valid);
+    if (!valid) return;
+    const write = () => save("general.timeout", { permission_timeout_secs: n * 60 });
+    if (next) void timeout.commit(String(n), write);
+    else void write();
+  }
   useEffect(() => setMinutes(String(s.permission_timeout_secs / 60)), [s.permission_timeout_secs]);
   const write = (update: (current: GeneralSettings) => GeneralSettings, onSaved?: () => void) => {
     pending.current = pending.current.then(async () => {
@@ -145,13 +157,14 @@ export function GeneralSection({ settings: s, save, errors, visible }: Preferenc
           <option value="en">{t("settings.language.en")}</option><option value="vi">{t("settings.language.vi")}</option>
         </select>
       </SettingsRow>}
-      {visible("general.timeout") && <SettingsRow id="general.timeout" label={t("settings.timeout")} description={t("settings.e.timeoutDescription")} error={invalid ? t("settings.timeout.range") : errors["general.timeout"]}>
-        <input id="general.timeout" type="number" className="settings-number has-unit" min={1} max={120} step={1} value={minutes} onChange={e => {
-          setMinutes(e.target.value);
-          const n = Number(e.target.value);
-          const valid = Number.isInteger(n) && n >= 1 && n <= 120;
-          setInvalid(!valid);
-          if (valid) void save("general.timeout", { permission_timeout_secs: n * 60 });
+      {visible("general.timeout") && <SettingsRow id="general.timeout" label={t("settings.timeout")} description={t("settings.e.timeoutDescription")} error={next && timeout.conflict ? t("next.settings.conflict") : invalid ? t("settings.timeout.range") : errors["general.timeout"]}>
+        <input id="general.timeout" type="number" className="settings-number has-unit" min={1} max={120} step={1} value={next ? timeout.draft : minutes} data-local-escape={next && timeout.dirty ? "" : undefined} onChange={e => {
+          if (next) { timeout.setDraft(e.target.value); setInvalid(false); }
+          else { setMinutes(e.target.value); saveMinutes(e.target.value); }
+        }} onBlur={() => { if (next && timeout.dirty) saveMinutes(timeout.draft); }} onKeyDown={event => {
+          if (!next || composing(event)) return;
+          if (event.key === "Enter") { event.preventDefault(); saveMinutes(timeout.draft); }
+          if (event.key === "Escape" && timeout.dirty) { event.preventDefault(); timeout.reset(); setInvalid(false); }
         }} />
         <span className="settings-number-unit" aria-hidden="true">{t("settings.e.minutes")}</span>
       </SettingsRow>}
@@ -187,7 +200,7 @@ export function GeneralSection({ settings: s, save, errors, visible }: Preferenc
         <div className="open-in-add">
           {PRESETS.map(p => {
             const added = apps.some(a => a.id === p.id);
-            return <button key={p.id} type="button" className="btn btn-outline btn-sm" disabled={added || full} aria-label={t("settings.e.addPreset", { app: p.label })} onClick={() => setApps(current => current.some(a => a.id === p.id) || current.length >= MAX_APPS ? current : [...current, p])}>
+            return <button key={p.id} type="button" className={next ? "btn btn-ghost btn-sm" : "btn btn-outline btn-sm"} disabled={added || full} aria-label={t("settings.e.addPreset", { app: p.label })} onClick={() => setApps(current => current.some(a => a.id === p.id) || current.length >= MAX_APPS ? current : [...current, p])}>
               <Icon name={added ? "check" : "plus"} size={12} />{p.label}
             </button>;
           })}

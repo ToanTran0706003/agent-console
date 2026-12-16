@@ -159,7 +159,12 @@ it("disables a pending window command and reports its rejection", async () => {
 });
 
 it("keeps a narrow workspace reachable after selecting a session or opening details", async () => {
-  const narrow = vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+  const matchMedia = window.matchMedia.bind(window);
+  const narrow = vi.spyOn(window, "matchMedia").mockImplementation(query => {
+    const result = matchMedia(query);
+    Object.defineProperty(result, "matches", { value: query === "(max-width: 44em)" });
+    return result;
+  });
   try {
     const { user } = await setup();
     await user.click(button("Sửa lỗi đơn hàng"));

@@ -6,7 +6,7 @@ import type { CleanupSettings } from "../../../../bindings/CleanupSettings";
 import { en, formatDateTime, setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { renderWithApi } from "../../../../test/render";
-import { SettingsPage } from "../../SettingsPage";
+import { SettingsPage } from "../../../../next/Settings";
 
 beforeEach(() => setLanguage("en"));
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });

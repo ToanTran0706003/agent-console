@@ -8,7 +8,7 @@ import { useUi } from "../../../../state/ui";
 import { renderWithApi } from "../../../../test/render";
 import { buildSettingsIndex, searchSettings } from "../../filter";
 import { settingsRegistry } from "../../registry";
-import { SettingsPage } from "../../SettingsPage";
+import { SettingsPage } from "../../../../next/Settings";
 import settingsCss from "../../settings.css?raw";
 
 // S-SE-7

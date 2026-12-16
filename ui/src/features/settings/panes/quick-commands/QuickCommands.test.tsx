@@ -10,7 +10,7 @@ import { useFlash } from "../../../../ui/flash";
 import { renderWithApi } from "../../../../test/render";
 import { buildResults, type PaletteData } from "../../../palette/search";
 import { SettingsEffects } from "../../SettingsEffects";
-import { SettingsPage } from "../../SettingsPage";
+import { SettingsPage } from "../../../../next/Settings";
 import { pane } from "./index";
 import css from "./quick-commands.css?raw";
 import en from "../../../../i18n/settings/q.en";

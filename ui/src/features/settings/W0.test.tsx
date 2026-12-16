@@ -7,7 +7,7 @@ import { setLanguage, t } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
-import { SettingsPage } from "./SettingsPage";
+import { SettingsPage } from "../../next/Settings";
 import { createSettingsRegistry, settingsPanes, settingsRegistry } from "./registry";
 import { buildSettingsIndex, searchSettings } from "./filter";
 import { Disclosure } from "./primitives/Disclosure";

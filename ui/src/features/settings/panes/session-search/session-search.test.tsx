@@ -7,7 +7,7 @@ import { useSettings } from "../../../../state/settings";
 import { useUi } from "../../../../state/ui";
 import { renderWithApi } from "../../../../test/render";
 import { Palette } from "../../../palette/Palette";
-import { SettingsPage } from "../../SettingsPage";
+import { SettingsPage } from "../../../../next/Settings";
 
 beforeEach(() => setLanguage("en"));
 

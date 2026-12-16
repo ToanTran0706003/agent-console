@@ -7,9 +7,9 @@ import { useSettings } from "../../../../state/settings";
 import { useUi } from "../../../../state/ui";
 import { mkSession } from "../../../../test/factories";
 import { renderWithApi } from "../../../../test/render";
-import { SessionCard } from "../../../sidebar/SessionCard";
-import { Sidebar } from "../../../sidebar/Sidebar";
-import css from "../../../sidebar/cards.css?raw";
+import { SessionCard } from "../../../../features/sidebar/SessionCard";
+import { Sidebar } from "../../../../features/sidebar/Sidebar";
+import css from "../../../../features/sidebar/cards.css?raw";
 
 // S-SE-8
 it.each([300, 3600])("counts down Claude chat idle cache for %s seconds without resetting on metadata, then hides at zero or next turn", ttl => {

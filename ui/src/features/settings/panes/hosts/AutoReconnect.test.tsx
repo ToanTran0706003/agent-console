@@ -4,7 +4,7 @@ import { setLanguage } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { useSettings } from "../../../../state/settings";
 import { renderWithApi } from "../../../../test/render";
-import { SettingsPage } from "../../SettingsPage";
+import { SettingsPage } from "../../../../next/Settings";
 
 // S-UB-13
 it.each([

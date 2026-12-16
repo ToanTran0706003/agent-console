@@ -7,7 +7,7 @@ import { ChatView } from "./next/ChatView";
 import { CreateWorktreeDialog } from "./features/create/CreateWorktreeDialog";
 import { SplitView } from "./features/grid/SplitView";
 import { ColorField } from "./features/settings/primitives/ColorField";
-import { SettingsPage } from "./features/settings/SettingsPage";
+import { SettingsPage } from "./next/Settings";
 import { EditDetails } from "./features/sidebar/EditDetails";
 import { setLanguage, t } from "./i18n";
 import { FakeApi } from "./ipc/fake";

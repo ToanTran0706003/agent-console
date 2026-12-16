@@ -6,16 +6,16 @@ import { useApi } from "../../../../ipc/context";
 import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { saveSidebarPrefs, UI_SCALES, useSettings } from "../../../../state/settings";
 import { Switch } from "../../../../ui/Switch";
-import type { PreferenceProps } from "../../controls";
-import { FontPicker } from "../../../fonts/FontPicker";
-import type { SettingsPane } from "../../registry";
-import { Segmented } from "../../primitives/Segmented";
-import { SettingsGroup } from "../../primitives/SettingsGroup";
-import { SettingsRow } from "../../primitives/SettingsRow";
-import { useSettingsBlock } from "../../useSettingsBlock";
-import { BackgroundSettings } from "../../../background/BackgroundSettings";
+import type { PreferenceProps } from "../../../../features/settings/controls";
+import { FontPicker } from "../../../../features/fonts/FontPicker";
+import type { SettingsPane } from "../../../../features/settings/registry";
+import { Segmented } from "../../../../features/settings/primitives/Segmented";
+import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
+import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
+import { useSettingsBlock } from "../../../../features/settings/useSettingsBlock";
+import { BackgroundSettings } from "../../../../features/background/BackgroundSettings";
 
-function AppearanceSection({ settings: s, save, errors, visible }: PreferenceProps) {
+function AppearanceSection({ settings: s, save, errors, visible, next }: PreferenceProps) {
   const t = useT();
   const api = useApi();
   const [appearance, setAppearance] = useSettingsBlock("appearance");
@@ -48,11 +48,11 @@ function AppearanceSection({ settings: s, save, errors, visible }: PreferencePro
         <select id="general.scale" value={s.ui_scale} onChange={e => void save("general.scale", { ui_scale: Number(e.target.value) })}>
           {UI_SCALES.map(value => <option key={value} value={value}>{value}%</option>)}
         </select>
-        <button type="button" className="btn btn-ghost btn-sm settings-scale-reset" disabled={s.ui_scale === 100} onClick={() => void save("general.scale", { ui_scale: 100 })}>{t("settings.uiScaleReset")}</button>
+        <button type="button" className="btn btn-ghost btn-sm settings-scale-reset" disabled={s.ui_scale === 100} onClick={() => void save("general.scale", { ui_scale: 100 })}>{t(next ? "next.settings.reset" : "settings.uiScaleReset")}</button>
       </SettingsRow>}
       {row("appearance.font", "settings.u.font", <FontPicker id="appearance.font" label={t("settings.u.font")} kind="ui" value={appearance.app_font_family} size={14} lineHeight={1} onCommit={app_font_family => saveAppearance("appearance.font", { app_font_family: app_font_family.trim() })} />)}
     </SettingsGroup>
-    <SettingsGroup title={t("settings.bg.title")}>
+    <SettingsGroup title={t(next ? "next.settings.background" : "settings.bg.title")}>
       <BackgroundSettings settings={s} save={save} errors={errors} visible={visible} />
     </SettingsGroup>
     <SettingsGroup title={t("settings.u.sidebar")}>

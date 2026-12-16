@@ -4,7 +4,7 @@ import { setLanguage, t } from "../../../../i18n";
 import { useSettings } from "../../../../state/settings";
 import { useUi } from "../../../../state/ui";
 import { renderWithApi } from "../../../../test/render";
-import { SettingsPage } from "../../SettingsPage";
+import { SettingsPage } from "../../../../next/Settings";
 import { settingsRegistry } from "../../registry";
 import css from "./shortcuts.css?raw";
 import settingsCss from "../../settings.css?raw";

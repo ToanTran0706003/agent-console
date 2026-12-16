@@ -1,4 +1,4 @@
-import { fontStack, preloadBundledFonts } from "../../../fonts/fontStack";
+import { fontStack, preloadBundledFonts } from "../../../../features/fonts/fontStack";
 import { useEffect } from "react";
 import { useSettings } from "../../../../state/settings";
 
@@ -11,9 +11,11 @@ export default function useAppearanceEffects() {
     const previous = style.getPropertyValue("--font-sans");
     const priority = style.getPropertyPriority("--font-sans");
     const family = font.trim();
+    if (family) style.setProperty("--user-font-sans", fontStack(family, "ui"));
     if (family) style.setProperty("--font-sans", fontStack(family, "ui"));
     else style.removeProperty("--font-sans");
     return () => {
+      style.removeProperty("--user-font-sans");
       if (previous) style.setProperty("--font-sans", previous, priority);
       else style.removeProperty("--font-sans");
     };

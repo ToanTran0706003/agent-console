@@ -4,13 +4,13 @@ import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { useSettings } from "../../../../state/settings";
 import { renderWithApi } from "../../../../test/render";
-import { SettingsPage } from "../../SettingsPage";
-import { SettingsEffects } from "../../SettingsEffects";
-import { buildSettingsIndex, searchSettings } from "../../filter";
+import { SettingsPage } from "../../../Settings";
+import { SettingsEffects } from "../../../../features/settings/SettingsEffects";
+import { buildSettingsIndex, searchSettings } from "../../../../features/settings/filter";
 import { pane } from "./index";
 import { pane as generalPane } from "../general";
-import { pane as gitPane } from "../git";
-import settingsCss from "../../settings.css?raw";
+import { pane as gitPane } from "../../../../features/settings/panes/git";
+import settingsCss from "../../../../features/settings/settings.css?raw";
 
 afterEach(() => vi.restoreAllMocks());
 // S-VI-17

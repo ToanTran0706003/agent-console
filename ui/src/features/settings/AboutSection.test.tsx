@@ -5,7 +5,7 @@ import { FakeApi } from "../../ipc/fake";
 import { useAccounts } from "../../state/accounts";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
-import { SettingsPage } from "./SettingsPage";
+import { SettingsPage } from "../../next/Settings";
 
 beforeEach(() => setLanguage("en"));
 

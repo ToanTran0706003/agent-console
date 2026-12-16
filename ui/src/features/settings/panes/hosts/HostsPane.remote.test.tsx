@@ -5,7 +5,7 @@ import { FakeApi } from "../../../../ipc/fake";
 import { defaultSeed } from "../../../../ipc/seed";
 import { renderWithApi } from "../../../../test/render";
 import { HostsSection } from "./index";
-import { SettingsPage } from "../../SettingsPage";
+import { SettingsPage } from "../../../../next/Settings";
 
 beforeEach(() => setLanguage("en"));
 

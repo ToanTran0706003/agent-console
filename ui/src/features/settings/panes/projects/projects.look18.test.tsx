@@ -4,7 +4,7 @@ import { setLanguage } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { renderWithApi } from "../../../../test/render";
 import { PROJECT_SWATCHES, projectInk } from "../../../sidebar/colors";
-import { SettingsPage } from "../../SettingsPage";
+import { SettingsPage } from "../../../../next/Settings";
 
 beforeEach(() => setLanguage("en"));
 const updates = (api: FakeApi) => api.calls.filter(c => c.name === "projectUpdate");

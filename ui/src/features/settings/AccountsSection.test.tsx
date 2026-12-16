@@ -6,7 +6,7 @@ import { useAccounts } from "../../state/accounts";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import accountsCss from "../accounts/accounts.css?raw";
-import { SettingsPage } from "./SettingsPage";
+import { SettingsPage } from "../../next/Settings";
 
 beforeEach(() => setLanguage("en"));
 

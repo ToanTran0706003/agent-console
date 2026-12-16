@@ -14,7 +14,7 @@ import { renderWithApi } from "../../test/render";
 import { Sidebar } from "../sidebar/Sidebar";
 import { buildSettingsIndex, searchSettings } from "../settings/filter";
 import { settingsPanes, settingsRegistry } from "../settings/registry";
-import { SettingsPage } from "../settings/SettingsPage";
+import { SettingsPage } from "../../next/Settings";
 import guideCss from "../settings/panes/setup-guide/setup-guide.css?raw";
 
 test.each(["hover", "active"])("S-GL current setup step keeps its %s feedback", state => {

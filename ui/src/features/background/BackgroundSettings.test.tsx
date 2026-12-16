@@ -9,7 +9,7 @@ import { useSettings } from "../../state/settings";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
 import { formatSize } from "../files/tree";
-import { SettingsPage } from "../settings/SettingsPage";
+import { SettingsPage } from "../../next/Settings";
 import { BackgroundLayer } from "./BackgroundLayer";
 import css from "./background-settings.css?raw";
 import { dropFirstFrame, firstFrame } from "./firstFrame";

@@ -1,31 +1,36 @@
-import { ErrorMessage } from "../../ui/ErrorState";
-import { useDeferredValue, useEffect, useId, useRef, useState } from "react";
-import { WindowControls } from "../../app/WindowControls";
-import type { SettingsPatch } from "../../bindings/SettingsPatch";
-import { setLanguage, t as translate, useT } from "../../i18n";
-import { useApi } from "../../ipc/context";
-import { describeError, type DescribedError } from "../../ipc/errorText";
-import { useProjects } from "../../state/projects";
-import { useSettings } from "../../state/settings";
-import { useUi, type SettingsTarget } from "../../state/ui";
-import { anyOpen } from "../../ui/overlay";
-import { Icon } from "../../ui/Icon";
-import { Tooltip } from "../../ui/Tooltip";
-import { composing, isLocalEscape, matchesHotkey, resolveCombo } from "../../ui/hotkeys";
-import "../../ui/primitives.css";
-import { capSettingsQuery, searchSettings, settingsIndexFor, settingsPanesFor } from "./filter";
-import { settingsRegistry, type SettingsRegistry } from "./registry";
-import { SettingsGroup } from "./primitives/SettingsGroup";
-import { SettingsNav } from "./SettingsNav";
-import { scrollWithin } from "./scrollWithin";
-import { displayCombo, shortcutActions } from "./panes/shortcuts/actions";
-import "./settings.css";
+import { ErrorMessage } from "../ui/ErrorState";
+import { createElement, useDeferredValue, useEffect, useId, useRef, useState } from "react";
+import { WindowControls } from "../app/WindowControls";
+import type { SettingsPatch } from "../bindings/SettingsPatch";
+import { setLanguage, t as translate, useT } from "../i18n";
+import { useApi } from "../ipc/context";
+import { describeError, type DescribedError } from "../ipc/errorText";
+import { useProjects } from "../state/projects";
+import { useSettings } from "../state/settings";
+import { useUi, type SettingsTarget } from "../state/ui";
+import { anyOpen } from "../ui/overlay";
+import { Icon } from "../ui/Icon";
+import { Tooltip } from "../ui/Tooltip";
+import { composing, isLocalEscape, matchesHotkey, resolveCombo } from "../ui/hotkeys";
+import "../ui/primitives.css";
+import { capSettingsQuery, searchSettings, settingsIndexFor, settingsPanesFor } from "../features/settings/filter";
+import { settingsRegistry, type SettingsRegistry } from "../features/settings/registry";
+import { SettingsGroup } from "../features/settings/primitives/SettingsGroup";
+import { SettingsNav } from "../features/settings/SettingsNav";
+import { scrollWithin } from "../features/settings/scrollWithin";
+import { displayCombo, shortcutActions } from "../features/settings/panes/shortcuts/actions";
+import "../features/settings/settings.css";
+import "./Settings.css";
+import { saveSettings, settingsSaveError } from "./settings/saveSettings";
 
 export const SETTINGS_TARGET_HIGHLIGHT_MS = 3000;
 const searchAction = shortcutActions.find(action => action.id === "settings.search")!;
 const searchCombo = searchAction.defaults[0]!;
 
-export function SettingsPage({ initialSection, registry = settingsRegistry }: { initialSection?: string; registry?: SettingsRegistry }) {
+export function SettingsPage({ initialSection, registry = settingsRegistry, next = false, openMachines, openAccounts, onClose }: {
+  initialSection?: string; registry?: SettingsRegistry; next?: boolean;
+  openMachines?: () => void; openAccounts?: () => void; onClose?: () => void;
+}) {
   const api = useApi(), t = useT();
   const language = useUi(s => s.language);
   const selected = useUi(s => s.settingsSection);
@@ -46,13 +51,13 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
   const pane = panes.find(p => p.id === resolved) ?? panes.find(p => p.id === "general") ?? panes[0];
   const deferredQuery = useDeferredValue(query);
   const results = searchSettings(deferredQuery, settingsIndexFor(language, panes, registry));
-  const close = () => useUi.getState().closeSettings();
+  const close = onClose ?? useUi.getState().closeSettings;
   // Closing brings the shell back without the control that opened Settings (it went with the shell): a focus left on the
   // page goes to the sidebar's Settings entry, not to the top of the page (UI_AUDIT_3 finding 5).
   useEffect(() => () => void requestAnimationFrame(() => {
-    if (document.activeElement && document.activeElement !== document.body) return;
+    if (next || document.activeElement && document.activeElement !== document.body) return;
     document.querySelector<HTMLElement>(`.sidebar .nv[aria-label="${CSS.escape(translate("sidebar.settings"))}"]`)?.focus();
-  }), []);
+  }), [next]);
 
   useEffect(() => { if (initialSection) setSection(initialSection); }, [initialSection]);
   useEffect(() => {
@@ -65,9 +70,9 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
     let live = true;
     if (!useSettings.getState().settings) api.settingsGet().then(s => { if (live) useSettings.getState().set(s); }, e => { if (live) setLoadError(describeError(e)); });
     if (!useProjects.getState().loaded) useProjects.getState().load(api).catch(e => { if (live) setLoadError(describeError(e)); });
-    if (!initialSection && !useUi.getState().settingsTarget) search.current?.focus();
+    if (!initialSection && (next || !useUi.getState().settingsTarget)) search.current?.focus();
     return () => { live = false; };
-  }, [api, initialSection]);
+  }, [api, initialSection, next]);
   useEffect(() => {
     const keydown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || composing(e) || isLocalEscape(e) || anyOpen() || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [data-settings-key-recorder="armed"], [data-key-recorder-armed="true"]')) return;
@@ -83,7 +88,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
     // Handle Escape before a focused control's tooltip can consume it.
     window.addEventListener("keydown", keydown, true);
     return () => window.removeEventListener("keydown", keydown, true);
-  }, [query]);
+  }, [query, close]);
 
   useEffect(() => {
     const root = content.current;
@@ -129,21 +134,23 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
   };
   const save = async (id: string, patch: SettingsPatch) => {
     try {
-      useSettings.getState().set(await api.settingsSet(patch));
+      if (next) await saveSettings(api, patch);
+      else useSettings.getState().set(await api.settingsSet(patch));
       if (patch.language) setLanguage(patch.language);
       if (patch.theme) useUi.setState({ theme: patch.theme });
-      setErrors(e => ({ ...e, [id]: "" }));
+      setErrors(e => Object.assign({}, e, { [id]: "" }));
       return true;
-    } catch (e) { setErrors(old => ({ ...old, [id]: describeError(e) })); return false; }
+    } catch (e) { setErrors(old => Object.assign({}, old, { [id]: next ? settingsSaveError(e) : describeError(e) })); return false; }
   };
   const Component = pane?.Component;
-  const pref = settings ? { settings, errors, save, visible: () => true, projectId: pane?.projectId } : null;
-  return <div className="settings-page settings-view-shell">
+  const pref = settings ? { next, settings, errors, save, visible: () => true, projectId: pane?.projectId } : null;
+  const link = next && (pane?.id === "accounts" ? openAccounts : pane?.id === "hosts" ? openMachines : null);
+  return <div className={next ? "settings-page settings-view-shell next-settings" : "settings-page settings-view-shell"}>
     <aside className="settings-sidebar">
       <div className="settings-back"><button className="btn btn-ghost btn-sm" type="button" onClick={close}><Icon name="chevl" />{t("settings.back")}</button></div>
       <div className="settings-search">
         <Icon name="search" />
-        <input ref={search} className="input" type="text" role="combobox" aria-label={t("settings.search")} placeholder={t("settings.search")} aria-autocomplete="list" aria-expanded={!!query} aria-controls={query ? listId : undefined} aria-activedescendant={query && results[activeResult] ? `${listId}-${activeResult}` : undefined}
+        <input ref={search} className="input" type="text" role="combobox" aria-label={t(next ? "next.settings.find" : "settings.search")} placeholder={t(next ? "next.settings.find" : "settings.search")} aria-autocomplete="list" aria-expanded={!!query} aria-controls={query ? listId : undefined} aria-activedescendant={query && results[activeResult] ? `${listId}-${activeResult}` : undefined}
           value={query} onChange={e => { setQuery(capSettingsQuery(e.target.value)); setActiveResult(-1); }} onKeyDown={e => {
             if (composing(e) || !query) return;
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -159,15 +166,15 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
       {query ? <div className="settings-search-results" id={listId} role="listbox" aria-label={t("settings.searchResults")}>
         {results.map((result, i) => <button type="button" className="settings-search-result" role="option" key={result.id} id={`${listId}-${i}`} aria-selected={i === activeResult} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setActiveResult(i)} onClick={() => pick(i)}><Icon name={result.icon} /><span><b>{result.title}</b>{paneTitle(result.pane) !== result.title && <small>{paneTitle(result.pane)}</small>}</span></button>)}
         {!results.length && deferredQuery === query && <p role="status" className="settings-description">{t("settings.noMatches")}</p>}
-      </div> : <SettingsNav section={pane?.id ?? section} panes={panes} onSelect={navigate} noProjects={projectsLoaded && !projects.length && registry.panes.some(p => p.id === "projects")} />}
+      </div> : <SettingsNav next={next} section={pane?.id ?? section} panes={panes} onSelect={navigate} noProjects={projectsLoaded && !projects.length && registry.panes.some(p => p.id === "projects")} />}
     </aside>
     <div className="settings-main">
       {/* App.tsx leaves the title bar out while Settings is open, and the window has no native frame: this header is the frame (S-SH-1) */}
       <header className="settings-header" data-tauri-drag-region="deep">
         <nav aria-label={t("settings.breadcrumb")}><span>{t("sidebar.settings")}</span><span aria-hidden="true">/</span><span aria-current="page">{pane?.title ?? (pane ? t(pane.titleKey) : "")}</span></nav>
         <div className="settings-header-actions">
-          <Tooltip content={t("settings.close")}><button className="btn btn-ghost btn-icon-sm" aria-label={t("settings.close")} type="button" onClick={close}><Icon name="x" /></button></Tooltip>
-          <span className="settings-header-sep" aria-hidden="true" />
+          {!next && <><Tooltip content={t("settings.close")}><button className="btn btn-ghost btn-icon-sm" aria-label={t("settings.close")} type="button" onClick={close}><Icon name="x" /></button></Tooltip>
+          <span className="settings-header-sep" aria-hidden="true" /></>}
           <WindowControls />
         </div>
       </header>
@@ -177,8 +184,9 @@ export function SettingsPage({ initialSection, registry = settingsRegistry }: { 
           {!settings && !loadError && <p className="settings-description">{t("settings.loading")}</p>}
           {pane && Component && pref && <section aria-labelledby={`settings-${pane.id}`}>
             <header className="settings-pane-heading"><h2 id={`settings-${pane.id}`}>{pane.title ?? t(pane.id === "accounts" ? "accounts.pageTitle" : pane.titleKey)}</h2><p className="settings-description">{t(pane.descKey)}</p></header>
-            <Component key={pane.id} {...pref} />
-            {registry.contributions.filter(c => c.pane === (pane.projectId ? "projects" : pane.id)).map((contribution, i) => <SettingsGroup key={`${contribution.group}-${i}`} title={t(contribution.group)}><contribution.Rows {...pref} /></SettingsGroup>)}
+            {link && <button className="settings-destination" type="button" onClick={link}><Icon name="external-link" size={14} />{t(pane.id === "hosts" ? "next.settings.openMachines" : "next.settings.openAccounts")}</button>}
+            {createElement(Component, Object.assign({ key: pane.id }, pref))}
+            {registry.contributions.filter(c => c.pane === (pane.projectId ? "projects" : pane.id)).map((contribution, i) => <SettingsGroup key={`${contribution.group}-${i}`} title={t(contribution.group)}>{createElement(contribution.Rows, pref)}</SettingsGroup>)}
           </section>}
         </div>
       </div>

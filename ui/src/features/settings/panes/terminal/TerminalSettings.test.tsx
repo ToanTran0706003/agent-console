@@ -4,7 +4,7 @@ import type { AvailableShells } from "../../../../bindings/AvailableShells";
 import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { renderWithApi } from "../../../../test/render";
-import { SettingsPage } from "../../SettingsPage";
+import { SettingsPage } from "../../../../next/Settings";
 import { terminalEntries } from "./rows";
 import en from "../../../../i18n/settings/t.en";
 import vi from "../../../../i18n/settings/t.vi";

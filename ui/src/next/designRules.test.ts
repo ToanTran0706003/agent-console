@@ -1,3 +1,4 @@
+import ts from "typescript";
 import { expect, it } from "vitest";
 
 const sources = import.meta.glob<string>(["./**/*.css", "./**/*.tsx"], {
@@ -68,7 +69,13 @@ function violations(path: string, source: string): string[] {
   const text = source.replace(/\/\*[\s\S]*?\*\//g, comment => comment.replace(/[^\n]/g, " "));
   if (path.endsWith(".tsx")) {
     const jsx = text.replace(/\/\/[^\n]*/g, comment => " ".repeat(comment.length));
-    for (const match of jsx.matchAll(/#[\da-f]{3,8}\b|\brgba?\s*\(|\{\s*\.\.\.|\bstyle\s*=/gi)) {
+    const syntax = ts.createSourceFile(path, jsx, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    function visit(node: ts.Node) {
+      if (ts.isJsxSpreadAttribute(node)) report(node.getStart(syntax), "{...");
+      ts.forEachChild(node, visit);
+    }
+    visit(syntax);
+    for (const match of jsx.matchAll(/#[\da-f]{3,8}\b|\brgba?\s*\(|\bstyle\s*=/gi)) {
       if (/^style/i.test(match[0]) && /^style\s*=\s*\{\{\s*(flexGrow|width|height|flexBasis):\s*[a-z_$][\w$]*(\.[\w$]+)*\s*\}\}/i.test(jsx.slice(match.index))) continue;
       report(match.index!, match[0]);
     }

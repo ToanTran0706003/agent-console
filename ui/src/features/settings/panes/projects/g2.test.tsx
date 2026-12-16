@@ -4,7 +4,7 @@ import { en, setLanguage, vi } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { useSettings } from "../../../../state/settings";
 import { renderWithApi } from "../../../../test/render";
-import { SettingsPage } from "../../SettingsPage";
+import { SettingsPage } from "../../../../next/Settings";
 import { settingsRegistry } from "../../registry";
 import css from "./projects.css?raw";
 import type { AgentModel } from "../../../../bindings/AgentModel";

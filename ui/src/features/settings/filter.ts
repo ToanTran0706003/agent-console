@@ -1,4 +1,4 @@
-import { t as translate, type UiLanguage } from "../../i18n";
+import { t as translate, translateFor, type UiLanguage } from "../../i18n";
 import type { Project } from "../../bindings/Project";
 import type { IconName } from "../../ui/Icon";
 import { paneEntries, settingsPanes, type SettingsPane, type SettingsRegistry } from "./registry";
@@ -25,14 +25,21 @@ export type SettingsSearchItem = {
 };
 export type SettingsSearchResult = SettingsSearchItem & { score: number };
 
-export function buildSettingsIndex(panes: SettingsPane[], registry: SettingsRegistry, t: typeof translate): SettingsSearchItem[] {
-  return panes.flatMap(pane => [
-    { id: pane.id, pane: pane.id, title: pane.title ?? t(pane.titleKey), description: t(pane.descKey), icon: pane.icon, kind: "pane" as const, keywords: pane.keywords ?? [] },
-    ...paneEntries(pane, registry).filter(entry => t(entry.titleKey) !== (pane.title ?? t(pane.titleKey))).map(entry => ({
-      id: `${pane.id}:${entry.id}`, pane: pane.id, sectionId: entry.id, title: t(entry.titleKey),
-      description: entry.descKey ? t(entry.descKey, entry.descParams?.(t)) : "", icon: pane.icon, kind: "entry" as const, keywords: entry.keywords ?? [],
-    })),
-  ]);
+export function buildSettingsIndex(panes: SettingsPane[], registry: SettingsRegistry, t: typeof translate, alternate?: typeof translate): SettingsSearchItem[] {
+  return panes.flatMap(pane => {
+    const title = pane.title ?? t(pane.titleKey);
+    return [
+      { id: pane.id, pane: pane.id, title, description: t(pane.descKey), icon: pane.icon, kind: "pane" as const,
+        keywords: [...(pane.keywords ?? []), ...(alternate ? [pane.title ?? alternate(pane.titleKey), alternate(pane.descKey)] : [])] },
+      ...paneEntries(pane, registry).filter(entry => t(entry.titleKey) !== title).map(entry => ({
+        id: `${pane.id}:${entry.id}`, pane: pane.id, sectionId: entry.id, title: t(entry.titleKey),
+        description: entry.descKey ? t(entry.descKey, entry.descParams?.(t)) : "", icon: pane.icon, kind: "entry" as const,
+        keywords: [...(entry.keywords ?? []), ...(alternate ? [
+          alternate(entry.titleKey), entry.descKey ? alternate(entry.descKey, entry.descParams?.(alternate)) : "",
+        ] : [])],
+      })),
+    ];
+  });
 }
 
 const panesByRegistry = new WeakMap<SettingsRegistry, WeakMap<Project[], Partial<Record<UiLanguage, SettingsPane[]>>>>();
@@ -52,7 +59,12 @@ export function settingsIndexFor(language: UiLanguage, panes: SettingsPane[], re
   indexesByPanes.set(panes, byRegistry);
   const byLanguage = byRegistry.get(registry) ?? {};
   byRegistry.set(registry, byLanguage);
-  return byLanguage[language] ??= buildSettingsIndex(panes, registry, translate);
+  if (!byLanguage[language]) {
+    const other = language === "vi" ? "en" : "vi";
+    byLanguage[language] = buildSettingsIndex(panes, registry, (key, vars) => translateFor(language, key, vars),
+      (key, vars) => translateFor(other, key, vars));
+  }
+  return byLanguage[language];
 }
 
 function score(value: string, query: string, base: number): number {

@@ -8,7 +8,7 @@ import { previewFake } from "../../../../ipc/preview";
 import { useSessions } from "../../../../state/sessions";
 import { useUi } from "../../../../state/ui";
 import { renderWithApi } from "../../../../test/render";
-import { SettingsPage } from "../../SettingsPage";
+import { SettingsPage } from "../../../../next/Settings";
 import statsCss from "./stats.css?raw";
 import usageCss from "../../../usage/usage.css?raw";
 

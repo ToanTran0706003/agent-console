@@ -10,6 +10,7 @@ import { composing } from "../../ui/hotkeys";
 
 export type SectionProps = { visible: (id: string) => boolean; projectId?: string };
 export type PreferenceProps = SectionProps & {
+  next?: boolean;
   settings: Settings;
   errors: Record<string, string | DescribedError>;
   save: (id: string, patch: SettingsPatch) => Promise<boolean>;
