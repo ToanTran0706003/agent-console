@@ -15,6 +15,9 @@ use crate::model::{
 };
 use crate::{CoreError, Result};
 
+#[cfg(test)]
+mod remote;
+
 /// S-SE-5: same feedback for stored prefixes and the live settings preview.
 pub fn branch_prefix_check(prefix: &str) -> Option<String> {
     branch_prefix_error(prefix).map(|error| error.to_string())
