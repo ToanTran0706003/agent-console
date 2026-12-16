@@ -912,6 +912,21 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "BUG-core-a-07: a failed pointer write still changes the selected account"]
+    fn bughunt_switch_write_failure() {
+        let s = svc();
+        let root = tempfile::tempdir().unwrap();
+        let blocked = root.path().join("shell");
+        std::fs::write(&blocked, b"occupied").unwrap();
+        let target = s.add(Provider::Claude, "target", None).unwrap();
+        s.set_shell_root(blocked);
+        assert!(s.select(Provider::Claude, Some(&target.id)).is_err());
+        assert!(
+            s.current(Provider::Claude).unwrap().is_none(),
+            "failed switch replaced System default"
+        );
+    }
+
     fn add_validates_label_and_folder() {
         let s = svc();
         assert!(s.add(Provider::Claude, "  ", None).is_err());
