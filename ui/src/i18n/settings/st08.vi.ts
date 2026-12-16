@@ -171,4 +171,5 @@ export default {
   "error.code.storage_space": "Ổ đĩa không đủ chỗ trống để thu gọn. Cần trống ít nhất bằng dung lượng dữ liệu của ứng dụng.",
   "error.code.image_refused": "Không thể hiển thị ảnh này.",
   "error.code.image_missing": "Ảnh không còn.",
+  "error.code.repository_location_taken": vi["error.code.repository_location_taken"],
 } satisfies Record<`error.code.${ErrorCode}` | "error.details" | `error.background.${"io" | "save" | "unknown"}`, string>;

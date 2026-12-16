@@ -22,6 +22,7 @@ import type { PtyAttach } from "../bindings/PtyAttach";
 import type { PtyInfo } from "../bindings/PtyInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
+import type { AddRemoteProjectInput } from "../bindings/AddRemoteProjectInput";
 import type { AgentEvent } from "../bindings/AgentEvent";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { RunningWork } from "../bindings/RunningWork";
@@ -160,7 +161,7 @@ function repoNameFromUrl(url: string): string | null {
 
 /** Mirror of the core's check: not empty, no `<>:"/\|?*` or control characters, not ending in a dot. */
 function validProjectName(name: string): boolean {
-  return name !== "" && !name.endsWith(".") && !/[<>:"/\\|?*\u0000-\u001f]/.test(name);
+  return name !== "" && !name.endsWith(".") && !/[<>:"/\\|?*\u0000-\u001f\u007f-\u009f]/.test(name);
 }
 
 /** Mirror of `hosts::valid_target` in `crates/ac-core/src/hosts/mod.rs`: `^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$` for an SSH alias or a container name. */
@@ -1299,6 +1300,51 @@ export class FakeApi implements Api {
     return this.insertProjects(drafts);
   }
 
+  async projectAddRemote(input: AddRemoteProjectInput): Promise<Project> {
+    this.log("projectAddRemote", input);
+    const name = input.name.trim();
+    if (name === "") throw new Error("[project_name_required] Project name is required");
+    if (!validProjectName(name)) throw new Error("[invalid_project_name] Invalid project name");
+
+    const host = this.seed.hosts.find(h => h.id === input.host_id);
+    if (!host) throw new Error("[not_found] not found: host " + JSON.stringify(input.host_id));
+    if (!host.enabled || (host.kind !== "ssh" && host.kind !== "wsl")) {
+      throw new Error("[host_unreachable] Choose an enabled SSH or WSL host and retry");
+    }
+    if (!validWorkRoot(input.path) || (host.kind === "ssh" && input.path.includes("\\"))) {
+      throw new Error("[remote_repository_invalid] Choose the root of a Git repo with commits and a usable default branch");
+    }
+    if (!host.work_root || !validWorkRoot(host.work_root) || (host.kind === "ssh" && host.work_root.includes("\\"))) {
+      throw new Error("[invalid_host_work_folder] Check that the host's working folder exists and is trusted");
+    }
+    const target = host.kind === "wsl" ? host.distro : host.target;
+    const directSsh = host.kind === "ssh" && host.id.startsWith("ssh:direct:") && host.ssh_checked;
+    if (target === null ? !directSsh : !validTarget(target) || target.includes("@-")) {
+      throw new Error("[invalid_host_target] Check the SSH or WSL host settings and retry");
+    }
+    if (host.kind === "wsl") {
+      const distro = host.distro?.toLowerCase();
+      const running = this.seed.wslDistros?.some(d => d.name.toLowerCase() === distro && d.state === "running");
+      if (!running || distro === "docker-desktop" || distro === "docker-desktop-data") {
+        throw new Error("[host_unreachable] Start the WSL distribution and retry");
+      }
+    }
+
+    const segments = pathSegments(input.path);
+    const path = "/" + segments.join("/");
+    const mappings = this.remoteRepoPaths.get(host.id);
+    if (mappings && Array.from(mappings.values()).includes(path)) {
+      throw new Error("[repository_location_taken] A repository is already registered at this location");
+    }
+    // Fake checkouts use a synthetic default branch. Tests can fail the probe via failNext.
+    const repo = { name: segments.at(-1)!, path: null, default_branch: "main" };
+    const [project] = this.insertProjects(
+      [{ name, root_path: null, kind: "repo", repos: [repo] }],
+      { host_id: host.id, path },
+    );
+    return project!;
+  }
+
   /** A URL with "missing" in it fails like a repository that does not exist; any other becomes a Repo project named after the URL. */
   async projectClone(url: string, destDir: string): Promise<Project> {
     this.log("projectClone", url, destDir);
@@ -1506,7 +1552,7 @@ export class FakeApi implements Api {
       throw new Error("[remote_git_operation_refused] git: Invalid remote repository path");
     }
     const paths = this.remoteRepoPaths.get(id) ?? new Map<string, string>();
-    paths.set(repoId, "/" + path.split("/").filter(part => part && part !== ".").join("/"));
+    paths.set(repoId, "/" + pathSegments(path).join("/"));
     this.remoteRepoPaths.set(id, paths);
   }
 
@@ -3130,7 +3176,10 @@ export class FakeApi implements Api {
   }
 
   /** All or nothing, like the core: a taken name rejects the whole call. Announces the new list. */
-  private insertProjects(drafts: { name: string; root_path: string; kind: ProjectKind; repos: ScannedRepo[] }[]): Project[] {
+  private insertProjects(
+    drafts: { name: string; root_path: string | null; kind: ProjectKind; repos: Pick<Repo, "name" | "path" | "default_branch">[] }[],
+    location?: Pick<AddRemoteProjectInput, "host_id" | "path">,
+  ): Project[] {
     const taken = new Set(this.seed.projects.map(p => p.name.toLowerCase()));
     for (const d of drafts) {
       if (taken.has(d.name.toLowerCase())) throw new Error(`[project_name_taken] A project named "${d.name}" already exists`);
@@ -3150,6 +3199,11 @@ export class FakeApi implements Api {
         config: { branch_prefix: structuredClone(this.seed.settings.default_branch_prefix), ticket_pattern: null, ledger: null, workflow: defaultProjectWorkflow() },
       };
     });
+    if (location) {
+      const paths = this.remoteRepoPaths.get(location.host_id) ?? new Map<string, string>();
+      paths.set(made[0]!.repos[0]!.id, location.path);
+      this.remoteRepoPaths.set(location.host_id, paths);
+    }
     this.seed.projects.push(...made);
     this.emit("projects-changed", structuredClone(this.seed.projects));
     return structuredClone(made);

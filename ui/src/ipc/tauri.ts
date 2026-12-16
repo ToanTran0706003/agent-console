@@ -27,6 +27,7 @@ import type { AvailableShells } from "../bindings/AvailableShells";
 import type { FontInfo } from "../bindings/FontInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
+import type { AddRemoteProjectInput } from "../bindings/AddRemoteProjectInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { RunningWork } from "../bindings/RunningWork";
 import type { BranchPlan } from "../bindings/BranchPlan";
@@ -307,6 +308,9 @@ export class TauriApi implements Api {
 
   projectAdd(input: AddProjectInput): Promise<Project[]> {
     return invoke<Project[]>("project_add", { input });
+  }
+  projectAddRemote(input: AddRemoteProjectInput): Promise<Project> {
+    return invoke<Project>("project_add_remote", { input });
   }
 
   projectClone(url: string, destDir: string): Promise<Project> {
