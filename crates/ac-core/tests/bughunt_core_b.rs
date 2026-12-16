@@ -34,3 +34,11 @@ fn port_list_drops_an_invalid_ip() {
     let ports = ac_core::hosts::ports::parse_ss_ltn("LISTEN 0 128 999.1.2.3:8080 0.0.0.0:*");
     assert!(ports.is_empty(), "{ports:?}");
 }
+
+#[test]
+#[ignore = "BUG-core-b-05: one pending Ubuntu update is reported as unknown"]
+fn health_reads_singular_update_count() {
+    let text = "@@boot\n@@os\n@@reboot\n0\n@@updates\n1 update can be applied immediately.\n@@failed\n@@df\n@@end";
+    let health = ac_core::hosts::health::parse_health(text).unwrap();
+    assert_eq!(health.updates, Some(1));
+}
