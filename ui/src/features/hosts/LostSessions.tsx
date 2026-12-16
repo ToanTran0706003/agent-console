@@ -13,6 +13,7 @@ import { useHosts } from "../../state/hosts";
 import { useMonitor } from "../../state/monitor";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
+import { useUi } from "../../state/ui";
 
 // Local invalidation for recovery actions that also update shared view state.
 const changes = new EventTarget();
@@ -57,6 +58,7 @@ function restoreError(t: ReturnType<typeof useT>, code: string) {
 }
 /** One line for one session's restore result. */
 export function outcomeText(t: ReturnType<typeof useT>, outcome: RestoreOutcome) {
+  if (outcome.kind === "StartedNotRecorded") return t("m33.startedNotRecorded");
   return outcome.kind === "Failed" ? t("ub21.notRestored", { reason: restoreError(t, outcome.reason) }) : t(`ub21.outcome.${outcome.kind}`);
 }
 
@@ -193,7 +195,7 @@ export function LostSessions({ hostId, hideHeading = false }: { hostId?: string;
   const rows = [...new Map([...Object.values(retained), ...entries].map(e => [e.sessionId, e])).values()].filter(e => (!hostId || e.hostId === hostId) && !dismissed.includes(lossKey(e)));
   const groups = [...new Set(rows.map(e => e.hostId))].sort();
   const outcomeFor = (entry: LostEntry) => retained[entry.sessionId] && lossKey(retained[entry.sessionId]!) === lossKey(entry) ? results[entry.sessionId] : undefined;
-  const finished = (entry: LostEntry) => ["Restored", "AlreadyRunning"].includes(outcomeFor(entry)?.kind ?? "");
+  const finished = (entry: LostEntry) => ["Restored", "AlreadyRunning", "StartedNotRecorded"].includes(outcomeFor(entry)?.kind ?? "");
   async function restore(items: LostEntry[], fresh = false) {
     // Do not partially repeat a batch while any of its sessions is still pending.
     if (items.some(e => pending.current.has(e.sessionId))) return;
@@ -248,11 +250,13 @@ export function LostSessions({ hostId, hideHeading = false }: { hostId?: string;
           return <article key={entry.sessionId} aria-label={title} style={{ borderBottom: "1px solid var(--border)", paddingBlock: "var(--space-2)", overflowWrap: "anywhere" }}>
             <h4>{title}</h4>
             <SessionFacts entry={entry} />
-            <button type="button" className="btn btn-default btn-sm" disabled={busy.includes(entry.sessionId) || finished(entry)} aria-busy={busy.includes(entry.sessionId)} onClick={() => void restore([entry])}>{t(startDistro ? "ub21.startWsl" : "ub21.restore", { distro: startDistro ?? "" })}</button>{" "}
+            {outcome?.kind === "StartedNotRecorded"
+              ? <button type="button" className="btn btn-default btn-sm" onClick={() => useUi.getState().openSession(entry.sessionId)}>{t("m33.openTerminal")}</button>
+              : <button type="button" className="btn btn-default btn-sm" disabled={busy.includes(entry.sessionId) || finished(entry)} aria-busy={busy.includes(entry.sessionId)} onClick={() => void restore([entry])}>{t(startDistro ? "ub21.startWsl" : "ub21.restore", { distro: startDistro ?? "" })}</button>}{" "}
             <button type="button" className="btn btn-ghost btn-sm" disabled={busy.includes(entry.sessionId)} onClick={() => void dismissOne(entry)}>{t("ub21.dismiss")}</button>
             {outcome?.kind === "IpcFailure"
               ? <div role="status"><ErrorMessage error={recoveryError(outcome.error, t)} title={t("ub21.notRestored", { reason: restoreError(t, outcome.error.detail) })} /></div>
-              : outcome && <p role="status">{outcomeText(t, outcome)}</p>}
+              : outcome && <p role="status">{outcomeText(t, outcome)}{outcome.kind === "StartedNotRecorded" && <><br />{t("m33.startedNotRecordedDetail")}</>}</p>}
             {actionError && <div role="alert"><ErrorMessage error={recoveryError(actionError, t)} title={t("ub21.dismissFailed")} /></div>}
             {outcome?.kind === "NoConversation" && <button type="button" className="btn btn-ghost btn-sm" disabled={busy.includes(entry.sessionId)} onClick={() => void restore([entry], true)}>{t("ub21.fresh")}</button>}
           </article>;

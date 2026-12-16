@@ -94,6 +94,23 @@ it("fake_lost_restore_results", async () => {
   expect((await api.lostRestore(["missing"], true))[0]!.outcome.kind).toBe("Failed");
 });
 
+it("started_not_recorded_keeps_the_lost_row_until_a_running_restore_can_record_it", async () => {
+  const api = recoveryApi();
+  const entry = (await api.lostList())[0]!;
+  const id = entry.sessionId;
+  const started = { kind: "StartedNotRecorded", reason: "ledger_write_failed" } as const;
+  api.seed.restoreOutcomes[id] = started;
+
+  expect(await api.lostRestore([id], true)).toEqual([{ sessionId: id, outcome: started }]);
+  expect(await api.lostList()).toContainEqual(entry);
+  expect(await api.lostRestore([id], true)).toEqual([{ sessionId: id, outcome: { kind: "AlreadyRunning" } }]);
+  expect(await api.lostList()).toContainEqual(entry);
+
+  delete api.seed.restoreOutcomes[id];
+  expect(await api.lostRestore([id], true)).toEqual([{ sessionId: id, outcome: { kind: "AlreadyRunning" } }]);
+  expect(await api.lostList()).not.toContainEqual(entry);
+});
+
 // S-UB-2
 it("fake_lost_list_and_dismiss", async () => {
   const api = recoveryApi();

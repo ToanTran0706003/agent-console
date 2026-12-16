@@ -466,6 +466,30 @@ test("pending_team_and_report_survive_reopen_and_paging", async () => {
   expect(screen.getByRole("listitem")).toHaveTextContent("Không khôi phục: Máy đang ngoại tuyến");
 });
 
+test("m33_started_not_recorded_opens_terminal_without_retry_after_refresh", async () => {
+  const { api, restore } = await setup();
+  restore.mockResolvedValueOnce([{
+    sessionId: "lost-0",
+    outcome: { kind: "StartedNotRecorded", reason: "ledger_write_failed" },
+  }]);
+  fireEvent.click(await screen.findByRole("button", { name: "Khởi động WSL Test và khôi phục" }));
+  await act(async () => {});
+
+  expect(screen.getByRole("status")).toHaveTextContent("Đã chạy nhưng chưa ghi nhận");
+  expect(screen.getByRole("status")).toHaveTextContent("Agent đã chạy nhưng chưa lưu được kết quả khôi phục. Mở terminal để kiểm tra.");
+  await act(async () => { api.emit("lost-changed", null); });
+  expect(screen.queryByRole("button", { name: "Khởi động WSL Test và khôi phục" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Khởi động WSL Test và khôi phục tất cả" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Mở terminal" }));
+  expect(useUi.getState().currentSessionId).toBe("lost-0");
+  expect(restore).toHaveBeenCalledTimes(1);
+
+  act(() => setLanguage("en"));
+  expect(screen.getByRole("status")).toHaveTextContent("Started, but not recorded");
+  expect(screen.getByRole("status")).toHaveTextContent("The agent started. Its restore record could not be saved. Open the terminal to check it.");
+  expect(screen.getByRole("button", { name: "Open terminal" })).toBeEnabled();
+});
+
 // S-UB-3
 test.each([
   ["session_not_found", "Không tìm thấy phiên", "Session not found"],
