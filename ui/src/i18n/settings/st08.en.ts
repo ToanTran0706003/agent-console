@@ -82,6 +82,7 @@ export default {
   "error.code.local_host_has_no_work_folder": "This computer has no separate working folder",
   "error.code.local_host_required": "This action only works on this computer",
   "error.code.local_host_uses_local_repo": "Choose a repository on this computer",
+  "error.code.local_project_root_missing": "This project has no local folder",
   "error.code.local_repository_missing": "This repository has no local copy",
   "error.code.local_worktree_required": "This action needs a worktree on this computer",
   "error.code.model_controls_unavailable": "Model settings aren't available",

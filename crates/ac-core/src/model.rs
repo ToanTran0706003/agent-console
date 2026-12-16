@@ -238,7 +238,6 @@ pub struct LedgerBadge {
 pub struct Project {
     pub id: String,
     pub name: String,
-    /// Local folder anchor for project files and the ledger.
     pub root_path: Option<String>,
     pub kind: ProjectKind,
     pub color: String,
@@ -249,6 +248,7 @@ pub struct Project {
     pub config: ProjectConfig,
 }
 impl Project {
+    /// Returns the local folder anchor for project files and the ledger.
     pub fn local_root(&self) -> crate::Result<&std::path::Path> {
         self.root_path
             .as_deref()

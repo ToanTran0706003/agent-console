@@ -85,6 +85,7 @@ const codes = {
   local_host_has_no_work_folder: true,
   local_host_required: true,
   local_host_uses_local_repo: true,
+  local_project_root_missing: true,
   local_repository_missing: true,
   local_worktree_required: true,
   model_controls_unavailable: true,

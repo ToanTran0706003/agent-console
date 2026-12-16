@@ -33,6 +33,20 @@ it("starts with Ctrl+N, adds a project and selects it in the same session dialog
   expect(api.calls.some(c => c.name === "sessionCreate")).toBe(false);
 });
 
+it("shows the missing local folder while keeping the remote mapping visible", async () => {
+  const api = previewFake("machines");
+  api.seed.settings.language = "en";
+  const project = api.seed.projects[0]!;
+  project.root_path = null;
+  for (const repo of project.repos) repo.path = null;
+  await api.hostSetRepoPath("wsl:Ubuntu", "a-api", "/srv/project/api");
+  const { user } = renderWithApi(<App />, api);
+  await user.click(await screen.findByRole("button", { name: "Projects" }));
+  const form = within(screen.getByRole("dialog"));
+  expect(await form.findAllByText("No local project folder")).toHaveLength(2);
+  expect(form.getByText("Repositories")).toBeVisible();
+  expect(await form.findByText("/srv/project/api")).toBeVisible();
+});
 it("edits by id through refresh and requires explicit removal with a safe cancel", async () => {
   const { api, user } = await setup();
   await user.click(button("Projects"));
