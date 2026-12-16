@@ -42,7 +42,7 @@ export function Accounts() {
   const pending = useAccounts(s => s.pending);
   const provider = providers.find(p => pending[p]);
   return <>
-    {open && !setup && <Modal title={t("accounts.pageTitle")} size="list" closeLabel={t("common.close")} onClose={useUi.getState().closeSettings}>
+    {open && !setup && <Modal title={t("accounts.pageTitle")} size="list" autoFocusClose closeLabel={t("common.close")} onClose={useUi.getState().closeSettings}>
       <AccountList showSetup />
     </Modal>}
     {(first || setup) && <Welcome><AccountList /></Welcome>}

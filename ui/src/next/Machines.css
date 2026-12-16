@@ -1,0 +1,94 @@
+/* @scale-checked */
+body[data-ui="next"] .machines {
+  block-size: 100%;
+  overflow: hidden;
+  padding: var(--space-4);
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+body[data-ui="next"] .machine-stack { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+body[data-ui="next"] .machine-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+body[data-ui="next"] .machine-actions { margin-top: auto; justify-content: end; }
+body[data-ui="next"] .machine-columns, body[data-ui="next"] .machine-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--space-4);
+}
+body[data-ui="next"] .machine-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+body[data-ui="next"] .machines :is(label, p) { color: var(--soft); }
+body[data-ui="next"] .machines :is(input:not([type=checkbox]), select) {
+  display: block;
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  font: inherit;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--mute);
+  border-radius: var(--radius-control);
+  padding: 0 var(--space-2);
+}
+body[data-ui="next"] .machines :is(input,select):hover { border-color: var(--soft); }
+body[data-ui="next"] .machines button { height: 32px; flex: none; background: var(--field); gap: var(--space-2); max-width: 100%; }
+body[data-ui="next"] .machines button[aria-pressed=true] { background: var(--selection); }
+body[data-ui="next"] .machines button.primary:enabled { background: var(--primary); color: var(--on-primary); }
+body[data-ui="next"] .machines button.primary:enabled:hover { background: var(--soft); }
+body[data-ui="next"] .machines button:enabled:active { background: var(--selection); color: var(--ink); }
+body[data-ui="next"] .machines :is([role=alert], .danger:enabled) { color: var(--removed); }
+body[data-ui="next"] .machines summary { cursor: pointer; }
+body[data-ui="next"] .machines :is(code, [role=alert]) { user-select: text; }
+body[data-ui="next"] .machine-name { min-width: 0; overflow-x: clip; white-space: nowrap; text-overflow: ellipsis; }
+@media (max-width: 36em) {
+  body[data-ui="next"] :is(.machine-columns, .machine-fields) { grid-template-columns: minmax(0, 1fr); }
+}
+
+body[data-ui="next"] .machines input[type=checkbox] { flex: none; height: auto; padding: 0; accent-color: var(--ink); }
+body[data-ui="next"] .palette .machines h2 { padding: 0; font-size: var(--heading-size); line-height: var(--heading-line); font-weight: var(--medium); color: var(--ink); }
+body[data-ui="next"] .machines button:disabled { opacity: 1; }
+body[data-ui="next"] .machines small { font-size: var(--secondary-size); color: var(--soft); }
+body[data-ui="next"] .machines code { font-family: var(--code-family); font-size: var(--body-size); }
+body[data-ui="next"] .palette .machines p { padding: 0; }
+body[data-ui="next"] .machines strong { font-weight: var(--medium); }
+body[data-ui="next"] .machine-columns > .machine-stack:first-child > button { justify-content: start; }
+body[data-ui="next"] .machines input[type=checkbox] { margin: 0 var(--space-2) 0 0; vertical-align: middle; }
+
+body[data-ui="next"] .palette:has(.machines) { block-size: 80vh; width: min(66rem, calc(100% - 32px)); }
+body[data-ui="next"] .machines > .machine-row h2 { margin-right: auto; }
+body[data-ui="next"] .machines > form { overflow: auto; padding: var(--space-1); flex: 1; }
+body[data-ui="next"] .machine-columns { min-height: 0; flex: 1; grid-template-rows: minmax(0, 1fr); }
+body[data-ui="next"] .machine-columns > .machine-stack { overflow: auto; min-height: 0; padding: var(--space-1); }
+body[data-ui="next"] .machine-columns > .machine-stack > button { align-self: start; }
+body[data-ui="next"] .machine-columns > .machine-stack > button.machine-save { align-self: end; }
+body[data-ui="next"] .machine-list { gap: var(--space-1); border-right: 1px solid var(--rule); padding-right: var(--space-3); }
+body[data-ui="next"] .machine-list > button[aria-pressed] { width: 100%; }
+body[data-ui="next"] .machine-list > button [data-health] { margin-left: auto; }
+body[data-ui="next"] .machine-list details { padding: var(--space-2); }
+body[data-ui="next"] :is(.machine-head, .machine-cli, .machine-key, .machine-security, .machine-method) {
+  display: flex; gap: var(--space-2); align-items: center;
+}
+body[data-ui="next"] .machine-head { flex-wrap: wrap; }
+body[data-ui="next"] .machine-head .machine-name { flex: 1; min-width: 5em; }
+body[data-ui="next"] .machine-danger { border-top: 1px solid var(--rule); padding-top: var(--space-3); }
+body[data-ui="next"] .machines .machine-method { height: 36px; flex: none; align-self: start; gap: 0; background: var(--panel); border-radius: var(--radius-control); }
+body[data-ui="next"] .machine-method button { height: 36px; background: none; color: var(--soft); }
+body[data-ui="next"] .machine-method button[aria-selected=true] { color: var(--ink); background: var(--selection); }
+body[data-ui="next"] .machines .machine-key input[readonly] { flex: 1; width: auto; text-align: left; font-family: var(--code-family); }
+body[data-ui="next"] .machine-security {
+  align-items: start; padding: var(--space-3); border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--removed) 9%, transparent); border: 1px solid var(--removed);
+}
+body[data-ui="next"] .machine-cli { min-height: 32px; }
+body[data-ui="next"] .machine-cli > span:first-child { width: 5em; }
+body[data-ui="next"] .machine-cli button { margin-left: auto; }
+body[data-ui="next"] .machines [data-health] { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--mute); }
+body[data-ui="next"] .machines [data-health]::before {
+  content: ""; width: var(--space-2); block-size: var(--space-2); border-radius: 50%; background: currentColor;
+}
+body[data-ui="next"] .machines [data-health=ready] { color: var(--added); }
+body[data-ui="next"] .machines [data-health=attention] { color: var(--attention); }
+body[data-ui="next"] .machines [data-health=offline] { color: var(--removed); }
+@media (max-width: 36em) {
+  body[data-ui="next"] .machine-columns { grid-template-rows: minmax(0, 1fr) minmax(0, 2fr); }
+  body[data-ui="next"] .machine-cli { flex-wrap: wrap; }
+}

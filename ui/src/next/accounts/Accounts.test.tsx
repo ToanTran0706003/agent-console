@@ -80,3 +80,10 @@ it("uses the local computer label and the same sign-in action for both providers
   const footer = within(screen.getByRole("checkbox").closest(".account-line")!);
   expect(footer.getByText("Check again").parentElement).toBe(footer.getByText("Run setup again").parentElement);
 });
+
+it("focuses Close instead of the frame while account controls load", async () => {
+  const api = seeded();
+  vi.spyOn(api, "accountsList").mockImplementationOnce(() => new Promise(() => {}));
+  await openAccounts(api, false);
+  expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" })).toHaveFocus();
+});
