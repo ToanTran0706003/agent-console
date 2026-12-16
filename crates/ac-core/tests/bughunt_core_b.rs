@@ -5,3 +5,18 @@ fn remote_overcommitted_disk_stays_visible() {
     assert_eq!(disks.len(), 1);
     assert_eq!(disks[0].free_gb, 0.0);
 }
+
+#[cfg(feature = "testing")]
+#[test]
+#[ignore = "BUG-core-b-02: a tag sharing a branch name makes the picker offer a new branch"]
+fn branch_picker_round_trips_a_branch_with_a_tag() {
+    use ac_core::git::worktree::{list_branches, pick_branch, PickedBranch};
+
+    let repo = ac_core::testing::TestRepo::new();
+    ac_core::git::run_git(&repo.path, &["tag", "develop"]).unwrap();
+    let branches = list_branches(&repo.path).unwrap();
+    for name in branches {
+        let picked = pick_branch(&repo.path, &name).unwrap();
+        assert!(matches!(picked, PickedBranch::Local), "{name}");
+    }
+}
