@@ -85,6 +85,12 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
   fake.orcaImport = { detected: true, claude: 1, codex: 0 };
   const lang = new URLSearchParams(location.search).get("lang");
   if (lang === "en" || lang === "vi") seed.settings.language = lang;
+  if (scenario === "queue" || scenario?.startsWith("queue-")) {
+    const session = seed.sessions.find(row => row.id === "s-run")!;
+    session.host_id = "local";
+    fake.seedQueuePreview(session.id, scenario);
+    void fake.tabsOpen({ kind: "session", session_id: session.id, target: null });
+  }
   if (scenario?.startsWith("scan-")) {
     const long = scenario === "scan-long";
     const failed = scenario === "scan-error";

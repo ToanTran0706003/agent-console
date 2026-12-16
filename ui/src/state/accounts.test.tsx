@@ -1,6 +1,6 @@
 import { act, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { deliver } from "../features/chat/send";
+import { deliver } from "./send";
 import { setLanguage } from "../i18n";
 import { FakeApi } from "../ipc/fake";
 import { mkSession } from "../test/factories";

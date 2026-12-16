@@ -11,7 +11,7 @@ import { useUnsent } from "../../state/unsent";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
 import { ChatView } from "../../next/ChatView";
-import { SEND_DEADLINE_MS, SENDING_LABEL_AFTER_MS } from "./send";
+import { SEND_DEADLINE_MS, SENDING_LABEL_AFTER_MS } from "../../state/send";
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 

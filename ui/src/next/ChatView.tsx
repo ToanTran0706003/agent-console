@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useDeliveries } from "./Delivery";
 import { ErrorBoundary } from "../app/ErrorBoundary";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import { useSessions } from "../state/sessions";
@@ -84,6 +85,7 @@ export function ChatView(props: { active?: boolean; sessionId?: string; composer
   // A allows and D denies the newest request nobody has answered. The keys are idle while typing (a reason, a message), with a
   // dialog open, and while the chat is not on screen (a terminal session's keys are the shell's; a diff has hidden the card).
   const shownViewer = props.active === undefined && viewer !== null && viewer.sessionId === id ? viewer : null;
+  const deliveries = useDeliveries(session?.mode === "chat" && !shownViewer ? session.id : undefined);
   const answer = (decision: PermissionDecision) => {
     if (!id || !pending || Date.now() < armedAt.current) return;
     // Keys and clicks use the same card handler and its request-local confirmation state.
@@ -115,11 +117,11 @@ export function ChatView(props: { active?: boolean; sessionId?: string; composer
           <FilePage key={`file-${session.id}`} session={session} viewer={shownViewer} />
         ) : session.mode === "chat" && !shownViewer ? (
           <div className="chat-body" data-testid="chat-body">
-            <Transcript key={`transcript-${session.id}`} sessionId={session.id} sendCount={sendCount} />
+            <Transcript key={`transcript-${session.id}`} sessionId={session.id} sendCount={sendCount} deliveryRows={deliveries.rows} />
             {props.dock}
             <StallNotice session={session} />
             {/* a blank session has no agent: there is nobody to message */}
-            {session.agent !== "blank" ? <ErrorBoundary key={`composer-${session.id}`} fallback="inline"><Composer active={props.active} sessionId={session.id} label={props.composerLabel} onSend={() => setSendCount(n => n + 1)} /></ErrorBoundary> : null}
+            {session.agent !== "blank" ? <ErrorBoundary key={`composer-${session.id}`} fallback="inline"><Composer active={props.active} sessionId={session.id} label={props.composerLabel} deliveries={deliveries} onSend={() => setSendCount(n => n + 1)} /></ErrorBoundary> : null}
           </div>
         ) : null}
         {session.mode !== "chat" && !shownViewer ? props.dock : null}

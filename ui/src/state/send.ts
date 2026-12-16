@@ -1,12 +1,12 @@
-import type { Api } from "../../ipc/api";
-import type { SendOutcome } from "../../bindings/SendOutcome";
-import { DeadlineError, withDeadline } from "../../ipc/deadline";
-import { describeError } from "../../ipc/errorText";
-import { signInAgainFor } from "../../state/accounts";
-import { useQueue } from "../../state/queue";
-import { useSessions } from "../../state/sessions";
-import { useUnsent, type Unsent } from "../../state/unsent";
-import { flash } from "../../ui/flash";
+import type { Api } from "../ipc/api";
+import type { SendOutcome } from "../bindings/SendOutcome";
+import { DeadlineError, withDeadline } from "../ipc/deadline";
+import { describeError } from "../ipc/errorText";
+import { flash } from "../ui/flash";
+import { signInAgainFor } from "./accounts";
+import { useQueue } from "./queue";
+import { useSessions } from "./sessions";
+import { useUnsent, type Unsent } from "./unsent";
 
 export const SENDING_LABEL_AFTER_MS = 300;
 export const SEND_DEADLINE_MS = 30_000;
@@ -18,16 +18,21 @@ export async function deliver(api: Api, sessionId: string): Promise<void> {
   const sending = useUnsent.getState().sendingBySession[sessionId];
   if (!sending) return;
   const { draft, steer, clientId } = sending;
+  const queueAtSend = useQueue.getState().bySession[sessionId];
   const attempt = {};
   attempts.set(draft, attempt);
   const owns = () => useUnsent.getState().sendingBySession[sessionId]?.clientId === clientId;
   const settle = (outcome: SendOutcome) => {
     if (!owns() || !useUnsent.getState().finishSend(sessionId, draft)) return;
-    // The durable attempt now owns the payload. DeliveryStatus follows its writer receipt.
+    // The durable attempt now owns the payload. The delivery list follows its writer receipt.
     if (outcome.type === "attempted") return;
     if (outcome.type === "queued") {
-      const queue = useQueue.getState().bySession[sessionId] ?? [];
-      if (!queue.some(m => m.id === outcome.queued.id)) useQueue.getState().set(sessionId, [...queue, outcome.queued]);
+      const store = useQueue.getState();
+      const queue = store.bySession[sessionId];
+      if (queue?.some(m => m.id === outcome.queued.id)) return;
+      // An intervening queue event may already have removed the message.
+      if (queue === queueAtSend) store.set(sessionId, [...(queue ?? []), outcome.queued]);
+      else void store.load(api, sessionId).catch(() => {});
     }
   };
   const failed = (error: unknown) => {

@@ -51,7 +51,7 @@ test("pending_send_actions_above_the_frame", async () => {
     useUnsent.getState().beginSend("s-wait", draft, false, null, "transcript");
     useUnsent.getState().markUncertain("s-wait", draft);
   });
-  const line = container.querySelector(".composer-status")!;
+  const line = container.querySelector(".queue-panel")!;
   expect(line).toHaveTextContent("Send again");
   expect(line).toContainElement(screen.getByRole("button", { name: "Edit" }));
   expect(screen.getAllByRole("status")).toHaveLength(1);
