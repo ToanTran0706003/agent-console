@@ -927,6 +927,25 @@ mod tests {
         );
     }
 
+    #[test]
+    #[ignore = "BUG-core-a-08: failed Codex insert clears the previous selection"]
+    fn bughunt_insert_loses_selection() {
+        let s = svc();
+        let previous = s.add(Provider::Codex, "previous", None).unwrap();
+        s.db.conn()
+            .execute_batch(
+                "CREATE TRIGGER reject_add BEFORE INSERT ON accounts
+                 BEGIN SELECT RAISE(ABORT, 'simulated insert failure'); END;",
+            )
+            .unwrap();
+        assert!(s.add(Provider::Codex, "next", None).is_err());
+        assert_eq!(
+            s.current(Provider::Codex).unwrap().map(|a| a.id),
+            Some(previous.id)
+        );
+    }
+
+    #[test]
     fn add_validates_label_and_folder() {
         let s = svc();
         assert!(s.add(Provider::Claude, "  ", None).is_err());
