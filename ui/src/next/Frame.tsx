@@ -341,7 +341,7 @@ function ProjectList({ view, start, search, onSelect }: { view: SidebarView; sta
       </div>
     </div>
     {failed.length ? <div className="workspace-error" role="alert">
-        <span>{t("next.frame.failed")}</span>
+        <span title={t("next.frame.failed")}>{t("next.frame.failed")}</span>
         <button type="button" className="btn btn-ghost" disabled={!retryable.length} aria-busy={!retryable.length}
           onClick={() => retryable.forEach(store => void store.load(api).catch(() => undefined))}>{t("next.frame.retry")}</button>
       </div> : loading ? <div className="workspace-status" role="status" aria-busy="true">{t("next.frame.loading")}</div> : null}
