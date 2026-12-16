@@ -102,6 +102,43 @@ pub fn end_run(data_dir: &Path) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn panic_log_is_redacted_and_bounded() {
+        const CAP: usize = 1024 * 1024;
+        let dir = crate::testing::temp_dir();
+        let logs = dir.path();
+        let active = logs.join("panic.log");
+        let rotated = logs.join("panic.log.1");
+
+        append(logs, "panic token=fixture-value\nstack backtrace:\n").unwrap();
+        let first = std::fs::read_to_string(&active).unwrap();
+        assert!(
+            first == "panic token=[redacted]\nstack backtrace:\n",
+            "mask the panic payload and preserve the backtrace heading",
+        );
+
+        std::fs::write(&rotated, "previous rotation").unwrap();
+        append(logs, &"x".repeat(CAP - first.len())).unwrap();
+        assert_eq!(std::fs::metadata(&active).unwrap().len(), CAP as u64);
+        assert_eq!(
+            std::fs::read_to_string(&rotated).unwrap(),
+            "previous rotation",
+        );
+        append(logs, "next panic\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&active).unwrap(), "next panic\n");
+        assert_eq!(std::fs::metadata(&rotated).unwrap().len(), CAP as u64);
+        assert!(std::fs::read_to_string(&rotated)
+            .unwrap()
+            .starts_with(&first));
+
+        let large = format!("panic secret=fixture-value\n{}\n", "é".repeat(CAP));
+        append(logs, &large).unwrap();
+        let bounded = std::fs::read_to_string(&active).unwrap();
+        assert!(bounded.starts_with("panic secret=[redacted]\n"));
+        assert!(bounded.len() <= CAP);
+        assert_eq!(std::fs::read_to_string(&rotated).unwrap(), "next panic\n");
+    }
+
     // S-RS-27
     #[test]
     fn a_run_mark_left_behind_is_reported_once() {

@@ -854,6 +854,28 @@ pub(crate) mod tests {
     use super::*;
 
     #[test]
+    fn warn_process_output_redacts() {
+        let token = "x".repeat(3 * 1024);
+        let output = format!("token={token}\nfatal: not a git repository (exit 128)");
+        let events = crate::hosts::gate::log_capture::capture(|| {
+            warn_process_output("Git status", &output);
+        });
+
+        assert_eq!(events.len(), 1);
+        let event = &events[0];
+        assert_eq!(event.target, PRIVATE_PROCESS_OUTPUT_TARGET);
+        assert_eq!(event.fields["operation"], "Git status");
+        let expected = format!(
+            "{:?}",
+            "token=[redacted]\nfatal: not a git repository (exit 128)"
+        );
+        assert!(
+            event.fields["output"] == expected,
+            "mask a secret that crosses the original 2 KiB boundary and retain the git error",
+        );
+    }
+
+    #[test]
     fn capture_rejects_oversized_output_on_either_pipe() {
         for (stream, overflow) in [("stdout", true), ("stderr", true), ("stderr", false)] {
             let mut command = cmd(std::env::current_exe().unwrap());

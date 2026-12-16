@@ -38,6 +38,8 @@ pub mod proc;
 pub mod projects;
 pub mod pty;
 pub mod recovery;
+#[cfg(test)]
+mod redact;
 pub mod session_index;
 pub mod sessions;
 pub mod settings;
