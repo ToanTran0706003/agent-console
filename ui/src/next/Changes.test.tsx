@@ -149,3 +149,14 @@ it("prevents confirmation after a failed status check", async () => {
   expect(discard).not.toHaveAccessibleName(/Click again/);
   expect(api.calls.some(c => c.name === "gitDiscard")).toBe(false);
 });
+
+it("warns that discarding an untracked file deletes it before any write", async () => {
+  const { api, user, pane, show } = await setup();
+  await show("Changes");
+  const button = await pane.findByRole("button", { name: "Delete untracked file docs/ghi chú truy vấn.md" });
+  await user.hover(button);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Delete untracked file docs/ghi chú truy vấn.md");
+  await user.click(button);
+  await waitFor(() => expect(button).toHaveAccessibleName("Click again to delete file docs/ghi chú truy vấn.md"));
+  expect(api.calls.some(c => c.name === "gitDiscard")).toBe(false);
+});

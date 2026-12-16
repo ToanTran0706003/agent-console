@@ -152,7 +152,7 @@ test("a row in Staged has no Discard; Changes and Untracked rows do", async () =
   expect(within(staged).queryByRole("button", { name: /^bỏ/i })).toBeNull();
   expect(within(staged).getByRole("button", { name: "Unstage a.txt" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Bỏ thay đổi ở b.txt" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Bỏ thay đổi ở n.txt" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Xoá tệp chưa theo dõi n.txt" })).toBeInTheDocument();
 });
 
 // S-GL-5
@@ -174,16 +174,16 @@ test("the discard confirmation goes back after 3 seconds, and only one row asks 
     await vi.advanceTimersByTimeAsync(0);
   });
   const b = screen.getByRole("button", { name: "Bỏ thay đổi ở b.txt" });
-  const n = screen.getByRole("button", { name: "Bỏ thay đổi ở n.txt" });
+  const n = screen.getByRole("button", { name: "Xoá tệp chưa theo dõi n.txt" });
   await act(async () => { fireEvent.click(b); });
   expect(b).toHaveTextContent("Bấm lần nữa để bỏ");
   await act(async () => { fireEvent.click(n); });
   expect(b).not.toHaveTextContent("Bấm lần nữa để bỏ");
-  expect(n).toHaveTextContent("Bấm lần nữa để bỏ");
+  expect(n).toHaveTextContent("Bấm lần nữa để xoá tệp");
   act(() => {
     vi.advanceTimersByTime(3000);
   });
-  expect(n).not.toHaveTextContent("Bấm lần nữa để bỏ");
+  expect(n).not.toHaveTextContent("Bấm lần nữa để xoá tệp");
   await act(async () => { fireEvent.click(n); }); // asks again instead of discarding
   expect(api.calls.some(c => c.name === "gitDiscard")).toBe(false);
 });

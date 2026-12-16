@@ -89,6 +89,10 @@ export function FileList(props: {
               const { look, word } = LETTERS[letter] ?? LETTERS.M!;
               const on = selected?.group === g.id && selected.path === f.path;
               const confirming = asking?.status === props.status && asking.key === `${g.id}:${f.path}`;
+              const untracked = g.id === "untracked";
+              const discardLabel = t(untracked
+                ? confirming ? "changes.deleteConfirm" : "changes.deleteAria"
+                : confirming ? "changes.discardConfirm" : "changes.discardAria", { path: f.path });
               const slash = f.path.lastIndexOf("/") + 1;
               return (
                 <li key={f.path} className={`chg-row${on ? " on" : ""}`}>
@@ -124,18 +128,18 @@ export function FileList(props: {
                       </Tooltip>
                     ) : (
                       <>
-                        <Tooltip content={confirming ? `${t("changes.discardConfirm")} ${f.path}` : t("changes.discardAria", { path: f.path })}>
+                        <Tooltip content={discardLabel}>
                         <button
                           type="button"
                           className={`btn btn-ghost btn-icon-xs${confirming ? " chg-confirm" : ""}`}
                           disabled={busy}
-                          aria-label={confirming ? `${t("changes.discardConfirm")} ${f.path}` : t("changes.discardAria", { path: f.path })}
+                          aria-label={discardLabel}
                           onClick={() => void discard(g.id, f.path)}
                           onKeyDown={e => { if (!composing(e) && e.key === "Escape") cancel(); }}
                           onBlur={cancel}
                         >
-                          <Icon name={confirming ? "trash" : "undo"} size={14} />
-                          {confirming ? <span className="sr-only">{t("changes.discardConfirm")}</span> : null}
+                          <Icon name={confirming || untracked ? "trash" : "undo"} size={14} />
+                          {confirming ? <span className="sr-only">{discardLabel}</span> : null}
                         </button>
                         </Tooltip>
                         <Tooltip content={t("changes.stageAria", { path: f.path })}>

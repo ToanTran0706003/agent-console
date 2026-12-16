@@ -128,8 +128,8 @@ test("a file that is no longer changed closes the diff: the chat is back", async
   await pick(user, /chưa theo dõi/i, "n.txt");
   await screen.findByText(/first line/);
   expect(screen.queryByText(/new file mode/)).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Bỏ thay đổi ở n.txt" }));
-  await user.click(screen.getByRole("button", { name: /bấm lần nữa để bỏ n\.txt/i }));
+  await user.click(screen.getByRole("button", { name: "Xoá tệp chưa theo dõi n.txt" }));
+  await user.click(screen.getByRole("button", { name: /bấm lần nữa để xoá tệp n\.txt/i }));
   await waitFor(() => expect(screen.queryByText(/first line/)).toBeNull());
   expect(calls(api, "gitDiscard")).toHaveLength(1);
   expect(useUi.getState().viewer).toBeNull();
@@ -163,7 +163,7 @@ test("S-GL-12 a failed diff load shows diagnostics and retries the same diff", a
   api.failNext("gitDiff", "[git] fatal: bad revision");
   await pick(user, /^thay đổi/i, "b.txt");
   const alert = within(await screen.findByRole("alert"));
-  expect(alert.getByRole("heading", { name: "Không tải được bản so sánh" })).toBeInTheDocument();
+  expect(alert.getByRole("heading", { name: "Không tải được bản so sánh", level: 3 })).toBeInTheDocument();
   await user.click(alert.getByText("Chi tiết", { selector: "summary" }));
   expect(alert.getByText("fatal: bad revision")).toHaveClass("raw-detail");
   await user.click(alert.getByRole("button", { name: "Thử lại" }));

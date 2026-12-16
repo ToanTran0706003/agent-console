@@ -63,7 +63,7 @@ export function DiffView(props: { path: string | null; text: string | null; erro
       {path === null ? (
         <p className="chg-note">{t("changes.selectFile")}</p>
       ) : error !== null ? (
-        <ErrorState size="page" title={t("error.diffLoad")} error={error} onRetry={onRetry} />
+        <ErrorState title={t("error.diffLoad")} error={error} onRetry={onRetry} />
       ) : text === null ? (
         <p className="chg-note">{t("changes.diffLoading")}</p>
       ) : (
