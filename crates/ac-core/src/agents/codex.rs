@@ -2057,6 +2057,19 @@ mod tests {
         }
     }
     #[test]
+    #[ignore = "BUG-core-a-05: Codex numeric string request IDs become numbers in replies"]
+    fn bughunt_codex_string_id() {
+        let mut st = CodexParseState::default();
+        parse_line(
+            r#"{"id":"007","method":"some/new/request","params":{}}"#,
+            &mut st,
+        );
+        let reply = super::encode_error(&st.reject_now[0], -32601, "unsupported");
+        let value: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(value["id"], "007");
+    }
+
+    #[test]
     fn unknown_server_request_gets_error_reply() {
         let mut st = CodexParseState::default();
         let out = parse_line(
