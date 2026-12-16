@@ -176,6 +176,10 @@ export const en = {
   "next.projects.refreshBeforeRetry": "Refresh Changes before trying again.",
   "next.projects.commitOutcomeUnknown": "Commit outcome unknown",
   "next.frame.projects": "Projects",
+
+  "next.frame.workspaces": "Workspaces",
+  "next.frame.hiddenProjects": "Hidden projects ({n})",
+
   "next.frame.back": "Back",
   "next.frame.forward": "Forward",
   "next.frame.left": "Toggle projects",

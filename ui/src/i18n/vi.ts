@@ -176,6 +176,10 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "next.projects.refreshBeforeRetry": "Làm mới danh sách thay đổi trước khi thử lại.",
   "next.projects.commitOutcomeUnknown": "Chưa rõ kết quả commit",
   "next.frame.projects": "Dự án",
+
+  "next.frame.workspaces": "Không gian làm việc",
+  "next.frame.hiddenProjects": "Dự án đã ẩn ({n})",
+
   "next.frame.back": "Quay lại",
   "next.frame.forward": "Tiến tới",
   "next.frame.left": "Ẩn hoặc hiện dự án",
