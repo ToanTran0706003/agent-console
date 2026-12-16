@@ -201,6 +201,8 @@ impl Runner {
     ) -> Result<String, GitError> {
         let mut command = proc::cmd(program);
         command.args(argv).stdin(Stdio::null());
+        #[cfg(test)]
+        let command = tests::recording_transport(command);
         let host = match self {
             Self::Host(host) | Self::HostWorktree { host, .. } => host,
             Self::Local => return Err(remote_refusal()),
@@ -423,6 +425,173 @@ pub fn user_name(repo: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::cell::Cell;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    use crate::hosts::exec::rows::docker;
+    use crate::hosts::gate::{CommandDeadline, HostGate, Priority};
+
+    const COMMIT_FROM_STDIN: &[&str] = &["commit", "-F", "-"];
+    const OWNED_WORKTREE: &str = "/fixture/work/owned";
+    const MULTILINE_MESSAGE: &str = "-- Tiếng Việt 'quotes' \"double quotes\"\r\n第二行 🐢\n-end\n";
+
+    thread_local! {
+        static TRANSPORT_SCRIPT: Cell<Option<&'static str>> = const { Cell::new(None) };
+    }
+
+    pub(super) fn recording_transport(command: Command) -> Command {
+        let Some(script) = TRANSPORT_SCRIPT.get() else {
+            return command;
+        };
+        assert!(command.get_program() == "docker");
+        let argv = command.get_args().collect::<Vec<_>>();
+        assert!(argv[..5] == ["exec", "-i", "stdin-fixture", "sh", "-c"]);
+        assert!(argv[5].to_str().unwrap().contains(WORKTREE_GUARD));
+        assert!(
+            argv[6..]
+                == [
+                    "sh",
+                    "/fixture/work",
+                    OWNED_WORKTREE,
+                    "/fixture/repo",
+                    "git",
+                    "-c",
+                    "core.fsmonitor=false",
+                    "commit",
+                    "-F",
+                    "-"
+                ]
+        );
+
+        let mut child = proc::cmd(if cfg!(windows) {
+            let git = proc::resolve_program("git").expect("Git is needed for tests");
+            let parent = git.parent().unwrap();
+            [parent.join("bash.exe"), parent.join("../bin/bash.exe")]
+                .into_iter()
+                .find(|path| path.is_file())
+                .expect("Git Bash alongside Git is needed for the recording transport")
+        } else {
+            "bash".into()
+        });
+        child.args(["-c", script]);
+        child
+    }
+
+    fn commit_runner(id: &str) -> Runner {
+        let mut host = docker("stdin-fixture");
+        host.id = id.into();
+        host.work_root = Some("/fixture/work".into());
+        Runner::HostWorktree {
+            host,
+            repo: "/fixture/repo".into(),
+            path: OWNED_WORKTREE.into(),
+        }
+    }
+
+    fn recorded_commit(
+        id: &str,
+        script: &'static str,
+        input: &str,
+        timeout: Duration,
+    ) -> Result<String, GitError> {
+        let _deadline = CommandDeadline::new(timeout);
+        TRANSPORT_SCRIPT.set(Some(script));
+        let result =
+            commit_runner(id).run_git_stdin(Path::new(OWNED_WORKTREE), COMMIT_FROM_STDIN, input);
+        TRANSPORT_SCRIPT.set(None);
+        result
+    }
+
+    #[test]
+    fn guarded_stdin_reaches_only_owned_worktree() {
+        let id = "docker:stdin-owned";
+        let runner = commit_runner(id);
+        let Runner::HostWorktree { host, .. } = &runner else {
+            unreachable!();
+        };
+        TRANSPORT_SCRIPT.set(Some("exit 0"));
+        for (runner, path, args) in [
+            (
+                &Runner::Host(host.clone()),
+                OWNED_WORKTREE,
+                COMMIT_FROM_STDIN,
+            ),
+            (&runner, "/fixture/work/other", COMMIT_FROM_STDIN),
+            (&runner, OWNED_WORKTREE, &["hash-object", "--stdin"][..]),
+        ] {
+            assert!(matches!(
+                runner.run_git_stdin(Path::new(path), args, MULTILINE_MESSAGE),
+                Err(GitError::RemoteOperationRefused)
+            ));
+        }
+        let result = recorded_commit(id, "cat", MULTILINE_MESSAGE, Duration::from_secs(5));
+        assert!(
+            result
+                .as_deref()
+                .is_ok_and(|output| output.as_bytes() == MULTILINE_MESSAGE.as_bytes()),
+            "the verified commit should receive byte-exact stdin before EOF, got {:?}",
+            result.err()
+        );
+        assert!(matches!(
+            recorded_commit(id, "exit 97", MULTILINE_MESSAGE, Duration::from_secs(5)),
+            Err(GitError::RemoteOperationRefused)
+        ));
+    }
+
+    #[test]
+    fn guarded_stdin_failures_are_uncertain_and_release_admission() {
+        let gate = HostGate::global();
+        let id = "docker:stdin-fixture";
+        let input = "x".repeat(1024 * 1024);
+        for (failure, script, timeout) in [
+            ("early exit", "exit 0", Duration::from_secs(5)),
+            ("blocked input", "exec sleep 20", Duration::from_millis(300)),
+            (
+                "oversized output",
+                "head -c 16777217 /dev/zero; exec sleep 20",
+                Duration::from_secs(5),
+            ),
+            (
+                "lost connection",
+                "cat >/dev/null; exit 255",
+                Duration::from_secs(5),
+            ),
+            (
+                "deadline after EOF",
+                "cat >/dev/null; exec sleep 20",
+                Duration::from_millis(300),
+            ),
+        ] {
+            // Hold three slots so a single leaked slot prevents the following capture.
+            gate.run_with(id, Priority::User, None, || {
+                gate.run_with(id, Priority::User, None, || {
+                    gate.run_with(id, Priority::User, None, || {
+                        let start = Instant::now();
+                        let error =
+                            recorded_commit(id, script, &input, timeout).expect_err(failure);
+                        assert!(
+                            error.to_string().contains("outcome is uncertain"),
+                            "{failure}: expected an uncertain outcome, got {error}"
+                        );
+                        assert!(
+                            start.elapsed() < timeout + Duration::from_secs(3),
+                            "{failure}"
+                        );
+                        assert!(
+                            recorded_commit(id, "cat", "probe", Duration::from_secs(2))
+                                .is_ok_and(|s| s == "probe"),
+                            "host permit leaked after {failure}"
+                        );
+                    })
+                })
+            })
+            .flatten()
+            .flatten()
+            .unwrap();
+        }
+    }
 
     // S-GL-13
     #[test]
