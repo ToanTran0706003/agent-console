@@ -185,6 +185,8 @@ export const en = {
   "next.frame.left": "Toggle projects",
   "next.frame.right": "Toggle details",
   "next.frame.destinations": "Destinations",
+  "next.frame.resizeWorkspaceSidebar": "Resize workspace sidebar",
+  "next.frame.resizeRightPanel": "Resize right panel",
   "next.frame.activity": "Activity",
   "next.frame.more": "More",
   "next.frame.activityEmpty": "No sessions need your attention",

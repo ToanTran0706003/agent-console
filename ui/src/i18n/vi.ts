@@ -185,6 +185,8 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "next.frame.left": "Ẩn hoặc hiện dự án",
   "next.frame.right": "Ẩn hoặc hiện chi tiết",
   "next.frame.destinations": "Điều hướng",
+  "next.frame.resizeWorkspaceSidebar": "Đổi độ rộng thanh bên không gian làm việc",
+  "next.frame.resizeRightPanel": "Đổi độ rộng bảng bên phải",
   "next.frame.activity": "Hoạt động",
   "next.frame.more": "Mục khác",
   "next.frame.activityEmpty": "Không có phiên nào cần bạn",
