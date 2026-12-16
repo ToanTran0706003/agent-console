@@ -111,6 +111,101 @@ it("shows an empty Activity list and can switch back to Projects", async () => {
   expect(screen.getByRole("navigation", { name: "Projects" })).toBeVisible();
 });
 
+it("workspace_cards_keep_members", async () => {
+  const api = previewFake("workspaces");
+  api.seed.settings.language = "en";
+  api.seed.sessions = api.seed.sessions.filter(s => ["s-a1", "s-a2", "s-sleep", "s-ticket", "s-exit"].includes(s.id));
+  Object.assign(api.seed.projects[2]!, { kind: "folder", repos: [] });
+  for (const session of api.seed.sessions.filter(s => s.project_id === "c")) session.worktree = null;
+  const { user } = renderWithApi(<App />, api);
+  await screen.findByRole("button", { name: "Sửa lỗi đơn hàng" });
+  const projects = within(screen.getByRole("navigation", { name: "Projects" }));
+  const card = within(projects.getByRole("group", { name: "demo/sua-loi-don-hang" }));
+  expect(card.getAllByRole("button").map(item => item.getAttribute("aria-label")))
+    .toEqual(["Sửa lỗi đơn hàng", "Báo cáo doanh thu"]);
+  for (const name of ["Sửa lỗi đơn hàng", "Báo cáo doanh thu"]) {
+    await user.click(card.getByRole("button", { name }));
+    expect(await screen.findByRole("tab", { name, selected: true })).toBeVisible();
+  }
+  const folders = within(projects.getByRole("region", { name: "Project C" })).getAllByRole("group");
+  expect(folders).toHaveLength(2);
+  expect(within(folders[0]!).getByRole("button", { name: "Dò lỗi bằng terminal" })).toBeVisible();
+  expect(within(folders[0]!).getByRole("button", { name: "Terminal trống" })).toBeVisible();
+  expect(within(folders[1]!).getByRole("button", { name: "TICKET-12 Duplicate gift line" })).toBeVisible();
+});
+
+it("keeps selection, collapsed project groups and Activity across workspace views", async () => {
+  const { user } = await setup();
+  const list = within(screen.getByRole("navigation", { name: "Projects" }));
+  expect(list.getByRole("button", { name: "Search" })).toBeVisible();
+  expect(list.getByRole("button", { name: "New session" })).toBeVisible();
+  await user.click(list.getByRole("button", { name: /^Project B/ }));
+  expect(list.queryByRole("button", { name: "UAT-95 làm tròn tiền" })).not.toBeInTheDocument();
+  const options = list.getByRole("button", { name: "Workspace options" });
+  await user.click(options);
+  const menu = () => within(screen.getByRole("menu", { name: "Workspace options" }));
+  expect(menu().getByRole("menuitemradio", { name: "Project" })).toBeChecked();
+  await user.click(menu().getByRole("menuitemradio", { name: "None" }));
+  expect(options).toHaveFocus();
+  const flat = within(screen.getByRole("navigation", { name: "Workspaces" }));
+  expect(flat.queryByRole("button", { name: /^Project B/ })).not.toBeInTheDocument();
+  expect(flat.getByRole("button", { name: "UAT-95 làm tròn tiền" })).toBeVisible();
+  expect(flat.getByRole("button", { name: "Báo cáo doanh thu" })).toHaveAttribute("aria-current", "true");
+  await user.click(button("Activity"));
+  const inbox = within(screen.getByRole("navigation", { name: "Activity" }));
+  expect(inbox.getByRole("button", { name: "UAT-95 làm tròn tiền" })).toBeVisible();
+  expect(inbox.queryByRole("button", { name: "Workspace options" })).not.toBeInTheDocument();
+  await user.click(button("Toggle projects"));
+  await user.click(within(screen.getByRole("navigation", { name: "Workspaces" })).getByRole("button", { name: "Workspace options" }));
+  expect(menu().getByRole("menuitemradio", { name: "None" })).toBeChecked();
+  await user.click(menu().getByRole("menuitemradio", { name: "Project" }));
+  const grouped = within(screen.getByRole("navigation", { name: "Projects" }));
+  expect(grouped.getByRole("button", { name: /^Project B/ })).toHaveAttribute("aria-expanded", "false");
+  expect(grouped.getByRole("button", { name: /^Project A/ })).toHaveAttribute("aria-expanded", "true");
+  expect(grouped.getByRole("button", { name: "Báo cáo doanh thu" })).toHaveAttribute("aria-current", "true");
+});
+
+it("opens a hidden project's session without unhiding the project", async () => {
+  const api = previewFake("workspaces");
+  api.seed.settings.language = "en";
+  const project = api.seed.projects[1]!;
+  project.hidden = true;
+  const { user } = renderWithApi(<App />, api);
+  const list = within(await screen.findByRole("navigation", { name: "Projects" }));
+  expect(list.queryByRole("button", { name: "UAT-95 làm tròn tiền" })).not.toBeInTheDocument();
+  const hidden = list.getByRole("button", { name: "Hidden projects (1)" });
+  expect(hidden).toHaveAttribute("aria-expanded", "false");
+  await user.click(hidden);
+  await user.click(list.getByRole("button", { name: "UAT-95 làm tròn tiền" }));
+  expect(await screen.findByRole("tab", { name: "UAT-95 làm tròn tiền", selected: true })).toBeVisible();
+  expect(project.hidden).toBe(true);
+  expect((await api.projectsList()).find(item => item.id === project.id)?.hidden).toBe(true);
+  await user.click(hidden);
+  expect(list.queryByRole("button", { name: "UAT-95 làm tròn tiền" })).not.toBeInTheDocument();
+});
+
+it("reports store failure once and retries the failed store, with no scan badges on repository rows", async () => {
+  const api = previewFake("workspaces");
+  api.seed.settings.language = "en";
+  api.seed.projects[0]!.repos[0]!.path = null;
+  const hosts = vi.spyOn(api, "hostsList").mockRejectedValueOnce(new Error("offline"));
+  const projects = vi.spyOn(api, "projectsList");
+  const { user } = renderWithApi(<App />, api);
+  const list = within(await screen.findByRole("navigation", { name: "Projects" }));
+  const alert = await list.findByRole("alert");
+  expect(alert).toHaveTextContent("Couldn’t load the workspace");
+  expect(list.getAllByRole("alert")).toHaveLength(1);
+  const card = within(list.getByRole("group", { name: "demo/sua-loi-don-hang" }));
+  expect(card.getByRole("button", { name: "Sửa lỗi đơn hàng" })).toBeVisible();
+  expect(card.queryByRole("alert")).not.toBeInTheDocument();
+  expect(card.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
+  await user.click(within(alert).getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(list.queryByRole("alert")).not.toBeInTheDocument());
+  expect(hosts).toHaveBeenCalledTimes(2);
+  expect(projects).toHaveBeenCalledTimes(1);
+  expect(list.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
+});
+
 it("keeps selection and focus independent, switches workspaces and closes only a tab", async () => {
   const { user, api } = await setup();
   expect(within(document.querySelector("footer")!).getByTitle("Báo cáo doanh thu")).toBeVisible();
