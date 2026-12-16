@@ -99,6 +99,28 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     if (!failed) fake.scanRows.push({ provider: "codex", source: "orca", reference: "demo", folder: null, added: false,
       problem: null, status: { state: "logged_in", method: "account", email: "Demo", plan: null, organization: "Workspace" } });
   }
+  if (scenario === "projects-error") {
+    const list = fake.projectsList.bind(fake);
+    let reads = 0;
+    fake.projectsList = async () => {
+      if (++reads <= 2) throw new Error("[io] Could not load projects");
+      return list();
+    };
+  }
+  if (scenario === "projects-folder") {
+    seed.projects[0]!.kind = "folder";
+    seed.projects[0]!.repos = [];
+    seed.sessions = seed.sessions.filter(s => s.project_id !== "a");
+  }
+  if (scenario === "projects" || scenario === "projects-long") {
+    void fake.hostSetRepoPath("wsl:Ubuntu", "a-api", "/srv/work/project-a/api");
+    if (scenario === "projects-long") {
+      const project = seed.projects[0]!;
+      project.name = "Hệ thống quản lý bán hàng và phân phối miền Nam (bản thử nghiệm)";
+      project.root_path = "C:/code/enterprise/warehouse/integration/services/operations/regional-sales/distribution/southern-region/project-a";
+      for (const repo of project.repos) repo.path = project.root_path + "/" + repo.name;
+    }
+  }
   if (scenario === "workspaces") {
     const share = (owner: string, ...ids: string[]) => {
       const worktree = seed.sessions.find(session => session.id === owner)!.worktree;

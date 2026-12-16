@@ -9,6 +9,8 @@ import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { useFlash } from "../../ui/flash";
+import * as icons from "../../ui/Icon";
+import * as tooltips from "../../ui/Tooltip";
 import { renderWithApi } from "../../test/render";
 import primitives from "../../ui/primitives.css?raw";
 import filesCss from "./files.css?raw";
@@ -17,29 +19,45 @@ import { FilesView } from "./FilesView";
 const SID = "s-run";
 
 // S-DT-6
-test("folder paging keeps keyboard focus on the first newly shown file", async () => {
+test("folder paging keeps keyboard focus on the first newly shown file", async ({ onTestFinished }) => {
+  // Exercise all 1,200 real tree rows without mounting a tooltip and SVG for each file.
+  const icon = vi.spyOn(icons, "Icon").mockImplementation(() => <></>);
+  const tooltip = vi.spyOn(tooltips, "Tooltip").mockImplementation(({ children }) => children);
+  onTestFinished(() => {
+    tooltip.mockRestore();
+    icon.mockRestore();
+  });
   setLanguage("vi");
   const api = new FakeApi();
   api.seed.filesBySession[SID] = Object.fromEntries(Array.from({ length: 1200 }, (_, i) => [`flat/f${String(i).padStart(4, "0")}.txt`, "x"]));
   const { user } = await renderFiles(api);
   await user.click(await screen.findByRole("treeitem", { name: "flat" }));
-  expect(screen.getAllByRole("treeitem")).toHaveLength(502);
-  const more = item("Hiện thêm 500 tệp");
+  const more = await screen.findByText("Hiện thêm 500 tệp");
+  const tree = screen.getByRole("tree");
+  // Count mounted rows without recomputing styles for every file.
+  const rows = () => tree.querySelectorAll('[role="treeitem"]');
+  expect(rows()).toHaveLength(502);
+  expect(more).toHaveRole("treeitem");
   expect(more).toHaveAttribute("aria-level", "2");
   expect(more).not.toHaveAttribute("aria-expanded");
   expect(more).not.toHaveAttribute("aria-selected");
-  item("f0499.txt").focus();
+  screen.getByLabelText("f0499.txt").focus();
   await user.keyboard("{ArrowDown}");
   expect(more).toHaveFocus();
   await user.keyboard("{ArrowRight}{ContextMenu}{Shift>}{F10}{/Shift}");
   expect(screen.queryByRole("menu")).toBeNull();
   await user.keyboard("{Enter}");
-  expect(screen.getAllByRole("treeitem")).toHaveLength(1002);
-  expect(item("f0500.txt")).toHaveFocus();
-  expect(item("f0500.txt")).toHaveAttribute("tabindex", "0");
-  await user.click(item("Hiện thêm 200 tệp"));
-  expect(screen.getAllByRole("treeitem")).toHaveLength(1201);
-  expect(screen.queryByRole("treeitem", { name: /Hiện thêm/ })).toBeNull();
+  expect(rows()).toHaveLength(1002);
+  const firstNew = screen.getByLabelText("f0500.txt");
+  await waitFor(() => expect(firstNew).toHaveFocus());
+  expect(firstNew).toBeVisible();
+  expect(firstNew).toHaveAttribute("tabindex", "0");
+  const remaining = screen.getByText("Hiện thêm 200 tệp");
+  expect(remaining).toHaveRole("treeitem");
+  await user.click(remaining);
+  expect(rows()).toHaveLength(1201);
+  expect(screen.getByLabelText("f1199.txt")).toBeVisible();
+  expect(screen.queryByText(/Hiện thêm/)).toBeNull();
 });
 
 // S-DT-6

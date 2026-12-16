@@ -606,7 +606,9 @@ impl HostService {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(id);
         self.forwards.stop_host(id);
-        Ok(())
+        self.identities.release(id).map_err(|_| {
+            CoreError::Process("host removed but SSH agent identity cleanup failed".into())
+        })
     }
 
     /// Returns the configured path for this repository and host.

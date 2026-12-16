@@ -940,6 +940,11 @@ impl ChatRuntime {
             .store(grace.as_millis() as u64, Ordering::Relaxed);
     }
 
+    #[cfg(any(test, feature = "testing"))]
+    pub fn check_stalls_for_test(&self) {
+        self.check_stalls();
+    }
+
     /// Test seam for `STALL_AFTER` and `STALL_CHECK`.
     #[cfg(any(test, feature = "testing"))]
     pub fn set_stall_timing(&self, after: Duration, check: Duration) {

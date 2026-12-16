@@ -279,35 +279,44 @@ pub fn screen_tail(raw: &str, max: usize) -> Vec<String> {
     let mut chars = raw.chars().peekable();
     while let Some(ch) = chars.next() {
         match ch {
-            '\x1b' => match chars.next() {
-                Some('[') => {
-                    for next in chars.by_ref() {
-                        if ('@'..='~').contains(&next) {
-                            break;
-                        }
-                    }
-                }
-                Some(kind @ (']' | 'P' | '_' | '^' | 'X')) => {
-                    while let Some(next) = chars.next() {
-                        if (kind == ']' && next == '\x07')
-                            || (next == '\x1b' && chars.peek() == Some(&'\\'))
-                        {
-                            if next == '\x1b' {
-                                chars.next();
+            '\x1b' | '\u{80}'..='\u{9f}' => {
+                // C1 controls have the same meaning as ESC followed by the corresponding letter.
+                let kind = if ch == '\x1b' {
+                    chars.next()
+                } else {
+                    Some(char::from(ch as u8 - 0x40))
+                };
+                match kind {
+                    Some('[') => {
+                        for next in chars.by_ref() {
+                            if ('@'..='~').contains(&next) {
+                                break;
                             }
-                            break;
                         }
                     }
-                }
-                Some('\x20'..='\x2f') => {
-                    for next in chars.by_ref() {
-                        if !('\x20'..='\x2f').contains(&next) {
-                            break;
+                    Some(kind @ (']' | 'P' | '_' | '^' | 'X')) => {
+                        while let Some(next) = chars.next() {
+                            if matches!(next, '\u{9c}' | '\x18' | '\x1a')
+                                || (kind == ']' && next == '\x07')
+                                || (next == '\x1b' && chars.peek() == Some(&'\\'))
+                            {
+                                if next == '\x1b' {
+                                    chars.next();
+                                }
+                                break;
+                            }
                         }
                     }
+                    Some('\x20'..='\x2f') => {
+                        for next in chars.by_ref() {
+                            if !('\x20'..='\x2f').contains(&next) {
+                                break;
+                            }
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
-            },
+            }
             '\n' => {
                 let text = line.trim_end();
                 if !text.is_empty() {
@@ -1244,10 +1253,17 @@ mod tests {
 
     // S-VI-11, S-SV-3
     #[test]
-    #[ignore = "BUG-core-a-06: a C1 title appears in the visible shell preview"]
     fn bughunt_preview_c1_title() {
         let raw = "\u{9d}0;hidden title\u{9c}visible";
         assert_eq!(screen_tail(raw, 3), ["visible"]);
+        for raw in [
+            "\x1b]title\u{9c}visible",
+            "\u{90}hidden\x1b\\visible",
+            "\u{9b}31mvisible",
+            "\u{9d}title\x18visible",
+        ] {
+            assert_eq!(screen_tail(raw, 3), ["visible"]);
+        }
     }
 
     #[test]

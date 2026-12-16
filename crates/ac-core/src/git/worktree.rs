@@ -842,38 +842,25 @@ pub(crate) fn list_branches_with_runner(
     runner: &super::Runner,
     repo: &Path,
 ) -> Result<Vec<String>, GitError> {
-    let all = runner.run_git(
-        repo,
-        &[
-            "for-each-ref",
-            "--format=%(refname:short)",
-            "refs/heads",
-            "refs/remotes",
-        ],
-    )?;
-    // Local names can contain slashes, and Git may shorten origin/HEAD to origin.
-    // Keep the full namespace when identifying locals and remote HEAD aliases.
+    // Git's short ref names gain extra components when a tag has the same name.
     let refs = runner.run_git(
         repo,
         &[
             "for-each-ref",
-            "--format=%(refname)%00%(refname:short)",
+            "--format=%(refname)",
             "refs/heads",
             "refs/remotes",
         ],
     )?;
-    let mut locals = BTreeSet::new();
-    let mut remote_heads = BTreeSet::new();
-    for (reference, short) in refs.lines().filter_map(|line| line.split_once('\0')) {
-        if reference.starts_with("refs/heads/") {
-            locals.insert(short.to_string());
-        } else if reference.ends_with("/HEAD") {
-            remote_heads.insert(short.to_string());
-        }
-    }
-    let mut remotes: BTreeSet<String> = all
+    let mut locals: BTreeSet<String> = refs
         .lines()
-        .filter(|name| !locals.contains(*name) && !remote_heads.contains(*name))
+        .filter_map(|name| name.strip_prefix("refs/heads/"))
+        .map(str::to_string)
+        .collect();
+    let mut remotes: BTreeSet<String> = refs
+        .lines()
+        .filter_map(|name| name.strip_prefix("refs/remotes/"))
+        .filter(|name| !locals.contains(*name) && !name.ends_with("/HEAD"))
         .filter(|name| {
             !name
                 .split_once('/')

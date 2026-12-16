@@ -11,7 +11,7 @@ import changes from "../changes/changes.css?raw";
 import files from "../files/files.css?raw";
 import hosts from "../hosts/host-panel.css?raw";
 import shortcuts from "../settings/panes/shortcuts/shortcuts.css?raw";
-import projects from "../projects/addProject.css?raw";
+import projects from "../../next/Projects.css?raw";
 
 // S-VI-10, S-DT-2: Details opens on Changes.
 test("details_opens_on_changes", async () => {
@@ -63,7 +63,7 @@ test("details_look_has_one_owner", () => {
 test("data_paths_and_branches_use_the_data_font", () => {
   for (const [sheet, selector] of [[css, ".dt-value.dt-mono, .dt-path code"], [changes, ".chg-branch"], [changes, ".chg-ab"], [files, ".fv-path"], [files, ".iv-level"], [hosts, ".disk-path"], [shortcuts, ".shortcuts-file-path"], [projects, ".ap-repos li"]]) {
     const rule = sheet!.slice(sheet!.indexOf(selector!) + selector!.length).match(/^\s*\{([^}]*)\}/)?.[1];
-    expect(rule, selector).toContain("var(--font-data)");
+    expect(rule, selector).toContain(sheet === projects ? "var(--code-family)" : "var(--font-data)");
     expect(rule, selector).toContain("tabular-nums");
   }
   expect(files).toMatch(/\.fv-code\s*\{[^}]*var\(--font-mono\)/);

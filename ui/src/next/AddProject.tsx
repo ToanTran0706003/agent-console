@@ -1,27 +1,32 @@
-import { ErrorState } from "../../ui/ErrorState";
+import { ErrorState } from "../ui/ErrorState";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { AddProjectInput } from "../../bindings/AddProjectInput";
-import type { Project } from "../../bindings/Project";
-import type { ScanResult } from "../../bindings/ScanResult";
-import { useT } from "../../i18n";
-import { useApi } from "../../ipc/context";
-import { describeError, type DescribedError } from "../../ipc/errorText";
-import { Icon, type IconName } from "../../ui/Icon";
-import { Modal } from "../../ui/Modal";
-import "./addProject.css";
+import type { AddProjectInput } from "../bindings/AddProjectInput";
+import type { Project } from "../bindings/Project";
+import type { ScanResult } from "../bindings/ScanResult";
+import { useT } from "../i18n";
+import { useApi } from "../ipc/context";
+import { describeError, type DescribedError } from "../ipc/errorText";
+import { Icon, type IconName } from "../ui/Icon";
+import { Modal } from "../ui/Modal";
+import { useHosts } from "../state/hosts";
+import { useProjects } from "../state/projects";
+import { remoteHost, RepoMapping } from "./RepoMapping";
+import "./Projects.css";
 
-type Step = "start" | "group" | "nogit" | "clone" | "create";
+type Step = "start" | "group" | "nogit" | "clone" | "create" | "remote";
 
 /**
  * "Add a project" (S-AP-1..5): Browse folder (a repo is added at once, several repos ask whether to group
  * them, a folder without Git can be opened as a folder), Clone from URL, Create new project. Every
  * rejected call shows its message under the fields and the dialog stays open. `onDone` gets the new projects.
  */
-export function AddProjectDialog(props: { onDone: (projects: Project[]) => void; onClose: () => void }) {
+export function AddProject(props: { onDone: (projects: Project[], machine?: string, repository?: string) => void; onClose: () => void }) {
   const { onDone, onClose } = props;
   const t = useT();
   const api = useApi();
   const uid = useId();
+  const hosts = useHosts(s => s.hosts).filter(remoteHost);
+  const projects = useProjects(s => s.projects).filter(p => !p.hidden && p.repos.length);
   const [step, setStep] = useState<Step>("start");
   const [scan, setScan] = useState<ScanResult | null>(null);
   const [url, setUrl] = useState("");
@@ -106,10 +111,18 @@ export function AddProjectDialog(props: { onDone: (projects: Project[]) => void;
           <Option icon="folder" title={t("addProject.browse")} text={t("addProject.browseDesc")} disabled={busy} autoFocus onClick={() => void browse()} />
           <Option icon="download" title={t("addProject.clone")} text={t("addProject.cloneDesc")} disabled={busy} onClick={() => goTo("clone")} />
           <Option icon="plus" title={t("addProject.create")} text={t("addProject.createDesc")} disabled={busy} onClick={() => goTo("create")} />
+          {!!projects.length && hosts.some(h => h.enabled) && <Option icon="server" title={t("next.worktrees.register")}
+            text={t("next.worktrees.remote")} disabled={busy} onClick={() => goTo("remote")} />}
         </div>
         {alert}
       </>
     );
+  } else if (step === "remote") {
+    title = t("next.worktrees.register");
+    body = <div className="machines mapping-panel">
+      <RepoMapping projects={projects} hosts={hosts} busy={busy} lock={setBusy} cancel={() => goTo("start")}
+        done={(project, host, repo) => onDone([project], host, repo)} />
+    </div>;
   } else if (step === "group" && scan) {
     body = (
       <>
@@ -118,7 +131,7 @@ export function AddProjectDialog(props: { onDone: (projects: Project[]) => void;
           {scan.repos.map(r => (
             <li key={r.path}>
               <Icon name="branch" size={14} />
-              {r.name}
+              <span title={r.name}>{r.name}</span>
             </li>
           ))}
         </ul>
@@ -222,6 +235,7 @@ export function AddProjectDialog(props: { onDone: (projects: Project[]) => void;
       title={title}
       size={step === "group" ? "list" : "form"}
       onClose={onClose}
+      closeDisabled={busy && step === "remote"}
       closeLabel={t("common.close")}
       headerStart={
         step === "start" ? undefined : (
@@ -241,7 +255,7 @@ export function AddProjectDialog(props: { onDone: (projects: Project[]) => void;
 function Option(props: { icon: IconName; title: string; text: string; disabled: boolean; autoFocus?: boolean; onClick: () => void }) {
   return (
     <button type="button" className="btn btn-outline ap-opt" disabled={props.disabled} autoFocus={props.autoFocus} onClick={props.onClick}>
-      <Icon name={props.icon} size={20} />
+      <Icon name={props.icon} size={16} />
       <span>
         <b>{props.title}</b>
         <small>{props.text}</small>

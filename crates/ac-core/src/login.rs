@@ -33,7 +33,7 @@ fn organization_of(value: Option<&str>) -> Option<&str> {
 }
 
 /// The account's own person: the same e-mail, in any case, and the same organization or workspace (S-AC-4).
-fn same_person(account: &Account, email: &str, organization: Option<&str>) -> bool {
+pub(crate) fn same_person(account: &Account, email: &str, organization: Option<&str>) -> bool {
     same_email(account, email)
         && organization_of(account.organization.as_deref()) == organization_of(organization)
 }
@@ -228,13 +228,23 @@ pub fn parse_login_url(output: &str) -> Option<String> {
             let host = rest.split('/').next()?;
             let path = rest[host.len()..].split(['?', '#']).next()?;
             let codex = matches!(host, "auth.openai.com" | "chatgpt.com" | "login.openai.com")
-                && (url.contains("/oauth/")
-                    || url.contains("/authorize")
-                    || url.contains("/device"));
+                && (path.contains("/oauth/")
+                    || path.contains("/authorize")
+                    || path.contains("/device"));
             let claude = matches!(host, "claude.ai" | "claude.com")
                 && matches!(path, "/oauth/authorize" | "/cai/oauth/authorize");
             (codex || claude).then(|| url.to_owned())
         })
+}
+
+fn gateway_error(line: &str) -> bool {
+    static GATEWAY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?i)\b(bad gateway|(?:http(?:/[0-9.]+)?|status(?: code)?)[: ]+\s*502)\b",
+        )
+        .unwrap()
+    });
+    GATEWAY.is_match(line)
 }
 
 /// The Claude sign-in's input while its CLI runs, where a pasted code goes (S-AC-7). A writer clones the `Arc` out, so
@@ -335,11 +345,11 @@ fn run_hidden(
                     break;
                 }
                 pending.push_str(&String::from_utf8_lossy(&bytes[..count]));
-                if pending.contains("502") || pending.to_lowercase().contains("bad gateway") {
-                    gateway.store(true, Ordering::SeqCst);
-                }
                 // A link can arrive across reads; wait for its line delimiter or EOF.
                 while let Some(end) = pending.find(['\r', '\n']) {
+                    if gateway_error(&pending[..end]) {
+                        gateway.store(true, Ordering::SeqCst);
+                    }
                     if let Some(url) = parse_login_url(&pending[..end]) {
                         callback(url);
                     }
@@ -348,6 +358,9 @@ fn run_hidden(
                 if pending.len() > 65536 {
                     pending.clear();
                 }
+            }
+            if gateway_error(&pending) {
+                gateway.store(true, Ordering::SeqCst);
             }
             if let Some(url) = parse_login_url(&pending) {
                 callback(url);
@@ -422,7 +435,6 @@ mod tests {
     use std::{sync::atomic::AtomicBool, time::Duration};
 
     #[test]
-    #[ignore = "BUG-core-a-02: a query alone qualifies an unrelated page as a sign-in URL"]
     fn bughunt_login_query_is_not_path() {
         let output =
             "https://chatgpt.com/help?next=/device https://auth.openai.com/oauth/authorize";
@@ -433,8 +445,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "BUG-core-a-03: an unrelated number triggers a gateway outage message"]
     fn bughunt_login_unrelated_number() {
+        assert!(super::gateway_error("HTTP/1.1 502"));
+        assert!(super::gateway_error("status code: 502"));
+        assert!(!super::gateway_error("HTTP 5020"));
+        assert!(!super::gateway_error("port 502"));
         let mut command = crate::proc::cmd("cmd.exe");
         command.args(["/D", "/C", "echo invalid input on port 15020 & exit /b 1"]);
         let error = run_hidden(
@@ -611,7 +626,7 @@ mod tests {
     // S-AC-7
     #[test]
     fn hidden_login_cancel_closes_unterminated_url_callbacks() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::{atomic::Ordering, mpsc};
 
         let dir = crate::testing::temp_dir();
         let script = dir.path().join("waiting.cmd");
@@ -632,21 +647,16 @@ mod tests {
             }
             cancel.store(true, Ordering::SeqCst);
         });
-        let calls = Arc::new(AtomicUsize::new(0));
-        let captured = calls.clone();
+        let (completed, callbacks) = mpsc::channel();
         let result = run_hidden(
             command,
             Provider::Codex,
             Duration::from_secs(20),
             &cancelled,
             &Default::default(),
-            move |url| {
-                assert_eq!(url, "https://auth.openai.com/oauth/authorize?state=test");
-                // Keep an EOF callback in flight long enough to expose an early return.
-                std::thread::sleep(Duration::from_millis(200));
-                captured.fetch_add(1, Ordering::SeqCst);
-            },
+            move |url| completed.send((url, std::time::Instant::now())).unwrap(),
         );
+        let returned = std::time::Instant::now();
         cancel_thread.join().unwrap();
         let error = result.unwrap_err().to_string();
         assert!(error.contains("cancelled"), "{error}");
@@ -654,13 +664,20 @@ mod tests {
             dir.path().join("ready").exists(),
             "fake CLI never emitted its URL"
         );
-        let at_return = calls.load(Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(500));
-        assert_eq!(
-            calls.load(Ordering::SeqCst),
-            at_return,
-            "URL callback completed after run_hidden returned"
-        );
+        // Only disconnecting both pipe readers rules out a later callback.
+        loop {
+            match callbacks.recv_timeout(Duration::from_secs(10)) {
+                Ok((url, finished)) => {
+                    assert_eq!(url, "https://auth.openai.com/oauth/authorize?state=test");
+                    assert!(
+                        finished <= returned,
+                        "URL callback completed after run_hidden returned"
+                    );
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => panic!("login pipe readers did not finish"),
+            }
+        }
     }
 
     // S-AC-7

@@ -1282,6 +1282,13 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "BUG-core-b-13: negative df availability aborts SSH setup"]
+    fn bughunt_full_home_disk_does_not_hide_system_facts() {
+        let facts = system_facts("Linux\n4\n8192\n-1\n").expect("valid df output");
+        assert_eq!(facts.disk_free_mib, 0);
+    }
+
+    #[test]
     fn config_routes_are_not_inferred_from_unrelated_hosts() {
         let text="Host other\n ProxyJump jump\nHost box\n HostName Box.test\n User dev\n Port 2200\n IdentityFile key\n";
         let AliasRoute::Simple(ep) = parse_alias("box", text).unwrap() else {

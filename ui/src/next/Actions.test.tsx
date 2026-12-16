@@ -123,7 +123,7 @@ it("routes tab context menu, keyboard menu and palette through the same focused 
   expect(screen.getAllByRole("tab")).toHaveLength(2);
 });
 
-it("keeps the other runtime explicitly unavailable without converting the session", async () => {
+it("hides unavailable screens and UI switches without converting the session", async () => {
   const api = previewFake("workspaces");
   api.seed.settings.language = "en";
   await api.tabsOpen({ kind: "session", session_id: "s-a2", target: null });
@@ -132,7 +132,12 @@ it("keeps the other runtime explicitly unavailable without converting the sessio
   const { user } = renderWithApi(<App />, api);
   await screen.findByRole("tab");
   await user.keyboard("{Control>}k{/Control}session form");
-  expect(screen.getByRole("option")).toHaveAttribute("aria-disabled", "true");
+  expect(screen.queryByRole("option")).toBeNull();
+  for (const query of ["old ui", "new ui", "open database", "go to file"]) {
+    await user.clear(screen.getByRole("combobox"));
+    await user.keyboard(query);
+    expect(screen.queryByRole("option")).toBeNull();
+  }
   await user.keyboard("{Enter}{Escape}{Control>}{Shift>}j{/Shift}{/Control}");
   expect(update).not.toHaveBeenCalled();
   expect(launch).not.toHaveBeenCalled();

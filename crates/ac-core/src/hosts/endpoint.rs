@@ -227,6 +227,22 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "BUG-core-b-11: host name uniqueness only folds ASCII"]
+    fn bughunt_checked_host_names_preserve_case_insensitive_uniqueness() {
+        let dir = temp_dir();
+        let svc = HostService::new(Arc::new(
+            crate::db::Db::open(&dir.path().join("fixture.db")).unwrap(),
+        ));
+        let mut first = fixture(dir.path());
+        first.name = "Máy".into();
+        svc.insert_checked(&first).unwrap();
+        let mut other = fixture(dir.path());
+        other.name = "MÁY".into();
+        other.ssh_endpoint.as_mut().unwrap().port = 2222;
+        assert!(svc.insert_checked(&other).is_err());
+    }
+
+    #[test]
     fn checked_insert_is_atomic_and_deduplicates_across_modes() {
         let dir = temp_dir();
         let svc = HostService::new(Arc::new(

@@ -13,6 +13,8 @@ import { Icon } from "../ui/Icon";
 import type { Action } from "./shortcuts";
 import { NewSession, ShellPicker } from "./NewSession";
 import type { AgentKind } from "../bindings/AgentKind";
+import { AddProject } from "./AddProject";
+import { Projects } from "./Projects";
 import { Machines } from "./Machines";
 import { Pane } from "./Pane";
 import { ProviderMark } from "./ProviderMark";
@@ -33,6 +35,9 @@ export function Frame() {
   const rows = Object.values(sessions);
   const go = (id: string | null) => { if (id) useUi.getState().openSession(id); };
   const accounts = accountsAction();
+  const [projectDialog, showProjects] = useState<"add" | "manage">();
+  const add: Action = { id: "add-project", label: t("sidebar.addProject"), icon: "folder", run: () => showProjects("add") };
+  const manage: Action = { id: "projects", label: t("next.frame.projects"), icon: "folder", run: () => showProjects("manage") };
   const [showMachines, setMachines] = useState(false);
   const [creating, create] = useState<AgentKind>();
   const [shell, pickShell] = useState<string>();
@@ -71,8 +76,8 @@ export function Frame() {
       <button title={back.label} disabled={!!back.reason} onClick={back.run}><Icon name={back.icon!} /></button>
       <button title={forward.label} disabled={!!forward.reason} onClick={forward.run}><Icon name={forward.icon!} /></button>
     </header>
-    {left && <Projects start={start} machines={machines} search={search} onSelect={id => { go(id); if (overlay()) setLeft(false); }} />}
-    <main><Pane frame={[machines, search, back, forward, sidebar, details, ...launch]} /></main>
+    {left && <ProjectList manage={manage} start={start} machines={machines} search={search} onSelect={id => { go(id); if (overlay()) setLeft(false); }} />}
+    <main><Pane frame={[manage, add, machines, search, back, forward, sidebar, details, ...launch]} /></main>
     <div className="tools right-tools" data-tauri-drag-region>
       <button title={details.label} aria-pressed={right} onClick={details.run}><Icon name={details.icon!} /></button>
       <button title={t("titlebar.minimize")} disabled={!!pending} aria-busy={pending === "windowMinimize"} onClick={() => void invoke("windowMinimize")}>
@@ -99,6 +104,8 @@ export function Frame() {
       </> : t(rows.length ? "next.frame.empty" : "sidebar.noSessions")}
     </aside>}
     <Accounts />
+    {projectDialog === "add" && <AddProject onDone={() => showProjects(undefined)} onClose={() => showProjects(undefined)} />}
+    {projectDialog === "manage" && <Projects initial={selected?.project_id} close={() => showProjects(undefined)} />}
     {creating && <NewSession initial={creating} selected={selected} close={() => create(undefined)} />}
     {shell && <ShellPicker id={shell} close={() => pickShell(undefined)} />}
     {showMachines && <Machines close={() => setMachines(false)} />}
@@ -112,7 +119,7 @@ export function Frame() {
   </div>;
 }
 
-function Projects({ machines, start, search, onSelect }: { start: Action; machines: Action; search: Action; onSelect: (id: string) => void }) {
+function ProjectList({ manage, machines, start, search, onSelect }: { manage: Action; start: Action; machines: Action; search: Action; onSelect: (id: string) => void }) {
   const api = useApi();
   const t = useT();
   const projects = useProjects();
@@ -126,10 +133,12 @@ function Projects({ machines, start, search, onSelect }: { start: Action; machin
   return <nav aria-label={t("next.frame.projects")}>
     <h2>{t("next.frame.projects")}<button title={search.label} onClick={search.run}><Icon name={search.icon!} /></button></h2>
     <button className="project-row" onClick={start.run}><Icon name={start.icon!} />{start.label}</button>
-    <button className="project-row" onClick={machines.run}>{machines.label}</button>
+    <button className="project-row" onClick={manage.run}><Icon name={manage.icon!} />{manage.label}</button>
+    <button className="project-row" onClick={machines.run}><Icon name="monitor" />{machines.label}</button>
     {stores.some(s => s.loading) ? <div role="status" aria-busy="true">{t("next.frame.loading")}</div>
-      : failed.length ? <div role="alert">{t("next.frame.failed")}
-        <button onClick={() => failed.forEach(s => void s.load(api).catch(() => undefined))}>{t("next.frame.retry")}</button>
+      : failed.length ? <div className="workspace-error" role="alert">
+        <span title={t("next.frame.failed")}>{t("next.frame.failed")}</span>
+        <button className="btn btn-ghost" onClick={() => failed.forEach(s => void s.load(api).catch(() => undefined))}>{t("next.frame.retry")}</button>
       </div> : !rows.length ? <div className="empty-list">{t("sidebar.noSessions")}
         <button onClick={() => [projects, sessions].forEach(s => void s.load(api).catch(() => undefined))}>{t("changes.refresh")}</button>
       </div> : null}
