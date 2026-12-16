@@ -9,6 +9,7 @@ use ac_core::{
     events::{CoreEvent, RecordingSink},
     model::*,
     power::{KeepAwakeGuard, PowerBackend},
+    recovery::RestoreOutcome,
     sessions::runtime::SessionRuntime,
     Core, CoreError, Result,
 };
@@ -67,6 +68,45 @@ fn insert(core: &Core, id: &str, mode: &str, state: &str) {
         "INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,created_at,updated_at) VALUES (?1,'p','local',?1,?1,'claude',?2,?3,'now','now')",
         [id, mode, state],
     ).unwrap();
+}
+
+#[test]
+fn m33_restore_started_not_recorded() {
+    let rt = Arc::new(FakeRuntime::default());
+    let (_dir, core, _) = core_with_runtime(rt.clone());
+    let id = "lost";
+    insert(&core, id, "terminal", "disconnected");
+    core.db
+        .conn()
+        .execute_batch(
+            "UPDATE sessions SET lost_reason='host_rebooted',lost_boot_id='old' WHERE id='lost';
+         CREATE TRIGGER reject_restore_record BEFORE UPDATE OF lost_reason ON sessions
+         WHEN NEW.id='lost' AND NEW.lost_reason IS NULL
+         BEGIN SELECT RAISE(ABORT, 'restore record unavailable'); END;",
+        )
+        .unwrap();
+    let run = |id: &str, _: bool| {
+        if rt.is_running(id) {
+            return RestoreOutcome::AlreadyRunning;
+        }
+        rt.start(&core.sessions.get(id).unwrap()).unwrap();
+        rt.running.lock().unwrap().insert(id.to_owned());
+        RestoreOutcome::Restored
+    };
+    let restore = || core.recovery().restore_with(&[id.into()], true, &run);
+
+    let first = restore();
+    assert_eq!(rt.started.lock().unwrap().len(), 1);
+    assert!(rt.is_running(id));
+    assert_eq!(core.recovery().lost_list().unwrap()[0].session_id, id);
+    assert_eq!(
+        serde_json::to_value(&first[0].outcome).unwrap(),
+        serde_json::json!({"kind": "StartedNotRecorded", "reason": "ledger_write_failed"})
+    );
+
+    assert_eq!(restore()[0].outcome, RestoreOutcome::AlreadyRunning);
+    assert_eq!(rt.started.lock().unwrap().len(), 1);
+    assert_eq!(core.recovery().lost_list().unwrap()[0].session_id, id);
 }
 
 fn permission_request(id: &str) -> AgentEvent {
