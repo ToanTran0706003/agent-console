@@ -2777,13 +2777,22 @@ fn a_lead_has_at_most_four_waits_at_a_time() {
             .create_worker(&lead.id, worker_args("Slow", "Take your time.", false))
             .unwrap();
     }
+    let (registered, waits) = channel();
+    let lead_id = lead.id.clone();
+    f.core.team.set_test_point(move |phase, id| {
+        if phase == "team_wait_call" && id == lead_id {
+            registered.send(()).unwrap();
+        }
+    });
     let calls: Vec<_> = (0..4)
         .map(|_| {
             let (team, lead_id) = (f.core.team.clone(), lead.id.clone());
             std::thread::spawn(move || team.wait(&lead_id, "w1", 30))
         })
         .collect();
-    std::thread::sleep(Duration::from_secs(1));
+    for _ in 0..4 {
+        finish(&waits, "team_wait registration");
+    }
     // a fifth is refused at once; it does not hold a thread of the app for its wait
     let at = Instant::now();
     let fifth = f.core.team.wait(&lead.id, "w1", 30);
