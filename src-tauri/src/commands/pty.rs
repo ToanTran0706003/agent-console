@@ -194,12 +194,11 @@ pub async fn term_open(
     .await
 }
 
-/// A terminal tab's keys: only queued for its shell's writer thread, through the route `term_open` recorded (S-RS-3).
+/// A terminal tab's keys, acknowledged once its shell's writer finishes.
 #[tauri::command]
 pub async fn term_write(app: AppHandle, tab_id: String, data: String) -> Result<(), String> {
     let core = state::core(&app)?;
-    core.term_write(&tab_id, &data)
-        .map_err(|error| ipc_error(&error))
+    blocking(move || core.term_write(&tab_id, &data)).await
 }
 
 #[tauri::command]

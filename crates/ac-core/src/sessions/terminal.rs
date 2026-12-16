@@ -3760,9 +3760,25 @@ impl TerminalRuntime {
         })
     }
 
-    /// A terminal tab view's keys (S-RS-3), through the route `attach_tab` left: no database.
+    /// A terminal tab view's keys, acknowledged by the shell writer through the route `attach_tab` left.
     pub fn write_tab(&self, tab_id: &str, data: &str) -> Result<()> {
-        self.write_attached(&tab_key(tab_id), data)
+        let key = tab_key(tab_id);
+        let hosts = self
+            .routes
+            .lock()
+            .unwrap()
+            .get(&key)
+            .map(|route| route.hosts.clone())
+            .ok_or_else(|| {
+                CoreError::coded(
+                    ErrorCode::PtyNotAttached,
+                    format!("PTY not attached: {key}"),
+                )
+            })?;
+        let permits =
+            crate::hosts::maintenance::permits_for_hosts(hosts.iter().map(String::as_str), &[])?;
+        self.manual_input(&key);
+        self.pty.write_confirmed(&key, data, permits)
     }
 
     pub fn resize_tab(&self, tab_id: &str, cols: u16, rows: u16) -> Result<()> {
@@ -9759,9 +9775,12 @@ mod sshkey_install_tests {
         for (head, call) in [
             (
                 "pub async fn pty_write(",
-                "core.pty_write(&session_id,&data)",
+                "core.pty_write(&session_id,&data).map_err(|error|ipc_error(&error))",
             ),
-            ("pub async fn term_write(", "core.term_write(&tab_id,&data)"),
+            (
+                "pub async fn term_write(",
+                "blocking(move||core.term_write(&tab_id,&data)).await",
+            ),
         ] {
             let handler = source.split_once(head).unwrap().1;
             let body = handler
@@ -9775,7 +9794,7 @@ mod sshkey_install_tests {
             // Exact allowlist also excludes log/trace/print macros and any extra calls.
             assert_eq!(
                 compact,
-                format!("letcore=state::core(&app)?;{call}.map_err(|error|ipc_error(&error))"),
+                format!("letcore=state::core(&app)?;{call}"),
                 "{head} IPC handler must only pass through to core without logging"
             );
         }
