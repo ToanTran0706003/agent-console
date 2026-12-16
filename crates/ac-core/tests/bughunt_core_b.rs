@@ -27,3 +27,10 @@ fn remote_disk_mount_preserves_internal_spaces() {
     let disks = ac_core::monitor::remote::parse_df("/dev/sdb1 1000 100 900 10% /mnt/a  b");
     assert_eq!(disks[0].mount, "/mnt/a  b");
 }
+
+#[test]
+#[ignore = "BUG-core-b-04: malformed listener addresses reach the port picker"]
+fn port_list_drops_an_invalid_ip() {
+    let ports = ac_core::hosts::ports::parse_ss_ltn("LISTEN 0 128 999.1.2.3:8080 0.0.0.0:*");
+    assert!(ports.is_empty(), "{ports:?}");
+}
