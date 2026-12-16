@@ -672,6 +672,37 @@ mod tests {
         }
     }
     #[test]
+    #[ignore = "BUG-core-b-14: removing a saved host leaves its temporary SSH identity loaded"]
+    fn bughunt_removing_host_releases_unused_temporary_identity() {
+        let dir = crate::testing::temp_dir();
+        let agent = FakeSshAgent::new(AgentStatus::Running, false);
+        let db = crate::db::Db::open(&dir.path().join("fixture.db")).unwrap();
+        let mut hosts = crate::hosts::HostService::new(Arc::new(db));
+        hosts.identities = Arc::new(AgentLeases::new(agent.clone()));
+        let key = fixture(dir.path(), true);
+        let mut host = crate::hosts::exec::rows::ssh("box");
+        host.id = format!("ssh:direct:{}", uuid::Uuid::new_v4());
+        host.target = None;
+        host.ssh_checked = Some(true);
+        host.ssh_endpoint = Some(crate::model::SshEndpoint {
+            address: "box.test".into(),
+            port: 22,
+            user: "dev".into(),
+            key_path: Some(key.path.clone()),
+            known_hosts: dir.path().join("ssh").join("known_hosts"),
+        });
+        hosts.insert_checked(&host).unwrap();
+        hosts.identities.acquire("check", &key, false).unwrap();
+        hosts.identities.transfer("check", &host.id).unwrap();
+
+        hosts.remove(&host.id).unwrap();
+        assert!(
+            !agent.loaded.load(SeqCst),
+            "temporary identity still loaded"
+        );
+    }
+
+    #[test]
     fn vanished_identity_never_opens_console_on_advance() {
         let agent = FakeSshAgent::new(AgentStatus::Running, true);
         let leases = AgentLeases::new(agent.clone());
