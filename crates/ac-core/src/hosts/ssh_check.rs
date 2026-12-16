@@ -274,7 +274,10 @@ impl crate::Core {
                         p.host.ssh_endpoint = Some(ep)
                     }
                     AliasRoute::Configured => {
-                        if hosts.iter().any(|h| h.name.eq_ignore_ascii_case(&alias)) {
+                        if hosts
+                            .iter()
+                            .any(|h| super::endpoint::same_name(&h.name, &alias))
+                        {
                             return Err(SshProblem::NameTaken);
                         }
                         p.stage = Stage::Configured;
@@ -298,7 +301,7 @@ impl crate::Core {
         }
         if hosts
             .iter()
-            .any(|h| h.name.eq_ignore_ascii_case(&p.host.name))
+            .any(|h| super::endpoint::same_name(&h.name, &p.host.name))
         {
             return Err(SshProblem::NameTaken);
         }
