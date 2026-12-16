@@ -41,6 +41,7 @@ pub struct LostEntry {
 #[ts(export)]
 pub enum RestoreOutcome {
     Restored,
+    StartedNotRecorded { reason: String },
     AlreadyRunning,
     NoConversation,
     Waiting,
@@ -269,7 +270,10 @@ impl RecoveryService {
                     })();
                     match save {
                         Ok(changed) => lost_changed |= changed,
-                        Err(_) => outcome = RestoreOutcome::Failed { reason: "ledger_write_failed".into() },
+                        Err(_) if outcome == RestoreOutcome::Restored => {
+                            outcome = RestoreOutcome::StartedNotRecorded { reason: "ledger_write_failed".into() };
+                        }
+                        Err(_) => {}
                     }
                 }
                 let mut state = self.restores.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -279,7 +283,9 @@ impl RecoveryService {
                 Ok(outcome)
             })().unwrap_or(RestoreOutcome::Failed { reason: "ledger_read_failed".into() });
             let key = match &outcome {
-                RestoreOutcome::Restored => "restored", RestoreOutcome::AlreadyRunning => "already_running",
+                RestoreOutcome::Restored => "restored",
+                RestoreOutcome::StartedNotRecorded { .. } => "started_not_recorded",
+                RestoreOutcome::AlreadyRunning => "already_running",
                 RestoreOutcome::NoConversation => "no_conversation", RestoreOutcome::Waiting => "waiting", RestoreOutcome::Failed { .. } => "failed",
             };
             // Unknown request strings are not trusted session metadata and may contain command text.

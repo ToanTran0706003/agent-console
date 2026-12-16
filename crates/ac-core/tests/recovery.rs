@@ -73,7 +73,7 @@ fn insert(core: &Core, id: &str, mode: &str, state: &str) {
 #[test]
 fn m33_restore_started_not_recorded() {
     let rt = Arc::new(FakeRuntime::default());
-    let (_dir, core, _) = core_with_runtime(rt.clone());
+    let (dir, core, sink) = core_with_runtime(rt.clone());
     let id = "lost";
     insert(&core, id, "terminal", "disconnected");
     core.db
@@ -85,17 +85,18 @@ fn m33_restore_started_not_recorded() {
          BEGIN SELECT RAISE(ABORT, 'restore record unavailable'); END;",
         )
         .unwrap();
-    let run = |id: &str, _: bool| {
-        if rt.is_running(id) {
-            return RestoreOutcome::AlreadyRunning;
-        }
-        rt.start(&core.sessions.get(id).unwrap()).unwrap();
-        rt.running.lock().unwrap().insert(id.to_owned());
-        RestoreOutcome::Restored
+    let restore = |core: &Core| {
+        core.recovery().restore_with(&[id.into()], true, &|id, _| {
+            if rt.is_running(id) {
+                return RestoreOutcome::AlreadyRunning;
+            }
+            rt.start(&core.sessions.get(id).unwrap()).unwrap();
+            rt.running.lock().unwrap().insert(id.to_owned());
+            RestoreOutcome::Restored
+        })
     };
-    let restore = || core.recovery().restore_with(&[id.into()], true, &run);
 
-    let first = restore();
+    let first = restore(&core);
     assert_eq!(rt.started.lock().unwrap().len(), 1);
     assert!(rt.is_running(id));
     assert_eq!(core.recovery().lost_list().unwrap()[0].session_id, id);
@@ -104,9 +105,45 @@ fn m33_restore_started_not_recorded() {
         serde_json::json!({"kind": "StartedNotRecorded", "reason": "ledger_write_failed"})
     );
 
-    assert_eq!(restore()[0].outcome, RestoreOutcome::AlreadyRunning);
+    assert_eq!(restore(&core)[0].outcome, RestoreOutcome::AlreadyRunning);
     assert_eq!(rt.started.lock().unwrap().len(), 1);
+
+    drop(core);
+    let core = Core::open_with_runtime(dir.path(), sink, rt.clone()).unwrap();
     assert_eq!(core.recovery().lost_list().unwrap()[0].session_id, id);
+    core.db
+        .conn()
+        .execute_batch("DROP TRIGGER reject_restore_record")
+        .unwrap();
+    assert_eq!(restore(&core)[0].outcome, RestoreOutcome::AlreadyRunning);
+    assert_eq!(rt.started.lock().unwrap().len(), 1);
+    assert!(core.recovery().lost_list().unwrap().is_empty());
+}
+
+#[test]
+fn m33_restore_ledger_read_failure_does_not_start() {
+    let (_dir, core, _) = core_with_runtime(Arc::new(FakeRuntime::default()));
+    insert(&core, "lost", "terminal", "disconnected");
+    core.db
+        .conn()
+        .execute_batch(
+            "UPDATE sessions SET lost_reason='host_rebooted',lost_boot_id='old' WHERE id='lost';
+             INSERT INTO settings(key,value_json) VALUES ('recovery.restored:lost','invalid json');",
+        )
+        .unwrap();
+
+    let results = core
+        .recovery()
+        .restore_with(&["lost".into()], true, &|_, _| {
+            panic!("a failed ledger read must not reach the runtime")
+        });
+    assert_eq!(
+        results[0].outcome,
+        RestoreOutcome::Failed {
+            reason: "ledger_read_failed".into()
+        }
+    );
+    assert_eq!(core.recovery().lost_list().unwrap()[0].session_id, "lost");
 }
 
 fn permission_request(id: &str) -> AgentEvent {

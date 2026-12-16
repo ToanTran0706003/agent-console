@@ -559,15 +559,19 @@ export class FakeApi implements Api {
     const before = this.seed.lostEntries.length;
     const results = sessionIds.map(sessionId => {
       const entry = this.seed.lostEntries.find(e => e.sessionId === sessionId);
+      const configured = this.seed.restoreOutcomes[sessionId];
       let outcome: import("../bindings/RestoreOutcome").RestoreOutcome;
       // Same order as Rust (recovery/mod.rs restore_with): the session row first, then the ledger, then the lost mark.
       if (!this.sessions.some(s => s.id === sessionId)) outcome = { kind: "Failed", reason: "session_not_found" };
       else if (this.restored.has(sessionId)) outcome = { kind: "AlreadyRunning" };
       else if (!entry) outcome = { kind: "Failed", reason: "session_not_lost" };
-      else outcome = this.seed.restoreOutcomes[sessionId] ?? (entry.conversation === true || freshAgent
+      else outcome = configured ?? (entry.conversation === true || freshAgent
         ? { kind: "Restored" } : { kind: "NoConversation" });
-      if (outcome.kind === "Restored" || outcome.kind === "AlreadyRunning") {
+      const canRecord = outcome.kind === "Restored" || outcome.kind === "AlreadyRunning";
+      if (canRecord || outcome.kind === "StartedNotRecorded") {
         this.restored.add(sessionId);
+      }
+      if (canRecord && configured?.kind !== "StartedNotRecorded") {
         this.seed.lostEntries = this.seed.lostEntries.filter(e => e.sessionId !== sessionId);
         this.dismissedLost.delete(sessionId);
       }

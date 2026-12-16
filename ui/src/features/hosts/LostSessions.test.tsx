@@ -471,7 +471,7 @@ test("m33_started_not_recorded_opens_terminal_without_retry_after_refresh", asyn
   restore.mockResolvedValueOnce([{
     sessionId: "lost-0",
     outcome: { kind: "StartedNotRecorded", reason: "ledger_write_failed" },
-  } as unknown as RestoreResult]);
+  }]);
   fireEvent.click(await screen.findByRole("button", { name: "Khởi động WSL Test và khôi phục" }));
   await act(async () => {});
 
