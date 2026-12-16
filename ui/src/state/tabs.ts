@@ -3,6 +3,7 @@ import type { TabKind } from "../bindings/TabKind";
 import type { TabRef } from "../bindings/TabRef";
 import type { TabsState } from "../bindings/TabsState";
 import type { WorkspaceTabs } from "../bindings/WorkspaceTabs";
+import { t } from "../i18n";
 import type { Api } from "../ipc/api";
 import { currentApi } from "../ipc/context";
 import { describeError } from "../ipc/errorText";
@@ -197,6 +198,39 @@ function replaced(s: TabsData, state: TabsState): Pick<TabsData, "workspaces" | 
   return { workspaces, current: workspaces.some(w => w.key === s.current) ? s.current : null };
 }
 
+function reportedCloseFailures(detail: string, closing: Set<string>): Set<string> | undefined {
+  const prefix = "m33.closeFailed ";
+  if (!detail.startsWith(prefix)) return;
+  try {
+    const ids: unknown = JSON.parse(detail.slice(prefix.length));
+    if (Array.isArray(ids) && ids.length && ids.every(id => typeof id === "string" && closing.has(id))) {
+      return new Set(ids);
+    }
+  } catch {
+    // A rejection without usable ids is reconciled by reading the saved tabs.
+  }
+}
+function restoreFailedClose(state: TabsData, before: TabsData, failed: Set<string>, restoreCurrent: boolean): TabsData {
+  let next = state;
+  for (const original of before.workspaces) {
+    const restored = original.tabs.filter(tab => failed.has(tab.id) && !find(next.workspaces, other => other.id === tab.id));
+    if (!restored.length) continue;
+    const workspace = next.workspaces.find(w => w.key === original.key);
+    const tabs = [...(workspace?.tabs ?? [])];
+    for (const tab of restored) {
+      const right = original.tabs.slice(original.tabs.indexOf(tab) + 1);
+      const at = tabs.findIndex(other => right.some(neighbour => neighbour.id === other.id));
+      tabs.splice(at === -1 ? tabs.length : at, 0, tab);
+    }
+    const active = workspace?.active ?? tabs.find(tab => tab.id === original.active)?.id ?? tabs[0]!.id;
+    next = { ...next, ...withTabs(next, original.key, tabs, { active }) };
+  }
+  const current = restoreCurrent && next.current === null &&
+    next.workspaces.some(w => w.key === before.current && w.tabs.some(tab => failed.has(tab.id)))
+    ? before.current : next.current;
+  return { ...next, current };
+}
+
 /** The tab the user opened last: the core's answer for an earlier one leaves the strip where the user is. */
 let wanted: Identity | null = null;
 /** The calls to the core, one after the other. A failed one is shown, and the window reads the core again. */
@@ -306,14 +340,37 @@ export const useTabs = create<TabsStore>()((set, get) => ({
     const next = open?.active != null && gone.has(open.active) ? successor(open, gone) : undefined;
     const after = without(s, gone);
     if (next) after.workspaces = after.workspaces.map(w => (w.key === open!.key ? { ...w, active: next.id } : w));
-    const closed = [...s.closed, ...s.workspaces.flatMap(w => w.tabs.filter(tab => gone.has(tab.id)).map(tab => ({ key: w.key, tab })))];
-    set(view({ ...s, ...after, closed: closed.slice(-CLOSED_KEPT) }));
-    const back = (t: TabsData) => t.workspaces.some(w => w.tabs.some(tab => gone.has(tab.id)));
+    const requested = s.workspaces.flatMap(w => w.tabs.filter(tab => gone.has(tab.id)).map(tab => ({ key: w.key, tab })));
+    const wantedAfterClose = wanted;
+    set(view({ ...s, ...after }));
     send(async api => {
-      await api.tabsClose([...gone]);
-      // an answer that came between this close and its call brought the closed tabs back: they go again
-      set(t => (back(t) ? view({ ...t, ...without(t, gone) }) : t));
-      if (next) await api.tabsActivate(next.id);
+      let failed = new Set<string>();
+      try {
+        await api.tabsClose([...gone]);
+      } catch (error) {
+        const described = describeError(error);
+        const reported = reportedCloseFailures(described.detail, gone);
+        if (reported) {
+          failed = reported;
+          flash(t("m33.closeFailed"), { kind: "error" });
+        } else {
+          flash(described);
+          try {
+            const saved = await api.tabsGet();
+            failed = new Set(saved.workspaces.flatMap(w => w.tabs.map(tab => tab.id)).filter(id => gone.has(id)));
+          } catch {
+            failed = gone;
+          }
+        }
+      }
+      const stopped = new Set([...gone].filter(id => !failed.has(id)));
+      set(state => {
+        const closed = [...state.closed, ...requested.filter(entry => stopped.has(entry.tab.id))].slice(-CLOSED_KEPT);
+        // An earlier action's answer can have brought back tabs that were closed optimistically.
+        const kept = { ...state, ...without(state, stopped), closed };
+        return view(restoreFailedClose(kept, s, failed, wanted === wantedAfterClose));
+      });
+      if (!failed.size && next) await api.tabsActivate(next.id);
     });
     return next ?? null;
   },

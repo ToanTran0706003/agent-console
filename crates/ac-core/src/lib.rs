@@ -932,10 +932,10 @@ impl Core {
         tabs::activate(&self.db, id)
     }
 
-    /// Removes the tabs; a terminal tab's shell ends with it (M27-T01).
+    /// Stops terminal shells before removing their tabs. A failed stop leaves its tab open for retry.
     pub fn tabs_close(&self, ids: &[String]) -> Result<()> {
-        tabs::close(&self.db, ids)?;
-        self.terminal.end_tabs(ids)
+        self.terminal
+            .end_tabs_then(ids, |stopped| tabs::close(&self.db, stopped))
     }
 
     pub fn tabs_pin(&self, id: &str, pinned: bool) -> Result<model::WorkspaceTabs> {

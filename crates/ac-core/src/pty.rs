@@ -539,8 +539,59 @@ impl Entry {
         // The root is killed first (its exit code tells a stop from a normal exit); closing the job then ends what is
         // left, also after the program exited on its own.
         let _close_job = CloseJob(&self.job);
-        if !self.alive.load(Ordering::Acquire) {
-            return Ok(false);
+        self.terminate(false)
+    }
+    fn kill_forget(&self) -> Result<()> {
+        #[cfg(feature = "testing")]
+        if let Some(probe) = self.forget_probe.lock().unwrap().as_mut() {
+            probe()?;
+        }
+        if self.terminate(true)? {
+            // Windows can return from TerminateProcess before the child actually exits.
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let exited = self
+                    .killer
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .try_wait()?
+                    .is_some();
+                if exited {
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    return Err(CoreError::Process(format!(
+                        "Cannot verify PTY exit: {}",
+                        self.info.id
+                    )));
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        self.job
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .close();
+        Ok(())
+    }
+    fn terminate(&self, require_known_exit: bool) -> Result<bool> {
+        let alive = self.alive.load(Ordering::Acquire);
+        if !alive {
+            if !require_known_exit || self.exit_verified.load(Ordering::Acquire) {
+                return Ok(false);
+            }
+            let mut child = self.killer.lock().unwrap_or_else(PoisonError::into_inner);
+            if child.try_wait().is_ok_and(|status| status.is_some()) {
+                return Ok(false);
+            }
+            // The original Windows handle still names this instance after a failed wait.
+            #[cfg(windows)]
+            return child.kill().map(|()| true).map_err(CoreError::from);
+            #[cfg(not(windows))]
+            return Err(CoreError::Process(format!(
+                "Cannot verify PTY exit: {}",
+                self.info.id
+            )));
         }
         #[cfg(windows)]
         if let Some(pid) = self.info.pid {
@@ -581,19 +632,23 @@ impl Drop for CloseJob<'_> {
 enum Slot {
     Starting(Arc<()>),
     Ready(Arc<Entry>),
+    Closing(Arc<Entry>),
+    CloseFailed(Arc<Entry>),
 }
 
 impl Slot {
     fn entry(&self) -> Option<&Arc<Entry>> {
         match self {
             Self::Starting(_) => None,
-            Self::Ready(entry) => Some(entry),
+            Self::Ready(entry) | Self::Closing(entry) | Self::CloseFailed(entry) => Some(entry),
         }
     }
 
     fn active(&self) -> bool {
-        self.entry()
-            .is_none_or(|entry| entry.alive.load(Ordering::Acquire))
+        match self {
+            Self::Ready(entry) => entry.alive.load(Ordering::Acquire),
+            _ => true,
+        }
     }
 }
 
@@ -1039,7 +1094,7 @@ impl PtyManager {
         data: &str,
         permits: Vec<OperationPermit>,
     ) -> Result<()> {
-        let entry = self.entry(key)?;
+        let entry = self.entry_for_write(key)?;
         let input = entry.writer.lock().unwrap_or_else(PoisonError::into_inner);
         let input = input
             .as_ref()
@@ -1080,8 +1135,8 @@ impl PtyManager {
     ) -> Result<()> {
         guard.check(false)?;
         let key = &guard.id;
+        let entry = self.entry_for_write(key)?;
         let jobs = {
-            let entry = self.entry(key)?;
             let input = entry.writer.lock().unwrap_or_else(PoisonError::into_inner);
             input
                 .as_ref()
@@ -1091,6 +1146,15 @@ impl PtyManager {
                 .clone()
         };
         gate()?;
+        if !self
+            .entry_for_write(key)
+            .is_ok_and(|current| Arc::ptr_eq(&current, &entry))
+        {
+            return Err(CoreError::Process(format!(
+                "{}: the terminal is not taking input",
+                crate::agents::UNSENT
+            )));
+        }
         let (reply, answer) = mpsc::channel();
         let queued = jobs.try_send(InputJob::Gated {
             data: data.to_owned(),
@@ -1186,15 +1250,25 @@ impl PtyManager {
         infos
     }
 
-    /// Discard a closed terminal's backlog, subscriber and process handles. The slot goes under the registry lock and the
-    /// process tree is killed after it is let go (`taskkill` takes a moment): every other terminal keeps answering
-    /// (S-RS-10).
+    /// Discard a terminal only after its process stops. The closing slot reserves its key while the registry lock is
+    /// released for the kill (S-RS-10). Failure leaves the original process and backlog reachable for a retry.
     pub fn forget(&self, key: &str) -> Result<()> {
-        let removed = self
-            .entries
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(key);
+        let entry = {
+            let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+            match entries.get_mut(key) {
+                None => return Ok(()),
+                Some(Slot::Starting(_)) => {
+                    entries.remove(key);
+                    return Ok(());
+                }
+                Some(Slot::Closing(_)) => return Err(closing(key)),
+                Some(slot) => {
+                    let entry = slot.entry().expect("a ready slot has an entry").clone();
+                    *slot = Slot::Closing(entry.clone());
+                    entry
+                }
+            }
+        };
         #[cfg(test)]
         {
             let hook = self.before_kill.lock().unwrap().take();
@@ -1202,16 +1276,21 @@ impl PtyManager {
                 hook(key);
             }
         }
-        // ponytail: a kill that fails leaves no slot to try again from (it kept the slot before S-RS-10); put it back
-        // if a kill ever fails in practice (taskkill and TerminateProcess both refused).
-        if let Some(entry) = removed.as_ref().and_then(Slot::entry) {
-            #[cfg(feature = "testing")]
-            if let Some(probe) = entry.forget_probe.lock().unwrap().as_mut() {
-                probe()?;
+        let stopped = entry.kill_forget();
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        if matches!(entries.get(key), Some(Slot::Closing(current)) if Arc::ptr_eq(current, &entry))
+        {
+            if stopped.is_ok() {
+                entries.remove(key);
+            } else {
+                entries.insert(key.to_owned(), Slot::CloseFailed(entry));
             }
-            entry.kill()?;
+        } else if stopped.is_ok() {
+            return Err(CoreError::Conflict(format!(
+                "PTY slot changed while closing: {key}"
+            )));
         }
-        Ok(())
+        stopped
     }
 
     /// Whether the key has a terminal at all, running or ended.
@@ -1300,7 +1379,7 @@ impl PtyManager {
     pub fn kill_all(&self) {
         let entries: Vec<_> = {
             let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-            entries.retain(|_, slot| matches!(slot, Slot::Ready(_)));
+            entries.retain(|_, slot| !matches!(slot, Slot::Starting(_)));
             entries.values().filter_map(Slot::entry).cloned().collect()
         };
         for entry in entries {
@@ -1311,9 +1390,17 @@ impl PtyManager {
     }
 
     fn entry(&self, key: &str) -> Result<Arc<Entry>> {
-        self.entries
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        self.find_entry(key, false)
+    }
+    fn entry_for_write(&self, key: &str) -> Result<Arc<Entry>> {
+        self.find_entry(key, true)
+    }
+    fn find_entry(&self, key: &str, write: bool) -> Result<Arc<Entry>> {
+        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        if write && matches!(entries.get(key), Some(Slot::Closing(_))) {
+            return Err(closing(key));
+        }
+        entries
             .get(key)
             .and_then(Slot::entry)
             .cloned()
@@ -1321,6 +1408,10 @@ impl PtyManager {
                 CoreError::coded(ErrorCode::PtyNotFound, format!("not found: PTY: {key}"))
             })
     }
+}
+
+fn closing(key: &str) -> CoreError {
+    CoreError::Conflict(format!("PTY is closing: {key}"))
 }
 
 impl Drop for PtyManager {
@@ -1600,8 +1691,14 @@ mod tests {
         let (answer_tx, answer_rx) = mpsc::channel();
         let ask = std::thread::spawn(move || answer_tx.send(asking.is_alive("two")).unwrap());
         let answered = answer_rx.recv_timeout(Duration::from_millis(50));
+        // Force a stale completion to exercise the ownership check even if a slot was replaced.
+        manager.entries.lock().unwrap().remove("one");
+        manager.open("one", spec(), PtyHooks::none()).unwrap();
+        let replacement = manager.entry("one").unwrap();
         release_tx.send(()).unwrap();
-        forget.join().unwrap().unwrap();
+        assert!(forget.join().unwrap().is_err());
+        assert!(Arc::ptr_eq(&replacement, &manager.entry("one").unwrap()));
+        assert!(manager.is_alive("one"));
         ask.join().unwrap();
         manager.kill_all();
         assert_eq!(

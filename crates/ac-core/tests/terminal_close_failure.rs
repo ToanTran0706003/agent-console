@@ -91,7 +91,7 @@ fn m33_failed_kill_keeps_retry_route() {
         core.pty.backlog_tail(&key, 0).is_some(),
         "the failed kill lost its PTY slot"
     );
-    assert_eq!(tabs(&core), [id.clone()]);
+    assert_eq!(tabs(&core).as_slice(), std::slice::from_ref(&id));
     assert_eq!(
         core.pty.list()[0].pid,
         pid,
@@ -170,8 +170,8 @@ fn m33_kill_failure_does_not_block_other_terminal() {
     let kept = tabs(&core);
     assert!(!kept.contains(&a), "the stopped tab should close");
     assert!(kept.contains(&b), "the failed tab should remain");
-    let expected = format!("m33.closeFailed {}", serde_json::json!([b]));
-    assert_eq!(error.to_string(), expected);
+    let expected = format!("[io] m33.closeFailed {}", serde_json::json!([b]));
+    assert_eq!(ac_core::error::ipc_error(&error), expected);
 }
 
 #[test]
@@ -192,7 +192,7 @@ fn m33_failed_db_close_keeps_stopped_tab_for_retry() {
         core.pty.backlog_tail(&key, 0).is_none(),
         "stop precedes the DB close"
     );
-    assert_eq!(tabs(&core), [id.clone()]);
+    assert_eq!(tabs(&core).as_slice(), std::slice::from_ref(&id));
     core.db
         .conn()
         .execute_batch("DROP TRIGGER refuse_close")
