@@ -87,6 +87,7 @@ pub struct RunningWork {
 /// Everything the app can do, behind one handle. Every service is an `Arc` so that runtimes
 /// and other services can hold clones of the ones they need.
 pub struct Core {
+    pub(crate) ssh_checks: hosts::ssh_check::SshChecks,
     pub(crate) reboots: hosts::reboot::RebootRuns,
     ops: OnceLock<ops::OpsService>,
     recovery: OnceLock<recovery::RecoveryService>,
@@ -437,6 +438,7 @@ impl Core {
             tracing::warn!("could not share account history: {error}");
         }
         terminal.set_accounts(accounts.clone());
+        terminal.set_identities(hosts.identities.clone());
         let router = Arc::new(
             RuntimeRouter::new(terminal.clone(), Arc::new(NoopRuntime))
                 .with_accounts(accounts.clone()),
@@ -523,6 +525,7 @@ impl Core {
             accounts,
             settings,
             projects,
+            ssh_checks: hosts::ssh_check::SshChecks::default(),
             hosts,
             sessions,
             pty,
@@ -1147,6 +1150,7 @@ impl Core {
     }
 
     pub fn shutdown(&self) {
+        self.cancel_checks(None);
         self.terminal.begin_shutdown();
         self.pg.close_all();
         self.cleanup.stop();
@@ -1160,6 +1164,7 @@ impl Core {
         self.chat.shutdown();
         self.login.shutdown();
         self.pty.kill_all();
+        self.hosts.identities.shutdown();
         self.power
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -1169,6 +1174,8 @@ impl Core {
 
 impl Drop for Core {
     fn drop(&mut self) {
+        self.cancel_checks(None);
+        self.hosts.identities.shutdown();
         self.cleanup.stop();
         self.team.shutdown();
         self.reboots.shutdown();

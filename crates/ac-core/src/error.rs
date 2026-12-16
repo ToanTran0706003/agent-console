@@ -69,6 +69,7 @@ pub enum ErrorCode {
     InvalidDraftAgentJson,
     InvalidGitUrl,
     InvalidHostTarget,
+    SshEndpointInvalid,
     InvalidHostWorkFolder,
     InvalidProjectName,
     InvalidRecipeAgentJson,

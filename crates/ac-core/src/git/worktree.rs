@@ -1178,6 +1178,9 @@ mod tests {
             distro: Some("Ubuntu".into()),
             enabled: true,
             target: Some("test-box".into()),
+            ssh_endpoint: None,
+            ssh_config_route: false,
+            ssh_checked: None,
             work_root: Some("/srv//work/./".into()),
         }
     }

@@ -262,8 +262,48 @@ pub enum HostKind {
     Docker,
 }
 
-/// A machine sessions can run on: this computer (`id` `local`), a WSL distro (`wsl:<distro>`), an SSH host from
-/// `~/.ssh/config` (`ssh:<alias>`) or a running Docker container (`docker:<name>`; M11-T14, S-VM-8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SshProblem {
+    Invalid,
+    NameTaken,
+    Ppk,
+    Archive,
+    KeyInvalid,
+    AliasUnresolved,
+    Unavailable,
+    Unreachable,
+    Timeout,
+    Changed,
+    TrustFailed,
+    Login,
+    Permissions,
+    AgentDisabled,
+    AgentStopped,
+    AgentAddFailed,
+    AgentCleanupFailed,
+    ProbeFailed,
+    Stale,
+    SaveFailed,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct SshEndpoint {
+    pub address: String,
+    pub port: u16,
+    pub user: String,
+    pub key_path: Option<std::path::PathBuf>,
+    pub known_hosts: std::path::PathBuf,
+}
+
+impl std::fmt::Debug for SshEndpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SshEndpoint { .. }")
+    }
+}
+
+/// A local, WSL, SSH or Docker machine. Direct SSH machines have no alias target.
 /// `target` is the SSH alias or the container name (it always passes `hosts::valid_target`) and is `None` for this
 /// computer and for WSL hosts (they use `distro`); `work_root` is the absolute folder on the host that holds the
 /// worktrees of its sessions, `None` until one is chosen (and always `None` for this computer).
@@ -277,6 +317,15 @@ pub struct Host {
     pub enabled: bool,
     pub target: Option<String>,
     pub work_root: Option<String>,
+    #[serde(skip)]
+    #[ts(skip)]
+    pub ssh_endpoint: Option<SshEndpoint>,
+    #[serde(skip)]
+    #[ts(skip)]
+    pub ssh_config_route: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ssh_checked: Option<bool>,
 }
 
 /// A partial update of a [`Host`]: a key that is absent leaves the field alone, and `work_root: null` clears the
@@ -1616,4 +1665,90 @@ pub struct DeliveryRow {
     #[ts(type = "number")]
     pub seq: i64,
     pub retry: DeliveryRetry,
+}
+
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub enum SshDraft {
+    Direct {
+        address: String,
+        port: u16,
+        user: String,
+        key_path: String,
+        name: String,
+    },
+    Alias {
+        alias: String,
+    },
+}
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SshStep {
+    Port,
+    Fingerprint,
+    Login,
+    System,
+    Tools,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SshFacts {
+    pub os: String,
+    pub cpu: u32,
+    pub ram_mib: u32,
+    pub disk_free_mib: u32,
+    pub tmux: bool,
+    pub claude: bool,
+    pub codex: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum SshCheck {
+    Next {
+        id: String,
+        step: SshStep,
+    },
+    Trust {
+        id: String,
+        address: String,
+        port: u16,
+        algorithm: String,
+        fingerprint: String,
+    },
+    NeedsAgent {
+        id: String,
+    },
+    ConfiguredRoute {
+        id: String,
+        alias: String,
+    },
+    Failed {
+        id: Option<String>,
+        step: SshStep,
+        problem: SshProblem,
+    },
+    Existing {
+        host: Host,
+    },
+    Ready {
+        id: String,
+        facts: SshFacts,
+    },
+    Saved {
+        host: Host,
+    },
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SshAction {
+    Advance,
+    Confirm,
+    LoadKey,
+    SaveRoute,
+    Save,
 }

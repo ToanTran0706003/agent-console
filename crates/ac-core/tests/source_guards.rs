@@ -124,6 +124,11 @@ const NETWORK_ALLOWED: &[(&str, &str, &str)] = &[
         "the agents' tool server, bound to 127.0.0.1",
     ),
     (
+        "crates/ac-core/src/hosts/ssh_check.rs",
+        "TcpStream::connect",
+        "bounded port check on the user's normalized SSH endpoint, closed immediately without a payload",
+    ),
+    (
         "crates/ac-core/src/hosts/ports.rs",
         "TcpListener::bind",
         "picks a free 127.0.0.1 port for an SSH forward",

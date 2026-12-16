@@ -721,6 +721,8 @@ Plan: `docs/plans/M33-work-loss.md`.
 - [ ] M33-T16 Chỉ xoá nhánh khi đầu nhánh khớp bản xem trước và có bằng chứng đã gộp
 - [ ] M33-T17 Khôi phục nguyên văn bản nháp SQL và báo lỗi lưu
 
+- [ ] [P1 Add an SSH machine by address](P1-ssh-add-host.md)
+
 ## Sau v1 (chưa lập plan)
 
 - **Ưu tiên ngay sau M23** (bạn chốt 30/11/2026, bạn làm việc trên WSL): chạy phiên Chat trên WSL, rồi máy ảo / Docker / SSH (phần Máy chủ đã chừa sẵn); phiên Terminal trên WSL / SSH / Docker nằm trong M11.

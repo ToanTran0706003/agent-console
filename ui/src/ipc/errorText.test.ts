@@ -68,6 +68,7 @@ const codes = {
   invalid_draft_agent_json: true,
   invalid_git_url: true,
   invalid_host_target: true,
+  ssh_endpoint_invalid: true,
   invalid_host_work_folder: true,
   invalid_project_name: true,
   invalid_recipe_agent_json: true,
