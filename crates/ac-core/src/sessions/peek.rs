@@ -1244,6 +1244,13 @@ mod tests {
 
     // S-VI-11, S-SV-3
     #[test]
+    #[ignore = "BUG-core-a-06: a C1 title appears in the visible shell preview"]
+    fn bughunt_preview_c1_title() {
+        let raw = "\u{9d}0;hidden title\u{9c}visible";
+        assert_eq!(screen_tail(raw, 3), ["visible"]);
+    }
+
+    #[test]
     fn screen_tail_strips_escapes_and_keeps_last_three() {
         let cases: Vec<(String, usize, Vec<String>)> = vec![
             (
