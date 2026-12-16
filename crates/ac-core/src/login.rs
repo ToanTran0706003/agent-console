@@ -228,9 +228,9 @@ pub fn parse_login_url(output: &str) -> Option<String> {
             let host = rest.split('/').next()?;
             let path = rest[host.len()..].split(['?', '#']).next()?;
             let codex = matches!(host, "auth.openai.com" | "chatgpt.com" | "login.openai.com")
-                && (url.contains("/oauth/")
-                    || url.contains("/authorize")
-                    || url.contains("/device"));
+                && (path.contains("/oauth/")
+                    || path.contains("/authorize")
+                    || path.contains("/device"));
             let claude = matches!(host, "claude.ai" | "claude.com")
                 && matches!(path, "/oauth/authorize" | "/cai/oauth/authorize");
             (codex || claude).then(|| url.to_owned())
@@ -422,7 +422,6 @@ mod tests {
     use std::{sync::atomic::AtomicBool, time::Duration};
 
     #[test]
-    #[ignore = "BUG-core-a-02: a query alone qualifies an unrelated page as a sign-in URL"]
     fn bughunt_login_query_is_not_path() {
         let output =
             "https://chatgpt.com/help?next=/device https://auth.openai.com/oauth/authorize";
