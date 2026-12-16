@@ -42,3 +42,10 @@ fn health_reads_singular_update_count() {
     let health = ac_core::hosts::health::parse_health(text).unwrap();
     assert_eq!(health.updates, Some(1));
 }
+
+#[test]
+#[ignore = "BUG-core-b-06: health accepts two reports as one stale reading"]
+fn health_rejects_repeated_complete_sections() {
+    let report = "@@boot\n@@os\n@@reboot\n0\n@@updates\n@@failed\n@@df\n@@end\n";
+    assert!(ac_core::hosts::health::parse_health(&report.repeat(2)).is_none());
+}
