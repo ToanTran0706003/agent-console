@@ -168,18 +168,23 @@ it("discards a late path read after changing repositories", async () => {
   expect(input).toHaveValue("");
 });
 
-it("resumes New session after registering its currently selected WSL path", async () => {
+it("resumes New session on WSL after registering the repo path", async () => {
   const { user } = await setup();
   await user.click(button("New session"));
   const session = within(screen.getByRole("dialog", { name: "New session" }));
-  await user.selectOptions(session.getByLabelText("Machine"), "wsl:Ubuntu");
-  await session.findByLabelText("Repository path on this machine");
+  const machine = session.getByLabelText("Machine");
+  await waitFor(() => expect(machine).toBeEnabled());
+  const ubuntu = within(machine).getByRole("option", { name: "Ubuntu" });
+  expect(ubuntu).toBeDisabled();
+  expect(machine).toHaveValue("local");
   await user.click(session.getByRole("button", { name: "Add project" }));
   await user.click(screen.getByRole("button", { name: /Register on a machine/ }));
   const mapping = within(screen.getByRole("dialog", { name: "Register on a machine" }));
   await user.selectOptions(mapping.getByLabelText("Machine"), "wsl:Ubuntu");
   await user.type(mapping.getByLabelText("Repository path on host"), "/work/api");
   await user.click(mapping.getByRole("button", { name: "Save" }));
-  await session.findByLabelText("Session name");
-  expect(session.queryByLabelText("Repository path on this machine")).toBeNull();
+  await waitFor(() => expect(machine).toHaveValue("wsl:Ubuntu"));
+  await waitFor(() => expect(session.getByRole("button", { name: "Create session" })).toBeEnabled());
+  expect(ubuntu).toBeEnabled();
+  expect(session.getByText("/work/api")).toBeVisible();
 });
