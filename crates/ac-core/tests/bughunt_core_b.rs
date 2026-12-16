@@ -76,7 +76,6 @@ fn migration_preserves_manual_database_copies() {
 }
 
 #[test]
-#[ignore = "BUG-core-b-08: an accepted branch prefix prevents worktree creation"]
 fn branch_prefix_rejects_a_leading_dash() {
     assert!(ac_core::projects::branch_prefix_check("-topic").is_some());
 }
