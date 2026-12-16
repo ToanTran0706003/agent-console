@@ -126,6 +126,7 @@ pub enum ErrorCode {
     RecipeAgentTimedOut,
     RemoteGitOperationRefused,
     RemoteHostPreflightFailed,
+    RemoteRepositoryInvalid,
     RemoteRepositoryPathMissing,
     RemoteRepositoryRequired,
     RemoteTerminalRefused,
