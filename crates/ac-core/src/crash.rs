@@ -4,11 +4,14 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 const PANIC_LOG: &str = "panic.log";
+const PANIC_LOG_CAP: usize = 1024 * 1024;
+static PANIC_LOG_WRITE: Mutex<()> = Mutex::new(());
 const RUN_MARK: &str = "run-mark.json";
 
 /// Writes each panic's message, place, thread name and `Backtrace::force_capture()` to `<logs_dir>/panic.log`, at once
@@ -33,24 +36,50 @@ pub fn install_panic_hook(logs_dir: PathBuf) {
             crate::ids::now_rfc3339()
         );
         let written = append(&logs_dir, &entry);
-        tracing::error!(
+        let summary = format!(
             "panic in thread '{thread}' at {place}: {message} ({})",
             match written {
                 Ok(()) => format!("details in {PANIC_LOG}"),
                 Err(e) => format!("could not write {PANIC_LOG}: {e}"),
             }
         );
+        tracing::error!("{}", crate::redact::redact(&summary));
         previous(info);
     }));
 }
 
 fn append(logs_dir: &Path, entry: &str) -> std::io::Result<()> {
+    const TRUNCATED: &str = "\n[truncated]\n\n";
+    let entry = crate::redact::redact(entry);
+    let (entry, suffix) = if entry.len() > PANIC_LOG_CAP {
+        (
+            &entry[..entry.floor_char_boundary(PANIC_LOG_CAP - TRUNCATED.len())],
+            TRUNCATED,
+        )
+    } else {
+        (entry.as_ref(), "")
+    };
+
+    let _write = PANIC_LOG_WRITE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     std::fs::create_dir_all(logs_dir)?;
+    let path = logs_dir.join(PANIC_LOG);
+    let remaining = PANIC_LOG_CAP - entry.len() - suffix.len();
+    match std::fs::metadata(&path) {
+        Ok(metadata) if metadata.len() > remaining as u64 => {
+            std::fs::rename(&path, logs_dir.join("panic.log.1"))?;
+        }
+        Ok(_) => (),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+        Err(error) => return Err(error),
+    }
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(logs_dir.join(PANIC_LOG))?;
+        .open(path)?;
     file.write_all(entry.as_bytes())?;
+    file.write_all(suffix.as_bytes())?;
     file.flush()
 }
 
@@ -101,6 +130,43 @@ pub fn end_run(data_dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn panic_log_is_redacted_and_bounded() {
+        const CAP: usize = 1024 * 1024;
+        let dir = crate::testing::temp_dir();
+        let logs = dir.path();
+        let active = logs.join("panic.log");
+        let rotated = logs.join("panic.log.1");
+
+        append(logs, "panic token=fixture-value\nstack backtrace:\n").unwrap();
+        let first = std::fs::read_to_string(&active).unwrap();
+        assert!(
+            first == "panic token=[redacted]\nstack backtrace:\n",
+            "mask the panic payload and preserve the backtrace heading",
+        );
+
+        std::fs::write(&rotated, "previous rotation").unwrap();
+        append(logs, &"x".repeat(CAP - first.len())).unwrap();
+        assert_eq!(std::fs::metadata(&active).unwrap().len(), CAP as u64);
+        assert_eq!(
+            std::fs::read_to_string(&rotated).unwrap(),
+            "previous rotation",
+        );
+        append(logs, "next panic\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&active).unwrap(), "next panic\n");
+        assert_eq!(std::fs::metadata(&rotated).unwrap().len(), CAP as u64);
+        assert!(std::fs::read_to_string(&rotated)
+            .unwrap()
+            .starts_with(&first));
+
+        let large = format!("panic secret=fixture-value\n{}\n", "é".repeat(CAP));
+        append(logs, &large).unwrap();
+        let bounded = std::fs::read_to_string(&active).unwrap();
+        assert!(bounded.starts_with("panic secret=[redacted]\n"));
+        assert!(bounded.len() <= CAP);
+        assert_eq!(std::fs::read_to_string(&rotated).unwrap(), "next panic\n");
+    }
 
     // S-RS-27
     #[test]

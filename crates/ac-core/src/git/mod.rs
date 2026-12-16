@@ -23,6 +23,22 @@ pub enum Runner {
     },
 }
 
+#[derive(Clone, Copy)]
+enum HostInvocation {
+    Standard,
+    IndexWrite,
+    Commit,
+}
+
+// Keep guarded Git's exit codes distinct from the transport's own failures and the worktree guard.
+const WRITE_RESULT: &str = r#"
+    "$@"
+    result=$?
+    [ "$result" -eq 0 ] && exit 0
+    [ "$result" -le 128 ] && exit 98
+    exit 99
+"#;
+
 // Fixed shell text; all paths and command arguments arrive as positional parameters.
 pub(crate) const TRUSTED_WORK_ROOT: &str = r#"
     trusted_work_root() {
@@ -91,7 +107,7 @@ impl Runner {
         program: &str,
         args: &[&str],
     ) -> Result<(std::path::PathBuf, Vec<std::ffi::OsString>), GitError> {
-        self.host_argv_for(cwd, program, args, false)
+        self.host_argv_for(cwd, program, args, HostInvocation::Standard)
     }
 
     fn host_argv_for(
@@ -99,25 +115,32 @@ impl Runner {
         cwd: &str,
         program: &str,
         args: &[&str],
-        forward_stdin: bool,
+        invocation: HostInvocation,
     ) -> Result<(std::path::PathBuf, Vec<std::ffi::OsString>), GitError> {
         if let Self::HostWorktree { host, repo, path } = self {
             let (_, repo, root) = Self::Host(host.clone()).host_context(repo)?;
             if cwd != path || posix_path(path)? != *path {
                 return Err(remote_refusal());
             }
-            let script = format!("{TRUSTED_WORK_ROOT}{WORKTREE_GUARD}\ncd -- \"$2\" || exit 97\n[ \"$(pwd -P)\" = \"$2\" ] || exit 97\nverify_worktree \"$1\" \"$2\" \"$3\" </dev/null || exit 97\nshift 3\nexec \"$@\"");
+            let run = match invocation {
+                HostInvocation::Standard => r#"exec "$@""#,
+                HostInvocation::IndexWrite | HostInvocation::Commit => WRITE_RESULT,
+            };
+            let script = format!("{TRUSTED_WORK_ROOT}{WORKTREE_GUARD}\ncd -- \"$2\" || exit 97\n[ \"$(pwd -P)\" = \"$2\" ] || exit 97\nverify_worktree \"$1\" \"$2\" \"$3\" </dev/null || exit 97\nshift 3\n{run}");
             let argv = [
                 ["-c", &script, "sh", &root, path, &repo, program].as_slice(),
                 args,
             ]
             .concat();
-            return if forward_stdin {
+            return if matches!(invocation, HostInvocation::Commit) {
                 crate::hosts::exec::host_argv_with_stdin(host, "sh", &argv)
             } else {
                 crate::hosts::exec::host_argv(host, None, "sh", &argv)
             }
             .map_err(|_| remote_refusal());
+        }
+        if !matches!(invocation, HostInvocation::Standard) {
+            return Err(remote_refusal());
         }
         let (host, cwd, _) = self.host_context(cwd)?;
         crate::hosts::exec::host_argv(host, Some(&cwd), program, args).map_err(|_| remote_refusal())
@@ -169,6 +192,29 @@ impl Runner {
         }
     }
 
+    pub(super) fn run_remote_index_write(&self, cwd: &str, args: &[&str]) -> Result<(), GitError> {
+        let Self::HostWorktree { host, .. } = self else {
+            return Err(remote_refusal());
+        };
+        let safe_args = [["-c", "core.fsmonitor=false"].as_slice(), args].concat();
+        let (program, argv) =
+            self.host_argv_for(cwd, "git", &safe_args, HostInvocation::IndexWrite)?;
+        let capture = HostGate::global().run_if_with_code(
+            &host.id,
+            Priority::User,
+            None,
+            || crate::recovery::wsl_ready(host, changes_wsl_running),
+            remote_command(&program, &argv),
+            Duration::from_secs(30),
+        );
+        match capture {
+            Ok(Some((output, Some(0)))) if output.success => Ok(()),
+            Ok(Some((output, Some(98)))) => Err(remote_write_failed("index change", output.stderr)),
+            Ok(None | Some((_, Some(97)))) => Err(remote_refusal()),
+            _ => Err(GitError::RemoteIndexWriteUncertain),
+        }
+    }
+
     pub fn run_git_stdin(
         &self,
         cwd: &Path,
@@ -183,7 +229,7 @@ impl Runner {
                     cwd.to_str().ok_or_else(remote_refusal)?,
                     "git",
                     &args,
-                    true,
+                    HostInvocation::Commit,
                 )?;
                 let command = remote_command(&program, &argv);
                 let timeout = Duration::from_secs(30);
@@ -191,10 +237,7 @@ impl Runner {
                 HostGate::global()
                     .run_with(&host.id, Priority::User, None, || {
                         if remaining(timeout).is_zero()
-                            || !crate::recovery::wsl_ready(
-                                host,
-                                crate::monitor::remote::read_wsl_running,
-                            )
+                            || !crate::recovery::wsl_ready(host, changes_wsl_running)
                         {
                             return Err(remote_refusal());
                         }
@@ -205,6 +248,9 @@ impl Runner {
                         match proc::run_capture_with_stdin(command, budget, input.as_bytes()) {
                             Ok((output, Some(0))) if !remaining(timeout).is_zero() => {
                                 Ok(output.stdout)
+                            }
+                            Ok((output, Some(98))) if !remaining(timeout).is_zero() => {
+                                Err(remote_write_failed("commit", output.stderr))
                             }
                             Ok((_, Some(97))) | Err(proc::StdinCaptureError::NotStarted) => {
                                 Err(remote_refusal())
@@ -237,7 +283,7 @@ impl Runner {
             program,
             argv,
             codes,
-            crate::monitor::remote::read_wsl_running,
+            changes_wsl_running,
         )
     }
 
@@ -274,9 +320,32 @@ impl Runner {
     }
 }
 
+pub(crate) fn changes_wsl_running() -> Option<Vec<String>> {
+    #[cfg(test)]
+    if changes_tests::recording() {
+        return Some(vec!["changes-fixture".into()]);
+    }
+    crate::monitor::remote::read_wsl_running()
+}
+
+fn remote_write_failed(action: &str, stderr: String) -> GitError {
+    GitError::Failed {
+        args: action.into(),
+        stderr: if stderr.trim().is_empty() {
+            format!("Remote Git {action} failed")
+        } else {
+            stderr
+        },
+    }
+}
+
 fn remote_command(program: &Path, argv: &[std::ffi::OsString]) -> std::process::Command {
     let mut command = proc::cmd(program);
     command.args(argv);
+    #[cfg(test)]
+    if changes_tests::recording() {
+        return changes_tests::transport(command);
+    }
     #[cfg(test)]
     let command = tests::recording_transport(command);
     command
@@ -300,6 +369,10 @@ pub enum GitError {
     RemoteOperationRefused,
     #[error("Remote commit outcome is uncertain")]
     RemoteCommitUncertain,
+    #[error("Remote index change outcome is uncertain")]
+    RemoteIndexWriteUncertain,
+    #[error("Git change succeeded, but status refresh failed: {0}")]
+    ChangesRefreshFailed(Box<GitError>),
     #[error("Git refs must not start with '-'")]
     RefStartsWithDash,
     #[error("{detail}")]
@@ -317,9 +390,12 @@ impl GitError {
             Self::CommitMessageEmpty => ErrorCode::CommitMessageEmpty,
             Self::InvalidBaseUpstream(_) => ErrorCode::InvalidBaseUpstream,
             Self::RemoteOperationRefused => ErrorCode::RemoteGitOperationRefused,
+            Self::RemoteCommitUncertain => ErrorCode::RemoteCommitUncertain,
+            Self::RemoteIndexWriteUncertain => ErrorCode::RemoteIndexWriteUncertain,
+            Self::ChangesRefreshFailed(_) => ErrorCode::GitChangesRefreshFailed,
             Self::RefStartsWithDash => ErrorCode::GitRefStartsWithDash,
             Self::BranchRefused { code, .. } => *code,
-            Self::Failed { .. } | Self::Invalid(_) | Self::RemoteCommitUncertain => ErrorCode::Git,
+            Self::Failed { .. } | Self::Invalid(_) => ErrorCode::Git,
         }
     }
 }
@@ -482,6 +558,363 @@ pub fn user_name(repo: &Path) -> Option<String> {
 }
 
 #[cfg(test)]
+mod changes_tests {
+    use super::*;
+    use crate::settings_blocks::source_control::CompareBase;
+    use std::{cell::RefCell, collections::VecDeque, process::Command, sync::Arc};
+
+    const REPO: &str = "/fixture/original";
+    const WORKTREE: &str = "/fixture/work/ac-wt-w1";
+    const STATUS: &[&str] = &[
+        "status",
+        "--porcelain=v2",
+        "--branch",
+        "-z",
+        "--untracked-files=all",
+    ];
+    const COMMIT: &[&str] = &["commit", "-F", "-"];
+    const MODIFIED: &str =
+        r"printf '# branch.head demo\0001 .M N... 100644 100644 100644 0 0 edit\000? other\000'";
+    const STAGED: &str =
+        r"printf '# branch.head demo\0001 M. N... 100644 100644 100644 0 0 edit\000? other\000'";
+    const COMMITTED: &str = r"printf '# branch.head demo\000? other\000'";
+
+    type Call = (&'static [&'static str], String);
+
+    thread_local! {
+        static CALLS: RefCell<Option<VecDeque<Call>>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn recording() -> bool {
+        CALLS.with_borrow(Option::is_some)
+    }
+
+    fn expect_calls(calls: &[(&'static [&'static str], &str)]) {
+        CALLS.replace(Some(
+            calls
+                .iter()
+                .map(|(args, response)| (*args, (*response).into()))
+                .collect(),
+        ));
+    }
+
+    fn assert_calls_consumed() {
+        assert!(
+            CALLS.take().unwrap().is_empty(),
+            "remote Git calls were skipped"
+        );
+    }
+
+    pub(super) fn transport(command: Command) -> Command {
+        let (args, response) = CALLS.with_borrow_mut(|calls| {
+            calls
+                .as_mut()
+                .unwrap()
+                .pop_front()
+                .expect("unexpected remote Git call")
+        });
+        let argv = command
+            .get_args()
+            .map(|arg| arg.to_str().unwrap())
+            .collect::<Vec<_>>();
+        let words = [
+            "sh",
+            "/fixture/work",
+            WORKTREE,
+            REPO,
+            "git",
+            "-c",
+            "core.fsmonitor=false",
+        ]
+        .into_iter()
+        .chain(args.iter().copied())
+        .collect::<Vec<_>>();
+        if command.get_program() == "ssh.exe" {
+            assert!(argv[argv.len() - 3..argv.len() - 1] == ["--", "changes-fixture"]);
+            let script = argv.last().unwrap();
+            let tail = words
+                .iter()
+                .map(|word| crate::hosts::exec::sh_quote(word))
+                .collect::<Vec<_>>()
+                .join(" ");
+            assert!(script.contains("verify_worktree()"));
+            assert!(
+                script.ends_with(&tail),
+                "SSH arguments or saved worktree differ from expected"
+            );
+        } else {
+            assert!(command.get_program() == "wsl.exe");
+            assert!(argv[..5] == ["-d", "changes-fixture", "--exec", "sh", "-c"]);
+            assert!(argv[5].contains(WORKTREE_GUARD));
+            assert!(
+                argv[6..] == words,
+                "WSL arguments or saved worktree differ from expected"
+            );
+        }
+        tests::recording_child(&response)
+    }
+
+    fn session(kind: &str) -> (Arc<crate::db::Db>, Arc<crate::sessions::SessionService>) {
+        let db = Arc::new(crate::db::Db::open_in_memory().unwrap());
+        let host = format!("{kind}:changes-fixture");
+        {
+            let conn = db.conn();
+            conn.execute(
+                "INSERT INTO hosts(id,kind,name,distro,target,work_root,enabled) VALUES (?1,?2,'Fixture',?3,?4,'/fixture/work',1)",
+                rusqlite::params![host, kind, (kind == "wsl").then_some("changes-fixture"), (kind == "ssh").then_some("changes-fixture")],
+            ).unwrap();
+            conn.execute_batch(
+                "INSERT INTO projects(id,name,root_path,kind,color,created_at) VALUES ('p','Fixture','.','repo','blue','now');
+                 INSERT INTO repos(id,project_id,name,path,default_branch) VALUES ('r','p','Fixture','.','main');",
+            ).unwrap();
+            conn.execute(
+                "INSERT INTO repo_hosts VALUES ('r',?1,?2)",
+                rusqlite::params![host, REPO],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO worktrees(id,repo_id,path,branch,base_ref,created_at,remote_repo_path) VALUES ('w1','r',?1,'demo','main','now',?2)",
+                [WORKTREE, REPO],
+            ).unwrap();
+            conn.execute(
+                "INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at)
+                 VALUES ('s1','p','w1',?1,'Fixture','otter','claude','terminal','disconnected','now','now')",
+                [&host],
+            ).unwrap();
+            conn.execute("UPDATE repo_hosts SET repo_path='/fixture/moved'", [])
+                .unwrap();
+        }
+        let sink = crate::events::RecordingSink::new();
+        let service = crate::sessions::SessionService::new(
+            db.clone(),
+            sink.clone(),
+            Arc::new(crate::sessions::runtime::NoopRuntime),
+            Arc::new(crate::settings::SettingsService::new(
+                db.clone(),
+                sink.clone(),
+            )),
+            Arc::new(crate::projects::ProjectService::new(db.clone(), sink)),
+        );
+        (db, service)
+    }
+
+    fn write(
+        sessions: &crate::sessions::SessionService,
+        command: &str,
+        values: &[&str],
+    ) -> crate::Result<crate::model::GitStatus> {
+        let paths: Vec<String> = values.iter().map(|path| (*path).into()).collect();
+        sessions.change_git_worktree("s1", |runner, worktree| match command {
+            "add" => diff::stage_with_runner(runner, worktree, &paths),
+            "restore" => diff::unstage_with_runner(runner, worktree, &paths),
+            "commit" => diff::commit_with_runner(runner, Path::new(worktree), values[0]),
+            _ => unreachable!(),
+        })
+    }
+
+    #[test]
+    fn remote_commit_uses_saved_pair() {
+        for host in ["ssh", "wsl"] {
+            let (_, sessions) = session(host);
+            expect_calls(&[
+                (STATUS, MODIFIED),
+                (
+                    &[
+                        "--literal-pathspecs",
+                        "-c",
+                        "core.fsmonitor=false",
+                        "diff",
+                        "--no-ext-diff",
+                        "--no-textconv",
+                        "--cached",
+                        "--",
+                        "edit",
+                    ],
+                    "printf 'diff for edit'",
+                ),
+                (STATUS, MODIFIED),
+                (&["--literal-pathspecs", "add", "--", "edit"], "exit 0"),
+                (STATUS, STAGED),
+                (STATUS, STAGED),
+                (
+                    &["--literal-pathspecs", "restore", "--staged", "--", "edit"],
+                    "exit 0",
+                ),
+                (STATUS, MODIFIED),
+                (STATUS, MODIFIED),
+                (&["--literal-pathspecs", "add", "--", "edit"], "exit 0"),
+                (STATUS, STAGED),
+                (COMMIT, "message=$(cat); [ \"$message\" = '- change' ]"),
+                (STATUS, COMMITTED),
+            ]);
+            let (runner, path) = sessions.git_context("s1").unwrap();
+            let status = status::status_with_runner(&runner, Path::new(&path)).unwrap();
+            assert_eq!(status.files.len(), 2);
+            assert_eq!(
+                diff::diff_file_with_runner(
+                    &runner,
+                    &path,
+                    "edit",
+                    true,
+                    CompareBase::RepositoryDefault
+                )
+                .unwrap(),
+                "diff for edit"
+            );
+            let staged = write(&sessions, "add", &["edit", "stale"])
+                .expect("stage should use the saved remote worktree");
+            assert_eq!(staged.files[0].index, 'M');
+            let unstaged = write(&sessions, "restore", &["edit"]).unwrap();
+            assert_eq!(unstaged.files[0].worktree, 'M');
+            write(&sessions, "add", &["edit"]).unwrap();
+            let committed = write(&sessions, "commit", &["- change\n"]).unwrap();
+            assert_eq!(
+                committed
+                    .files
+                    .iter()
+                    .map(|file| (file.path.as_str(), file.index))
+                    .collect::<Vec<_>>(),
+                [("other", '?')]
+            );
+            assert_calls_consumed();
+        }
+    }
+
+    #[test]
+    fn remote_changes_refuse_missing_host_and_reassigned_worktree() {
+        let (db, sessions) = session("ssh");
+        expect_calls(&[
+            (STATUS, MODIFIED),
+            (&["--literal-pathspecs", "add", "--", "edit"], "exit 97"),
+        ]);
+        assert_eq!(
+            write(&sessions, "add", &["edit"]).unwrap_err().code(),
+            ErrorCode::RemoteGitOperationRefused
+        );
+        assert_calls_consumed();
+        db.conn().execute_batch("PRAGMA foreign_keys=OFF; DELETE FROM hosts WHERE id='ssh:changes-fixture'; PRAGMA foreign_keys=ON;").unwrap();
+        expect_calls(&[]);
+        assert_eq!(
+            write(&sessions, "commit", &["refuse"]).unwrap_err().code(),
+            ErrorCode::NotFound
+        );
+        assert_calls_consumed();
+    }
+
+    #[test]
+    fn remote_changes_validate_all_paths_and_use_literal_pathspecs() {
+        let (_, sessions) = session("wsl");
+        expect_calls(&[]);
+        for invalid in [
+            "../elsewhere",
+            "/etc/passwd",
+            "C:/outside",
+            "nested\\leaf",
+            ".",
+            "nested/..",
+        ] {
+            for command in ["add", "restore"] {
+                assert_eq!(
+                    write(&sessions, command, &["edit", invalid])
+                        .unwrap_err()
+                        .code(),
+                    ErrorCode::PathOutsideWorktree
+                );
+            }
+        }
+        assert_calls_consumed();
+        expect_calls(&[
+            (
+                STATUS,
+                r"printf '? *\000? ?\000? [a]\000? :(glob)\000? a\000'",
+            ),
+            (
+                &[
+                    "--literal-pathspecs",
+                    "add",
+                    "--",
+                    "*",
+                    "?",
+                    "[a]",
+                    ":(glob)",
+                ],
+                "exit 0",
+            ),
+            (STATUS, r"printf '? a\000'"),
+        ]);
+        let result = write(&sessions, "add", &["*", "?", "[a]", ":(glob)"]).unwrap();
+        assert_eq!(result.files[0].path, "a");
+        assert_calls_consumed();
+    }
+
+    #[test]
+    fn remote_commit_failure_disconnect_and_refresh_failure_are_distinct() {
+        let repo = crate::testing::TestRepo::new();
+        std::fs::write(repo.path.join("edit"), "staged change").unwrap();
+        run_git(&repo.path, &["add", "--", "edit"]).unwrap();
+        let hook = repo.path.join(".git/hooks/pre-commit");
+        std::fs::write(
+            &hook,
+            "#!/bin/sh\nprintf 'pre-commit refused' >&2\nexit 1\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let before = run_git(&repo.path, &["rev-parse", "HEAD"]).unwrap();
+        let cwd = repo.path.to_str().unwrap().replace('\\', "/");
+        let script = format!(
+            "set -- git -C {} -c core.hooksPath=.git/hooks commit -F -\n{WRITE_RESULT}",
+            crate::hosts::exec::sh_quote(&cwd)
+        );
+        let (_, sessions) = session("ssh");
+        expect_calls(&[(COMMIT, &script)]);
+        let error = write(&sessions, "commit", &["message"]).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::Git);
+        assert!(error.to_string().contains("pre-commit refused"));
+        assert_eq!(run_git(&repo.path, &["rev-parse", "HEAD"]).unwrap(), before);
+        assert_calls_consumed();
+
+        expect_calls(&[(COMMIT, "cat >/dev/null; exit 255")]);
+        let error = write(&sessions, "commit", &["message"]).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::RemoteCommitUncertain);
+        assert!(error.to_string().contains("outcome is uncertain"));
+        assert_calls_consumed();
+
+        expect_calls(&[(COMMIT, "cat >/dev/null"), (STATUS, "exit 255")]);
+        let error = write(&sessions, "commit", &["message"]).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::GitChangesRefreshFailed);
+        assert!(error.to_string().contains("succeeded"));
+        assert_calls_consumed();
+    }
+
+    #[test]
+    fn remote_index_write_reports_an_interrupted_transport() {
+        let (_, sessions) = session("wsl");
+        expect_calls(&[
+            (STATUS, MODIFIED),
+            (&["--literal-pathspecs", "add", "--", "edit"], "exit 255"),
+        ]);
+        assert_eq!(
+            write(&sessions, "add", &["edit"]).unwrap_err().code(),
+            ErrorCode::RemoteIndexWriteUncertain
+        );
+        assert_calls_consumed();
+    }
+
+    #[test]
+    fn remote_index_write_ignores_stale_selection() {
+        let (_, sessions) = session("ssh");
+        expect_calls(&[(STATUS, MODIFIED)]);
+        let status = write(&sessions, "restore", &["edit", "removed"]).unwrap();
+        assert_eq!(status.files.len(), 2);
+        assert_calls_consumed();
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -524,6 +957,10 @@ mod tests {
                 ]
         );
 
+        recording_child(script)
+    }
+
+    pub(super) fn recording_child(script: &str) -> Command {
         let mut child = proc::cmd(if cfg!(windows) {
             let git = proc::resolve_program("git").expect("Git is needed for tests");
             git_bash_for(&git)

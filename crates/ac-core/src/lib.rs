@@ -38,6 +38,7 @@ pub mod proc;
 pub mod projects;
 pub mod pty;
 pub mod recovery;
+mod redact;
 pub mod session_index;
 pub mod sessions;
 pub mod settings;

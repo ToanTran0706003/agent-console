@@ -402,15 +402,7 @@ pub fn explorer_should_report(code: Option<i32>) -> bool {
 /// Opens `path` in the system's file manager. It does not wait for it and does not judge its exit code: a thread only
 /// reaps the process and logs an odd code.
 pub fn open_folder(path: &Path) -> Result<()> {
-    ensure_exists(path)?;
-    let mut child = cmd(if cfg!(windows) {
-        "explorer.exe"
-    } else {
-        "xdg-open"
-    })
-    .arg(path)
-    .spawn()
-    .map_err(|e| {
+    let mut child = folder_command(path)?.spawn().map_err(|e| {
         CoreError::coded(
             ErrorCode::OpenFolderFailed,
             format!("could not open the folder: {e}"),
@@ -424,6 +416,23 @@ pub fn open_folder(path: &Path) -> Result<()> {
         }
     });
     Ok(())
+}
+
+fn folder_command(path: &Path) -> Result<std::process::Command> {
+    ensure_exists(path)?;
+    if !path.is_dir() {
+        return Err(CoreError::coded(
+            ErrorCode::OpenFolderFailed,
+            "Path is not a folder",
+        ));
+    }
+    let mut command = cmd(if cfg!(windows) {
+        "explorer.exe"
+    } else {
+        "xdg-open"
+    });
+    command.arg(path);
+    Ok(command)
 }
 
 /// S-IMG-4: the one argument that makes Explorer open the folder of `path` with the file selected. Explorer reads it
@@ -786,6 +795,19 @@ mod tests {
             open_folder(missing).unwrap_err().to_string(),
             "Path does not exist"
         );
+    }
+
+    #[test]
+    fn open_folder_refuses_a_file() {
+        let dir = crate::testing::temp_dir();
+        let file = dir.path().join("plain-file.txt");
+        std::fs::write(&file, b"test").unwrap();
+        assert_eq!(
+            folder_command(&file).err().map(|error| error.code()),
+            Some(ErrorCode::OpenFolderFailed),
+            "an existing file must be rejected before starting the file manager",
+        );
+        assert!(folder_command(dir.path()).is_ok());
     }
 
     #[test]

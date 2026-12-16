@@ -3,6 +3,8 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { GitFileStatus } from "../../bindings/GitFileStatus";
 import { FakeApi } from "../../ipc/fake";
 import { useUi } from "../../state/ui";
+import { useSessions } from "../../state/sessions";
+import { useChanges } from "../../state/changes";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
 import { ChangesView } from "../../next/ChangesView";
@@ -19,6 +21,79 @@ function fakeWithStatus(files: GitFileStatus[] = [file("a.txt", "M", "M"), file(
 }
 
 const calls = (api: FakeApi, name: string) => api.calls.filter(c => c.name === name);
+
+function fakeRemoteWorktree() {
+  const api = fakeWithStatus();
+  const session = api.sessions.find(s => s.id === SID)!;
+  const host = { id: "ssh:fixture", name: "Fixture", kind: "ssh" as const, target: "fixture", distro: null, work_root: "/srv/work", enabled: true };
+  api.seed.hosts.push(host);
+  session.host_id = host.id;
+  session.worktree!.path = "/srv/work/ac-wt-" + session.worktree!.id;
+  session.cwd = session.worktree!.path;
+  return { api, session };
+}
+
+test("remote discard is disabled with an explanation and the fake refuses it", async () => {
+  const { api, session } = fakeRemoteWorktree();
+  const { user } = renderWithApi(<ChangesView sessionId={SID} />, api);
+  act(() => useSessions.getState().upsert(session));
+  const discard = await screen.findByRole("button", { name: "Bỏ thay đổi ở b.txt" });
+  expect(discard).toBeDisabled();
+  await user.hover(discard.parentElement!);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Chỉ có thể bỏ thay đổi trong worktree trên máy này.");
+  await user.click(discard);
+  expect(calls(api, "gitDiscard")).toHaveLength(0);
+  await expect(api.gitDiscard(SID, ["b.txt"])).rejects.toThrow("[local_worktree_required]");
+  expect((await api.gitStage(SID, ["removed", "b.txt"])).files.find(f => f.path === "b.txt")?.index).toBe("M");
+});
+
+test("an unknown remote commit keeps the draft and blocks another write until refresh succeeds", async () => {
+  const { api, session } = fakeRemoteWorktree();
+  const { user } = renderWithApi(<ChangesView sessionId={SID} />, api);
+  act(() => useSessions.getState().upsert(session));
+  const box = await screen.findByRole("textbox", { name: "Nội dung commit" });
+  const commit = screen.getByRole("button", { name: /^commit$/i });
+  const refresh = screen.getByRole("button", { name: "Làm mới" });
+  await user.type(box, "keep this draft");
+  const initialReads = calls(api, "gitStatus").length;
+  api.failNext("gitCommit", "[remote_commit_uncertain] git: Remote commit outcome is uncertain");
+  await user.click(commit);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Chưa rõ kết quả commit");
+  expect(screen.getByRole("alert")).toHaveTextContent("Làm mới danh sách thay đổi trước khi thử lại.");
+  expect(box).toHaveValue("keep this draft");
+  expect(commit).toBeDisabled();
+  await act(async () => useChanges.getState().load(api, SID));
+  expect(calls(api, "gitStatus")).toHaveLength(initialReads);
+
+  api.failNext("gitStatus", "[remote_git_operation_refused] git: unavailable");
+  await user.click(refresh);
+  expect(commit).toBeDisabled();
+  await user.click(refresh);
+  await waitFor(() => expect(commit).toBeEnabled());
+  expect(box).toHaveValue("keep this draft");
+  expect(calls(api, "gitCommit")).toHaveLength(1);
+});
+
+test("a completed remote commit clears the draft even when refreshing fails", async () => {
+  const { api, session } = fakeRemoteWorktree();
+  const commitImpl = api.gitCommit.bind(api);
+  vi.spyOn(api, "gitCommit").mockImplementationOnce(async (id, message) => {
+    await commitImpl(id, message);
+    throw new Error("[git_changes_refresh_failed] git: Git change succeeded, but status refresh failed");
+  });
+  const { user } = renderWithApi(<ChangesView sessionId={SID} />, api);
+  act(() => useSessions.getState().upsert(session));
+  const box = await screen.findByRole("textbox", { name: "Nội dung commit" });
+  const commit = screen.getByRole("button", { name: /^commit$/i });
+  await user.type(box, "committed message");
+  await user.click(commit);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Đã thực hiện thao tác Git. Không làm mới được danh sách thay đổi.");
+  expect(box).toHaveValue("");
+  expect(commit).toBeDisabled();
+  expect(useFlash.getState().text).toBe("Đã commit");
+  expect(calls(api, "gitCommit")).toHaveLength(1);
+});
+
 
 afterEach(() => {
   vi.useRealTimers();

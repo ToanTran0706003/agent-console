@@ -1532,7 +1532,7 @@ impl SessionService {
         ))
     }
 
-    /// Git reads may use a remote worktree; local-only mutation helpers keep using worktree_path.
+    /// Resolve Git operations against the saved worktree and repository pair.
     pub fn git_context(&self, id: &str) -> Result<(git::Runner, String)> {
         let session = self.get(id)?;
         let path = session
@@ -1549,7 +1549,7 @@ impl SessionService {
         if let Some(remote_repo) = self.remote_worktree_repo(&session)? {
             let host = crate::hosts::HostService::new(self.db.clone()).get(&session.host_id)?;
             if host.kind == crate::model::HostKind::Wsl
-                && !crate::monitor::remote::read_wsl_running().is_some_and(|running| {
+                && !git::changes_wsl_running().is_some_and(|running| {
                     host.distro
                         .as_deref()
                         .is_some_and(|distro| crate::monitor::remote::is_running(&running, distro))
@@ -1581,6 +1581,18 @@ impl SessionService {
         } else {
             Ok((git::Runner::Local, path))
         }
+    }
+
+    pub fn change_git_worktree(
+        &self,
+        id: &str,
+        write: impl FnOnce(
+            &git::Runner,
+            &str,
+        ) -> std::result::Result<crate::model::GitStatus, git::GitError>,
+    ) -> Result<crate::model::GitStatus> {
+        let (runner, worktree) = self.git_context(id)?;
+        Ok(write(&runner, &worktree)?)
     }
 
     pub fn set_agent_ref(&self, id: &str, agent_ref: &str) -> Result<()> {

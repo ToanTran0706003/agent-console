@@ -581,10 +581,12 @@ pub fn kill_tree(child: &mut Child) {
     let _ = child.wait();
 }
 
-/// Route raw child-process failure output to the application log file only.
+/// Route redacted child-process failure output to the application log file only.
 pub const PRIVATE_PROCESS_OUTPUT_TARGET: &str = "ac_core::private_process_output";
 
 pub(crate) fn warn_process_output(operation: &str, output: &str) {
+    // Mask before taking the tail so a truncated credential cannot lose its identifying prefix.
+    let output = crate::redact::redact(output);
     let start = output.ceil_char_boundary(output.len().saturating_sub(2 * 1024));
     tracing::warn!(
         target: PRIVATE_PROCESS_OUTPUT_TARGET,
@@ -852,6 +854,28 @@ fn capture_child(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn warn_process_output_redacts() {
+        let token = "x".repeat(3 * 1024);
+        let output = format!("token={token}\nfatal: not a git repository (exit 128)");
+        let events = crate::hosts::gate::log_capture::capture(|| {
+            warn_process_output("Git status", &output);
+        });
+
+        assert_eq!(events.len(), 1);
+        let event = &events[0];
+        assert_eq!(event.target, PRIVATE_PROCESS_OUTPUT_TARGET);
+        assert_eq!(event.fields["operation"], "Git status");
+        let expected = format!(
+            "{:?}",
+            "token=[redacted]\nfatal: not a git repository (exit 128)"
+        );
+        assert!(
+            event.fields["output"] == expected,
+            "mask a secret that crosses the original 2 KiB boundary and retain the git error",
+        );
+    }
 
     #[test]
     fn capture_rejects_oversized_output_on_either_pipe() {
