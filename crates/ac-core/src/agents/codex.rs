@@ -111,10 +111,13 @@ pub fn parse_line(line: &str, st: &mut CodexParseState) -> Vec<Inbound> {
     let mut out = Vec::new();
     if let Some(id) = v.get("id") {
         if let Some(method) = method {
-            let request_id = id
-                .as_str()
-                .map(str::to_owned)
-                .unwrap_or_else(|| id.to_string());
+            // IPC keys are strings. Escape numeric strings and the escape prefix itself
+            // so simultaneous requests 7, "7" and "s:7" stay distinct.
+            let request_id = match id.as_str() {
+                Some(s) if s.starts_with("s:") || rpc_id(s).is_number() => format!("s:{s}"),
+                Some(s) => s.to_owned(),
+                None => id.to_string(),
+            };
             let params = &v["params"];
             let tool = match method {
                 "item/fileChange/requestApproval" => "Edit",
@@ -800,6 +803,9 @@ pub fn encode_notification(method: &str) -> String {
 }
 
 fn rpc_id(id: &str) -> Value {
+    if let Some(string) = id.strip_prefix("s:") {
+        return Value::String(string.into());
+    }
     id.parse::<i64>()
         .map(Value::from)
         .or_else(|_| id.parse::<u64>().map(Value::from))
@@ -2057,7 +2063,6 @@ mod tests {
         }
     }
     #[test]
-    #[ignore = "BUG-core-a-05: Codex numeric string request IDs become numbers in replies"]
     fn bughunt_codex_string_id() {
         let mut st = CodexParseState::default();
         parse_line(
@@ -2067,6 +2072,16 @@ mod tests {
         let reply = super::encode_error(&st.reject_now[0], -32601, "unsupported");
         let value: serde_json::Value = serde_json::from_str(&reply).unwrap();
         assert_eq!(value["id"], "007");
+        for id in [json!(7), json!("7"), json!("s:7"), json!("-1"), json!("+1")] {
+            let request = json!({"id":id, "method":"some/new/request", "params":{}});
+            parse_line(&request.to_string(), &mut st);
+            let key = st.reject_now.last().unwrap();
+            let reply = super::encode_response(key, json!({}));
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&reply).unwrap()["id"],
+                id
+            );
+        }
     }
 
     #[test]
