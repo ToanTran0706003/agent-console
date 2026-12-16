@@ -47,6 +47,9 @@ it("renamed_checkout_blocks_start and offers repair on the same machine", async 
   await user.click(await form.findByRole("button", { name: "Create session" }));
   expect(api.seed.sessions).toHaveLength(sessions);
   const repair = await form.findByRole("button", { name: "Repair repository path" });
+  const blocked = form.getByRole("button", { name: "Create session" });
+  expect(blocked).toBeDisabled();
+  expect(blocked).toHaveAccessibleDescription("Choose the root of a Git repo with commits and a valid default branch");
   await user.click(repair);
   const path = form.getByLabelText("Repository path on this machine");
   await user.clear(path);
@@ -58,6 +61,31 @@ it("renamed_checkout_blocks_start and offers repair on the same machine", async 
   await user.click(await form.findByRole("button", { name: "Create session" }));
   await waitFor(() => expect(api.seed.sessions).toHaveLength(sessions + 1));
   expect(api.seed.sessions.at(-1)?.host_id).toBe("ssh:build-box");
+});
+
+it("disables Create with the machine error until Retry validates the same location", async () => {
+  const { api, user, form } = await setup();
+  const submit = form.getByRole("button", { name: "Create session" });
+  await waitFor(() => expect(submit).toBeEnabled());
+  api.failNext("hostPreflight", "[host_unreachable] fixture unavailable");
+  await user.click(submit);
+  expect(await form.findByRole("alert")).toHaveTextContent("Machine unavailable.");
+  expect(submit).toBeDisabled();
+  expect(submit).toHaveAccessibleDescription("Machine unavailable.");
+  fireEvent.keyDown(form.getByLabelText("Session name"), { key: "Enter", ctrlKey: true });
+  expect(api.calls.filter(call => call.name === "hostPreflight")).toHaveLength(1);
+
+  let finish!: (check: typeof api.seed.hostPreflight) => void;
+  const check = vi.spyOn(api, "hostPreflight").mockImplementationOnce(() =>
+    new Promise(resolve => { finish = resolve; }));
+  await user.click(form.getByRole("button", { name: "Retry" }));
+  expect(check).toHaveBeenCalledWith("ssh:build-box");
+  expect(submit).toBeDisabled();
+  expect(submit).toHaveAccessibleDescription("Machine unavailable.");
+  await act(async () => finish(api.seed.hostPreflight));
+  await waitFor(() => expect(submit).toBeEnabled());
+  expect(submit).not.toHaveAccessibleDescription();
+  expect(api.calls.some(call => call.name === "sessionCreate")).toBe(false);
 });
 
 it("disables a stopped WSL location and lets the user select it once running", async () => {
@@ -87,8 +115,10 @@ it("requires a location for a mixed repo and drops a delayed preview after switc
   api.seed.settings.language = "en";
   await api.hostSetRepoPath("ssh:build-box", "a-api", "/srv/api");
   let finishPreview!: (plan: BranchPlan) => void;
+  let finishCheckout!: (plan: null) => void;
   const preview = vi.spyOn(api, "sessionBranchPlan").mockImplementationOnce(() =>
-    new Promise(resolve => { finishPreview = resolve; }));
+    new Promise(resolve => { finishPreview = resolve; }))
+    .mockImplementationOnce(() => new Promise(resolve => { finishCheckout = resolve; }));
   const { user } = renderWithApi(<App />, api);
   await user.click(await screen.findByRole("button", { name: "New session" }));
   const form = within(screen.getByRole("dialog"));
@@ -102,7 +132,11 @@ it("requires a location for a mixed repo and drops a delayed preview after switc
   await act(async () => finishPreview({ branch: "local-release", exists: true, checked_out_at: "C:/old", free_name: "local-release-2", local_branch: null }));
   expect(form.getByLabelText("Branch")).toHaveValue("");
   expect(form.queryByText(/C:\/old/)).toBeNull();
-  expect(form.getByRole("button", { name: "Create session" })).toBeEnabled();
+  const submit = form.getByRole("button", { name: "Create session" });
+  expect(submit).toBeDisabled();
+  expect(submit).toHaveAccessibleDescription("Loading…");
+  await act(async () => finishCheckout(null));
+  expect(submit).toBeEnabled();
 });
 
 it("keeps a folder project on this computer", async () => {
@@ -165,7 +199,7 @@ it("refuses a missing provider, unknown login and missing tmux, and abandons del
   vi.spyOn(api, "hostPreflight").mockImplementation(() => new Promise(resolve => {
     release = () => resolve(Object.assign({}, api.seed.hostPreflight, { ok: true }));
   }));
-  await user.click(submit);
+  await user.click(form.getByRole("button", { name: "Retry" }));
   await user.click(form.getByRole("button", { name: "Cancel" }));
   release();
   await Promise.resolve();

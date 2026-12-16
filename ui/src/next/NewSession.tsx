@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { AgentKind } from "../bindings/AgentKind";
 import type { BranchPlan } from "../bindings/BranchPlan";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
@@ -30,6 +30,7 @@ type Location = { projectId: string; repoId?: string; hostId: string };
 export function NewSession({ initial, selected, close }: Props) {
   const t = useT();
   const api = useApi();
+  const locationReasonId = useId();
   const projects = useProjects(s => s.projects).filter(p => !p.hidden);
   const hosts = useHosts(s => s.hosts);
   const [adding, add] = useState(false);
@@ -70,6 +71,8 @@ export function NewSession({ initial, selected, close }: Props) {
   const hostId = requested?.hostId ?? (!pending && eligible.length === 1 ? eligible[0]?.id : undefined);
   const host = eligible.find(h => h.id === hostId);
   const place = places.find(p => p.hostId === hostId);
+  const locationReason = t(pending ? "next.frame.loading" : !project ? "next.create.empty" : requested || !eligible.length
+    ? "next.projects.hostUnavailable" : "next.projects.selectLocation");
   const currentProjectId = project?.id;
   useEffect(() => {
     if (!requested && currentProjectId && hostId) choose({ projectId: currentProjectId, repoId: repoKey, hostId });
@@ -113,12 +116,11 @@ export function NewSession({ initial, selected, close }: Props) {
           path={available?.paths.get(host.id) ?? null} refresh={refresh} onMapped={path => {
             show(current => current?.key === key ? { ...current, paths: new Map(current.paths).set(host.id, path) } : current);
           }} agent={agent} busy={busy} lock={lock} creating={creating} setCreating={setCreating} close={close} /> :
-        <>{pending ? <div role="status">{t("next.frame.loading")}</div> :
-          <div role="status">{t(!project ? "next.create.empty" : requested || !eligible.length
-            ? "next.projects.hostUnavailable" : "next.projects.selectLocation")}</div>}
+        <><div id={locationReasonId} role="status">{locationReason}</div>
           <div className="create-row create-end">
             <button onClick={close}>{t("common.cancel")}</button>
-            <button className="primary" disabled>{t("next.create.submit")}</button>
+            <button className="primary" disabled title={locationReason}
+              aria-describedby={locationReasonId}>{t("next.create.submit")}</button>
           </div></>}
     </div>
   </Modal>
@@ -135,12 +137,21 @@ export function NewSession({ initial, selected, close }: Props) {
 const reasons: Record<string, string> = { no_work_root: "noWorkRoot", work_missing: "workMissing", timeout: "timeout",
   unreachable: "unreachable", no_git: "noGit", no_tmux: "noTmux", bad_output: "badOutput" };
 
+function preflightError(reason: string | null, t: ReturnType<typeof useT>) {
+  return { location: true, text: reason === "unreachable" ? t("next.projects.hostUnavailable") :
+    t("vm21.failure." + (reasons[reason ?? ""] ?? "unknown")) };
+}
+
 function draftError(e: unknown, t: ReturnType<typeof useT>) {
   const error = describeError(e);
+  const repair = error.code === "remote_repository_invalid" || error.code === "remote_repository_path_missing";
   return {
     text: String(e).includes("[setup_failed]") ? t("next.create.setupFailed") :
       error.code === "host_unreachable" ? t("next.projects.hostUnavailable") : error.title,
-    repair: error.code === "remote_repository_invalid" || error.code === "remote_repository_path_missing",
+    repair,
+    location: repair || error.code === "host_unreachable" || error.code === "invalid_host_work_folder" ||
+      error.code === "invalid_host_target" || error.code === "remote_host_preflight_failed" ||
+      error.code === "remote_git_operation_refused" || error.code === "timeout",
   };
 }
 
@@ -150,6 +161,7 @@ function Draft({ project, host, repo, path, refresh, onMapped, agent, busy, lock
 }) {
   const api = useApi();
   const t = useT();
+  const locationReasonId = useId();
   const remote = host.kind !== "local";
   const info = useAccounts(s => s.appInfo);
   const sessions = useSessions(s => s.byId);
@@ -168,12 +180,17 @@ function Draft({ project, host, repo, path, refresh, onMapped, agent, busy, lock
   const [plan, preview] = useState<{ key: string; value: BranchPlan | null }>();
   const [branches, list] = useState<string[]>([]);
   const [branchesRequested, requestBranches] = useState(!remote);
-  const [error, fail] = useState<{ text: string; repair?: boolean }>();
-  useEffect(() => fail(current => current?.repair ? current : undefined), [agent]);
+  const [error, fail] = useState<{ text: string; repair?: boolean; location?: boolean }>();
+  useEffect(() => fail(current => current?.location ? current : undefined), [agent]);
   const [attempt, retry] = useState(0);
+  const [validated, validate] = useState<string>();
   const submitting = useRef(false);
   const live = useRef(true);
   const ready = !repairing;
+  const checkoutKey = JSON.stringify([path, refresh]);
+  const checkoutReady = !remote || validated === checkoutKey;
+  const locationError = remote && error?.location ? error.text : undefined;
+  const locationReason = ready ? locationError ?? (!checkoutReady ? t("next.frame.loading") : undefined) : undefined;
   const ask = !remote && !tree && !!project.config.workflow.setup_script.trim() && project.config.workflow.setup_policy === "ask";
   const input: CreateSessionInput = { project_id: project.id, repo_id: repo?.id ?? null, host_id: host.id,
     agent, mode: canChat && chat ? "chat" : "terminal", name: name.trim() || null, branch: !tree && branch.trim() || null, base_ref: !tree && base || null,
@@ -182,7 +199,7 @@ function Draft({ project, host, repo, path, refresh, onMapped, agent, busy, lock
   if (ask) input.run_setup = setup;
   const key = JSON.stringify(input);
   const previewKey = JSON.stringify([key, path]);
-  const passive = ready && host.kind !== "wsl";
+  const passive = ready && !locationReason && host.kind !== "wsl";
   const needsPlan = !!repo && !tree && !!(input.name || input.branch);
   const current = plan?.key === previewKey ? plan.value : undefined;
   const useExisting = existing ?? !!branch.trim();
@@ -191,18 +208,31 @@ function Draft({ project, host, repo, path, refresh, onMapped, agent, busy, lock
     live.current = true;
     return () => { live.current = false; lock(false); setCreating(false); };
   }, [lock, setCreating]);
+  const repoId = repo?.id;
+  const checkCheckout = useCallback(() => api.sessionBranchPlan({
+    project_id: project.id, repo_id: repoId ?? null, host_id: host.id, agent: "blank", mode: "terminal",
+    name: null, branch: null, base_ref: null, account_id: null, note: null, parent_id: null,
+  }), [api, project.id, repoId, host.id]);
+  useEffect(() => {
+    if (!remote || !repoId || !path || repairing) return;
+    let active = true;
+    validate(undefined);
+    fail(current => current?.location ? undefined : current);
+    // The empty plan checks the exact checkout through the read-only host gate, which does not start WSL.
+    void checkCheckout().then(() => {
+      if (active) validate(checkoutKey);
+    }, e => {
+      if (active) fail({ ...draftError(e, t), location: true });
+    });
+    return () => { active = false; };
+  }, [remote, repoId, path, repairing, checkoutKey, checkCheckout, t]);
   useEffect(() => {
     if (!repo || !passive || !branchesRequested) return;
     let active = true;
     list([]);
-    const load = async () => {
-      if (remote) await api.sessionBranchPlan({ project_id: project.id, repo_id: repo.id, host_id: host.id,
-        agent: "blank", mode: "terminal", name: null, branch: null, base_ref: null, account_id: null, note: null, parent_id: null });
-      if (!active) return;
-      const refs = await api.repoBranches(repo.id, remote ? host.id : undefined);
+    void api.repoBranches(repo.id, remote ? host.id : undefined).then(refs => {
       if (active) list(refs);
-    };
-    void load().catch(e => { if (active) fail(draftError(e, t)); });
+    }, e => { if (active) fail(current => current?.location ? current : draftError(e, t)); });
     return () => { active = false; };
   }, [api, project.id, host.id, repo, remote, path, passive, branchesRequested, attempt, refresh, t]);
   useEffect(() => {
@@ -210,12 +240,35 @@ function Draft({ project, host, repo, path, refresh, onMapped, agent, busy, lock
     let active = true;
     const timer = setTimeout(() => void api.sessionBranchPlan(JSON.parse(key)).then(value => {
       if (active) preview({ key: previewKey, value });
-    }, e => { if (active) fail(draftError(e, t)); }), 200);
+    }, e => { if (active) fail(current => current?.location ? current : draftError(e, t)); }), 200);
     return () => { active = false; clearTimeout(timer); };
   }, [api, key, previewKey, needsPlan, passive, attempt, t]);
 
+  async function retryError() {
+    if (!locationError || repairing) {
+      fail(undefined);
+      retry(attempt + 1);
+      return;
+    }
+    lock(true);
+    try {
+      const check = await api.hostPreflight(host.id);
+      if (!live.current) return;
+      if (!check.ok) return fail(preflightError(check.reason, t));
+      await checkCheckout();
+      if (!live.current) return;
+      validate(checkoutKey);
+      fail(undefined);
+      retry(attempt + 1);
+    } catch (e) {
+      if (live.current) fail({ ...draftError(e, t), location: true });
+    } finally {
+      if (live.current) lock(false);
+    }
+  }
   async function submit() {
-    if (submitting.current || (!repairing && (blocked || error?.repair || (tree && !trees.has(tree))))) return;
+    if (submitting.current || busy || (repairing ? !validRepoPath(draft.trim()) :
+      blocked || locationReason || (tree && !trees.has(tree)))) return;
     submitting.current = true;
     lock(true);
     fail(undefined);
@@ -239,10 +292,11 @@ function Draft({ project, host, repo, path, refresh, onMapped, agent, busy, lock
         return;
       }
       if (remote && repo) {
-        const check = await api.hostPreflight(host.id);
-        if (!live.current) return;
-        if (!check.ok) return fail({ text: check.reason === "unreachable" ? t("next.projects.hostUnavailable") :
-          t("vm21.failure." + (reasons[check.reason ?? ""] ?? "unknown")) });
+        const check = await api.hostPreflight(host.id).catch(e => {
+          if (live.current) fail({ ...draftError(e, t), location: true });
+        });
+        if (!check || !live.current) return;
+        if (!check.ok) return fail(preflightError(check.reason, t));
         if (agent !== "blank") {
           if (!check[agent]) return fail({ text: t("vm22.missingCli", { agent: t("agent." + agent) }) });
           if (check.signed_in[agent] !== true) return fail({ text: t("vm21.failure." + agent + (check.signed_in[agent] === false ? "NotSignedIn" : "SignInUnknown")) });
@@ -308,12 +362,15 @@ function Draft({ project, host, repo, path, refresh, onMapped, agent, busy, lock
       </>}
       {ask && <label><input type="checkbox" disabled={busy} checked={setup} onChange={e => run(e.target.checked)} />{t("next.create.setup")}</label>}
     </>}
-    {error && <div role="alert">{error.text} {error.repair && !repairing &&
-      <button type="button" disabled={busy} onClick={() => { edit(path ?? ""); repair(true); fail(undefined); }}>{t("next.projects.repairMapping")}</button>}
-      <button type="button" disabled={busy} onClick={() => { fail(undefined); retry(attempt + 1); }}>{t("next.frame.retry")}</button></div>}
+    {locationReason && !locationError && <div id={locationReasonId} role="status">{locationReason}</div>}
+    {error && <div role="alert"><span id={locationError ? locationReasonId : undefined}>{error.text}</span> {error.repair && !repairing &&
+      <button type="button" disabled={busy} onClick={() => { validate(undefined); edit(path ?? ""); repair(true); fail(undefined); }}>{t("next.projects.repairMapping")}</button>}
+      <button type="button" disabled={busy} onClick={() => void retryError()}>{t("next.frame.retry")}</button></div>}
     <div className="create-row create-end">
       <button type="button" disabled={creating} onClick={close}>{t("common.cancel")}</button>
-      <button className="primary" type="submit" aria-busy={busy} disabled={busy || (ready ? !!blocked || !!error?.repair : !validRepoPath(draft.trim()))}>
+      <button className="primary" type="submit" aria-busy={busy} title={locationReason}
+        aria-describedby={locationReason ? locationReasonId : undefined}
+        disabled={busy || (ready ? !!blocked || !!locationReason : !validRepoPath(draft.trim()))}>
         {t(ready ? "next.create.submit" : "common.save")}</button>
     </div>
   </form>;
