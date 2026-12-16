@@ -211,10 +211,11 @@ fn df_row(line: &str) -> Option<DiskUsage> {
     let words: Vec<&str> = line.split_whitespace().collect();
     let cap = (4..words.len()).find(|&i| {
         (words[i].ends_with('%') || words[i] == "-")
-            && words[i - 3..i].iter().all(|w| w.parse::<u64>().is_ok())
+            && words[i - 3..i - 1].iter().all(|w| w.parse::<u64>().is_ok())
+            && words[i - 1].parse::<i64>().is_ok()
     })?;
     let total_kib: u64 = words[cap - 3].parse().ok()?;
-    let free_kib: u64 = words[cap - 1].parse().ok()?;
+    let free_kib = words[cap - 1].parse::<i64>().ok()?.max(0) as u64;
     let filesystem = words[..cap - 3].join(" ");
     let mount: String = words[cap + 1..]
         .join(" ")
