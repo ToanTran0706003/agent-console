@@ -220,7 +220,7 @@ function oneRepoAt(api: FakeApi, path: string) {
   api.seed.scans[path] = { kind: "repo", path, name: "fresh", repos: [{ name: "fresh", path, default_branch: "main" }] };
 }
 
-test("in the app: the Workspaces button opens the dialog; a new project closes it and shows expanded", async () => {
+test("in the app: adding a project closes the dialog and shows the empty project heading", async () => {
   const api = new FakeApi();
   oneRepoAt(api, "C:\\code\\fresh");
   const { user } = renderWithApi(<App />, api);
@@ -229,7 +229,8 @@ test("in the app: the Workspaces button opens the dialog; a new project closes i
   expect(screen.getByRole("dialog", { name: "Thêm dự án" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
   await user.keyboard("{Escape}");
-  expect(await screen.findByRole("button", { name: /^fresh/ })).toHaveAttribute("aria-expanded", "true");
+  expect(await screen.findByRole("heading", { name: /^fresh/ })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^fresh/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(useUi.getState().dialog).toBeNull();
   expect(useUi.getState().createDialog.open).toBe(false);

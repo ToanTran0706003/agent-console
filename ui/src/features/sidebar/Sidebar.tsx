@@ -33,7 +33,7 @@ import { BulkSleepDialogs, runBulk, useBulkSleep } from "./bulkSleep";
 import { needsYou, workStatusKey, type TeamCounts } from "./status";
 import { WorkspacesHeader } from "./WorkspacesHeader";
 import { WorktreeCard, setAgentList, useAgentLists } from "./WorktreeCard";
-import { groupSessionsByWorktree, type SidebarEntry } from "./worktreeGroups";
+import { groupSessionsByWorktree, workspaceKey, type SidebarEntry } from "./worktreeGroups";
 import { SetupGuideSidebarEntry } from "../onboarding/SetupGuideEntry";
 import "./cards.css";
 import "./sidebar.css";
@@ -376,15 +376,12 @@ export function Sidebar() {
     return rows.flatMap((row, i) => {
       const { session, child, depth, lead } = row;
       const team = session.team?.role === "lead" ? teams.get(session.id) : undefined;
-      // Use the core's key even when the session itself has no tab in the shared workspace.
-      const workspaceKey = session.worktree ? `wt:${session.worktree.id}`
-        : folderProjectIds.has(session.project_id) ? `dir:${session.project_id}@${session.host_id}` : `s:${session.id}`;
       const open = lead !== undefined && unfolded.has(lead);
       const worker = under[i];
       const card = {
         child, depth, showProject,
         childCount: childCounts.get(session.id) ?? 0,
-        terminalCount: terminalCounts.get(workspaceKey) ?? 0,
+        terminalCount: terminalCounts.get(workspaceKey(session, folderProjectIds)) ?? 0,
         teamWorkers: team?.n,
         teamWaiting: team?.m,
         layout: prefs.layout,
