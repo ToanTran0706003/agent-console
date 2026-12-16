@@ -1,0 +1,68 @@
+/* @scale-checked */
+body[data-ui="next"] .modal:has(.account-panel) {
+  max-width: calc(100% - var(--space-4));
+  max-height: 100%;
+  overflow: auto;
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+[data-ui="next"] .account-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+[data-ui="next"] .account-panel section {
+  background: var(--panel);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-container);
+}
+[data-ui="next"] .account-line, [data-ui="next"] .account-buttons {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+[data-ui="next"] .account-line { padding: var(--space-1) 0; justify-content: space-between; }
+[data-ui="next"] .account-line + .account-line { border-top: 1px solid var(--rule); }
+[data-ui="next"] .account-buttons { justify-content: end; gap: var(--space-1); }
+[data-ui="next"] .account-name { flex: 1 1 25%; min-width: 0; }
+[data-ui="next"] :is(.account-name, .account-name > *) {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+  overflow-x: clip;
+}
+[data-ui="next"] .account-name small { display: block; color: var(--soft); }
+[data-ui="next"] .account-panel strong { font-weight: var(--medium); }
+[data-ui="next"] .account-active { color: var(--added); padding: 0 var(--space-2); }
+[data-ui="next"] .account-panel [role="alert"] { color: var(--attention); }
+body[data-ui="next"] .account-panel .account-remove { color: var(--removed); }
+body[data-ui="next"] .modal .account-primary { background: var(--primary); color: var(--on-primary); height: 32px; }
+body[data-ui="next"] .modal .account-primary:hover:enabled { background: var(--soft); color: var(--on-primary); }
+body[data-ui="next"] .modal .account-primary:active:enabled { background: var(--mute); }
+[data-ui="next"] .account-panel input[type="password"] {
+  display: block;
+  width: 100%;
+  height: 36px;
+  border: 1px solid var(--mute);
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+}
+[data-ui="next"] .account-panel input[type="checkbox"] { accent-color: var(--ink); vertical-align: middle; }
+[data-ui="next"] .account-panel input:hover { border-color: var(--ink); }
+
+body[data-ui="next"] .modal:has(.account-panel) .modal-footer { margin-top: 0; }
+body[data-ui="next"] .modal:has(.account-panel) .modal-body {
+  padding: var(--space-1);
+  margin: calc(-1 * var(--space-1));
+}
+body[data-ui="next"] .modal:has(.account-panel) button:focus-visible { outline-offset: calc(-1 * var(--space-1)); }
+body[data-ui="next"] .account-panel > button { justify-self: end; }
+body[data-ui="next"] .modal:has(.account-panel) .btn-destructive:hover:enabled {
+  background: color-mix(in srgb, var(--removed) 85%, var(--ink));
+  color: var(--on-primary);
+}
+body[data-ui="next"] .modal:has(.account-panel) .btn-destructive:active:enabled { background: var(--removed); }
