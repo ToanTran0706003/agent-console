@@ -45,8 +45,16 @@ body[data-ui="next"] .project-path code { direction: rtl; text-align: left; colo
 body[data-ui="next"] .project-path bdi { direction: ltr; }
 body[data-ui="next"] .projects .project-save { position: sticky; bottom: 0; padding: 8px 0; justify-content: end; background: var(--pop); }
 body[data-ui="next"] .project-editor .machine-danger button { align-self: start; }
-body[data-ui="next"] .projects :is(.repo-row, .repo-mapping) { gap: 4px; padding: 8px 0; border-top: 1px solid var(--rule); }
-body[data-ui="next"] .projects .repo-mapping strong { margin-right: auto; }
+body[data-ui="next"] .projects .repo-row { gap: 4px; padding: 8px 0; border-top: 1px solid var(--rule); }
+body[data-ui="next"] .projects .repo-mapping {
+  display: grid; align-items: center; grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr) auto auto;
+  gap: 8px; margin-left: 16px; height: 36px; color: var(--soft);
+}
+body[data-ui="next"] .projects .repo-mapping strong { max-width: 9rem; }
+body[data-ui="next"] .machines.projects .startup-error[role=alert] { color: var(--ink); overflow: auto; padding: 4px; }
+body[data-ui="next"] .projects .startup-error strong { white-space: normal; }
+body[data-ui="next"] .projects .startup-error .btn-ghost { background: none; }
+body[data-ui="next"] .projects .startup-error .primary { margin-top: 8px; }
 body[data-ui="next"] .modal .machines.mapping-panel { padding: 12px 0 0; height: auto; block-size: auto; }
 body[data-ui="next"] :is(.projects, .mapping-panel) label { min-width: 0; }
 body[data-ui="next"]:has(.modal-backdrop .ap-opts, .modal-backdrop .ap-fields, .modal-backdrop .ap-repos, .modal-backdrop .ap-sub, .mapping-panel) .palette-backdrop { display: none; }

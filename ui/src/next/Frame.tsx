@@ -136,8 +136,9 @@ function ProjectList({ manage, machines, start, search, onSelect }: { manage: Ac
     <button className="project-row" onClick={manage.run}><Icon name={manage.icon!} />{manage.label}</button>
     <button className="project-row" onClick={machines.run}><Icon name="monitor" />{machines.label}</button>
     {stores.some(s => s.loading) ? <div role="status" aria-busy="true">{t("next.frame.loading")}</div>
-      : failed.length ? <div role="alert">{t("next.frame.failed")}
-        <button onClick={() => failed.forEach(s => void s.load(api).catch(() => undefined))}>{t("next.frame.retry")}</button>
+      : failed.length ? <div className="workspace-error" role="alert">
+        <span title={t("next.frame.failed")}>{t("next.frame.failed")}</span>
+        <button className="btn btn-ghost" onClick={() => failed.forEach(s => void s.load(api).catch(() => undefined))}>{t("next.frame.retry")}</button>
       </div> : !rows.length ? <div className="empty-list">{t("sidebar.noSessions")}
         <button onClick={() => [projects, sessions].forEach(s => void s.load(api).catch(() => undefined))}>{t("changes.refresh")}</button>
       </div> : null}

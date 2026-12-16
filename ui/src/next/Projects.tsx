@@ -6,6 +6,7 @@ import { describeError } from "../ipc/errorText";
 import { useHosts } from "../state/hosts";
 import { useProjects } from "../state/projects";
 import { ErrorMessage } from "../ui/ErrorState";
+import { Icon } from "../ui/Icon";
 import { Modal } from "../ui/Modal";
 import { AddProject } from "./AddProject";
 import { remoteHost, RepoMapping, type Mapping } from "./RepoMapping";
@@ -33,13 +34,15 @@ export function Projects({ initial, close }: { initial?: string; close: () => vo
           <button disabled={busy} onClick={close}>{t("common.close")}</button>
         </div>
         {loading && <p role="status">{t("next.frame.loading")}</p>}
-        {error && <div className="machine-row" role="alert">{t("next.frame.failed")}
-          <button onClick={() => void load(api).catch(() => undefined)}>{t("next.frame.retry")}</button>
+        {error && <div className="startup-error" role="alert">
+          <h1>{t("next.frame.failed")}</h1>
+          <ErrorMessage error={describeError(error.cause)} />
+          <button autoFocus={!project} className="primary" disabled={loading} onClick={() => void load(api).catch(() => undefined)}>{t("next.frame.retry")}</button>
         </div>}
         {!loading && !error && !project && <p>{t("next.create.empty")}</p>}
         <div className="machine-columns">
           <div className="machine-stack project-list">
-            {projects.map(p => <button key={p.id} aria-label={p.name} aria-pressed={p.id === project?.id}
+            {projects.map(p => <button key={p.id} autoFocus={p.id === project?.id} aria-label={p.name} aria-pressed={p.id === project?.id}
               disabled={busy} onClick={() => select(p.id)}>
               <strong title={p.name}>{p.name}</strong>
               <Path label={t("next.worktrees.folder")} path={p.root_path} />
@@ -128,13 +131,13 @@ function Editor({ project, busy, lock, revision }: {
       <Path label={t("next.worktrees.path")} path={repo.path} />
       {paths?.filter(p => p.repo === repo.id).map(p => {
         const host = hosts.find(h => h.id === p.host);
-        return <div className="machine-stack repo-mapping" key={p.host}>
-          <div className="machine-row">
-            <strong title={host?.name}>{host?.name}</strong>
-            {host?.enabled ? <button disabled={busy} onClick={() => edit(p)}>{t("next.worktrees.edit")}</button> : <small>{t("next.machine.offline")}</small>}
-            <button className="danger" disabled={busy} onClick={() => { fail(undefined); ask(p); }}>{t("next.worktrees.removeMapping")}</button>
-          </div>
-          <Path label={t("next.worktrees.path")} path={p.path} />
+        return <div className="repo-mapping" key={p.host}>
+          <Icon name="monitor" />
+          <strong title={host?.name}>{host?.name}</strong>
+          <Path label="" path={p.path} />
+          {host?.enabled ? <button disabled={busy} onClick={() => edit(p)}>{t("next.worktrees.edit")}</button> : <small>{t("next.machine.offline")}</small>}
+          <button className="danger" title={t("next.worktrees.removeMapping")} aria-label={t("next.worktrees.removeMapping")}
+            disabled={busy} onClick={() => { fail(undefined); ask(p); }}><Icon name="trash" /></button>
         </div>;
       })}
     </div>)}

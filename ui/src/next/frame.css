@@ -87,6 +87,9 @@ body[data-ui="next"] h2, body[data-ui="next"] small, body[data-ui="next"] footer
 }
 body[data-ui="next"] h2 { display: flex; align-items: center; height: 28px; }
 body[data-ui="next"] nav h2 { margin-left: 8px; }
+body[data-ui="next"] .workspace-error { padding: 0 8px; }
+body[data-ui="next"] .workspace-error span { display: block; min-width: 0; white-space: nowrap; overflow-x: clip; text-overflow: ellipsis; }
+body[data-ui="next"] .workspace-error button { width: auto; margin: 4px 0 0 -8px; color: var(--ink); }
 body[data-ui="next"] .empty-list { padding: 0 8px; }
 body[data-ui="next"] .empty-list button { padding: 0; }
 body[data-ui="next"] nav section + section { margin-top: 12px; }

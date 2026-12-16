@@ -36,6 +36,7 @@ it("starts with Ctrl+N, adds a project and selects it in the same session dialog
 it("edits by id through refresh and requires explicit removal with a safe cancel", async () => {
   const { api, user } = await setup();
   await user.click(button("Projects"));
+  expect(within(screen.getByRole("dialog")).getByRole("button", { pressed: true })).toHaveFocus();
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Project B" }));
   act(() => api.emit("projects-changed", [...api.seed.projects].reverse()));
   const name = screen.getByLabelText("Name");
@@ -91,7 +92,10 @@ it("registers WSL from Add project, edits and removes only the mapping", async (
   await waitFor(() => expect(path).toBeEnabled());
   await user.type(path, "/work/api");
   await user.click(within(screen.getByRole("dialog", { name: "Register on a machine" })).getByRole("button", { name: "Save" }));
-  await screen.findByText("/work/api");
+  const row = (await screen.findByText("/work/api")).closest(".repo-mapping")!;
+  expect(row.querySelector("svg")).toBeTruthy();
+  expect(row).toContainElement(button("Edit mapping"));
+  expect(row).toContainElement(button("Remove mapping"));
   await user.click(button("Edit mapping"));
   const edit = await screen.findByDisplayValue("/work/api");
   await user.type(edit, "-two");
@@ -120,8 +124,13 @@ it("recovers a failed project list and offers an action for an empty folder", as
   api.seed.settings.language = "en";
   vi.spyOn(api, "projectsList").mockRejectedValueOnce(new Error("offline"));
   const { user } = renderWithApi(<App />, api);
+  const sidebar = within(await screen.findByRole("navigation"));
+  expect(await sidebar.findByTitle(/load the workspace/)).toBeVisible();
+  expect(sidebar.getByRole("button", { name: "Retry" })).toHaveClass("btn-ghost");
   await user.click(await screen.findByRole("button", { name: "Projects" }));
   const form = within(screen.getByRole("dialog"));
+  expect(form.getByRole("button", { name: "Retry" })).toHaveFocus();
+  expect(form.getByRole("alert").querySelector("details")).toHaveTextContent("offline");
   await user.click(form.getByRole("button", { name: "Retry" }));
   await form.findByText("This folder has no Git.");
   expect(form.queryByRole("button", { name: "Register on a machine" })).toBeNull();
