@@ -238,7 +238,7 @@ pub struct LedgerBadge {
 pub struct Project {
     pub id: String,
     pub name: String,
-    pub root_path: String,
+    pub root_path: Option<String>,
     pub kind: ProjectKind,
     pub color: String,
     pub hidden: bool,
@@ -246,6 +246,21 @@ pub struct Project {
     pub sort: i64,
     pub repos: Vec<Repo>,
     pub config: ProjectConfig,
+}
+impl Project {
+    /// Returns the local folder anchor for project files and the ledger.
+    pub fn local_root(&self) -> crate::Result<&std::path::Path> {
+        self.root_path
+            .as_deref()
+            .filter(|path| !path.is_empty())
+            .map(std::path::Path::new)
+            .ok_or_else(|| {
+                crate::CoreError::coded(
+                    crate::error::ErrorCode::LocalProjectRootMissing,
+                    "This project has no local folder",
+                )
+            })
+    }
 }
 
 /// How a scanned folder becomes projects: one repo, one group of repos, one project per repo,

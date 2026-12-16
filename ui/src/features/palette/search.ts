@@ -140,7 +140,7 @@ export function buildResults(query: string, data: PaletteData<SearchSession>, t:
       items: data.projects.filter(p => !p.hidden && hit(p.name)).slice(0, q ? undefined : 6).map(p => ({
         id: p.id,
         title: p.name,
-        sub: p.root_path,
+        sub: p.root_path || undefined,
         icon: "folder",
         badge: t("palette.project"),
         run: () => {

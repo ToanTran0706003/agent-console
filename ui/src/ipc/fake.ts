@@ -1655,6 +1655,7 @@ export class FakeApi implements Api {
     // The core's rule (`projects.rs`): "" is "no colour"; anything else is a 3- or 6-digit hex, stored as #rrggbb in lower case.
     const color = patch.color === undefined || patch.color === "" ? patch.color : normalizeHexColor(patch.color);
     if (color === null) throw new Error(`[unknown_project_color] Unknown project colour: ${patch.color}`);
+    if (patch.config?.ledger) this.requireLocalProjectRoot(project);
     if (name !== undefined) project.name = name;
     if (color !== undefined) project.color = color;
     if (patch.hidden !== undefined) project.hidden = patch.hidden;
@@ -1721,11 +1722,12 @@ export class FakeApi implements Api {
     }
     const repoId = worktree?.repo_id ?? input.repo_id;
     const repo = project.kind === "folder" ? undefined : (project.repos.find(r => r.id === repoId) ?? project.repos[0]);
+    if (!repo && project.kind !== "folder") throw new Error("[not_found] not found: repository in project");
+    if (!repo && hostId !== "local") throw new Error("[remote_repository_required] Remote sessions require a repository");
     const location = repo && this.requireRepoHost(repo.id, hostId);
     // S-CW-10: a remote-only branch works on its local branch, and the folder is named after that one
     const local = !worktree && repo && input.branch != null ? this.localOfRemote(repo, input.branch) : null;
     const slug = slugify(input.name ?? "") || local || input.branch || creature;
-    let cwd = worktree?.path ?? project.root_path;
     if (!worktree && repo && location) {
       const base = input.base_ref ?? repo.default_branch;
       const existing = input.branch != null && this.branchExists(repo, input.branch);
@@ -1736,10 +1738,12 @@ export class FakeApi implements Api {
       const folder = location.workRoot
         ? `${location.workRoot.replace(/\/+$/, "")}/ac-wt-new-wt-${this.nextSessionId}`
         : `${location.path.replace(/[\\/][^\\/]*$/, "")}\\.worktrees\\${repo.name}\\${slugify(slug) || creature}`;
-      cwd = folder;
-      for (let n = 2; this.seed.sessions.some(s => s.cwd === cwd); n++) cwd = `${folder}-${n}`;
-      worktree = { id: `new-wt-${this.nextSessionId}`, repo_id: repo.id, path: cwd, branch, base_ref: base };
+      let path = folder;
+      for (let n = 2; this.seed.sessions.some(s => s.cwd === path); n++) path = `${folder}-${n}`;
+      worktree = { id: `new-wt-${this.nextSessionId}`, repo_id: repo.id, path, branch, base_ref: base };
     }
+    const cwd = worktree ? worktree.path : this.requireLocalProjectRoot(project);
+    if (!cwd) throw new Error("[invalid] Worktree path is empty");
     const now = new Date().toISOString();
     const session: Session = {
       team: input.team ? { role: "lead" } : null,
@@ -3035,6 +3039,10 @@ export class FakeApi implements Api {
     if (!project) throw new Error(`[not_found] not found: project ${id}`);
     return project;
   }
+  private requireLocalProjectRoot(project: Project): string {
+    if (!project.root_path) throw new Error("[local_project_root_missing] This project has no local folder");
+    return project.root_path;
+  }
 
   /** The repo's default branch first, then a few others the demo can pick; last a remote-only one, as the core lists it. */
   private branchesOf(repoId: string): string[] {
@@ -3151,6 +3159,7 @@ export class FakeApi implements Api {
     if (session.ticket === null) throw new Error("[ticket_missing] Session has no ticket");
     const project = this.projectById(session.project_id);
     if (!project.config.ledger) throw new Error("[ledger_not_configured] Ledger is not configured for this project");
+    this.requireLocalProjectRoot(project);
     const now = new Date().toISOString();
     const fields: Record<string, string> = {
       ticket: session.ticket, title: session.title, date: now.slice(0, 10), commit: "n/a",
@@ -3186,7 +3195,7 @@ export class FakeApi implements Api {
 
   /** Read the configured fake file using the core's heading, rejected-block and retest rules. */
   private ledgerPrior(project: Project, ticket: string): PriorAttempts | null {
-    if (!project.config.ledger) return null;
+    if (!project.root_path || !project.config.ledger) return null;
     const md = (this.seed.ledgerFiles?.[project.id] ?? "").replace(/\r\n/g, "\n");
     const section = md.split(/(?=^## )/m).find(s => s.startsWith("## ") && s.slice(3).trimStart().split(/\s+/)[0]!.replace(/[:—·-]+$/, "") === ticket);
     if (!section) return null;
@@ -3226,6 +3235,7 @@ export class FakeApi implements Api {
     const project = this.projectById(draft.project_id);
     const config = project.config.ledger;
     if (!config) throw new Error("[ledger_not_configured] Ledger is not configured for this project");
+    this.requireLocalProjectRoot(project);
     let depth = 0;
     if (/^(?:[/\\]|[A-Za-z]:)/.test(config.path) || config.path.split(/[/\\]/).some(part => {
       if (part === "..") return --depth < 0;
@@ -3277,7 +3287,7 @@ export class FakeApi implements Api {
       const logged = [...this.ledgerDrafts.values()].some(d => d.session_id === s.id && d.status === "written");
       return {
         session_id: s.id, logged,
-        not_logged: s.ticket !== null && project.config.ledger !== null && (s.state === "done" || s.work_status === "done") && !logged,
+        not_logged: !!project.root_path && s.ticket !== null && project.config.ledger !== null && (s.state === "done" || s.work_status === "done") && !logged,
         tried: s.ticket === null ? 0 : this.ledgerPrior(project, s.ticket)?.section.rejected.length ?? 0,
       };
     });
@@ -3434,11 +3444,13 @@ export class FakeApi implements Api {
           cache_read: (8000 + (i % 3) * 1200) * scale, cache_write: provider === "claude" ? 1600 * scale : 0,
           reasoning: provider === "codex" ? 320 * scale : 0 };
       })).flat();
+    const cwd = this.seed.projects.find(project => project.root_path)?.root_path
+      ?? this.sessions.find(session => session.host_id === "local" && session.worktree)?.cwd ?? null;
     const providers = (["claude", "codex"] as const).filter(provider => usage[`${provider}_enabled`]).map(provider => {
       const rows = days.filter(day => day.provider === provider);
-      const project = { cwd: this.seed.projects[0]?.root_path ?? "", input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0 };
+      const project = { cwd, input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0 };
       for (const row of rows) for (const key of ["input", "output", "cache_read", "cache_write", "reasoning"] as const) project[key] += row[key];
-      return { provider, sessions: 1, turns: rows.length, zero_cache_turns: 0, projects: [project], errors: [] };
+      return { provider, sessions: 1, turns: rows.length, zero_cache_turns: 0, projects: cwd ? [project] : [], errors: [] };
     });
     return { days, providers, scanned_at: new Date().toISOString(), ...metadata };
   }

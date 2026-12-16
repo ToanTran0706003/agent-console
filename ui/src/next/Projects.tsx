@@ -45,7 +45,7 @@ export function Projects({ initial, close }: { initial?: string; close: () => vo
             {projects.map(p => <button key={p.id} autoFocus={p.id === project?.id} aria-label={p.name} aria-pressed={p.id === project?.id}
               disabled={busy} onClick={() => select(p.id)}>
               <strong title={p.name}>{p.name}</strong>
-              <Path label={t("next.worktrees.folder")} path={p.root_path} />
+              {p.root_path ? <Path label={t("next.worktrees.folder")} path={p.root_path} /> : <small>{t("next.projects.remoteOnly")}</small>}
               <small>{t("next.worktrees.count", { n: p.repos.length })}{p.hidden && " · " + t("next.worktrees.hidden")}</small>
             </button>)}
           </div>
@@ -116,7 +116,7 @@ function Editor({ project, busy, lock, revision }: {
     cancel={() => edit(undefined)} done={() => { edit(undefined); retry(attempt + 1); }} busy={busy} lock={lock} />;
   return <div className="machine-stack project-editor">
     <label>{t("settings.projects.name")}<input title={name} value={name} disabled={busy} onChange={e => rename(e.target.value)} /></label>
-    <Path label={t("next.worktrees.folder")} path={project.root_path} />
+    {project.root_path ? <Path label={t("next.worktrees.folder")} path={project.root_path} /> : <small>{t("next.projects.remoteOnly")}</small>}
     <div className="machine-row">
       <strong>{t("next.worktrees.found")}</strong>
       {!!project.repos.length && remote.some(h => h.enabled) &&

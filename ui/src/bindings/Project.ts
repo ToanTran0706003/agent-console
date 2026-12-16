@@ -3,4 +3,4 @@ import type { ProjectConfig } from "./ProjectConfig";
 import type { ProjectKind } from "./ProjectKind";
 import type { Repo } from "./Repo";
 
-export type Project = { id: string, name: string, root_path: string, kind: ProjectKind, color: string, hidden: boolean, sort: number, repos: Array<Repo>, config: ProjectConfig, };
+export type Project = { id: string, name: string, root_path: string | null, kind: ProjectKind, color: string, hidden: boolean, sort: number, repos: Array<Repo>, config: ProjectConfig, };

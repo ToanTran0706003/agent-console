@@ -118,17 +118,33 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     seed.projects[0]!.repos = [];
     seed.sessions = seed.sessions.filter(s => s.project_id !== "a");
   }
-  if (scenario === "projects" || scenario === "projects-long" || scenario === "projects-remote-only") {
+  if (scenario === "projects" || scenario === "projects-long") {
     void fake.hostSetRepoPath("wsl:Ubuntu", "a-api", "/srv/work/project-a/api");
-    if (scenario === "projects-long" || scenario === "projects-remote-only") {
-      seed.projects[0]!.repos.find(repo => repo.id === "a-api")!.path = null;
-      seed.sessions = seed.sessions.filter(session => session.worktree?.repo_id !== "a-api");
-    }
     if (scenario === "projects-long") {
       const project = seed.projects[0]!;
+      project.repos.find(repo => repo.id === "a-api")!.path = null;
+      seed.sessions = seed.sessions.filter(session => session.worktree?.repo_id !== "a-api");
       project.name = "Hệ thống quản lý bán hàng và phân phối miền Nam (bản thử nghiệm)";
       project.root_path = "C:/code/enterprise/warehouse/integration/services/operations/regional-sales/distribution/southern-region/project-a";
       for (const repo of project.repos) if (repo.path) repo.path = project.root_path + "/" + repo.name;
+    }
+  }
+  if (scenario === "projects-remote-only" || scenario === "projects-rootless-long" || scenario === "projects-rootless-error") {
+    const project = seed.projects[0]!;
+    project.root_path = null;
+    for (const repo of project.repos) repo.path = null;
+    seed.sessions = seed.sessions.filter(session => session.project_id !== project.id);
+    const long = scenario === "projects-rootless-long";
+    if (long) project.name = "Hệ thống quản lý bán hàng và phân phối miền Nam (bản thử nghiệm)";
+    void fake.hostSetRepoPath("wsl:Ubuntu", "a-api", long
+      ? "/srv/work/enterprise/warehouse/integration/services/operations/regional-sales/distribution/southern-region/project-a/api"
+      : "/srv/work/project-a/api");
+    if (scenario === "projects-rootless-error") {
+      const read = fake.hostRepoPath.bind(fake);
+      let attempts = 0;
+      fake.hostRepoPath = (host, repo) => host === "wsl:Ubuntu" && repo === "a-api" && ++attempts <= 2
+        ? Promise.reject(new Error("[io] Could not load repository mapping"))
+        : read(host, repo);
     }
   }
   if (scenario === "changes" || scenario === "changes-error" || scenario === "changes-long") {
