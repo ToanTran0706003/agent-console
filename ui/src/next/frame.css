@@ -38,16 +38,25 @@ body[data-ui="next"] .startup-error .btn-ghost:hover { color: var(--ink); backgr
 body[data-ui="next"] .startup .modal-footer { flex-wrap: wrap; }
 body[data-ui="next"] .startup .btn-default { background: var(--primary); color: var(--on-primary); }
 body[data-ui="next"] .desktop {
+  --rail: 36px;
   --left: 264px;
   --right: 256px;
   height: 100vh;
   display: grid;
-  grid-template-columns: var(--left) minmax(0, 1fr) var(--right);
+  grid-template-columns: var(--rail) var(--left) minmax(0, 1fr) var(--right);
   grid-template-rows: 36px minmax(0, 1fr) 28px;
   color: var(--soft);
 }
 body[data-ui="next"] .desktop[data-left="false"] { --left: 0px; }
 body[data-ui="next"] .desktop[data-right="false"] { --right: 0px; }
+body[data-ui="next"] .desktop::after {
+  content: "";
+  grid-area: 1/1/2/-1;
+  align-self: end;
+  border-bottom: 1px solid var(--rule);
+  z-index: var(--layer-chrome);
+  pointer-events: none;
+}
 body[data-ui="next"] .tools {
   display: flex;
   align-items: center;
@@ -55,30 +64,58 @@ body[data-ui="next"] .tools {
   background: var(--panel);
   z-index: var(--layer-chrome);
 }
-body[data-ui="next"] .tools button, body[data-ui="next"] .strip > button { width: 28px; flex: none; padding: 0; color: var(--mute); }
-body[data-ui="next"] .left-tools { grid-column: 1; gap: 4px; padding: 0 8px 0 16px; }
-body[data-ui="next"] .left-tools > svg { margin-right: 8px; }
-body[data-ui="next"] .left-tools button:nth-of-type(2) { margin-left: auto; }
-body[data-ui="next"] .right-tools { grid-column: 3; justify-content: end; padding-left: 8px; }
+body[data-ui="next"] :is(.tools, .destination-rail) button,
+body[data-ui="next"] .strip > button { width: 28px; flex: none; padding: 0; color: var(--mute); }
+body[data-ui="next"] .left-tools { grid-column: 1/3; gap: 4px; padding: 0 8px 0 16px; }
+body[data-ui="next"] .left-tools button:first-of-type { margin-left: auto; }
+body[data-ui="next"] .right-tools { grid-column: 4; justify-content: end; padding-left: 8px; }
 body[data-ui="next"] .right-tools button:not(:first-child) { width: 40px; height: 36px; border-radius: 0; }
 body[data-ui="next"] .right-tools button:first-child { margin-right: 8px; }
-body[data-ui="next"] .desktop[data-left="false"] .left-tools { grid-column: 1/3; justify-self: start; }
-body[data-ui="next"] .desktop[data-right="false"] .right-tools { grid-column: 2/4; justify-self: end; }
-body[data-ui="next"] .desktop[data-left="false"] .tree { --start: calc(36px * 4); }
+body[data-ui="next"] .desktop[data-left="false"] .left-tools { grid-column: 1/4; justify-self: start; }
+body[data-ui="next"] .desktop[data-right="false"] .right-tools { grid-column: 3/5; justify-self: end; }
+body[data-ui="next"] .desktop[data-left="false"] .tree { --start: calc(36px * 2); }
 body[data-ui="next"] .desktop[data-right="false"] .tree { --end: 164px; }
 body[data-ui="next"] .split[data-axis="right"] > div:last-child { --start: 0px; }
 body[data-ui="next"] .split[data-axis="right"] > div:first-child { --end: 0px; }
 body[data-ui="next"] .split[data-axis="down"] > div:last-child { --start: 0px; --end: 0px; }
 
-body[data-ui="next"] :is(nav, .details) {
+body[data-ui="next"] .destination-rail {
+  grid-area: 2/1/3/2;
+  min-height: 0;
+  background: var(--panel);
+  border-inline-end: 1px solid var(--rule);
+}
+body[data-ui="next"] .destination-rail [role="toolbar"] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  gap: 8px;
+  padding: 8px 0 4px;
+}
+body[data-ui="next"] .destination-rail button:is([aria-expanded="true"], [aria-pressed="true"]) { background: var(--selection); color: var(--ink); }
+body[data-ui="next"] .destination-rail .rail-account { margin-top: auto; }
+body[data-ui="next"] .destination-menu {
+  z-index: var(--layer-menu);
+  background: var(--pop);
+  border-color: var(--rule);
+  border-radius: var(--radius-container);
+  color: var(--soft);
+  translate: 32px;
+}
+/* The shared menu starts below its 28 px anchor with a 4 px gap. */
+body[data-ui="next"] .destination-menu[data-side="bottom"] { translate: 32px -32px; }
+body[data-ui="next"] .destination-menu .menu-item { justify-content: start; }
+body[data-ui="next"] .destination-menu .menu-item:focus-visible { background: var(--selection); outline-offset: -2px; }
+body[data-ui="next"] :is(.project-list, .details) {
   grid-row: 2;
   min-width: 0;
   overflow: auto;
   background: var(--panel);
   padding: 8px;
 }
-body[data-ui="next"] nav { grid-column: 1; }
-body[data-ui="next"] .details { grid-column: 3; padding: 8px 16px; color: var(--soft); }
+body[data-ui="next"] .project-list { grid-column: 2; }
+body[data-ui="next"] .details { grid-column: 4; padding: 8px 16px; color: var(--soft); }
 body[data-ui="next"] h2, body[data-ui="next"] small, body[data-ui="next"] footer {
   font-size: var(--secondary-size);
   line-height: var(--secondary-line);
@@ -86,14 +123,17 @@ body[data-ui="next"] h2, body[data-ui="next"] small, body[data-ui="next"] footer
   font-weight: var(--regular);
 }
 body[data-ui="next"] h2 { display: flex; align-items: center; height: 28px; }
-body[data-ui="next"] nav h2 { margin-left: 8px; }
+body[data-ui="next"] .project-list h2 { margin-left: 8px; }
 body[data-ui="next"] .workspace-error { padding: 0 8px; }
 body[data-ui="next"] .workspace-error span { display: block; min-width: 0; white-space: nowrap; overflow-x: clip; text-overflow: ellipsis; }
 body[data-ui="next"] .workspace-error button { width: auto; margin: 4px 0 0 -8px; color: var(--ink); }
 body[data-ui="next"] .empty-list { padding: 0 8px; }
 body[data-ui="next"] .empty-list button { padding: 0; }
-body[data-ui="next"] nav section + section { margin-top: 12px; }
-body[data-ui="next"] nav button { width: 100%; justify-content: start; height: 32px; gap: 8px; }
+body[data-ui="next"] .project-list section + section { margin-top: 12px; }
+body[data-ui="next"] .project-list :where(button) { width: 100%; justify-content: start; height: 32px; gap: 8px; }
+body[data-ui="next"] .project-list h2 button {
+  width: 28px; height: 28px; flex: none; margin-inline-start: auto; justify-content: center; padding: 0;
+}
 body[data-ui="next"] .project-row { color: var(--ink); font-weight: var(--medium); padding-left: 4px; }
 body[data-ui="next"] .project-row small { margin-left: auto; }
 body[data-ui="next"] .project-row svg { color: var(--mute); transition: transform var(--duration); }
@@ -120,7 +160,7 @@ body[data-ui="next"] footer { grid-column: 1/-1; grid-row: 3; background: var(--
 body[data-ui="next"] footer span:last-child { margin-left: auto; }
 body[data-ui="next"] footer span[title] { max-width: 40%; }
 
-body[data-ui="next"] main { grid-area: 1/2/3/3; border-inline: 1px solid var(--rule); }
+body[data-ui="next"] .desktop > main { grid-area: 1/3/3/4; border-inline: 1px solid var(--rule); }
 body[data-ui="next"] :is(main, .tree, .split, .split > div, .pane) { min-width: 0; min-height: 0; overflow: hidden; }
 body[data-ui="next"] :is(.tree, .split, .pane) { height: 100%; }
 body[data-ui="next"] .split { display: flex; }
@@ -181,20 +221,21 @@ body[data-ui="next"] code { font-family: var(--code-family); max-width: 100%; co
 
 @media (max-width: 56em) {
   body[data-ui="next"] .desktop { background: var(--panel); }
-  body[data-ui="next"] .desktop main { grid-row: 2; }
+  body[data-ui="next"] .desktop > main { grid-row: 2; }
   body[data-ui="next"] .desktop[data-left] .tree { --start: 0px; --end: 0px; }
 }
 @media (max-width: 44em) {
-  body[data-ui="next"] .desktop { grid-template-columns: 0 minmax(0,1fr) 0; }
-  body[data-ui="next"] .desktop .left-tools { grid-column: 1/3; justify-self: start; }
-  body[data-ui="next"] .desktop .right-tools { grid-column: 2/4; justify-self: end; }
-  body[data-ui="next"] .desktop :is(nav, .details) {
+  body[data-ui="next"] .desktop { grid-template-columns: var(--rail) 0 minmax(0,1fr) 0; }
+  body[data-ui="next"] .desktop .left-tools { grid-column: 1/4; justify-self: start; }
+  body[data-ui="next"] .desktop .right-tools { grid-column: 3/5; justify-self: end; }
+  body[data-ui="next"] .desktop :is(.project-list, .details) {
     position: absolute;
+    grid-area: auto;
     inset-block: 36px 28px;
     z-index: var(--layer-floating);
     border-inline: 1px solid var(--mute);
   }
-  body[data-ui="next"] nav { left: 0; width: var(--left); }
+  body[data-ui="next"] .project-list { left: var(--rail); width: var(--left); }
   body[data-ui="next"] .details { right: 0; width: var(--right); }
 }
 

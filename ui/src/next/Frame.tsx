@@ -3,7 +3,7 @@ import { FilesView } from "./FilesView";
 import "./Changes.css";
 import { ProviderMark } from "./ProviderMark";
 import { Accounts, accountsAction } from "./accounts/Accounts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
 import { describeError } from "../ipc/errorText";
@@ -14,25 +14,63 @@ import { useSessions } from "../state/sessions";
 import { useUi } from "../state/ui";
 import { flash } from "../ui/flash";
 import { Icon } from "../ui/Icon";
+import { Menu } from "../ui/Menu";
 import type { Action } from "./shortcuts";
 import { NewSession, ShellPicker } from "./NewSession";
 import type { AgentKind } from "../bindings/AgentKind";
+import type { Session } from "../bindings/Session";
 import { AddProject } from "./AddProject";
 import { Projects } from "./Projects";
 import { Machines } from "./Machines";
 import { Handoff } from "./Handoff";
-import { useHotkey } from "../ui/hotkeys";
+import { composing, useHotkey } from "../ui/hotkeys";
 import { Pane } from "./Pane";
 import { SettingsPage } from "./Settings";
 import { SessionDetails } from "./SessionDetails";
 
 const overlay = () => window.matchMedia("(max-width: 44em)").matches;
+const needsAttention = ({ state }: Session) => state === "needs_permission" || state === "waiting_input";
+const listId = "workspace-list";
+type RailEntry = {
+  action: Action;
+  expanded?: boolean;
+  controls?: string;
+  pressed?: boolean;
+  anchor?: RefObject<HTMLButtonElement | null>;
+};
+
+function moveRailFocus(event: KeyboardEvent<HTMLDivElement>) {
+  if (composing(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+  const buttons = [...event.currentTarget.querySelectorAll("button")];
+  const index = buttons.indexOf(event.target as HTMLButtonElement);
+  if (index < 0) return;
+  const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
+    : (index + (event.key === "ArrowUp" ? -1 : 1) + buttons.length) % buttons.length;
+  event.preventDefault();
+  buttons[next]?.focus();
+}
 
 export function Frame() {
   const api = useApi();
   const t = useT();
-  const [left, setLeft] = useState(() => !useUi.getState().sidebarCollapsed);
+  const [list, setList] = useState<"projects" | "activity" | null>(() => useUi.getState().sidebarCollapsed ? null : "projects");
   const [right, setRight] = useState(() => !overlay() && window.innerWidth >= 900);
+  const [railTabStop, setRailTabStop] = useState("sidebar");
+  const [railMenu, setRailMenu] = useState<"more" | "accounts">();
+  const [railCapacity, setRailCapacity] = useState(Infinity);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const accountsButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const rail = toolbar.current!;
+    const observer = new ResizeObserver(() => {
+      // The toolbar has 12 px of padding, 28 px buttons, and an 8 px gap between buttons.
+      setRailCapacity(Math.floor((rail.clientHeight - 4) / 36));
+    });
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, []);
   const nav = useNav();
   const current = useUi(s => s.currentSessionId);
   const sessions = useSessions(s => s.byId);
@@ -73,7 +111,7 @@ export function Frame() {
   const settings: Action = { id: "settings", label: t("sidebar.settings"), icon: "gear", run: () => useUi.getState().openSettings() };
   function closeSettings() {
     useUi.getState().closeSettings();
-    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".left-tools .settings-action")?.focus());
+    requestAnimationFrame(() => accountsButton.current?.focus());
   }
   const [projectDialog, showProjects] = useState<"add" | "manage">();
   const add: Action = { id: "add-project", label: t("sidebar.addProject"), icon: "folder", run: () => showProjects("add") };
@@ -88,12 +126,45 @@ export function Frame() {
   const launch: Action[] = [start, extra, { id: "new-tab", label: t("settings.shortcut.new-tab"), run: start.run },
     { id: "new-claude-session", label: t("settings.shortcut.new-claude-session"), run: () => create("claude") },
     { id: "new-codex-session", label: t("settings.shortcut.new-codex-session"), run: () => create("codex") }];
-  const machines: Action = { id: "machines", label: t("next.machine.title"), run: () => setMachines(true) };
+  const machines: Action = { id: "machines", label: t("next.machine.title"), icon: "monitor", run: () => setMachines(true) };
   const search: Action = { id: "palette", label: t("next.actions.search"), icon: "search", run: () => useUi.getState().setPaletteOpen(true) };
-  const sidebar: Action = { id: "sidebar", label: t("next.frame.left"), icon: "sidebar",
-    run: () => { setLeft(!left); if (overlay()) setRight(false); } };
+  function toggleList(destination: NonNullable<typeof list>) {
+    setList(currentList => currentList === destination ? null : destination);
+    if (overlay()) setRight(false);
+  }
+  const sidebar: Action = { id: "sidebar", label: t("next.frame.left"), icon: "layers", run: () => toggleList("projects") };
+  const activity: Action = { id: "activity", label: t("next.frame.activity"), icon: "bell", run: () => toggleList("activity") };
+  function toggleRailMenu(menu: "more" | "accounts") {
+    setRailMenu(open => open === menu ? undefined : menu);
+  }
+  const more: Action = { id: "more", label: t("next.frame.more"), icon: "dots", run: () => toggleRailMenu("more") };
+  const accountMenu: Action = { ...accounts, run: () => toggleRailMenu("accounts") };
+  const destinations = [
+    { action: manage, pressed: projectDialog === "manage" },
+    { action: machines, pressed: showMachines },
+  ];
+  const pinnedCount = 3; // Workspaces, Activity, and Accounts.
+  const shownCount = railCapacity >= pinnedCount + destinations.length
+    ? destinations.length
+    : Math.max(0, railCapacity - pinnedCount - 1);
+  const folded = destinations.slice(shownCount);
+  const railEntries: RailEntry[] = [
+    { action: sidebar, expanded: list === "projects", controls: list === "projects" ? listId : undefined },
+    { action: activity, expanded: list === "activity", controls: list === "activity" ? listId : undefined },
+    ...destinations.slice(0, shownCount),
+    ...(folded.length ? [{ action: more, expanded: railMenu === "more", anchor: moreButton }] : []),
+    { action: accountMenu, expanded: railMenu === "accounts", anchor: accountsButton },
+  ];
+  const tabStop = railEntries.some(({ action }) => action.id === railTabStop) ? railTabStop
+    : folded.length ? more.id : manage.id;
+  useEffect(() => {
+    if (!folded.length) setRailMenu(open => open === "more" ? undefined : open);
+  }, [folded.length]);
+  const menu = railMenu === "accounts" ? accountMenu : railMenu === "more" && folded.length ? more : undefined;
+  const anchor = menu === accountMenu ? accountsButton.current : moreButton.current;
+  const menuActions = menu === accountMenu ? [accounts, settings] : folded.map(({ action }) => action);
   const details: Action = { id: "details", label: t("next.frame.right"), icon: "sidebarRight",
-    run: () => { setRight(!right); if (overlay()) setLeft(false); } };
+    run: () => { setRight(!right); if (overlay()) setList(null); } };
   const back: Action = { id: "nav-back", label: t("next.frame.back"), icon: "chevl",
     reason: !nav.canBack ? t("next.actions.disabled") : undefined, run: () => go(nav.back()) };
   const forward: Action = { id: "nav-forward", label: t("next.frame.forward"), icon: "chevr",
@@ -107,17 +178,28 @@ export function Frame() {
     finally { setPending(null); }
   }
 
-  return <><div className="desktop" inert={settingsOpen} aria-hidden={settingsOpen || undefined} data-left={left} data-right={right} data-panel={panel}>
+  return <><div className="desktop" inert={settingsOpen} aria-hidden={settingsOpen || undefined} data-left={list !== null} data-right={right} data-panel={panel}>
     <header className="tools left-tools" data-tauri-drag-region>
       <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
         <rect width="9" height="20" rx="3" /><rect x="11" width="9" height="9" rx="3" /><rect x="11" y="11" width="9" height="9" rx="3" />
       </svg>
-      <button className="settings-action" title={settings.label} aria-label={settings.label} onClick={settings.run}><Icon name="gear" /></button>
-      <button title={sidebar.label} aria-pressed={left} onClick={sidebar.run}><Icon name={sidebar.icon!} /></button>
       <button title={back.label} disabled={!!back.reason} onClick={back.run}><Icon name={back.icon!} /></button>
       <button title={forward.label} disabled={!!forward.reason} onClick={forward.run}><Icon name={forward.icon!} /></button>
     </header>
-    {left && <ProjectList manage={manage} start={start} machines={machines} search={search} onSelect={id => { go(id); if (overlay()) setLeft(false); }} />}
+    <nav className="destination-rail" aria-label={t("next.frame.destinations")}>
+      <div ref={toolbar} role="toolbar" aria-label={t("next.frame.destinations")} aria-orientation="vertical" onKeyDown={moveRailFocus}>
+        {railEntries.map(({ action, expanded, controls, pressed, anchor }) => <button key={action.id} ref={anchor}
+          title={action.label} aria-label={action.label} aria-expanded={expanded} aria-controls={controls} aria-pressed={pressed}
+          aria-haspopup={anchor ? "menu" : undefined} tabIndex={tabStop === action.id ? 0 : -1}
+          className={action === accountMenu ? "rail-account" : undefined}
+          onFocus={() => setRailTabStop(action.id)} onClick={action.run}><Icon name={action.icon!} /></button>)}
+      </div>
+    </nav>
+    {menu && anchor && <Menu key={menu.id} anchor={anchor} label={menu.label} className="destination-menu"
+      returnFocusOnTab onClose={() => setRailMenu(undefined)}
+      items={menuActions.map(action => ({ kind: "item", id: action.id, label: action.label,
+        icon: action.icon, onSelect: action.run }))} />}
+    {list && <ProjectList activity={list === "activity"} start={start} search={search} onSelect={id => { go(id); if (overlay()) setList(null); }} />}
     <main><Pane finding={finding} closeFind={() => find(undefined)} frame={[...chatActions, manage, add, machines, settings, search, back, forward, sidebar, details, ...launch]} /></main>
     <div className="tools right-tools" data-tauri-drag-region>
       <button title={details.label} aria-pressed={right} onClick={details.run}><Icon name={details.icon!} /></button>
@@ -146,10 +228,9 @@ export function Frame() {
     {shell && <ShellPicker id={shell} close={() => pickShell(undefined)} />}
     {showMachines && <Machines close={() => setMachines(false)} />}
     <footer>
-      <button onClick={accounts.run}>{accounts.label}</button>
       <span>{t("next.frame.status", { n: rows.length })}</span>
       <span>{t("status.counts", { working: rows.filter(s => s.state === "working").length,
-        needYou: rows.filter(s => s.state === "needs_permission" || s.state === "waiting_input").length })}</span>
+        needYou: rows.filter(needsAttention).length })}</span>
       {selected && <span title={selected.title}>{selected.title}</span>}
     </footer>
   </div>
@@ -157,7 +238,7 @@ export function Frame() {
   </>;
 }
 
-function ProjectList({ manage, machines, start, search, onSelect }: { manage: Action; start: Action; machines: Action; search: Action; onSelect: (id: string) => void }) {
+function ProjectList({ activity, start, search, onSelect }: { activity: boolean; start: Action; search: Action; onSelect: (id: string) => void }) {
   const api = useApi();
   const t = useT();
   const projects = useProjects();
@@ -168,19 +249,26 @@ function ProjectList({ manage, machines, start, search, onSelect }: { manage: Ac
   const stores = [projects, sessions, hosts];
   const failed = stores.filter(s => s.error);
   const rows = Object.values(sessions.byId);
-  return <nav aria-label={t("next.frame.projects")}>
-    <h2>{t("next.frame.projects")}<button title={search.label} onClick={search.run}><Icon name={search.icon!} /></button></h2>
-    <button className="project-row" onClick={start.run}><Icon name={start.icon!} />{start.label}</button>
-    <button className="project-row" onClick={manage.run}><Icon name={manage.icon!} />{manage.label}</button>
-    <button className="project-row" onClick={machines.run}><Icon name="monitor" />{machines.label}</button>
+  const visibleProjects = projects.projects.filter(p => !p.hidden);
+  const attentionRows = activity ? rows.filter(s => needsAttention(s) && visibleProjects.some(p => p.id === s.project_id)) : [];
+  const label = t(activity ? "next.frame.activity" : "next.frame.projects");
+  const sessionRow = (s: Session) => <button key={s.id} data-session={s.id} className="session-row"
+    aria-label={s.title} aria-current={s.id === current} title={s.title + " · " + t("state." + s.state)}
+    onClick={() => onSelect(s.id)}>
+    <span className="indicator" data-state={s.state} role="img" aria-label={t("state." + s.state)} />
+    <span>{s.title}</span><ProviderMark agent={s.agent} />
+  </button>;
+  return <nav id={listId} className="project-list" aria-label={label}>
+    <h2>{label}{!activity && <button title={search.label} onClick={search.run}><Icon name={search.icon!} /></button>}</h2>
+    {!activity && <button className="project-row" onClick={start.run}><Icon name={start.icon!} />{start.label}</button>}
     {stores.some(s => s.loading) ? <div role="status" aria-busy="true">{t("next.frame.loading")}</div>
       : failed.length ? <div className="workspace-error" role="alert">
         <span title={t("next.frame.failed")}>{t("next.frame.failed")}</span>
         <button className="btn btn-ghost" onClick={() => failed.forEach(s => void s.load(api).catch(() => undefined))}>{t("next.frame.retry")}</button>
-      </div> : !rows.length ? <div className="empty-list">{t("sidebar.noSessions")}
+      </div> : !(activity ? attentionRows : rows).length ? <div className="empty-list">{t(activity ? "next.frame.activityEmpty" : "sidebar.noSessions")}
         <button onClick={() => [projects, sessions].forEach(s => void s.load(api).catch(() => undefined))}>{t("changes.refresh")}</button>
       </div> : null}
-    {projects.projects.filter(p => !p.hidden).map(project => {
+    {activity ? attentionRows.map(sessionRow) : visibleProjects.map(project => {
       const items = rows.filter(s => s.project_id === project.id);
       const open = !collapsed.includes(project.id);
       return <section key={project.id}>
@@ -188,12 +276,7 @@ function ProjectList({ manage, machines, start, search, onSelect }: { manage: Ac
           onClick={() => setCollapsed(open ? [...collapsed, project.id] : collapsed.filter(id => id !== project.id))}>
           <Icon name="chevd" size={14} /><span>{project.name}</span><small>{items.length}</small>
         </button>
-        {open && items.map(s => <button key={s.id} data-session={s.id} className="session-row"
-          aria-label={s.title} aria-current={s.id === current} title={s.title + " · " + t("state." + s.state)}
-          onClick={() => onSelect(s.id)}>
-          <span className="indicator" data-state={s.state} role="img" aria-label={t("state." + s.state)} />
-          <span>{s.title}</span><ProviderMark agent={s.agent} />
-        </button>)}
+        {open && items.map(sessionRow)}
       </section>;
     })}
   </nav>;

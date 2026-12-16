@@ -14,6 +14,7 @@ export function seeded() {
 export async function openAccounts(api = seeded(), loaded = true) {
   const view = renderWithApi(<App />, api);
   await view.user.click(await screen.findByRole("button", { name: "Accounts" }));
+  await view.user.click(screen.getByRole("menuitem", { name: "Accounts" }));
   if (loaded) await screen.findByText("Work");
   return view;
 }

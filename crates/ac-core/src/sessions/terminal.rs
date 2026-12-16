@@ -3774,6 +3774,44 @@ impl TerminalRuntime {
     pub fn end_tabs(&self, tab_ids: &[String]) -> Result<()> {
         self.end_tab_shells(tab_ids.iter().map(String::as_str).map(tab_key).collect())
     }
+    pub(crate) fn end_tabs_then(
+        &self,
+        tab_ids: &[String],
+        close_rows: impl FnOnce(&[String]) -> Result<()>,
+    ) -> Result<()> {
+        let mut ids = tab_ids.to_vec();
+        ids.sort_unstable();
+        ids.dedup();
+        let keys: Vec<_> = ids.iter().map(|id| tab_key(id)).collect();
+        // An attach shares the per-tab lock. Hold it until the DB closes the row so it cannot replace a stopped shell
+        // between stopping and deleting. Sorting also gives overlapping closes the same lock order.
+        let operations: Vec<_> = keys.iter().map(|key| self.operation(key)).collect();
+        let _guards: Vec<_> = operations
+            .iter()
+            .map(|op| op.lock().unwrap_or_else(PoisonError::into_inner))
+            .collect();
+        let mut stopped = Vec::new();
+        let mut failed = Vec::new();
+        let mut first_error = None;
+        for (id, key) in ids.into_iter().zip(keys) {
+            match self.end_tab_shell(&key) {
+                Ok(()) => stopped.push(id),
+                Err(error) => {
+                    failed.push(id);
+                    first_error.get_or_insert(error);
+                }
+            }
+        }
+        close_rows(&stopped)?;
+        if let Some(error) = first_error {
+            // Tauri still returns the existing "[code] detail" string. The detail names only the tabs to restore.
+            return Err(CoreError::coded(
+                error.code(),
+                format!("m33.closeFailed {}", serde_json::json!(failed)),
+            ));
+        }
+        Ok(())
+    }
 
     /// Ends the shells of the session's terminal tabs (M27-T01): before its folder is removed, and when it is forgotten.
     fn end_session_tabs(&self, session_id: &str) -> Result<()> {
@@ -3793,13 +3831,17 @@ impl TerminalRuntime {
         for key in keys {
             let operation = self.operation(&key);
             let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
-            self.routes.lock().unwrap().remove(&key);
-            self.tab_shells.lock().unwrap().remove(&key);
-            if let Err(failure) = self.pty.forget(&key) {
+            if let Err(failure) = self.end_tab_shell(&key) {
                 error.get_or_insert(failure);
             }
         }
         error.map_or(Ok(()), Err)
+    }
+    fn end_tab_shell(&self, key: &str) -> Result<()> {
+        self.pty.forget(key)?;
+        self.routes.lock().unwrap().remove(key);
+        self.tab_shells.lock().unwrap().remove(key);
+        Ok(())
     }
 
     /// Sleep for a terminal session, whose process is its PTY: the state goes to Sleeping first, so the exit the kill
