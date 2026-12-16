@@ -120,6 +120,7 @@ export default {
   "error.code.recipe_agent_timed_out": "The agent took too long to run the recipe",
   "error.code.remote_git_operation_refused": "The remote Git operation was refused",
   "error.code.remote_host_preflight_failed": "Couldn't confirm the host is ready",
+  "error.code.remote_repository_invalid": "Choose the root of a Git repo with commits and a valid default branch",
   "error.code.remote_repository_path_missing": "The repository path couldn't be found on the host",
   "error.code.remote_repository_required": "Select a repository on the remote host",
   "error.code.remote_terminal_refused": "The remote terminal request was refused",

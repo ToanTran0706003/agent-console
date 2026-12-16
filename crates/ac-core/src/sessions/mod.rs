@@ -2685,11 +2685,9 @@ mod shared_worktree_tests {
                 rusqlite::params![original.id, host.id],
             )
             .unwrap();
-            // Simulate T03's nullable column on this connection only.
-            conn.execute_batch(
-                "CREATE TEMP VIEW projects AS
-                 SELECT rowid, id, name, NULL AS root_path, kind, color, hidden, sort, config_json, created_at
-                 FROM main.projects;",
+            conn.execute(
+                "UPDATE projects SET root_path=NULL WHERE id IN (?1,?2)",
+                rusqlite::params![f.project.id, folder.id],
             )
             .unwrap();
         }
@@ -2814,14 +2812,10 @@ mod shared_worktree_tests {
             )
             .unwrap();
 
-        // Simulate T03's nullable column on this connection only.
         f.core
             .db
             .conn()
-            .execute_batch(
-                "CREATE TEMP VIEW repos AS
-                 SELECT rowid, id, project_id, name, NULL AS path, default_branch FROM main.repos;",
-            )
+            .execute("UPDATE repos SET path=NULL WHERE id=?1", [repo_id])
             .unwrap();
         let project = f.core.projects.get(&f.project.id);
         assert!(

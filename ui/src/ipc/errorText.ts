@@ -119,6 +119,7 @@ const TITLES: Record<ErrorCode, Key> = {
   recipe_agent_timed_out: "error.code.recipe_agent_timed_out",
   remote_git_operation_refused: "error.code.remote_git_operation_refused",
   remote_host_preflight_failed: "error.code.remote_host_preflight_failed",
+  remote_repository_invalid: "error.code.remote_repository_invalid",
   remote_repository_path_missing: "error.code.remote_repository_path_missing",
   remote_repository_required: "error.code.remote_repository_required",
   remote_terminal_refused: "error.code.remote_terminal_refused",

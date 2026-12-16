@@ -123,6 +123,7 @@ const codes = {
   recipe_agent_timed_out: true,
   remote_git_operation_refused: true,
   remote_host_preflight_failed: true,
+  remote_repository_invalid: true,
   remote_repository_path_missing: true,
   remote_repository_required: true,
   remote_terminal_refused: true,
