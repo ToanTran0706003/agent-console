@@ -59,3 +59,33 @@ it("filters machines and groups all actions with their selected host", async () 
   await user.type(search, "no-such-machine");
   expect(screen.getByText("No machines found.")).toBeVisible();
 });
+
+it("asks before a sign-in check could start WSL", async () => {
+  const { user, api } = await setup();
+  await user.click(button("Ubuntu"));
+  await user.click(button("Check sign-in"));
+  expect(api.calls.some(c => c.name === "hostSignIns")).toBe(false);
+  await user.click(button("Start and check"));
+  expect(api.calls.filter(c => c.name === "hostSignIns")).toHaveLength(1);
+  expect(screen.getAllByRole("time")).toHaveLength(2);
+});
+
+
+it("checks SSH only on request and clears identities when switching machines", async () => {
+  const { user, api } = await setup();
+  api.machineLogins = [
+    { provider: "claude", checked_at: "2026-12-16T04:00:00Z", problem: null,
+      status: { state: "logged_in", method: "account", email: "Remote demo", organization: "Team", plan: null } },
+    { provider: "codex", checked_at: "2026-12-16T04:00:05Z", problem: "missing_cli",
+      status: { state: "unknown", method: null, email: null, plan: null } },
+  ];
+  await user.click(button("build-box"));
+  expect(api.calls.some(c => c.name === "hostSignIns")).toBe(false);
+  await user.click(button("Check sign-in"));
+  expect(api.calls.find(c => c.name === "hostSignIns")?.args).toEqual(["ssh:build-box"]);
+  expect(screen.getByText("Remote demo · Team")).toBeVisible();
+  expect(screen.getByText("CLI not installed")).toBeVisible();
+  expect(screen.getAllByRole("time").map(n => n.getAttribute("datetime"))).toEqual(api.machineLogins.map(r => r.checked_at));
+  await user.click(button("Ubuntu"));
+  expect(screen.queryByText(/Remote demo/)).toBeNull();
+});

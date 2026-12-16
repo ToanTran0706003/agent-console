@@ -19,6 +19,9 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { t } from "../i18n";
+import type { HostSignIn } from "../bindings/HostSignIn";
+import type { ScannedSignIn } from "../bindings/ScannedSignIn";
+import type { SshConfigHost } from "../bindings/SshConfigHost";
 import type { Account } from "../bindings/Account";
 import type { AvailableShells } from "../bindings/AvailableShells";
 import type { FontInfo } from "../bindings/FontInfo";
@@ -638,6 +641,24 @@ export class TauriApi implements Api {
 
   appCommandCheck(command: string): Promise<boolean> {
     return invoke<boolean>("app_command_check", { command });
+  }
+
+  accountsScan(onRow: (row: ScannedSignIn) => void): Promise<ScannedSignIn[]> {
+    const channel = new Channel<ScannedSignIn>();
+    channel.onmessage = onRow;
+    return invoke("accounts_scan", { onRow: channel });
+  }
+
+  accountUseScanned(provider: Provider, externalId: string): Promise<Account[]> {
+    return invoke("account_use_scanned", { provider, externalId });
+  }
+
+  hostSignIns(hostId: string): Promise<HostSignIn[]> {
+    return invoke("host_sign_ins", { hostId });
+  }
+
+  sshConfigHosts(): Promise<SshConfigHost[]> {
+    return invoke("ssh_config_hosts");
   }
 
   accountsList(): Promise<Account[]> {

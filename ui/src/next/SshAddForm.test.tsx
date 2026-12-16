@@ -133,7 +133,7 @@ it("checks a simple alias and opens its preparation report only after a work fol
   const probe = vi.spyOn(api,"provisionCheck");
   await user.type(screen.getByLabelText("Work folder"), "/srv/session");
   await user.click(button("Save changes"));
-  await waitFor(() => expect(probe).toHaveBeenCalledWith("ssh:linux-box"));
+  await waitFor(() => expect(probe).toHaveBeenCalledWith(api.seed.hosts.find(h => h.name === "linux-box")!.id));
 });
 
 it("refuses a changed preview key before login and keeps the draft editable", async () => {
@@ -202,4 +202,31 @@ it.each(["ProxyJump","ProxyCommand","HostKeyAlias","Match"])("keeps %s routes un
   const view = renderWithApi(<App />, new FakeApi(api.seed));
   await view.user.click(await screen.findByRole("button", {name:"Machines"}));
   expect(button(directive)).toHaveTextContent("Not checked");
+});
+
+it("shows the resolved endpoint before confirming an SSH alias", async () => {
+  const { user, api } = await setup();
+  await user.click(button("Add SSH host"));
+  await user.click(screen.getByRole("tab", { name: "From SSH config" }));
+  await user.selectOptions(screen.getByLabelText("SSH alias"), "linux-box");
+  expect(screen.getByText(/dev@linux-box:22/)).toBeVisible();
+  expect(screen.getByLabelText("Host address")).toHaveValue("linux-box");
+  expect(screen.getByLabelText("Username")).toHaveValue("dev");
+  expect(screen.getByLabelText("Port")).toHaveValue("22");
+  expect(screen.getByDisplayValue("fixture-key")).toBeVisible();
+  expect(api.calls.some(c => c.name === "sshCheckStart")).toBe(false);
+});
+
+
+it("disables unsafe, included proxy and already saved hosts", async () => {
+  const { api, user } = await setup();
+  api.configuredHosts = (["exec", "included_proxy", "direct"] as const).map(route => ({
+    route, alias: route, added: route === "direct", address: null, user: null, port: null, key_path: null,
+  }));
+  await user.click(button("Add SSH host"));
+  await user.click(screen.getByRole("tab", { name: "From SSH config" }));
+  expect(screen.getByText(/configuration runs commands/)).toBeVisible();
+  expect(screen.getByText(/Jump hosts in included files/)).toBeVisible();
+  for (const option of screen.getAllByRole("option").slice(1)) expect(option).toBeDisabled();
+  expect(api.calls.some(c => c.name === "sshCheckStart")).toBe(false);
 });

@@ -87,3 +87,59 @@ it("focuses Close instead of the frame while account controls load", async () =>
   await openAccounts(api, false);
   expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" })).toHaveFocus();
 });
+
+it("rescans local sign-ins and can use System default in place", async () => {
+  const api = seeded();
+  api.seed.sessions = [];
+  api.seed.accounts[0]!.is_default = true;
+  api.seed.auth["claude|"] = { state: "logged_in", method: "account", email: "Local", plan: null };
+  const { user } = await openAccounts(api);
+  await user.click(await screen.findByRole("button", { name: "Rescan" }));
+  expect(api.calls.filter(c => c.name === "accountsScan")).toHaveLength(2);
+  await user.click(screen.getByRole("button", { name: "Use this account" }));
+  expect(api.calls.some(c => c.name === "accountSelect" && c.args[1] === null)).toBe(true);
+});
+
+
+it("offers an empty state, hides transport details and retries the scan", async () => {
+  const api = seeded();
+  api.scanRows = [];
+  vi.spyOn(api, "accountsScan").mockRejectedValueOnce(new Error("fixture-private"));
+  const { user } = await openAccounts(api);
+  expect(screen.getByText("Could not check sign-in. Try again.")).toBeVisible();
+  expect(screen.queryByText(/fixture-private/)).toBeNull();
+  await user.click(screen.getByText("Rescan"));
+  expect(await screen.findByText(/No sign-ins found/)).toBeVisible();
+  expect(screen.getAllByText("Add account")).toHaveLength(2);
+});
+
+it("uses a linked sign-in exactly once and keeps API key rows informational", async () => {
+  const api = seeded();
+  api.seed.sessions = [];
+  api.scanRows = [
+    { provider: "codex", source: "orca", reference: "profile", added: false, folder: null, problem: null,
+      status: { state: "logged_in", email: "Sandbox", method: "account", plan: null, organization: "Team" } },
+    { provider: "codex", source: "environment", reference: "OPENAI_API_KEY", added: false, folder: null, problem: null,
+      status: { state: "unknown", email: null, method: null, plan: null } },
+  ];
+  const { user } = await openAccounts(api);
+  expect(screen.getByText(/Sandbox · Team/)).toBeVisible();
+  expect(screen.getByText(/OPENAI_API_KEY/)).toBeVisible();
+  await user.click(screen.getByText("Use this account"));
+  expect(await screen.findByText("Added")).toBeVisible();
+  expect(api.calls.filter(c => c.name === "accountUseScanned").map(c => c.args)).toEqual([["codex", "profile"]]);
+});
+
+it("reports distinct missing and timed out checks plus the effective folder", async () => {
+  const api = seeded();
+  api.scanRows = (["claude","codex"] as const).map(provider => ({
+    provider, source: "system_default", reference: provider === "codex" ? "CODEX_HOME" : null, folder: "fixture",
+    added: false, problem: provider === "claude" ? "missing_cli" : "timeout",
+    status: { state: "unknown", email: null, method: null, plan: null },
+  }));
+  await openAccounts(api);
+  expect(screen.getByText(/CLI not installed/)).toBeVisible();
+  expect(screen.getByText(/check timed out/)).toBeVisible();
+  expect(screen.queryByText(/No sign-ins found/)).toBeNull();
+  expect(screen.getByText(/CODEX_HOME · fixture/)).toBeVisible();
+});
