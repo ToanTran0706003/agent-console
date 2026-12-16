@@ -1,3 +1,6 @@
+import { ChangesView } from "./ChangesView";
+import { FilesView } from "./FilesView";
+import "./Changes.css";
 import { ProviderMark } from "./ProviderMark";
 import { Accounts, accountsAction } from "./accounts/Accounts";
 import { useEffect, useState } from "react";
@@ -36,6 +39,8 @@ export function Frame() {
   const host = useHosts(s => s.hosts.find(h => h.id === selected?.host_id));
   const rows = Object.values(sessions);
   const viewer = useUi(s => s.viewer);
+  const [section, select] = useState<"details" | "changes" | "files">("details");
+  const panel = selected?.worktree ? section : "details";
   const [finding, find] = useState<string>();
   const [handoff, switchTo] = useState<string>();
   const [compacting, compact] = useState<string>();
@@ -92,7 +97,7 @@ export function Frame() {
     finally { setPending(null); }
   }
 
-  return <div className="desktop" data-left={left} data-right={right}>
+  return <div className="desktop" data-left={left} data-right={right} data-panel={panel}>
     <header className="tools left-tools" data-tauri-drag-region>
       <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
         <rect width="9" height="20" rx="3" /><rect x="11" width="9" height="9" rx="3" /><rect x="11" y="11" width="9" height="9" rx="3" />
@@ -114,8 +119,13 @@ export function Frame() {
       <button title={t("titlebar.close")} disabled={!!pending} aria-busy={pending === "windowClose"} onClick={() => void invoke("windowClose")}><Icon name="x" size={14} /></button>
     </div>
     {right && <aside className="details" aria-label={t("details.title")}>
-      <h2>{t("details.title")}</h2>
-      {selected ? <SessionDetails key={selected.id} session={selected} actions={chatActions} /> : t(rows.length ? "next.frame.empty" : "sidebar.noSessions")}
+      {selected?.worktree ? <div className="worktree-sections" role="group" aria-label={t("details.tabs")}>
+        {(["details", "changes", "files"] as const).map(id => <button key={id} aria-pressed={panel === id}
+          onClick={() => select(id)}>{t("details.tab." + id)}</button>)}
+      </div> : <h2>{t("details.title")}</h2>}
+      {selected && panel === "changes" ? <ChangesView stagedFirst key={selected.id} sessionId={selected.id} />
+        : selected && panel === "files" ? <FilesView key={selected.id} sessionId={selected.id} />
+        : selected ? <SessionDetails key={selected.id} session={selected} actions={chatActions} /> : t(rows.length ? "next.frame.empty" : "sidebar.noSessions")}
     </aside>}
     {chat && handoff === chat.id && <Handoff key={chat.id} session={chat} close={() => switchTo(undefined)} />}
     <Accounts />

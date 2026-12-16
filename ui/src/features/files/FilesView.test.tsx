@@ -14,7 +14,7 @@ import * as tooltips from "../../ui/Tooltip";
 import { renderWithApi } from "../../test/render";
 import primitives from "../../ui/primitives.css?raw";
 import filesCss from "./files.css?raw";
-import { FilesView } from "./FilesView";
+import { FilesView } from "../../next/FilesView";
 
 const SID = "s-run";
 
@@ -310,7 +310,7 @@ test("a changed file has its status letter and colour as in the Changes tab, and
   expect(orders).toHaveAccessibleName("orders.sql, Đã sửa");
   const note = await screen.findByRole("treeitem", { name: /ghi chú truy vấn/ });
   expect(note).toHaveClass("add");
-  expect(within(note).getByText("?")).toBeInTheDocument();
+  expect(within(note).getByText("U")).toBeInTheDocument();
   expect(note).toHaveAccessibleName("ghi chú truy vấn.md, Chưa theo dõi");
   expect(item(/README\.md/)).not.toHaveClass("mod", "add", "del");
   expect(within(item(/README\.md/)).queryByText("M")).toBeNull();
@@ -488,7 +488,7 @@ test("the menu opens a file in VS Code by its full path, and a folder the same w
   const root = api.sessions.find(s => s.id === SID)!.cwd;
   fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /package\.json/ }));
   await user.click(screen.getByRole("menuitem", { name: "Mở trong VS Code" }));
-  expect(calls(api, "openInEditor").map(c => c.args)).toEqual([[`${root}\\package.json`]]);
+  expect(calls(api, "openInEditorAt").map(c => c.args)).toEqual([["local", `${root}\\package.json`, 1, undefined]]);
   fireEvent.contextMenu(item("src"));
   await user.click(screen.getByRole("menuitem", { name: "Mở trong VS Code" }));
   expect(calls(api, "openInEditor").at(-1)!.args).toEqual([`${root}\\src`]);
@@ -512,7 +512,7 @@ test("the menu key and Shift+F10 open the menu from the keyboard, and Esc gives 
 // S-DT-8
 test("a failure to open the editor is told in a flash, not a dialog", async () => {
   const api = new FakeApi();
-  api.failNext("openInEditor", "[vs_code_cli_missing] VS Code's `code` command was not found.");
+  api.failNext("openInEditorAt", "[vs_code_cli_missing] VS Code's `code` command was not found.");
   const { user } = await renderFiles(api);
   fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /package\.json/ }));
   await user.click(screen.getByRole("menuitem", { name: "Mở trong VS Code" }));

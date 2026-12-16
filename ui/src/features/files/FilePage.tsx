@@ -122,15 +122,11 @@ export function FilePage(props: { session: Session; viewer: Extract<Viewer, { ki
   const name = path.slice(slash);
   const current = shown !== null && shown.key === path ? shown : null;
   const label = t("files.contents", { name });
-  const openInEditor = () => void api.openInEditor(absolutePath(session.cwd, path)).catch(e => flash(describeError(e)));
+  const openInEditor = () => void api.openInEditorAt(session.host_id, absolutePath(session.cwd, path), 1).catch(e => flash(describeError(e)));
 
   const refuse = (text: string) => (
     <div className="fv-refuse">
       <p>{text}</p>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={openInEditor}>
-        <Icon name="code" size={14} />
-        {t("details.openCode")}
-      </button>
     </div>
   );
 
@@ -172,6 +168,14 @@ export function FilePage(props: { session: Session; viewer: Extract<Viewer, { ki
           <span className="name">{name}</span>
         </span>
         </Tooltip>
+        <div className="file-actions">
+          <Tooltip content={t("details.openCode")}><button aria-label={t("details.openCode")} onClick={openInEditor}><Icon name="code" size={16} /></button></Tooltip>
+          {session.host_id === "local" && <Tooltip content={t("next.changes.folder")}>
+            <button aria-label={t("next.changes.folder")} onClick={() => void api.openFolder(slash ? absolutePath(session.cwd, path.slice(0, slash - 1)) : session.cwd).catch(e => flash(describeError(e)))}>
+              <Icon name="folder" size={16} />
+            </button>
+          </Tooltip>}
+        </div>
       </ViewerBar>
       {body()}
     </div>

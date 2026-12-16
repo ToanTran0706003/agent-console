@@ -1,0 +1,45 @@
+/* @scale-checked */
+body[data-ui="next"] .desktop:not([data-panel="details"]) .details { display: flex; flex-direction: column; padding: 8px; }
+body[data-ui="next"] .worktree-sections { display: flex; gap: 4px; flex: none; margin-bottom: 8px; }
+body[data-ui="next"] .worktree-sections button { flex: 1; white-space: nowrap; color: var(--mute); }
+body[data-ui="next"] .worktree-sections button[aria-pressed="true"] { background: var(--selection); color: var(--ink); }
+body[data-ui="next"] .pane-body:has(> .vw) { display: flex; padding: 0; text-align: left; }
+body[data-ui="next"] :is(.changes, .files, .vw) {
+  --background: var(--frame); --card: var(--panel); --border: var(--rule); --foreground: var(--ink);
+  --muted: var(--bar); --muted-foreground: var(--mute); --accent: var(--selection); --ring: var(--soft);
+  --hover-fill: var(--surface-hover); --font-sans: var(--sans); --font-data: var(--sans); --font-mono: var(--code-family);
+  --diff-add-bg: color-mix(in srgb, var(--added) 12%, transparent);
+  --diff-del-bg: color-mix(in srgb, var(--removed) 12%, transparent);
+  --status-warning-text: var(--attention); --status-success: var(--added); --destructive-text: var(--removed);
+  color: var(--ink);
+}
+body[data-ui="next"] .changes .btn-icon-xs { padding: 0; width: 28px; }
+body[data-ui="next"] .changes .chg-head { height: auto; min-height: 36px; padding: 4px 8px; flex-wrap: wrap; gap: 4px; }
+body[data-ui="next"] .changes .chg-branch { background: transparent; font: inherit; padding: 0; }
+body[data-ui="next"] .changes .chg-branch .bn { white-space: normal; overflow-wrap: anywhere; }
+body[data-ui="next"] .changes .chg-ab { font-size: var(--secondary-size); gap: 4px; }
+body[data-ui="next"] .changes .chg-ab > .tooltip-trigger { width: auto; }
+body[data-ui="next"] .changes .chg-list { padding: 4px 0 12px; }
+body[data-ui="next"] .changes .chg-pick { padding: 0 4px; gap: 4px; }
+body[data-ui="next"] .changes .chg-acts { gap: 0; padding: 0; }
+body[data-ui="next"] .changes .chg-count { width: auto; background: transparent; }
+body[data-ui="next"] .chg-st { font-weight: var(--medium); }
+body[data-ui="next"] .changes .chg-confirm { color: var(--removed); }
+body[data-ui="next"] .changes .chg-acts:has(.chg-confirm) { opacity: 1; }
+body[data-ui="next"] .changes .chg-commit { padding: 12px 8px; }
+body[data-ui="next"] .chg-commit textarea { color: var(--ink); border: 1px solid var(--rule); padding: 8px; background: var(--field); border-radius: var(--radius-control); }
+body[data-ui="next"] .vw .dlines { font: 400 13px/20px var(--code-family); }
+body[data-ui="next"] .chg-commit-acts { gap: 4px; align-items: center; }
+body[data-ui="next"] .chg-commit-acts button { height: 28px; padding: 0 8px; background: var(--field); white-space: nowrap; }
+body[data-ui="next"] .chg-commit-acts button.btn-icon-sm { width: 28px; padding: 0; }
+body[data-ui="next"] .chg-commit-acts button:hover:enabled { background: var(--selection); }
+body[data-ui="next"] .changes .chg-row { height: 32px; }
+body[data-ui="next"] .vw .file-actions { display: flex; flex: none; gap: 4px; margin-left: auto; }
+body[data-ui="next"] .vw .file-actions button, body[data-ui="next"] .files .btn-icon-xs { width: 28px; padding: 0; }
+body[data-ui="next"] .vw .fv-code { font: 400 13px/20px var(--code-family); }
+body[data-ui="next"] .vw :is(.fv-md, .fv-refuse p, .fv-note) { font-size: var(--body-size); line-height: var(--body-line); }
+body[data-ui="next"] .files .fl-head { gap: 4px; padding: 8px; }
+body[data-ui="next"] .files .fl-body { padding: 4px 0; }
+body[data-ui="next"] .files .fl-row { height: 32px; }
+body[data-ui="next"] .files .fl-search input { font: inherit; width: 100%; height: 32px; color: var(--ink); border: 1px solid var(--rule); border-radius: var(--radius-control); background: var(--field); }
+body[data-ui="next"] .files .fl-search > .i { top: 8px; }

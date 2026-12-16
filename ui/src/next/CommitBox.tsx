@@ -1,12 +1,12 @@
-import { ErrorMessage } from "../../ui/ErrorState";
-import { useState, type KeyboardEvent } from "react";
-import { useT } from "../../i18n";
-import { describeError, type DescribedError } from "../../ipc/errorText";
-import { flash } from "../../ui/flash";
-import { Icon } from "../../ui/Icon";
-import { Tooltip } from "../../ui/Tooltip";
-import { commitCommandText } from "./commitCommand";
-import { composing } from "../../ui/hotkeys";
+import { ErrorMessage } from "../ui/ErrorState";
+import { useRef, useState, type KeyboardEvent } from "react";
+import { useT } from "../i18n";
+import { describeError, type DescribedError } from "../ipc/errorText";
+import { flash } from "../ui/flash";
+import { Icon } from "../ui/Icon";
+import { Tooltip } from "../ui/Tooltip";
+import { commitCommandText } from "../features/changes/commitCommand";
+import { composing } from "../ui/hotkeys";
 
 /**
  * The commit box, pinned under the file list: a message, Commit (needs something staged and a message that is not blank)
@@ -19,14 +19,19 @@ export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(m
   const [error, setError] = useState<DescribedError | null>(null);
   const [committing, setCommitting] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
+  const edits = useRef(0);
   const written = message.trim() !== "";
+  const reason = !props.hasStaged ? t("next.changes.needStaged") : !written ? t("next.changes.needMessage") : "";
   const ready = props.hasStaged && written && !props.busy && !committing && !suggesting;
 
   async function suggest() {
     if (!props.onSuggest || suggesting || committing || props.busy || !props.hasStaged) return;
     setSuggesting(true); setError(null);
-    try { setMessage(await props.onSuggest()); }
-    catch (e) { setError(describeError(e)); }
+    const revision = edits.current;
+    try {
+      const suggestion = await props.onSuggest();
+      if (edits.current === revision) setMessage(suggestion);
+    } catch (e) { setError(describeError(e)); }
     finally { setSuggesting(false); }
   }
 
@@ -75,9 +80,9 @@ export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(m
         value={message}
         placeholder={t("changes.commitPlaceholder")}
         aria-label={t("changes.commitPlaceholder")}
-        onChange={e => setMessage(e.target.value)}
+        onChange={e => { edits.current++; setMessage(e.target.value); }}
         onKeyDown={onKeyDown}
-        readOnly={suggesting}
+        readOnly={committing}
       />
       {error !== null ? (
         <p className="chg-commit-err" role="alert">
@@ -89,9 +94,11 @@ export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(m
         <button type="button" className="btn btn-ghost btn-sm" disabled={!written} onClick={() => void copy()}>
           {t("changes.copyCommand")}
         </button>
-        <button type="submit" className="btn btn-default btn-sm" disabled={!ready} aria-busy={committing}>
-          {t("changes.commit")}
-        </button>
+        <Tooltip content={reason}>
+          <button type="submit" className="btn btn-default btn-sm" disabled={!ready} aria-busy={committing}>
+            {t("changes.commit")}
+          </button>
+        </Tooltip>
       </div>
     </form>
   );

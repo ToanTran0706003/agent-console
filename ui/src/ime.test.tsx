@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import App from "./app/App";
 import type { GitFileStatus } from "./bindings/GitFileStatus";
-import { ChangesView } from "./features/changes/ChangesView";
+import { ChangesView } from "./next/ChangesView";
 import { ChatView } from "./next/ChatView";
 import { CreateWorktreeDialog } from "./features/create/CreateWorktreeDialog";
 import { SplitView } from "./features/grid/SplitView";

@@ -5,7 +5,7 @@ import { useSessions } from "../state/sessions";
 import { useTranscript } from "../state/transcript";
 import { useUi } from "../state/ui";
 import { useUnsent } from "../state/unsent";
-import { DiffPage } from "../features/changes/DiffPage";
+import { DiffPage } from "./DiffPage";
 import { FilePage } from "../features/files/FilePage";
 import { useHotkey } from "../ui/hotkeys";
 import { TerminalSlot } from "../features/terminal/TerminalStack";

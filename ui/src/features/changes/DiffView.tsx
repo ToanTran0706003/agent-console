@@ -28,7 +28,8 @@ function Line({ line }: { line: DiffLine }) {
 function Lines({ text }: { text: string }) {
   const t = useT();
   const [all, setAll] = useState(false);
-  const lines = useMemo(() => parseUnifiedDiff(text), [text]);
+  const lines = useMemo(() => parseUnifiedDiff(text).filter(line => line.kind !== "meta"), [text]);
+  if (lines.some(line => line.kind === "note" && line.text.startsWith("Binary files "))) return <p className="chg-note">{t("next.changes.binary")}</p>;
   if (lines.length === 0) return <p className="chg-note">{t("changes.noDiff")}</p>;
   const shown = all ? lines : lines.slice(0, DIFF_RENDER_LIMIT);
   return (

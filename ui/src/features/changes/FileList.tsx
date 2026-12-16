@@ -1,3 +1,5 @@
+import { composing } from "../../ui/hotkeys";
+import type { GitStatus } from "../../bindings/GitStatus";
 import { useEffect, useRef, useState } from "react";
 import type { GitFileStatus } from "../../bindings/GitFileStatus";
 import type { GroupOrder } from "../../bindings/GroupOrder";
@@ -33,6 +35,8 @@ const CONFIRM_MS = 3000;
  * (S-GL-5: no browser dialogs). Only one row asks at a time, and it stops asking after 3 s.
  */
 export function FileList(props: {
+  status: GitStatus | null;
+  review(path: string): Promise<GitStatus | null>;
   groups: Record<Group, GitFileStatus[]>;
   groupOrder: GroupOrder;
   selected: Selection | null;
@@ -45,19 +49,27 @@ export function FileList(props: {
   const { groups, selected, busy } = props;
   const orderedGroups = props.groupOrder === "changes_first" ? [GROUPS[1]!, GROUPS[0]!, GROUPS[2]!] : GROUPS;
   const t = useT();
-  const [asking, setAsking] = useState<string | null>(null);
+  const [asking, setAsking] = useState<{ key: string; status: GitStatus } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  function discard(group: Group, path: string) {
-    const key = `${group}:${path}`;
+  const request = useRef(0);
+  function cancel() {
+    request.current++;
     clearTimeout(timer.current);
-    if (asking === key) {
-      setAsking(null);
+    setAsking(null);
+  }
+  useEffect(() => () => { request.current++; clearTimeout(timer.current); }, []);
+
+  async function discard(group: Group, path: string) {
+    const key = `${group}:${path}`;
+    cancel();
+    if (asking?.key === key && asking.status === props.status) {
       props.onDiscard(path);
       return;
     }
-    setAsking(key);
+    const id = request.current;
+    const status = await props.review(path);
+    if (!status || id !== request.current) return;
+    setAsking({ key, status });
     timer.current = setTimeout(() => setAsking(null), CONFIRM_MS);
   }
 
@@ -76,14 +88,14 @@ export function FileList(props: {
               const letter = g.id === "staged" ? f.index : f.worktree;
               const { look, word } = LETTERS[letter] ?? LETTERS.M!;
               const on = selected?.group === g.id && selected.path === f.path;
-              const confirming = asking === `${g.id}:${f.path}`;
+              const confirming = asking?.status === props.status && asking.key === `${g.id}:${f.path}`;
               const slash = f.path.lastIndexOf("/") + 1;
               return (
                 <li key={f.path} className={`chg-row${on ? " on" : ""}`}>
                   <button type="button" className="chg-pick" aria-label={`${f.path}, ${t(word)}`} aria-current={on ? "true" : undefined} onClick={() => props.onSelect({ group: g.id, path: f.path })}>
-                    <span className={`chg-st ${look}`} role="img" aria-label={t(word)}>
-                      <span aria-hidden="true">{letter}</span><span className="sr-only">{t(word)}</span>
-                    </span>
+                    <Tooltip content={t(word)}><span className={`chg-st ${look}`} role="img" aria-label={t(word)}>
+                      <span aria-hidden="true">{letter === "?" ? "U" : letter}</span><span className="sr-only">{t(word)}</span>
+                    </span></Tooltip>
                     <Tooltip content={f.renamed_from ? `${f.renamed_from} → ${f.path}` : f.path}>
                     <span className="chg-path">
                       {f.renamed_from ? (
@@ -118,7 +130,9 @@ export function FileList(props: {
                           className={`btn btn-ghost btn-icon-xs${confirming ? " chg-confirm" : ""}`}
                           disabled={busy}
                           aria-label={confirming ? `${t("changes.discardConfirm")} ${f.path}` : t("changes.discardAria", { path: f.path })}
-                          onClick={() => discard(g.id, f.path)}
+                          onClick={() => void discard(g.id, f.path)}
+                          onKeyDown={e => { if (!composing(e) && e.key === "Escape") cancel(); }}
+                          onBlur={cancel}
                         >
                           <Icon name={confirming ? "trash" : "undo"} size={14} />
                           {confirming ? <span className="sr-only">{t("changes.discardConfirm")}</span> : null}

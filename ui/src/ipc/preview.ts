@@ -107,6 +107,24 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
       for (const repo of project.repos) repo.path = project.root_path + "/" + repo.name;
     }
   }
+  if (scenario === "changes" || scenario === "changes-error" || scenario === "changes-long") {
+    if (scenario === "changes-error") {
+      const diff = fake.gitDiff.bind(fake);
+      // The development preview mounts effects twice under StrictMode.
+      let reads = 0;
+      fake.gitDiff = async (...args) => {
+        if (++reads <= 2) throw new Error("[git] fatal: bad revision HEAD");
+        return diff(...args);
+      };
+    }
+    if (scenario === "changes-long") {
+      const status = seed.gitStatusBySession["s-run"]!;
+      status.branch = "feature/reporting/order-delivery-time-by-region-and-customer-sales-channel";
+      status.files[0]!.path = "src/queries/warehouse/analytics/delivery/sales-by-distribution-channel-and-order-date.sql";
+    }
+    seed.settings.source_control.recipes.commit_message.agent = "claude";
+    seed.gitStatusBySession["s-run"]!.files[0]!.worktree = "M";
+  }
   if (scenario === "workspaces") {
     const share = (owner: string, ...ids: string[]) => {
       const worktree = seed.sessions.find(session => session.id === owner)!.worktree;

@@ -126,10 +126,11 @@ test("the selected row is marked, and its diff follows a stage: the file moves t
 test("a file that is no longer changed closes the diff: the chat is back", async () => {
   const { api, user } = await renderPair();
   await pick(user, /chưa theo dõi/i, "n.txt");
-  await screen.findByText(/new file mode/);
+  await screen.findByText(/first line/);
+  expect(screen.queryByText(/new file mode/)).toBeNull();
   await user.click(screen.getByRole("button", { name: "Bỏ thay đổi ở n.txt" }));
   await user.click(screen.getByRole("button", { name: /bấm lần nữa để bỏ n\.txt/i }));
-  await waitFor(() => expect(screen.queryByText(/new file mode/)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(/first line/)).toBeNull());
   expect(calls(api, "gitDiscard")).toHaveLength(1);
   expect(useUi.getState().viewer).toBeNull();
   expect(await screen.findByTestId("chat-body")).toBeInTheDocument();

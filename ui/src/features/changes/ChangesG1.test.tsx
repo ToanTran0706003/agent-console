@@ -4,7 +4,7 @@ import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { useSettings } from "../../state/settings";
 import { renderWithApi } from "../../test/render";
-import { ChangesView } from "./ChangesView";
+import { ChangesView } from "../../next/ChangesView";
 
 function setup(options: { enabled?: boolean; agent?: "none" | "claude" | "codex"; order?: "changes_first" | "staged_first" } = {}) {
   setLanguage("en");

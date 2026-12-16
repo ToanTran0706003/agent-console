@@ -137,7 +137,7 @@ export function FileTree(props: {
             <span className="fl-name">{row.name}</span>
             {letter && look ? (
               <span className={`fl-st ${look.look}`}>
-                <span aria-hidden="true">{letter}</span><span className="sr-only">{t(look.word)}</span>
+                <span aria-hidden="true">{letter === "?" ? "U" : letter}</span><span className="sr-only">{t(look.word)}</span>
               </span>
             ) : null}
             {dirty ? <span className="fl-dot" aria-hidden="true" /> : null}

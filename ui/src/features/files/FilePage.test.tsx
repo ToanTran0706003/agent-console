@@ -40,7 +40,7 @@ test("a file takes the place of the chat inside the session view, with its path,
   const bar = screen.getByLabelText("src/queries/orders.sql").closest("header")!;
   expect(within(bar).getByText("src/queries/")).toBeInTheDocument();
   expect(within(bar).getByText("orders.sql")).toBeInTheDocument();
-  expect(within(bar).queryByRole("button")).toBeNull();
+  expect(within(bar).getAllByRole("button").map(b => b.getAttribute("aria-label"))).toEqual(["Mở trong VS Code", "Mở thư mục chứa tệp"]);
   act(() => useUi.getState().openSession(SID));
   expect(useUi.getState().viewer).toBeNull();
   expect(await screen.findByTestId("chat-body")).toBeInTheDocument();
@@ -120,7 +120,7 @@ test("a binary file is refused with a message and its size, and can be opened in
   expect(screen.queryByRole("region", { name: /Nội dung/ })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Mở trong VS Code" }));
   const root = api.sessions.find(s => s.id === SID)!.cwd;
-  expect(calls(api, "openInEditor").map(c => c.args)).toEqual([[`${root}\\assets\\app.exe`]]);
+  expect(calls(api, "openInEditorAt").map(c => c.args)).toEqual([["local", `${root}\\assets\\app.exe`, 1, undefined]]);
 });
 
 // S-DT-7
