@@ -53,11 +53,21 @@ pub(crate) fn backup_before_migration(
 
 /// Keeps the `keep` newest copies (by modification time) and deletes the rest. Only files this module names are touched.
 pub(crate) fn prune_backups(dir: &Path, keep: usize) -> Result<()> {
+    let generated = regex::Regex::new(
+        r"^agent-console-v(0|[1-9][0-9]*)-([0-9]{8}-[0-9]{6})(?:-([2-9]|[1-9][0-9]+))?\.db$",
+    )
+    .expect("valid backup filename pattern");
     let mut copies = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        let ours = name.starts_with("agent-console-v") && name.ends_with(".db");
+        let ours = generated.captures(&name).is_some_and(|parts| {
+            parts[1].parse::<usize>().is_ok()
+                && chrono::NaiveDateTime::parse_from_str(&parts[2], "%Y%m%d-%H%M%S").is_ok()
+                && parts
+                    .get(3)
+                    .is_none_or(|n| n.as_str().parse::<i32>().is_ok())
+        });
         if !ours || !entry.file_type()?.is_file() {
             continue;
         }
@@ -199,12 +209,29 @@ mod tests {
 
     // S-HD-1
     #[test]
+    fn pruning_recognizes_only_generated_collision_names() {
+        let dir = crate::testing::temp_dir();
+        for suffix in ["-2", "-10", "-1", "-02", "-manual"] {
+            let name = format!("agent-console-v22-20260101-000000{suffix}.db");
+            fs::write(dir.path().join(name), "x").unwrap();
+        }
+        prune_backups(dir.path(), 0).unwrap();
+        for suffix in ["-2", "-10", "-1", "-02", "-manual"] {
+            let name = format!("agent-console-v22-20260101-000000{suffix}.db");
+            assert_eq!(
+                dir.path().join(name).exists(),
+                !matches!(suffix, "-2" | "-10")
+            );
+        }
+    }
+
+    #[test]
     fn migration_prunes_to_three() {
         let dir = crate::testing::temp_dir();
         let path = dir.path().join("agent-console.db");
         let folder = dir.path().join(DIR);
         fs::create_dir_all(&folder).unwrap();
-        for i in 0..4 {
+        for i in 1..=4 {
             let file = folder.join(format!("agent-console-v1-2020010{i}-000000.db"));
             fs::write(&file, "x").unwrap();
             let at = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000 + i);
