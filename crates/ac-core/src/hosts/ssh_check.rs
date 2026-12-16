@@ -274,7 +274,10 @@ impl crate::Core {
                         p.host.ssh_endpoint = Some(ep)
                     }
                     AliasRoute::Configured => {
-                        if hosts.iter().any(|h| h.name.eq_ignore_ascii_case(&alias)) {
+                        if hosts
+                            .iter()
+                            .any(|h| super::endpoint::same_name(&h.name, &alias))
+                        {
                             return Err(SshProblem::NameTaken);
                         }
                         p.stage = Stage::Configured;
@@ -298,7 +301,7 @@ impl crate::Core {
         }
         if hosts
             .iter()
-            .any(|h| h.name.eq_ignore_ascii_case(&p.host.name))
+            .any(|h| super::endpoint::same_name(&h.name, &p.host.name))
         {
             return Err(SshProblem::NameTaken);
         }
@@ -616,7 +619,12 @@ fn system_facts(text: &str) -> Result<SshFacts, SshProblem> {
     };
     let cpu = number()?;
     let ram_mib = number()?;
-    let disk_free_mib = number()?;
+    let disk_free_mib = fields
+        .next()
+        .filter(|s| !s.starts_with('+'))
+        .and_then(|s| s.parse::<i64>().ok())
+        .and_then(|n| u32::try_from(n.max(0)).ok())
+        .ok_or(ProbeFailed)?;
     if fields.next().is_some() || cpu == 0 || ram_mib == 0 {
         return Err(ProbeFailed);
     }
@@ -1282,7 +1290,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "BUG-core-b-13: negative df availability aborts SSH setup"]
     fn bughunt_full_home_disk_does_not_hide_system_facts() {
         let facts = system_facts("Linux\n4\n8192\n-1\n").expect("valid df output");
         assert_eq!(facts.disk_free_mib, 0);

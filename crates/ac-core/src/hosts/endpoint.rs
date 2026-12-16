@@ -3,6 +3,10 @@ use crate::{error::ErrorCode, CoreError, Result};
 use rusqlite::{params, OptionalExtension};
 use std::{net::IpAddr, path::Path};
 
+pub(super) fn same_name(left: &str, right: &str) -> bool {
+    left.to_lowercase() == right.to_lowercase()
+}
+
 pub(super) fn invalid() -> CoreError {
     CoreError::coded(ErrorCode::SshEndpointInvalid, "Check the SSH machine again")
 }
@@ -146,10 +150,23 @@ impl HostService {
         if !(1..=80).contains(&name.chars().count()) || host.name.chars().any(char::is_control) {
             return Err(invalid());
         }
-        if tx.execute("INSERT INTO hosts(id,kind,name,enabled,target,ssh_requires_endpoint)
-            SELECT ?1,'ssh',?2,1,?3,1 WHERE NOT EXISTS (SELECT 1 FROM hosts WHERE name=?2 COLLATE NOCASE)
-            ON CONFLICT(id) DO NOTHING",params![host.id,name,host.target])?==0 {
-            return Err(CoreError::coded(ErrorCode::HostAlreadyExists,"Host already exists"));
+        // SQLite NOCASE only folds ASCII. Check under the same write transaction as the insert.
+        let taken = || CoreError::coded(ErrorCode::HostAlreadyExists, "Host already exists");
+        {
+            let mut names = tx.prepare("SELECT name FROM hosts")?;
+            for existing in names.query_map([], |row| row.get::<_, String>(0))? {
+                if same_name(&existing?, name) {
+                    return Err(taken());
+                }
+            }
+        }
+        if tx.execute(
+            "INSERT INTO hosts(id,kind,name,enabled,target,ssh_requires_endpoint)
+             VALUES (?1,'ssh',?2,1,?3,1) ON CONFLICT(id) DO NOTHING",
+            params![host.id, name, host.target],
+        )? == 0
+        {
+            return Err(taken());
         }
         tx.execute(
             "INSERT INTO ssh_endpoints(host_id,address,port,user,key_path) VALUES (?1,?2,?3,?4,?5)",
@@ -227,7 +244,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "BUG-core-b-11: host name uniqueness only folds ASCII"]
     fn bughunt_checked_host_names_preserve_case_insensitive_uniqueness() {
         let dir = temp_dir();
         let svc = HostService::new(Arc::new(

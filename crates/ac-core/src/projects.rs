@@ -34,7 +34,7 @@ fn branch_prefix_error(prefix: &str) -> Option<CoreError> {
             ErrorCode::BranchPrefixUnsafeCharacters,
             "Branch prefix cannot contain whitespace, control characters or ~ ^ : ? * [ \\",
         ))
-    } else if prefix.starts_with('/')
+    } else if prefix.starts_with(['/', '-'])
         || prefix.ends_with(['/', '.'])
         || prefix.contains("//")
         || prefix.contains("..")

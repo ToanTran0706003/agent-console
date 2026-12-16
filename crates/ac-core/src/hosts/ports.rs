@@ -61,13 +61,9 @@ pub(crate) fn is_resolver(address: &str, port: u16) -> bool {
     port == 53 && !matches!(address, "0.0.0.0" | "::" | "*" | "127.0.0.1" | "::1")
 }
 
-/// An address as `ss -n` and `docker port` print it, brackets and scope already gone: hex digits, `:`, `.` and the `*` of a
-/// wildcard, at most 45 characters (the longest IPv6 text). Anything else is not an address a host would print.
+/// Brackets and interface scope have already been removed by the listener parser.
 fn plain_address(address: &str) -> bool {
-    (1..=45).contains(&address.len())
-        && address
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() || matches!(b, b':' | b'.' | b'*'))
+    address == "*" || address.parse::<std::net::IpAddr>().is_ok()
 }
 
 /// One row per port, sorted by port number, with the first address seen for it (a listener on both IPv4 and IPv6 is one
