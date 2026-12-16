@@ -85,6 +85,28 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
   fake.orcaImport = { detected: true, claude: 1, codex: 0 };
   const lang = new URLSearchParams(location.search).get("lang");
   if (lang === "en" || lang === "vi") seed.settings.language = lang;
+  if (scenario === "projects-error") {
+    const list = fake.projectsList.bind(fake);
+    let reads = 0;
+    fake.projectsList = async () => {
+      if (++reads <= 2) throw new Error("[io] Could not load projects");
+      return list();
+    };
+  }
+  if (scenario === "projects-folder") {
+    seed.projects[0]!.kind = "folder";
+    seed.projects[0]!.repos = [];
+    seed.sessions = seed.sessions.filter(s => s.project_id !== "a");
+  }
+  if (scenario === "projects" || scenario === "projects-long") {
+    void fake.hostSetRepoPath("wsl:Ubuntu", "a-api", "/srv/work/project-a/api");
+    if (scenario === "projects-long") {
+      const project = seed.projects[0]!;
+      project.name = "Hệ thống quản lý bán hàng và phân phối miền Nam (bản thử nghiệm)";
+      project.root_path = "C:/code/enterprise/warehouse/integration/services/operations/regional-sales/distribution/southern-region/project-a";
+      for (const repo of project.repos) repo.path = project.root_path + "/" + repo.name;
+    }
+  }
   if (scenario === "workspaces") {
     const share = (owner: string, ...ids: string[]) => {
       const worktree = seed.sessions.find(session => session.id === owner)!.worktree;

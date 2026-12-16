@@ -11,7 +11,7 @@ import { Tabs } from "./Tabs";
 import { contrast, themeTokens } from "../test/colour";
 import { Segmented } from "../features/settings/primitives/Segmented";
 import settingsCss from "../features/settings/settings.css?raw";
-import addProjectCss from "../features/projects/addProject.css?raw";
+import addProjectCss from "../next/Projects.css?raw";
 
 let stylesheet: HTMLStyleElement;
 beforeEach(() => {

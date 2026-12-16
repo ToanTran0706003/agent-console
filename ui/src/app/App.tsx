@@ -14,7 +14,7 @@ import { detailsOverlays } from "../features/details/overlay";
 import { LedgerReviewDialog } from "../features/ledger/LedgerReviewDialog";
 import { useLedger } from "../state/ledger";
 import { SplitView } from "../features/grid/SplitView";
-import { AddProjectDialog } from "../features/projects/AddProjectDialog";
+import { AddProject } from "../next/AddProject";
 import { Palette } from "../features/palette/Palette";
 import { Sidebar } from "../features/sidebar/Sidebar";
 import { SidebarResizeHandle } from "../features/sidebar/SidebarResizeHandle";
@@ -228,7 +228,7 @@ function AppBody() {
       <AccountDialogs />
       {reviewSessionId ? <LedgerReviewDialog sessionId={reviewSessionId} onClose={() => useLedger.getState().closeReview()} /> : null}
       {dialog?.kind === "addProject" ? (
-        <AddProjectDialog onDone={projects => projectsAdded(projects, dialog.returnTo)} onClose={() => useUi.getState().closeDialog()} />
+        <AddProject onDone={projects => projectsAdded(projects, dialog.returnTo)} onClose={() => useUi.getState().closeDialog()} />
       ) : null}
     </div>
   );

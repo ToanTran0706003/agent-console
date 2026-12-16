@@ -18,6 +18,8 @@ import { useTabs } from "../state/tabs";
 import { useUi } from "../state/ui";
 import { composing } from "../ui/hotkeys";
 import { Modal } from "../ui/Modal";
+import { AddProject } from "./AddProject";
+import { validRepoPath } from "./RepoMapping";
 import { ProviderMark } from "./ProviderMark";
 import "./NewSession.css";
 
@@ -28,6 +30,7 @@ export function NewSession({ initial, selected, close }: Props) {
   const api = useApi();
   const projects = useProjects(s => s.projects).filter(p => !p.hidden);
   const hosts = useHosts(s => s.hosts);
+  const [adding, add] = useState(false);
   const [projectId, pick] = useState(selected?.project_id);
   const [hostId, choose] = useState(selected?.host_id ?? "local");
   const [repoId, select] = useState(selected?.worktree?.repo_id);
@@ -46,9 +49,13 @@ export function NewSession({ initial, selected, close }: Props) {
     return () => { live = false; };
   }, [api, repo, agent, refresh]);
   const place = places.find(p => p.hostId === hostId);
-  return <Modal variant="palette" title={t("next.create.title")} onClose={close} closeDisabled={creating}>
+  return <>
+  <Modal variant="palette" title={t("next.create.title")} onClose={close} closeDisabled={creating}>
     <div className="session-create">
-      <h2>{t("next.create.title")}</h2>
+      <div className="create-row">
+        <h2>{t("next.create.title")}</h2>
+        <button disabled={busy} onClick={() => add(true)}>{t("sidebar.addProject")}</button>
+      </div>
       <div className="create-grid">
         <label>{t("details.project")}<select disabled={busy} value={project?.id ?? ""} onChange={e => pick(e.target.value)}>
           {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -69,19 +76,26 @@ export function NewSession({ initial, selected, close }: Props) {
         <label key={a}><input type="radio" name="agent" aria-label={t("next.terminal." + a)} checked={agent === a}
           disabled={busy} onChange={() => setAgent(a)} /><ProviderMark agent={a} />{t("next.terminal." + a)}</label>)}</div>
       {project && host?.enabled && (host.kind === "local" || (repo && host.work_root)) ?
-        <Draft key={JSON.stringify([project.id, repo?.id, host])} host={host} project={project} repo={repo}
+        <Draft key={JSON.stringify([project.id, repo?.id, host])} host={host} project={project} repo={repo} refresh={refresh}
           agent={agent} busy={busy} lock={lock} creating={creating} setCreating={setCreating} close={close} /> :
         <><div role="alert">{t(project ? "next.create.mapping" : "next.create.empty")}</div>
           <button onClick={close}>{t("common.cancel")}</button></>}
     </div>
-  </Modal>;
+  </Modal>
+  {adding && <AddProject onClose={() => add(false)} onDone={(added, machine, repository) => {
+    pick(added[0]?.id);
+    select(repository);
+    if (machine) { choose(machine); retry(value => value + 1); }
+    add(false);
+  }} />}
+  </>;
 }
 
 const reasons: Record<string, string> = { no_work_root: "noWorkRoot", work_missing: "workMissing", timeout: "timeout",
   unreachable: "unreachable", no_git: "noGit", no_tmux: "noTmux", bad_output: "badOutput" };
 
-function Draft({ project, host, repo, agent, busy, lock, creating, setCreating, close }: {
-  project: Project; host: Host; repo?: Repo; agent: AgentKind; busy: boolean; creating: boolean; setCreating: (value: boolean) => void; lock: (value: boolean) => void; close: () => void;
+function Draft({ project, host, repo, refresh, agent, busy, lock, creating, setCreating, close }: {
+  project: Project; host: Host; repo?: Repo; refresh: number; agent: AgentKind; busy: boolean; creating: boolean; setCreating: (value: boolean) => void; lock: (value: boolean) => void; close: () => void;
 }) {
   const api = useApi();
   const t = useT();
@@ -127,7 +141,7 @@ function Draft({ project, host, repo, agent, busy, lock, creating, setCreating, 
     if (remote && repo) void api.hostRepoPath(host.id, repo.id).then(v => { if (active) map(v); },
       e => { if (active) fail(describeError(e).title); });
     return () => { active = false; };
-  }, [api, host.id, repo, remote, attempt]);
+  }, [api, host.id, repo, remote, attempt, refresh]);
   useEffect(() => {
     let active = true;
     if (repo && passive) void api.repoBranches(repo.id, remote ? host.id : undefined).then(v => { if (active) list(v); },
@@ -151,7 +165,7 @@ function Draft({ project, host, repo, agent, busy, lock, creating, setCreating, 
     try {
       if (remote && repo) {
         if (!path) {
-          if (path === null && draft.trim()) {
+          if (path === null && validRepoPath(draft.trim())) {
             await api.hostSetRepoPath(host.id, repo.id, draft.trim());
             if (live.current) map(draft.trim());
           }
@@ -225,7 +239,7 @@ function Draft({ project, host, repo, agent, busy, lock, creating, setCreating, 
     {error && <div role="alert">{error} <button type="button" disabled={busy} onClick={() => { fail(""); retry(attempt + 1); }}>{t("next.frame.retry")}</button></div>}
     <div className="create-row create-end">
       <button type="button" disabled={creating} onClick={close}>{t("common.cancel")}</button>
-      <button className="primary" type="submit" aria-busy={busy} disabled={busy || !!blocked || (!ready && (path !== null || !draft.trim()))}>
+      <button className="primary" type="submit" aria-busy={busy} disabled={busy || !!blocked || (!ready && (path !== null || !validRepoPath(draft.trim())))}>
         {t(ready ? "next.create.submit" : "common.save")}</button>
     </div>
   </form>;
