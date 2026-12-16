@@ -941,6 +941,21 @@ mod tests {
         assert_eq!(forwards.open.lock().unwrap().len(), 1);
     }
 
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "BUG-core-b-12: disabling a host between lookup and open leaves a forward"]
+    fn bughunt_disable_between_forward_lookup_and_open() {
+        let mut svc = service();
+        svc.forwards = forwards_of(ping, Duration::from_millis(200));
+        svc.add_ssh("box").unwrap();
+        // Pause port_forward immediately after its lookup, then finish the concurrent update.
+        let snapshot = svc.get("ssh:box").unwrap();
+        svc.update("ssh:box", switch(false)).unwrap();
+        let result = svc.forward(&snapshot, 8080, |_, _| unreachable!());
+        assert!(result.is_err(), "forward opened after disable");
+        assert!(svc.forwards.open.lock().unwrap().is_empty());
+    }
+
     // S-VM-12
     // The SSH way through the service: the row comes from the database, the forward is the one of `Forwards` (a local ping
     // in place of ssh.exe), and `port_forward_stop` ends it.
