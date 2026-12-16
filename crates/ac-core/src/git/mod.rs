@@ -6,8 +6,10 @@ pub mod worktree;
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::Stdio;
+use std::time::Duration;
 
 use crate::error::ErrorCode;
+use crate::hosts::gate::{remaining, CommandDeadline, HostGate, Priority};
 use crate::{proc, CoreError};
 
 /// Selects the execution machine; remote paths are POSIX strings, never local filesystem paths.
@@ -89,19 +91,33 @@ impl Runner {
         program: &str,
         args: &[&str],
     ) -> Result<(std::path::PathBuf, Vec<std::ffi::OsString>), GitError> {
+        self.host_argv_for(cwd, program, args, false)
+    }
+
+    fn host_argv_for(
+        &self,
+        cwd: &str,
+        program: &str,
+        args: &[&str],
+        forward_stdin: bool,
+    ) -> Result<(std::path::PathBuf, Vec<std::ffi::OsString>), GitError> {
         if let Self::HostWorktree { host, repo, path } = self {
             let (_, repo, root) = Self::Host(host.clone()).host_context(repo)?;
             if cwd != path || posix_path(path)? != *path {
                 return Err(remote_refusal());
             }
-            let script = format!("{TRUSTED_WORK_ROOT}{WORKTREE_GUARD}\ncd -- \"$2\" || exit 97\n[ \"$(pwd -P)\" = \"$2\" ] || exit 97\nverify_worktree \"$1\" \"$2\" \"$3\" || exit 97\nshift 3\nexec \"$@\"");
+            let script = format!("{TRUSTED_WORK_ROOT}{WORKTREE_GUARD}\ncd -- \"$2\" || exit 97\n[ \"$(pwd -P)\" = \"$2\" ] || exit 97\nverify_worktree \"$1\" \"$2\" \"$3\" </dev/null || exit 97\nshift 3\nexec \"$@\"");
             let argv = [
                 ["-c", &script, "sh", &root, path, &repo, program].as_slice(),
                 args,
             ]
             .concat();
-            return crate::hosts::exec::host_argv(host, None, "sh", &argv)
-                .map_err(|_| remote_refusal());
+            return if forward_stdin {
+                crate::hosts::exec::host_argv_with_stdin(host, "sh", &argv)
+            } else {
+                crate::hosts::exec::host_argv(host, None, "sh", &argv)
+            }
+            .map_err(|_| remote_refusal());
         }
         let (host, cwd, _) = self.host_context(cwd)?;
         crate::hosts::exec::host_argv(host, Some(&cwd), program, args).map_err(|_| remote_refusal())
@@ -161,7 +177,43 @@ impl Runner {
     ) -> Result<String, GitError> {
         match self {
             Self::Local => run_git_stdin(cwd, args, input),
-            // Existing bounded proc API has no stdin writer. Do not silently drop input or use an unbounded spawn.
+            Self::HostWorktree { host, .. } if args == ["commit", "-F", "-"] => {
+                let args = ["-c", "core.fsmonitor=false", "commit", "-F", "-"];
+                let (program, argv) = self.host_argv_for(
+                    cwd.to_str().ok_or_else(remote_refusal)?,
+                    "git",
+                    &args,
+                    true,
+                )?;
+                let command = remote_command(&program, &argv);
+                let timeout = Duration::from_secs(30);
+                let _deadline = CommandDeadline::new(timeout);
+                HostGate::global()
+                    .run_with(&host.id, Priority::User, None, || {
+                        if remaining(timeout).is_zero()
+                            || !crate::recovery::wsl_ready(
+                                host,
+                                crate::monitor::remote::read_wsl_running,
+                            )
+                        {
+                            return Err(remote_refusal());
+                        }
+                        let budget = remaining(timeout);
+                        if budget.is_zero() {
+                            return Err(remote_refusal());
+                        }
+                        match proc::run_capture_with_stdin(command, budget, input.as_bytes()) {
+                            Ok((output, Some(0))) if !remaining(timeout).is_zero() => {
+                                Ok(output.stdout)
+                            }
+                            Ok((_, Some(97))) | Err(proc::StdinCaptureError::NotStarted) => {
+                                Err(remote_refusal())
+                            }
+                            _ => Err(GitError::RemoteCommitUncertain),
+                        }
+                    })
+                    .ok_or_else(remote_refusal)?
+            }
             Self::Host(_) | Self::HostWorktree { .. } => Err(remote_refusal()),
         }
     }
@@ -199,8 +251,7 @@ impl Runner {
         codes: &[i32],
         read_running: impl FnOnce() -> Option<Vec<String>>,
     ) -> Result<String, GitError> {
-        let mut command = proc::cmd(program);
-        command.args(argv).stdin(Stdio::null());
+        let command = remote_command(program, argv);
         let host = match self {
             Self::Host(host) | Self::HostWorktree { host, .. } => host,
             Self::Local => return Err(remote_refusal()),
@@ -223,6 +274,14 @@ impl Runner {
     }
 }
 
+fn remote_command(program: &Path, argv: &[std::ffi::OsString]) -> std::process::Command {
+    let mut command = proc::cmd(program);
+    command.args(argv);
+    #[cfg(test)]
+    let command = tests::recording_transport(command);
+    command
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
     #[error("git is not installed or not on PATH")]
@@ -239,6 +298,8 @@ pub enum GitError {
     InvalidBaseUpstream(String),
     #[error("Remote Git operation refused")]
     RemoteOperationRefused,
+    #[error("Remote commit outcome is uncertain")]
+    RemoteCommitUncertain,
     #[error("Git refs must not start with '-'")]
     RefStartsWithDash,
     #[error("{detail}")]
@@ -258,7 +319,7 @@ impl GitError {
             Self::RemoteOperationRefused => ErrorCode::RemoteGitOperationRefused,
             Self::RefStartsWithDash => ErrorCode::GitRefStartsWithDash,
             Self::BranchRefused { code, .. } => *code,
-            Self::Failed { .. } | Self::Invalid(_) => ErrorCode::Git,
+            Self::Failed { .. } | Self::Invalid(_) | Self::RemoteCommitUncertain => ErrorCode::Git,
         }
     }
 }
@@ -423,6 +484,200 @@ pub fn user_name(repo: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::cell::Cell;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    use crate::hosts::exec::rows::docker;
+    use crate::hosts::gate::{CommandDeadline, HostGate, Priority};
+
+    const COMMIT_FROM_STDIN: &[&str] = &["commit", "-F", "-"];
+    const OWNED_WORKTREE: &str = "/fixture/work/owned";
+    const MULTILINE_MESSAGE: &str = "-- Tiếng Việt 'quotes' \"double quotes\"\r\n第二行 🐢\n-end\n";
+
+    thread_local! {
+        static TRANSPORT_SCRIPT: Cell<Option<&'static str>> = const { Cell::new(None) };
+    }
+
+    pub(super) fn recording_transport(command: Command) -> Command {
+        let Some(script) = TRANSPORT_SCRIPT.get() else {
+            return command;
+        };
+        assert!(command.get_program() == "docker");
+        let argv = command.get_args().collect::<Vec<_>>();
+        assert!(argv[..5] == ["exec", "-i", "stdin-fixture", "sh", "-c"]);
+        assert!(argv[5].to_str().unwrap().contains(WORKTREE_GUARD));
+        assert!(
+            argv[6..]
+                == [
+                    "sh",
+                    "/fixture/work",
+                    OWNED_WORKTREE,
+                    "/fixture/repo",
+                    "git",
+                    "-c",
+                    "core.fsmonitor=false",
+                    "commit",
+                    "-F",
+                    "-"
+                ]
+        );
+
+        let mut child = proc::cmd(if cfg!(windows) {
+            let git = proc::resolve_program("git").expect("Git is needed for tests");
+            git_bash_for(&git)
+                .expect("Git Bash alongside Git is needed for the recording transport")
+        } else {
+            "bash".into()
+        });
+        child.args(["-c", script]);
+        child
+    }
+
+    fn git_bash_for(git: &Path) -> Option<std::path::PathBuf> {
+        git.parent()?
+            .ancestors()
+            .flat_map(|root| [root.join("bin/bash.exe"), root.join("usr/bin/bash.exe")])
+            .find(|path| path.is_file())
+    }
+
+    #[test]
+    fn git_bash_lookup_handles_git_for_windows_layouts() {
+        for (git, bash) in [
+            ("cmd/git.exe", "bin/bash.exe"),
+            ("bin/git.exe", "bin/bash.exe"),
+            ("mingw64/bin/git.exe", "usr/bin/bash.exe"),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let git_path = root.path().join(git);
+            let bash = root.path().join(bash);
+            for file in [&git_path, &bash] {
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, []).unwrap();
+            }
+            let located = git_bash_for(&git_path).and_then(|path| path.canonicalize().ok());
+            assert!(
+                located.is_some_and(|path| path == bash.canonicalize().unwrap()),
+                "Git Bash lookup failed for {git}"
+            );
+        }
+    }
+
+    fn commit_runner(id: &str) -> Runner {
+        let mut host = docker("stdin-fixture");
+        host.id = id.into();
+        host.work_root = Some("/fixture/work".into());
+        Runner::HostWorktree {
+            host,
+            repo: "/fixture/repo".into(),
+            path: OWNED_WORKTREE.into(),
+        }
+    }
+
+    fn recorded_commit(
+        id: &str,
+        script: &'static str,
+        input: &str,
+        timeout: Duration,
+    ) -> Result<String, GitError> {
+        let _deadline = CommandDeadline::new(timeout);
+        TRANSPORT_SCRIPT.set(Some(script));
+        let result =
+            commit_runner(id).run_git_stdin(Path::new(OWNED_WORKTREE), COMMIT_FROM_STDIN, input);
+        TRANSPORT_SCRIPT.set(None);
+        result
+    }
+
+    #[test]
+    fn guarded_stdin_reaches_only_owned_worktree() {
+        let id = "docker:stdin-owned";
+        let runner = commit_runner(id);
+        let Runner::HostWorktree { host, .. } = &runner else {
+            unreachable!();
+        };
+        TRANSPORT_SCRIPT.set(Some("exit 0"));
+        for (runner, path, args) in [
+            (
+                &Runner::Host(host.clone()),
+                OWNED_WORKTREE,
+                COMMIT_FROM_STDIN,
+            ),
+            (&runner, "/fixture/work/other", COMMIT_FROM_STDIN),
+            (&runner, OWNED_WORKTREE, &["hash-object", "--stdin"][..]),
+        ] {
+            assert!(matches!(
+                runner.run_git_stdin(Path::new(path), args, MULTILINE_MESSAGE),
+                Err(GitError::RemoteOperationRefused)
+            ));
+        }
+        let input = MULTILINE_MESSAGE.repeat(2048);
+        let result = recorded_commit(id, "cat", &input, Duration::from_secs(5));
+        assert!(
+            result
+                .as_deref()
+                .is_ok_and(|output| output.as_bytes() == input.as_bytes()),
+            "the verified commit should receive byte-exact stdin before EOF, got {:?}",
+            result.err()
+        );
+        assert!(matches!(
+            recorded_commit(id, "exit 97", MULTILINE_MESSAGE, Duration::from_secs(5)),
+            Err(GitError::RemoteOperationRefused)
+        ));
+    }
+
+    #[test]
+    fn guarded_stdin_failures_are_uncertain_and_release_admission() {
+        let gate = HostGate::global();
+        let id = "docker:stdin-fixture";
+        let input = "x".repeat(1024 * 1024);
+        for (failure, script, timeout) in [
+            ("early exit", "exit 0", Duration::from_secs(5)),
+            ("blocked input", "exec sleep 20", Duration::from_millis(300)),
+            (
+                "oversized output",
+                "cat >/dev/null; head -c 16777217 /dev/zero",
+                Duration::from_secs(5),
+            ),
+            (
+                "lost connection",
+                "cat >/dev/null; exit 255",
+                Duration::from_secs(5),
+            ),
+            (
+                "deadline after EOF",
+                "cat >/dev/null; exec sleep 20",
+                Duration::from_millis(300),
+            ),
+        ] {
+            // Hold three slots so a single leaked slot prevents the following capture.
+            gate.run_with(id, Priority::User, None, || {
+                gate.run_with(id, Priority::User, None, || {
+                    gate.run_with(id, Priority::User, None, || {
+                        let start = Instant::now();
+                        let error =
+                            recorded_commit(id, script, &input, timeout).expect_err(failure);
+                        assert!(
+                            error.to_string().contains("outcome is uncertain"),
+                            "{failure}: expected an uncertain outcome, got {error}"
+                        );
+                        assert!(
+                            start.elapsed() < timeout + Duration::from_secs(3),
+                            "{failure}"
+                        );
+                        assert!(
+                            recorded_commit(id, "cat", "probe", Duration::from_secs(2))
+                                .is_ok_and(|s| s == "probe"),
+                            "host permit leaked after {failure}"
+                        );
+                    })
+                })
+            })
+            .flatten()
+            .flatten()
+            .unwrap();
+        }
+    }
 
     // S-GL-13
     #[test]

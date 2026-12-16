@@ -615,6 +615,38 @@ pub struct Captured {
     pub stderr: String,
 }
 
+const CAPTURE_LIMIT: usize = 16 * 1024 * 1024;
+
+pub(crate) enum StdinCaptureError {
+    NotStarted,
+    Interrupted,
+}
+
+/// Captures output while delivering bytes to stdin under the same deadline. A successful exit requires all bytes sent.
+pub(crate) fn run_capture_with_stdin(
+    command: Command,
+    timeout: std::time::Duration,
+    input: &[u8],
+) -> std::result::Result<(Captured, Option<i32>), StdinCaptureError> {
+    if input.len() > CAPTURE_LIMIT {
+        return Err(StdinCaptureError::NotStarted);
+    }
+    let mut started = false;
+    let captured = run_capture_inner(
+        command,
+        timeout,
+        Some(input),
+        || Ok(Some(())),
+        |_| started = true,
+        |mut command| command.spawn(),
+    );
+    captured.ok().flatten().ok_or(if started {
+        StdinCaptureError::Interrupted
+    } else {
+        StdinCaptureError::NotStarted
+    })
+}
+
 /// Runs a command for at most `timeout` and captures up to 16 MiB per stream.
 /// Startup failure, timeout, pipe errors and oversized output return `None`.
 pub fn run_capture(command: Command, timeout: std::time::Duration) -> Option<Captured> {
@@ -638,17 +670,35 @@ pub(crate) fn run_capture_with_code(
 
 /// Decide at the spawn boundary and release the caller's guard before collecting output.
 pub(crate) fn run_capture_guarded<G>(
-    mut command: Command,
+    command: Command,
     timeout: std::time::Duration,
     ready: impl FnOnce() -> crate::Result<Option<G>>,
     spawned: impl FnOnce(&mut G),
-    spawn: impl FnOnce(Command) -> std::io::Result<std::process::Child>,
+    spawn: impl FnOnce(Command) -> std::io::Result<Child>,
+) -> crate::Result<Option<(Captured, Option<i32>)>> {
+    run_capture_inner(command, timeout, None, ready, spawned, spawn)
+}
+
+fn run_capture_inner<G>(
+    mut command: Command,
+    timeout: std::time::Duration,
+    input: Option<&[u8]>,
+    ready: impl FnOnce() -> crate::Result<Option<G>>,
+    spawned: impl FnOnce(&mut G),
+    spawn: impl FnOnce(Command) -> std::io::Result<Child>,
 ) -> crate::Result<Option<(Captured, Option<i32>)>> {
     let deadline = std::time::Instant::now() + timeout;
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let input = input
+        .map(|bytes| capture_stdin(&mut command).map(|writer| (writer, bytes)))
+        .transpose()
+        .map_err(|_| crate::CoreError::Process("remote command stdin unavailable".into()))?;
     let Some(mut guard) = ready()? else {
         return Ok(None);
     };
+    if input.is_some() && std::time::Instant::now() >= deadline {
+        return Err(crate::CoreError::DeadlineExceeded);
+    }
     let child = spawn(command);
     if child.is_ok() {
         spawned(&mut guard);
@@ -656,60 +706,147 @@ pub(crate) fn run_capture_guarded<G>(
     drop(guard);
     let child = child
         .map_err(|_| crate::CoreError::Process("remote command failed or timed out".into()))?;
-    capture_child(child, deadline)
+    capture_child(child, deadline, input)
         .map(Some)
         .ok_or_else(|| crate::CoreError::Process("remote command failed or timed out".into()))
 }
 
+#[cfg(windows)]
+fn capture_stdin(command: &mut Command) -> std::io::Result<impl std::io::Write> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::HANDLE;
+
+    // This API also accepts anonymous pipe handles. Only the app's write end changes mode.
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        #[link_name = "SetNamedPipeHandleState"]
+        fn set_named_pipe_handle_state(
+            pipe: HANDLE,
+            mode: *const u32,
+            max_count: *const u32,
+            timeout: *const u32,
+        ) -> i32;
+    }
+    const PIPE_NOWAIT: u32 = 1;
+    let (reader, writer) = std::io::pipe()?;
+    // SAFETY: writer owns a live, writable pipe handle. The mode is read only during the call.
+    if unsafe {
+        set_named_pipe_handle_state(
+            writer.as_raw_handle(),
+            &PIPE_NOWAIT,
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    } == 0
+    {
+        return Err(std::io::Error::last_os_error());
+    }
+    command.stdin(reader);
+    Ok(writer)
+}
+
+#[cfg(unix)]
+fn capture_stdin(command: &mut Command) -> std::io::Result<impl std::io::Write> {
+    let (reader, writer) = std::os::unix::net::UnixStream::pair()?;
+    writer.set_nonblocking(true)?;
+    command.stdin(std::os::fd::OwnedFd::from(reader));
+    Ok(writer)
+}
+
 fn capture_child(
-    mut child: std::process::Child,
+    mut child: Child,
     deadline: std::time::Instant,
+    mut input: Option<(impl std::io::Write, &[u8])>,
 ) -> Option<(Captured, Option<i32>)> {
     use std::io::Read;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{mpsc, Arc};
+    use std::time::{Duration, Instant};
 
-    const OUTPUT_LIMIT: usize = 16 * 1024 * 1024;
-
-    fn drain(pipe: impl Read + Send + 'static) -> std::sync::mpsc::Receiver<Option<String>> {
-        let (tx, rx) = std::sync::mpsc::channel();
+    fn drain(
+        pipe: impl Read + Send + 'static,
+        failed: &Arc<AtomicBool>,
+    ) -> mpsc::Receiver<Option<String>> {
+        let (tx, rx) = mpsc::channel();
+        let failed = Arc::clone(failed);
         std::thread::spawn(move || {
             let mut bytes = Vec::new();
-            let read = pipe.take(OUTPUT_LIMIT as u64 + 1).read_to_end(&mut bytes);
-            let captured = (read.is_ok() && bytes.len() <= OUTPUT_LIMIT)
+            let read = pipe.take(CAPTURE_LIMIT as u64 + 1).read_to_end(&mut bytes);
+            let captured = (read.is_ok() && bytes.len() <= CAPTURE_LIMIT)
                 .then(|| String::from_utf8_lossy(&bytes).into_owned());
+            if captured.is_none() {
+                failed.store(true, Ordering::Relaxed);
+            }
             let _ = tx.send(captured);
         });
         rx
     }
     let mut job = JobGuard::new(&child);
-    let (stdout, stderr) = (drain(child.stdout.take()?), drain(child.stderr.take()?));
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(10));
+    let captured = (|| {
+        let failed = Arc::new(AtomicBool::new(false));
+        let stdout = drain(child.stdout.take()?, &failed);
+        let stderr = drain(child.stderr.take()?, &failed);
+        if input.as_ref().is_some_and(|(_, bytes)| bytes.is_empty()) {
+            input = None;
+        }
+        let mut delivered = input.is_none();
+        let mut write_failed = false;
+        let status = loop {
+            if let Some(status) = child.try_wait().ok()? {
+                break status;
             }
-            _ => {
-                job.terminate_capture(&mut child);
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() || failed.load(Ordering::Relaxed) {
                 return None;
             }
-        }
-    };
-    let mut collect = |reader: std::sync::mpsc::Receiver<Option<String>>| {
-        reader
-            .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
-            .ok()
-            .flatten()
-            .or_else(|| {
-                job.terminate_capture(&mut child);
-                None
-            })
-    };
-    let captured = Captured {
-        success: status.success(),
-        stdout: collect(stdout)?,
-        stderr: collect(stderr)?,
-    };
-    Some((captured, status.code()))
+            if let Some((writer, bytes)) = input.as_mut().filter(|_| !write_failed) {
+                // A Windows pipe can report zero for a write larger than its available buffer.
+                let chunk = &bytes[..bytes.len().min(4096)];
+                match writer.write(chunk) {
+                    Ok(0) => {}
+                    Ok(sent) => {
+                        *bytes = &bytes[sent..];
+                        if bytes.is_empty() {
+                            delivered = true;
+                            input = None;
+                        }
+                        continue;
+                    }
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                        ) => {}
+                    Err(_) => write_failed = true,
+                }
+            }
+            let poll_ms = if input.is_some() && !write_failed {
+                2
+            } else {
+                10
+            };
+            std::thread::sleep(remaining.min(Duration::from_millis(poll_ms)));
+        };
+        let collect = |reader: mpsc::Receiver<Option<String>>| {
+            reader
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .ok()
+                .flatten()
+        };
+        Some((
+            Captured {
+                success: status.success() && delivered,
+                stdout: collect(stdout)?,
+                stderr: collect(stderr)?,
+            },
+            status.code().filter(|&code| code != 0 || delivered),
+        ))
+    })();
+    if captured.is_none() {
+        // Stop the transport before closing an incomplete message with EOF.
+        job.terminate_capture(&mut child);
+    }
+    captured
 }
 
 #[cfg(test)]
