@@ -48,7 +48,7 @@ export const en = {
   "sshAdd.error.unavailable": "Required SSH tools are unavailable.",
   "sshAdd.error.unreachable": "Cannot reach the port. Check the network and VPN.",
   "sshAdd.error.timeout": "This step timed out. Retry the check.",
-  "sshAdd.error.changed": "Fingerprint changed. Connection blocked. Contact your administrator.",
+  "sshAdd.error.changed": "Connection blocked. Contact your administrator.",
   "sshAdd.error.trust_failed": "Cannot verify or save the host key.",
   "sshAdd.error.login": "Check the username and public key on the server.",
   "sshAdd.error.agent_disabled": "An administrator must enable OpenSSH Authentication Agent in Windows Services, set startup to Manual and start it.",

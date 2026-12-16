@@ -720,7 +720,7 @@ Plan: `docs/plans/M33-work-loss.md`.
 - [ ] M33-T16 Chỉ xoá nhánh khi đầu nhánh khớp bản xem trước và có bằng chứng đã gộp
 - [ ] M33-T17 Khôi phục nguyên văn bản nháp SQL và báo lỗi lưu
 
-- [ ] [P1 Add an SSH machine by address](P1-ssh-add-host.md)
+- [x] [P1 Add an SSH machine by address](P1-ssh-add-host.md)
 
 ## Sau v1 (chưa lập plan)
 

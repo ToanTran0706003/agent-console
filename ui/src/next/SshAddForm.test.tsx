@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { renderWithApi } from "../test/render";
+import { FakeApi } from "../ipc/fake";
 import { previewFake } from "../ipc/preview";
 import App from "./App";
 
@@ -140,7 +141,7 @@ it("refuses a changed preview key before login and keeps the draft editable", as
   fireEvent.change(screen.getByLabelText("Host address"), { target: { value: "changed.test" } });
   await user.click(button("Check connection"));
   expect(screen.getByRole("alert").querySelector("svg")).toBeTruthy();
-  expect(screen.getByRole("alert")).toHaveTextContent("Fingerprint changed");
+  expect(screen.getByRole("alert").textContent?.match(/Fingerprint changed/g)).toHaveLength(1);
   expect(screen.getByDisplayValue("fixture/key")).toHaveAttribute("readonly");
   expect(screen.getByDisplayValue("fixture/key")).toHaveAttribute("title","fixture/key");
   expect(api.calls.some(c => c.name === "sshCheckStep")).toBe(false);
@@ -158,4 +159,47 @@ it("editing a checked name cancels its opaque id and requires a new check", asyn
   await user.click(button("Check connection"));
   await user.click(button("Add machine"));
   expect(api.seed.hosts.some(h => h.name === "edited")).toBe(true);
+});
+
+it("recovers a lost save reply through Open and retains the checked machine on reload", async () => {
+  const { user, api, unmount } = await direct();
+  await user.click(button("Check connection"));
+  await user.click(button("I verified it. Trust this key"));
+  const save = api.sshCheckStep.bind(api);
+  vi.spyOn(api,"sshCheckStep").mockImplementationOnce(async (id, action, remember) => {
+    await save(id, action, remember);
+    throw new Error("lost reply");
+  });
+  const add = button("Add machine");
+  fireEvent.click(add);
+  fireEvent.click(add);
+  await screen.findByRole("alert");
+  expect(api.sshCheckStep).toHaveBeenCalledTimes(1);
+  await user.click(button("Retry"));
+  await user.click(button("Open dev@box.test"));
+  expect(button("dev@box.test")).toHaveAttribute("aria-pressed","true");
+  unmount();
+  const reopened = new FakeApi(api.seed);
+  const view = renderWithApi(<App />, reopened);
+  await view.user.click(await screen.findByRole("button", {name:"Machines"}));
+  await view.user.click(button("dev@box.test"));
+  expect(button("VS Code")).toBeDisabled();
+  expect(reopened.calls.some(c => ["sshCheckStart","sshHostLoadKey","hostPreflight"].includes(c.name))).toBe(false);
+  expect(reopened.seed.hosts.filter(h => h.name === "dev@box.test")).toHaveLength(1);
+  expect(JSON.stringify(api.calls)).not.toContain("fixture/key");
+});
+
+it.each(["ProxyJump","ProxyCommand","HostKeyAlias","Match"])("keeps %s routes unchecked on reopen", async directive => {
+  const { user, api, unmount } = await setup();
+  api.seed.sshAliases.push(directive);
+  api.sshConfiguredRoutes.add(directive);
+  await user.click(button("Add SSH host"));
+  await user.click(screen.getByRole("tab", {name:"From SSH config"}));
+  await user.selectOptions(screen.getByLabelText("SSH alias"), directive);
+  await user.click(button("Check connection"));
+  await user.click(button("Add without checking using the configured SSH route"));
+  unmount();
+  const view = renderWithApi(<App />, new FakeApi(api.seed));
+  await view.user.click(await screen.findByRole("button", {name:"Machines"}));
+  expect(button(directive)).toHaveTextContent("Not checked");
 });

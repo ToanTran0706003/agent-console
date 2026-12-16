@@ -329,6 +329,9 @@ function tableDdl(qualified: string, info: DbTableInfo): string {
   return [create, ...indexes.map(i => `${i.definition};`), ...info.triggers.map(t => `${t.definition};`)].join("\n");
 }
 
+// Only saved routes and trust survive reopening the same in-memory database.
+const sshState = new WeakMap<Seed, { tuples: Map<string, string>; pins: Set<string> }>();
+
 export class FakeApi implements Api {
   private newWslDistro(name: string): import("../bindings/Distro").Distro {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name) || name.includes("..")) throw new Error("[invalid] distro_name");
@@ -984,6 +987,10 @@ export class FakeApi implements Api {
 
   constructor(seed: Seed = defaultSeed()) {
     this.seed = seed;
+    const ssh = sshState.get(seed) ?? { tuples: new Map<string, string>(), pins: new Set<string>() };
+    sshState.set(seed, ssh);
+    this.sshTuples = ssh.tuples;
+    this.sshPins = ssh.pins;
     for (const connection of seed.dbConnections) {
       if (connection.has_password) this.dbPasswords.set(connection.id, "demo-password");
     }
@@ -1305,8 +1312,8 @@ export class FakeApi implements Api {
   readonly sshConfiguredRoutes = new Set<string>();
   readonly sshEncryptedKeys = new Set<string>();
   private readonly sshChecks = new Map<string, { draft: SshDraft; tuple: string; result: SshCheck; expires: number }>();
-  private readonly sshTuples = new Map<string, string>();
-  private readonly sshPins = new Set<string>();
+  private readonly sshTuples: Map<string, string>;
+  private readonly sshPins: Set<string>;
 
   async sshCheckStart(draft: SshDraft): Promise<SshCheck> {
     this.log("sshCheckStart", draft.kind);

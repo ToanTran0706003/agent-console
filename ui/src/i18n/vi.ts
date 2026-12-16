@@ -49,7 +49,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "sshAdd.error.unavailable": "Thiếu công cụ SSH cần thiết.",
   "sshAdd.error.unreachable": "Không tới được cổng. Kiểm tra mạng và VPN.",
   "sshAdd.error.timeout": "Bước này đã hết thời gian. Hãy kiểm tra lại.",
-  "sshAdd.error.changed": "Dấu vân tay đã đổi. Đã chặn kết nối. Hãy liên hệ quản trị viên.",
+  "sshAdd.error.changed": "Đã chặn kết nối. Hãy liên hệ quản trị viên.",
   "sshAdd.error.trust_failed": "Không thể xác minh hoặc lưu khoá máy chủ SSH.",
   "sshAdd.error.login": "Kiểm tra tài khoản và khoá công khai trên máy chủ SSH.",
   "sshAdd.error.agent_disabled": "Quản trị viên cần mở Dịch vụ Windows, đặt OpenSSH Authentication Agent sang kiểu khởi chạy thủ công rồi khởi chạy dịch vụ.",
