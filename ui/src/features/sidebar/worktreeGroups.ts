@@ -12,6 +12,12 @@ export type SidebarEntry =
  */
 export const ROLLUP: readonly StatusVisual[] = ["attention", "fail", "work", "done", "idle"];
 
+export function workspaceKey(session: Session, folderProjectIds: ReadonlySet<string>): string {
+  // Match the core even when this session has no tab in the workspace.
+  return session.worktree ? `wt:${session.worktree.id}`
+    : folderProjectIds.has(session.project_id) ? `dir:${session.project_id}@${session.host_id}` : `s:${session.id}`;
+}
+
 /** Sessions that share a worktree become one entry, oldest session first; a worktree with one session stays a session entry. */
 export function groupSessionsByWorktree(sessions: Session[]): SidebarEntry[] {
   const shared = new Map<string, Session[]>();
