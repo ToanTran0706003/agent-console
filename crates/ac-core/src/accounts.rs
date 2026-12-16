@@ -371,7 +371,10 @@ impl AccountService {
     }
 
     pub fn list(&self) -> Result<Vec<Account>> {
-        let conn = self.db.conn();
+        Self::list_on(&self.db.conn())
+    }
+
+    fn list_on(conn: &rusqlite::Connection) -> Result<Vec<Account>> {
         let mut stmt = conn.prepare(&format!("{SELECT} ORDER BY id"))?;
         let accounts = stmt
             .query_map([], row_account)?
@@ -552,25 +555,47 @@ impl AccountService {
         Ok(account)
     }
 
-    /// Changes the provider's choice, then writes the pointer files (S-AC-2). A pointer that cannot be written is an error:
-    /// the terminals would go on with the old choice.
+    /// Serialize with pointer refreshes and publish only the changed provider before committing.
     pub fn select(&self, provider: Provider, id: Option<&str>) -> Result<Vec<Account>> {
-        if let Some(id) = id {
-            if self.get(id)?.provider != provider {
+        let _one = self.pointers.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut conn = self.db.conn();
+        let tx = conn.transaction()?;
+        let mut accounts = Self::list_on(&tx)?;
+        let target = if let Some(id) = id {
+            let account = accounts
+                .iter()
+                .find(|a| a.id == id)
+                .ok_or_else(|| CoreError::NotFound(id.into()))?;
+            if account.provider != provider {
                 return Err(CoreError::coded(
                     ErrorCode::AccountProviderMismatch,
                     "the account belongs to another provider",
                 ));
             }
-            self.set_default_row(id)?;
+            Some(account)
         } else {
-            self.db.conn().execute(
-                "UPDATE accounts SET is_default = 0 WHERE provider = ?1",
-                [provider_name(provider)],
-            )?;
+            None
+        };
+        tx.execute(
+            "UPDATE accounts SET is_default = (id IS ?1) WHERE provider = ?2",
+            params![id, provider_name(provider)],
+        )?;
+        if let Some(root) = self.shell_root() {
+            crate::shell_wrappers::publish_pointer(root, provider, target)?;
+            if let Err(error) = tx.commit() {
+                let previous = accounts
+                    .iter()
+                    .find(|a| a.provider == provider && a.is_default);
+                crate::shell_wrappers::publish_pointer(root, provider, previous)?;
+                return Err(error.into());
+            }
+        } else {
+            tx.commit()?;
         }
-        self.publish_pointers()?;
-        self.list()
+        for account in accounts.iter_mut().filter(|a| a.provider == provider) {
+            account.is_default = Some(account.id.as_str()) == id;
+        }
+        Ok(accounts)
     }
 
     /// An account on a folder of its own under `root`, made here: the second login of a provider, which must not
@@ -634,28 +659,9 @@ impl AccountService {
         Ok(())
     }
 
-    /// Selects `id` for its provider, then writes the pointer files, as `select` does.
+    /// Selects `id` for its provider.
     pub fn set_default(&self, id: &str) -> Result<Vec<Account>> {
-        self.set_default_row(id)?;
-        self.publish_pointers()?;
-        self.list()
-    }
-
-    fn set_default_row(&self, id: &str) -> Result<()> {
-        let mut conn = self.db.conn();
-        let tx = conn.transaction()?;
-        let account = tx
-            .query_row(&format!("{SELECT} WHERE id = ?1"), [id], row_account)
-            .optional()?
-            .ok_or_else(|| CoreError::NotFound(id.into()))?;
-        let provider = provider_name(account.provider);
-        // Running processes retain their environment. Selection only affects future launches.
-        tx.execute(
-            "UPDATE accounts SET is_default = (id = ?1) WHERE provider = ?2",
-            params![id, provider],
-        )?;
-        tx.commit()?;
-        Ok(())
+        self.select(self.get(id)?.provider, Some(id))
     }
 
     /// The provider's selection; the same as [`AccountService::current`].
@@ -912,7 +918,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "BUG-core-a-07: a failed pointer write still changes the selected account"]
     fn bughunt_switch_write_failure() {
         let s = svc();
         let root = tempfile::tempdir().unwrap();
