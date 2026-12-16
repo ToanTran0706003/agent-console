@@ -1,7 +1,7 @@
 import { useT } from "../../i18n";
 import { Icon } from "../../ui/Icon";
-import { SETTINGS_GROUPS, type SettingsPane } from "./registry";
-import { SetupGuideNavEntry } from "../onboarding/SetupGuideEntry";
+import { SETTINGS_GROUPS, type SettingsPane } from "../settingsSections";
+import { SetupGuideNavEntry } from "../../features/onboarding/SetupGuideEntry";
 
 /** `noProjects`: the project list is loaded and empty, so the Projects group says so instead of vanishing like any other empty group. */
 export function SettingsNav({ section, onSelect, panes, noProjects = false, next = false }: { section: string; onSelect: (section: string) => void; panes: SettingsPane[]; noProjects?: boolean; next?: boolean }) {

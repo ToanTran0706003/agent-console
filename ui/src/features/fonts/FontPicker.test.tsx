@@ -4,7 +4,7 @@ import { useState } from "react";
 import { setLanguage, t } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
-import { SettingsRow } from "../settings/primitives/SettingsRow";
+import { SettingsRow } from "../../next/settings/primitives/SettingsRow";
 import { FontPicker } from "./FontPicker";
 import fontsCss from "./fonts.css?raw";
 

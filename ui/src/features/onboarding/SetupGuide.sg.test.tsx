@@ -12,8 +12,8 @@ import { useUi } from "../../state/ui";
 import { mkSession, mkWorktree } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { Sidebar } from "../sidebar/Sidebar";
-import { buildSettingsIndex, searchSettings } from "../settings/filter";
-import { settingsPanes, settingsRegistry } from "../settings/registry";
+import { buildSettingsIndex, searchSettings } from "../../next/settings/filter";
+import { settingsPanes, settingsRegistry } from "../../next/settingsSections";
 import { SettingsPage } from "../../next/Settings";
 import guideCss from "../../next/settings/panes/setup-guide/setup-guide.css?raw";
 

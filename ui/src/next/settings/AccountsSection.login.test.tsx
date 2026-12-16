@@ -4,7 +4,7 @@ import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { useAccounts } from "../../state/accounts";
 import { renderWithApi } from "../../test/render";
-import { SettingsPage } from "../../next/Settings";
+import { SettingsPage } from "../Settings";
 
 beforeEach(() => setLanguage("en"));
 const identity = { state: "logged_in", method: "account", email: "new@example.com", plan: null } as const;

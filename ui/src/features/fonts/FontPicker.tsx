@@ -1,9 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { FontInfo } from "../../bindings/FontInfo";
 import type { Api } from "../../ipc/api";
 import { useApi } from "../../ipc/context";
-import { describeError, type DescribedError } from "../../ipc/errorText";
+import type { DescribedError } from "../../ipc/errorText";
+import { SettingsWriteMode, useSettingsWriteError } from "../../next/settings/saveSettings";
+import { useSettingDraft } from "../../next/settings/useSettingDraft";
 import { useT } from "../../i18n";
 import { composing } from "../../ui/hotkeys";
 import { ErrorMessage } from "../../ui/ErrorState";
@@ -31,20 +33,22 @@ export function FontPicker({ id, label, kind, value, size, lineHeight, onCommit 
   const anchor = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const nextUi = useContext(SettingsWriteMode);
+  const writeError = useSettingsWriteError();
   const saved = useRef(value);
   const saving = useRef(false);
-  const [draft, setDraft] = useState(value || (kind === "ui" ? BUNDLED.ui : ""));
+  const displayed = value || (kind === "ui" ? BUNDLED.ui : "");
+  const { draft, setDraft, conflict, reset, commit: saveDraft } = useSettingDraft(displayed, nextUi);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [showAll, setShowAll] = useState(false);
   const [fonts, setFonts] = useState<FontInfo[] | null>(null);
   const [listError, setListError] = useState(false);
-  const [saveError, setSaveError] = useState<DescribedError | null>(null);
+  const [saveError, setSaveError] = useState<string | DescribedError | null>(null);
   const [pending, setPending] = useState(false);
   const [fontLoadVersion, setFontLoadVersion] = useState(0);
-  const displayed = value || (kind === "ui" ? BUNDLED.ui : "");
-  useEffect(() => { saved.current = value; setDraft(displayed); }, [value, displayed]);
+  useEffect(() => { saved.current = value; }, [value]);
   useEffect(() => {
     if (!open) return;
     let live = true;
@@ -111,23 +115,29 @@ export function FontPicker({ id, label, kind, value, size, lineHeight, onCommit 
   const hint = !bundled && chosen?.vietnamese === false ? t("settings.look23.lacksMarks", { fallback: BUNDLED[kind] })
     : !bundled && fonts && !chosen && value ? t("settings.look23.notInstalled", { name: value, fallback: BUNDLED[kind] }) : null;
   const commit = async (text: string, selected = false) => {
-    if (saving.current) return;
+    if (saving.current || conflict) return;
     const trimmed = text.trim();
     const next = kind === "ui" && trimmed.toLowerCase() === BUNDLED.ui.toLowerCase() ? "" : trimmed;
     setOpen(false);
     setActive(-1);
-    if (!selected && next === saved.current) return;
+    if ((!selected || nextUi) && next === saved.current) return;
     saving.current = true;
     setPending(true);
+    const displayName = next || (kind === "ui" ? BUNDLED.ui : "");
+    const save = async () => {
+      if (await onCommit(next) === false) return false;
+      saved.current = next;
+      setDraft(displayName);
+      setSaveError(null);
+      return true;
+    };
     try {
-      if (await onCommit(next) !== false) {
-        saved.current = next;
-        setDraft(next || (kind === "ui" ? BUNDLED.ui : ""));
-        setSaveError(null);
-      }
-    } catch (error) { setSaveError(describeError(error)); }
+      if (nextUi && displayName !== displayed) await saveDraft(displayName, save);
+      else await save();
+    } catch (error) { setSaveError(writeError(error)); }
     finally { saving.current = false; setPending(false); }
   };
+  const error = conflict ? t("next.settings.conflict") : saveError;
   let optionIndex = 0;
   return <div className="font-picker" ref={root} data-local-escape={open || draft !== displayed ? "" : undefined}
     onBlur={event => {
@@ -158,7 +168,7 @@ export function FontPicker({ id, label, kind, value, size, lineHeight, onCommit 
             void commit(highlighted?.family ?? draft, !!highlighted);
           } else if (event.key === "Escape" && (open || draft !== displayed)) {
             event.preventDefault(); event.stopPropagation();
-            setOpen(false); setActive(-1); setQuery(""); setDraft(displayed);
+            setOpen(false); setActive(-1); setQuery(""); reset(); setSaveError(null);
           }
         }} />
       {kind === "terminal" && <label className="font-picker-all"><Switch aria-label={t("settings.look23.showAll")} checked={showAll} onCheckedChange={next => { setShowAll(next); setActive(-1); }} />{t("settings.look23.showAll")}</label>}
@@ -180,7 +190,7 @@ export function FontPicker({ id, label, kind, value, size, lineHeight, onCommit 
       </div>)}
       {!options.length && <div className="font-picker-heading">{t("settings.look23.noMatch")}</div>}
     </div>, document.body)}
-    {saveError && <div className="settings-error" role="alert"><ErrorMessage error={saveError} /></div>}
+    {error && <div className="settings-error" role="alert"><ErrorMessage error={error} /></div>}
     {hint && <p id={`${listId}-hint`} className="settings-description">{hint}</p>}
     <div className="font-picker-preview" role="region" aria-label={t("settings.look23.preview")}
       style={{ fontFamily: stack, ...(kind === "terminal" ? { fontSize: `${size}px`, lineHeight: `${rowHeightPx(measured, lineHeight)}px` } : {}) }}>

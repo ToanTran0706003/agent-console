@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import tokens from "./tokens.css?raw";
 import primitives from "../ui/primitives.css?raw";
-import settings from "../features/settings/settings.css?raw";
+import settings from "../ui/settings.css?raw";
 import terminal from "../next/settings/panes/terminal/terminal-settings.css?raw";
 
 function declarations(css: string, selector: string) {

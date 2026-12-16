@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useT } from "../../../../i18n";
 import type { DescribedError } from "../../../../ipc/errorText";
-import { TextControl } from "../../../../features/settings/controls";
-import { Field } from "../../../../features/settings/Field";
+import { TextControl } from "../../../SettingsFields";
+import { Field } from "../../Field";
 
 /** What the two common trackers write, as the core's `regex` reads it: `ABC-123` (Jira, Linear) and `#123` (GitHub). */
 export const TICKET_PRESETS = { jira: String.raw`\b[A-Z][A-Z0-9]{1,9}-\d+\b`, github: String.raw`#\d+` } as const;

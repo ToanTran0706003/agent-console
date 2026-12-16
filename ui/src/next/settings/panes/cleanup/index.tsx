@@ -15,14 +15,14 @@ import { ActivityList } from "../../../../features/cleanup/ActivityList";
 import { CandidateDialog } from "../../../../features/cleanup/CandidateDialog";
 import { cleanupEnabled } from "../../../../features/cleanup/enabled";
 import { formatSize } from "../../../../features/files/tree";
-import type { PreferenceProps } from "../../../../features/settings/controls";
-import { NumberField } from "../../../../features/settings/primitives/NumberField";
-import { Segmented } from "../../../../features/settings/primitives/Segmented";
-import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
-import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
-import type { SettingsPane } from "../../../../features/settings/registry";
+import type { PreferenceProps } from "../../../SettingsFields";
+import { NumberField } from "../../primitives/NumberField";
+import { Segmented } from "../../primitives/Segmented";
+import { SettingsGroup } from "../../primitives/SettingsGroup";
+import { SettingsRow } from "../../primitives/SettingsRow";
+import type { SettingsPane } from "../../../settingsSections";
 import { useSettingsWriteError } from "../../saveSettings";
-import { useSettingsBlock } from "../../../../features/settings/useSettingsBlock";
+import { useSettingsBlock } from "../../useSettingsBlock";
 import "../../../../features/cleanup/cleanup.css";
 
 /** S-SE-13: one operation at a time; block writes retain server-owned receipts and confirmation fields. */

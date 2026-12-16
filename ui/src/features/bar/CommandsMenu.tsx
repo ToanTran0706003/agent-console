@@ -13,7 +13,7 @@ import { Tooltip } from "../../ui/Tooltip";
 import { quickCommandInScope, runQuickCommand } from "../quick/palette";
 import { CommandForm, newQuickCommand } from "../../next/settings/panes/quick-commands/CommandForm";
 import { displayCombo } from "../../next/settings/panes/shortcuts/actions";
-import { useSettingsBlock } from "../settings/useSettingsBlock";
+import { useSettingsBlock } from "../../next/settings/useSettingsBlock";
 import { useSessionActions } from "./sessionActions";
 
 /** The open session, read when a command runs (the palette reads it the same way). */

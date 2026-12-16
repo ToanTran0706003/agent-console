@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { computeAccessibleName } from "dom-accessibility-api";
 import { describe, expect, it } from "vitest";
 import App from "./app/App";
-import settingsCss from "./features/settings/settings.css?raw";
+import settingsCss from "./ui/settings.css?raw";
 import base from "./styles/base.css?raw";
 import { contrast, themeTokens } from "./test/colour";
 import { FakeApi } from "./ipc/fake";
@@ -431,7 +431,7 @@ describe("colour contrast, computed from tokens.css", () => {
     ["./features/sidebar/cards.css", ".ns.on", ".ns.on .wdev", ".wdev"],
     ["./features/palette/palette.css", '.palette-row[aria-selected="true"]', '.palette-row[aria-selected="true"] .palette-text small', ".palette-text small"],
     ["./features/palette/palette.css", ".palette-row:hover", ".palette-row:hover .palette-text small", ".palette-text small"],
-    ["./features/settings/settings.css", '.settings-search-result[aria-selected="true"]', '.settings-search-result[aria-selected="true"] small', ".settings-search-result small"],
+    ["./ui/settings.css", '.settings-search-result[aria-selected="true"]', '.settings-search-result[aria-selected="true"] small', ".settings-search-result small"],
     ["./features/needs/needs.css", '.needs-row[aria-current="true"]', '.needs-row[aria-current="true"] .needs-detail', ".needs-detail", "--popover"],
   ];
   it.each(["light", "dark"] as const)("text inside a selected row is drawn in an ink that holds 4.5:1 on the row's fill: %s", theme => {

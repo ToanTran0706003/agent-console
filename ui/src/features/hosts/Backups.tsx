@@ -10,8 +10,8 @@ import { useHosts } from "../../state/hosts";
 import { useUi } from "../../state/ui";
 import { formatSize } from "../files/tree";
 import { JobProgress, describeOpsError } from "../ops/JobProgress";
-import { SettingsGroup } from "../settings/primitives/SettingsGroup";
-import { SettingsRow } from "../settings/primitives/SettingsRow";
+import { SettingsGroup } from "../../next/settings/primitives/SettingsGroup";
+import { SettingsRow } from "../../next/settings/primitives/SettingsRow";
 
 const kinds: OpKind[] = ["backup"];
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;

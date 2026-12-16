@@ -6,7 +6,7 @@ import { useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { formatSize } from "../files/tree";
-import { Disclosure } from "../settings/primitives/Disclosure";
+import { Disclosure } from "../../next/settings/primitives/Disclosure";
 
 /** S-SE-13: receipts are supplied newest first by the core; errors keep the session title when available. */
 export function ActivityList({ runs }: { runs: CleanupRun[] }) {

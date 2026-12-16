@@ -5,12 +5,12 @@ import { FakeApi } from "../../../../ipc/fake";
 import { useSettings } from "../../../../state/settings";
 import { renderWithApi } from "../../../../test/render";
 import { SettingsPage } from "../../../Settings";
-import { SettingsEffects } from "../../../../features/settings/SettingsEffects";
-import { buildSettingsIndex, searchSettings } from "../../../../features/settings/filter";
+import { SettingsEffects } from "../../SettingsEffects";
+import { buildSettingsIndex, searchSettings } from "../../filter";
 import { pane } from "./index";
 import { pane as generalPane } from "../general";
 import { pane as gitPane } from "../git";
-import settingsCss from "../../../../features/settings/settings.css?raw";
+import settingsCss from "../../../../ui/settings.css?raw";
 
 afterEach(() => vi.restoreAllMocks());
 // S-VI-17

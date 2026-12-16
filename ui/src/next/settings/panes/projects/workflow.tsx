@@ -8,9 +8,9 @@ import { useSettings } from "../../../../state/settings";
 import { Icon, type IconName } from "../../../../ui/Icon";
 import { Tooltip } from "../../../../ui/Tooltip";
 import { Switch } from "../../../../ui/Switch";
-import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
-import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
-import { Segmented } from "../../../../features/settings/primitives/Segmented";
+import { SettingsGroup } from "../../primitives/SettingsGroup";
+import { SettingsRow } from "../../primitives/SettingsRow";
+import { Segmented } from "../../primitives/Segmented";
 import { DraftRow } from "./fields";
 import { composing } from "../../../../ui/hotkeys";
 

@@ -6,19 +6,20 @@ import type { Language } from "../../../../bindings/Language";
 import type { OpenIn } from "../../../../bindings/OpenIn";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { describeError, type DescribedError } from "../../../../ipc/errorText";
+import type { DescribedError } from "../../../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../../../ipc/seed";
 import { useSettings } from "../../../../state/settings";
 import { Icon } from "../../../../ui/Icon";
 import { Switch } from "../../../../ui/Switch";
 import { Tooltip } from "../../../../ui/Tooltip";
-import type { PreferenceProps } from "../../../../features/settings/controls";
-import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
-import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
-import type { SettingsPane } from "../../../../features/settings/registry";
+import type { PreferenceProps } from "../../../SettingsFields";
+import { SettingsGroup } from "../../primitives/SettingsGroup";
+import { SettingsRow } from "../../primitives/SettingsRow";
+import type { SettingsPane } from "../../../settingsSections";
 import { composing } from "../../../../ui/hotkeys";
+import { useSettingsWriteError } from "../../saveSettings";
 import { useSettingDraft } from "../../useSettingDraft";
-import { useSettingsBlock } from "../../../../features/settings/useSettingsBlock";
+import { useSettingsBlock } from "../../useSettingsBlock";
 import "./general.css";
 
 const MAX_APPS = 8;
@@ -48,12 +49,16 @@ function commandTokens(command: string): string[] {
 }
 
 /** One app: name and command commit together on blur. */
-function AppRow({ app, index, last, draft, onChange, onRemove, onMove }: { app: OpenIn; index: number; last: boolean; draft: boolean; onChange(next: OpenIn): void; onRemove(): void; onMove(delta: number): void }) {
+function AppRow({ app, index, last, draft, next, onChange, onRemove, onMove }: { app: OpenIn; index: number; last: boolean; draft: boolean; next?: boolean; onChange(next: OpenIn): Promise<boolean>; onRemove(): void; onMove(delta: number): void }) {
   const t = useT();
   const api = useApi();
   const warningId = useId();
   const savedCommand = commandText(app);
-  const [label, setLabel] = useState(app.label), [program, setProgram] = useState(savedCommand);
+  const nameDraft = useSettingDraft(app.label, !!next);
+  const commandDraft = useSettingDraft(savedCommand, !!next);
+  const { draft: label, setDraft: setLabel } = nameDraft;
+  const { draft: program, setDraft: setProgram } = commandDraft;
+  const conflict = nameDraft.conflict || commandDraft.conflict;
   const [invalid, setInvalid] = useState(false);
   const [commandFound, setCommandFound] = useState<boolean | null>(null);
   // S-SE-10: arguments are not part of the executable checked on PATH.
@@ -69,23 +74,41 @@ function AppRow({ app, index, last, draft, onChange, onRemove, onMove }: { app: 
     }, 300);
     return () => { current = false; clearTimeout(timer); };
   }, [api, program, draft]);
-  useEffect(() => { setLabel(app.label); setProgram(savedCommand); }, [app.label, savedCommand]);
   const commit = () => {
+    if (conflict) return;
     const [executable, ...extra] = commandTokens(program);
     if (!label.trim() || !executable) { setInvalid(true); return; }
     setInvalid(false);
-    if (draft || label.trim() !== app.label || program !== savedCommand) onChange({ ...app, label: label.trim(), program: executable, args: [...extra, "{path}"] });
+    if (!draft && label.trim() === app.label && program === savedCommand) return;
+    const appEdit = { ...app, label: label.trim(), program: executable, args: [...extra, "{path}"] };
+    const normalizedCommand = commandText(appEdit);
+    const save = onChange(appEdit).then(ok => {
+      if (ok && next) {
+        setLabel(value => value === label ? appEdit.label : value);
+        setProgram(value => value === program ? normalizedCommand : value);
+      }
+      return ok;
+    });
+    if (next) {
+      void nameDraft.commit(appEdit.label, () => save);
+      void commandDraft.commit(normalizedCommand, () => save);
+    }
+  };
+  const onKeyDown = (field: typeof nameDraft) => (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!next || composing(event)) return;
+    if (event.key === "Escape" && field.dirty) { event.preventDefault(); field.reset(); setInvalid(false); }
+    if (event.key === "Enter") { event.preventDefault(); commit(); }
   };
   const name = app.label || t("settings.e.newApp");
   return <li className="open-in-app">
-    <input className="input" aria-label={t("settings.e.appName", { n: index + 1 })} placeholder={t("settings.e.appNamePlaceholder")} value={label} onChange={e => setLabel(e.target.value)} onBlur={commit} />
-    <input className="input open-in-program" aria-label={t("settings.e.appCommand", { n: index + 1 })} aria-describedby={commandFound === false ? warningId : undefined} placeholder={t("settings.e.commandPlaceholder")} spellCheck={false} value={program} onChange={e => setProgram(e.target.value)} onBlur={commit} />
+    <input className="input" aria-label={t("settings.e.appName", { n: index + 1 })} placeholder={t("settings.e.appNamePlaceholder")} value={label} data-local-escape={next && nameDraft.dirty ? "" : undefined} onChange={e => setLabel(e.target.value)} onBlur={commit} onKeyDown={onKeyDown(nameDraft)} />
+    <input className="input open-in-program" aria-label={t("settings.e.appCommand", { n: index + 1 })} aria-describedby={commandFound === false ? warningId : undefined} placeholder={t("settings.e.commandPlaceholder")} spellCheck={false} value={program} data-local-escape={next && commandDraft.dirty ? "" : undefined} onChange={e => setProgram(e.target.value)} onBlur={commit} onKeyDown={onKeyDown(commandDraft)} />
     <div className="open-in-row-actions">
       <Tooltip content={t("settings.e.moveUp", { app: name })}><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("settings.e.moveUp", { app: name })} disabled={draft || index === 0} onClick={() => onMove(-1)}><Icon name="chevron-up" size={14} /></button></Tooltip>
       <Tooltip content={t("settings.e.moveDown", { app: name })}><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("settings.e.moveDown", { app: name })} disabled={draft || last} onClick={() => onMove(1)}><Icon name="chevd" size={14} /></button></Tooltip>
       <Tooltip content={t("settings.e.remove", { app: name })}><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("settings.e.remove", { app: name })} onClick={onRemove}><Icon name="trash" size={14} /></button></Tooltip>
     </div>
-    {invalid && <p className="settings-error" role="alert"><Icon name="alert" size={12} />{t("settings.e.required")}</p>}
+    {(conflict || invalid) && <p className="settings-error" role="alert"><Icon name="alert" size={12} />{t(conflict ? "next.settings.conflict" : "settings.e.required")}</p>}
     {commandFound === false && <p id={warningId} className="open-in-warning" role="status"><Icon name="alert" size={12} />{t("settings.e.commandNotFound", { app: APP_NAME })}</p>}
   </li>;
 }
@@ -93,10 +116,11 @@ function AppRow({ app, index, last, draft, onChange, onRemove, onMove }: { app: 
 /** S-SE-10: the permission timeout, two confirmations, and the apps a worktree can be opened in. */
 export function GeneralSection({ settings: s, save, errors, visible, next }: PreferenceProps) {
   const t = useT();
+  const writeError = useSettingsWriteError();
   const [general, setGeneral] = useSettingsBlock("general");
   const [appearance, setAppearance] = useSettingsBlock("appearance");
   const [trayError, setTrayError] = useState<string | DescribedError>("");
-  const [blockError, setBlockError] = useState<string | DescribedError>("");
+  const [blockErrors, setBlockErrors] = useState<Record<string, string | DescribedError>>({});
   const [drafts, setDrafts] = useState<OpenIn[]>([]);
   const nextCustomId = useRef(general.open_in.reduce((next, app) => {
     const match = /^custom-(\d+)$/.exec(app.id);
@@ -108,7 +132,7 @@ export function GeneralSection({ settings: s, save, errors, visible, next }: Pre
       try {
         await setAppearance({ ...(useSettings.getState().settings?.appearance ?? appearance), minimize_to_tray_on_close });
         setTrayError("");
-      } catch (error) { setTrayError(describeError(error)); }
+      } catch (error) { setTrayError(writeError(error)); }
     });
   };
   const [minutes, setMinutes] = useState(String(s.permission_timeout_secs / 60));
@@ -124,19 +148,25 @@ export function GeneralSection({ settings: s, save, errors, visible, next }: Pre
     else void write();
   }
   useEffect(() => setMinutes(String(s.permission_timeout_secs / 60)), [s.permission_timeout_secs]);
-  const write = (update: (current: GeneralSettings) => GeneralSettings, onSaved?: () => void) => {
-    pending.current = pending.current.then(async () => {
-      setBlockError("");
+  const write = (id: string, update: (current: GeneralSettings) => GeneralSettings, onSaved?: () => void) => {
+    const result = pending.current.then(async () => {
+      setBlockErrors(old => ({ ...old, [id]: "" }));
       try {
         await setGeneral(update(useSettings.getState().settings?.general ?? SETTINGS_BLOCK_DEFAULTS.general));
         onSaved?.();
-      } catch (e) { setBlockError(describeError(e)); }
+        return true;
+      } catch (e) {
+        setBlockErrors(old => ({ ...old, [id]: writeError(e) }));
+        return false;
+      }
     });
+    pending.current = result.then(() => undefined);
+    return result;
   };
   const apps = [...general.open_in, ...drafts.filter(d => !general.open_in.some(a => a.id === d.id))];
   const full = apps.length >= MAX_APPS;
   const setApps = (update: (current: OpenIn[]) => OpenIn[], onSaved?: () => void) => {
-    write(current => {
+    return write("general.open_in", current => {
       const open_in = update(current.open_in);
       return { ...current, open_in, open_in_default: open_in.some(a => a.id === current.open_in_default) ? current.open_in_default : null };
     }, onSaved);
@@ -170,19 +200,19 @@ export function GeneralSection({ settings: s, save, errors, visible, next }: Pre
       </SettingsRow>}
     </SettingsGroup>
     <SettingsGroup title={t("settings.e.confirmations")}>
-      {visible("general.confirm_close_running") && <SettingsRow id="general.confirm_close_running" label={t("settings.e.closeRunning")} description={t("settings.e.closeRunningDescription")}>
-        <Switch id="general.confirm_close_running" checked={general.confirm_close_running} onCheckedChange={v => write(current => ({ ...current, confirm_close_running: v }))} />
+      {visible("general.confirm_close_running") && <SettingsRow id="general.confirm_close_running" label={t("settings.e.closeRunning")} description={t("settings.e.closeRunningDescription")} error={blockErrors["general.confirm_close_running"]}>
+        <Switch id="general.confirm_close_running" checked={general.confirm_close_running} onCheckedChange={v => write("general.confirm_close_running", current => ({ ...current, confirm_close_running: v }))} />
       </SettingsRow>}
-      {visible("general.confirm_delete_worktree") && <SettingsRow id="general.confirm_delete_worktree" label={t("settings.e.deleteWorktree")} description={t("settings.e.deleteWorktreeDescription")}>
-        <Switch id="general.confirm_delete_worktree" checked={general.confirm_delete_worktree} onCheckedChange={v => write(current => ({ ...current, confirm_delete_worktree: v }))} />
+      {visible("general.confirm_delete_worktree") && <SettingsRow id="general.confirm_delete_worktree" label={t("settings.e.deleteWorktree")} description={t("settings.e.deleteWorktreeDescription")} error={blockErrors["general.confirm_delete_worktree"]}>
+        <Switch id="general.confirm_delete_worktree" checked={general.confirm_delete_worktree} onCheckedChange={v => write("general.confirm_delete_worktree", current => ({ ...current, confirm_delete_worktree: v }))} />
       </SettingsRow>}
     </SettingsGroup>
     {visible("general.open_in") && <SettingsGroup title={t("settings.e.openIn")}>
       <div className="settings-field open-in" data-settings-row data-row="general.open_in" data-settings-section="general.open_in" data-settings-search-title={t("settings.e.openIn")}>
         <div className="settings-label"><span>{t("settings.e.openInApps")}</span><p className="settings-description">{t("settings.e.openInDescription")}</p></div>
-        {apps.length ? <ol className="open-in-list">{apps.map((app, i) => <AppRow key={app.id} app={app} index={i} last={i === general.open_in.length - 1} draft={!general.open_in.some(a => a.id === app.id)}
+        {apps.length ? <ol className="open-in-list">{apps.map((app, i) => <AppRow key={app.id} app={app} index={i} last={i === general.open_in.length - 1} draft={!general.open_in.some(a => a.id === app.id)} next={next}
           onChange={next => {
-            setApps(current => current.some(a => a.id === app.id) ? current.map(a => a.id === app.id ? next : a) : [...current, next],
+            return setApps(current => current.some(a => a.id === app.id) ? current.map(a => a.id === app.id ? next : a) : [...current, next],
               () => setDrafts(rows => rows.filter(a => a.id !== app.id)));
           }} onRemove={() => {
             setDrafts(rows => rows.filter(a => a.id !== app.id));
@@ -206,7 +236,7 @@ export function GeneralSection({ settings: s, save, errors, visible, next }: Pre
           })}
           <button type="button" className="btn btn-ghost btn-sm" disabled={full} onClick={() => setDrafts([...drafts, { id: customId(), label: "", program: "", args: ["{path}"] }])}><Icon name="plus" size={12} />{t("settings.e.addCustom")}</button>
         </div>
-        {blockError && <div className="settings-error" role="alert"><Icon name="alert" size={12} /><ErrorMessage error={blockError} /></div>}
+        {blockErrors["general.open_in"] && <div className="settings-error" role="alert"><Icon name="alert" size={12} /><ErrorMessage error={blockErrors["general.open_in"]} /></div>}
       </div>
     </SettingsGroup>}
     <SettingsGroup title={t("settings.u.window")}>

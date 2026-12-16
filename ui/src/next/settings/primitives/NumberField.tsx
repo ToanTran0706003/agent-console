@@ -1,7 +1,7 @@
 import type { DescribedError } from "../../../ipc/errorText";
 import { useContext } from "react";
-import { SettingsWriteMode } from "../../../next/settings/saveSettings";
-import { useSettingDraft } from "../../../next/settings/useSettingDraft";
+import { SettingsWriteMode } from "../saveSettings";
+import { useSettingDraft } from "../useSettingDraft";
 import { useT } from "../../../i18n";
 import { SettingsRow } from "./SettingsRow";
 import { composing } from "../../../ui/hotkeys";

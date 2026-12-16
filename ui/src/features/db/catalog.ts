@@ -6,7 +6,7 @@ import type { DbObjectKind } from "../../bindings/DbObjectKind";
 import type { IconName } from "../../ui/Icon";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApi } from "../../ipc/context";
-import { fold } from "../settings/filter";
+import { fold } from "../../next/settings/filter";
 import type { Load } from "./requests";
 
 export type ObjectLocation = { database: string; schema: string; object: DbObject };

@@ -114,7 +114,7 @@ test("high contrast: a vertical hairline is a border too, so the divider in the 
 test("high contrast: a project's tile on the current Settings row takes the row's selection fill, so its letter stays readable", () => {
   // base.css paints the current row in SelectedItem and takes it out of forced colours, and its text in SelectedItemText:
   // the tile would keep its own tint under that text, so in forced colours it drops the tint and keeps a border
-  const block = uncommented(sheets["./features/settings/settings.css"]!).match(/@media \(forced-colors: active\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  const block = uncommented(sheets["./ui/settings.css"]!).match(/@media \(forced-colors: active\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
   expect(block).toMatch(/\.settings-nav-item\[aria-current="page"\] > \.mono \{[^}]*background:\s*transparent;[^}]*border-color:\s*currentColor;/);
 });
 

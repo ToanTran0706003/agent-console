@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { FakeApi } from "../ipc/fake";
 import { renderWithApi } from "../test/render";
@@ -90,4 +90,50 @@ it("reports an offline storage action without showing a compaction result", asyn
   } finally {
     online.mockRestore();
   }
+});
+
+it("keeps a font draft when its saved font changes", async () => {
+  const { api, user } = await pane("Appearance");
+  const font = screen.getByRole("combobox", { name: "Interface font" });
+  await user.clear(font);
+  await user.type(font, "My font");
+  await act(async () => { await api.settingsSet({ appearance: { ...api.seed.settings.appearance, app_font_family: "External font" } }); });
+
+  expect(font).toHaveValue("My font");
+  expect(screen.getByRole("alert")).toHaveTextContent("This setting changed elsewhere");
+  await user.keyboard("{Enter}");
+  expect(api.seed.settings.appearance.app_font_family).toBe("External font");
+  await user.keyboard("{Escape}");
+  expect(font).toHaveValue("External font");
+});
+
+it("refuses to pick a background while offline", async () => {
+  const { api, user } = await pane("Appearance");
+  const pick = vi.spyOn(api, "pickImage");
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  try {
+    await user.click(screen.getByRole("button", { name: "Choose image..." }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Settings are offline");
+    expect(pick).not.toHaveBeenCalled();
+  } finally {
+    online.mockRestore();
+  }
+});
+
+it("keeps a background preview draft when the same slider value changes elsewhere", async () => {
+  const api = new FakeApi();
+  api.seed.settings.background = { ...api.seed.settings.background, file: "bg-gradient-1.png", dim: 25 };
+  const { user } = await pane("Appearance", api);
+  const dim = screen.getByRole("slider", { name: "Dim the image" });
+  dim.focus();
+  fireEvent.change(dim, { target: { value: "40" } });
+  await act(async () => { await api.settingsSet({ background: { ...api.seed.settings.background, dim: 55 } }); });
+
+  expect(dim).toHaveValue("40");
+  expect(screen.getByRole("alert")).toHaveTextContent("This setting changed elsewhere");
+  const write = vi.spyOn(api, "settingsSet");
+  fireEvent.keyUp(dim, { key: "ArrowRight" });
+  expect(write).not.toHaveBeenCalled();
+  await user.keyboard("{Escape}");
+  expect(dim).toHaveValue("55");
 });

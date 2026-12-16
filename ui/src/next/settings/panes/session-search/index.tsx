@@ -8,12 +8,12 @@ import { useUi } from "../../../../state/ui";
 import { Icon } from "../../../../ui/Icon";
 import { Modal } from "../../../../ui/Modal";
 import { Switch } from "../../../../ui/Switch";
-import { Disclosure } from "../../../../features/settings/primitives/Disclosure";
-import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
-import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
-import type { SettingsPane } from "../../../../features/settings/registry";
+import { Disclosure } from "../../primitives/Disclosure";
+import { SettingsGroup } from "../../primitives/SettingsGroup";
+import { SettingsRow } from "../../primitives/SettingsRow";
+import type { SettingsPane } from "../../../settingsSections";
 import { requireSettingsOnline, SettingsWriteMode, useSettingsWriteError } from "../../saveSettings";
-import { useSettingsBlock } from "../../../../features/settings/useSettingsBlock";
+import { useSettingsBlock } from "../../useSettingsBlock";
 
 /** S-SE-14: disabling or clearing both persist false; the core removes the index. */
 export function SessionSearchPane() {

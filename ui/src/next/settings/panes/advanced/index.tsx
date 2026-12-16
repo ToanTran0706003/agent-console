@@ -1,6 +1,6 @@
 import { useT } from "../../../../i18n";
-import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
-import type { SettingsPane } from "../../../../features/settings/registry";
+import { SettingsGroup } from "../../primitives/SettingsGroup";
+import type { SettingsPane } from "../../../settingsSections";
 import { TextRow, useBlockEditor } from "../terminal/fields";
 import "../terminal/terminal-settings.css";
 import { AppData } from "./AppData";

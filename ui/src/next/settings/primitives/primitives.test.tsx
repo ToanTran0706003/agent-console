@@ -8,7 +8,7 @@ import { SearchableSelect } from "./SearchableSelect";
 import { Segmented } from "./Segmented";
 import { Disclosure } from "./Disclosure";
 import { SettingsRow } from "./SettingsRow";
-import settingsCss from "../settings.css?raw";
+import settingsCss from "../../../ui/settings.css?raw";
 import primitiveCss from "../../../ui/primitives.css?raw";
 
 // S-SE-2: icon errors use the shared pattern, including outside settings-control.

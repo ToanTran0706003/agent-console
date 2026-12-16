@@ -7,7 +7,7 @@ import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
-import * as registry from "../settings/registry";
+import * as registry from "../../next/settingsSections";
 import { SettingsPage } from "../../next/Settings";
 import { Palette } from "./Palette";
 

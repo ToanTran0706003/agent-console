@@ -5,7 +5,7 @@ import { setLanguage } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
-import { SettingsPage } from "../../next/Settings";
+import { SettingsPage } from "../Settings";
 
 function Page() {
   const api = useApi();

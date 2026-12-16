@@ -5,8 +5,8 @@ import { FakeApi } from "../../ipc/fake";
 import { useAccounts } from "../../state/accounts";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
-import accountsCss from "../accounts/accounts.css?raw";
-import { SettingsPage } from "../../next/Settings";
+import accountsCss from "../../features/accounts/accounts.css?raw";
+import { SettingsPage } from "../Settings";
 
 beforeEach(() => setLanguage("en"));
 

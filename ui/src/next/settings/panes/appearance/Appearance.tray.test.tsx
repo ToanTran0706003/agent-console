@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { setLanguage, t } from "../../../../i18n";
 import { renderWithApi } from "../../../../test/render";
 import { SettingsPage } from "../../../Settings";
-import { buildSettingsIndex, searchSettings } from "../../../../features/settings/filter";
+import { buildSettingsIndex, searchSettings } from "../../filter";
 import { pane } from "../general";
 
 // S-SE-8 (the reference app's appearance.12)

@@ -10,8 +10,8 @@ import { composing } from "../../../../ui/hotkeys";
 import { Icon } from "../../../../ui/Icon";
 import { Modal } from "../../../../ui/Modal";
 import { Switch } from "../../../../ui/Switch";
-import { Segmented } from "../../../../features/settings/primitives/Segmented";
-import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
+import { Segmented } from "../../primitives/Segmented";
+import { SettingsRow } from "../../primitives/SettingsRow";
 import "./quick-commands.css";
 
 export const length = (value: string) => Array.from(value).length;

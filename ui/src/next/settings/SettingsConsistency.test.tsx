@@ -4,10 +4,10 @@ import { beforeEach, expect, it } from "vitest";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
-import { SettingsPage } from "../../next/Settings";
-import { settingsRegistry } from "./registry";
+import { SettingsPage } from "../Settings";
+import { settingsRegistry } from "../settingsSections";
 
-const PANE_CSS = import.meta.glob(["./panes/**/*.css", "../../next/settings/panes/**/*.css"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+const PANE_CSS = import.meta.glob("./panes/**/*.css", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const rules = (css: string) => [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, selector, body]) => ({ selector: selector!.trim(), body: body! }));
 
 beforeEach(() => setLanguage("vi"));
@@ -55,16 +55,16 @@ it.each([
 });
 
 it("saved quick commands keep mono descriptions, the empty line stays in the UI font (finding 6)", () => {
-  const css = PANE_CSS["../../next/settings/panes/quick-commands/quick-commands.css"]!;
+  const css = PANE_CSS["./panes/quick-commands/quick-commands.css"]!;
   const mono = rules(css).filter(r => /font-family\s*:\s*var\(--font-mono\)/.test(r.body)).map(r => r.selector);
   expect(mono.some(s => /\.quick-list \.settings-description(?![\w-])/.test(s))).toBe(false);
 });
 
 it("lists keep shortcut keys in one column and versions in a bounded CLI header (findings 8, 10)", () => {
-  const shortcuts = rules(PANE_CSS["../../next/settings/panes/shortcuts/shortcuts.css"]!);
+  const shortcuts = rules(PANE_CSS["./panes/shortcuts/shortcuts.css"]!);
   expect(shortcuts.find(r => r.selector === ".shortcuts-combos")?.body).toMatch(/flex-direction:\s*row/);
   expect(shortcuts.find(r => r.selector === ".shortcuts-pane .settings-shortcuts td")?.body).toMatch(/width:\s*auto/);
-  const header = rules(PANE_CSS["../../next/settings/panes/agents/agents.css"]!);
+  const header = rules(PANE_CSS["./panes/agents/agents.css"]!);
   const installation = header.find(r => r.selector === ".agents-installation")?.body;
   expect(installation).toMatch(/flex:\s*1/);
   expect(installation).toMatch(/min-width:\s*0/);

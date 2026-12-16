@@ -1,14 +1,14 @@
-import type { DescribedError } from "../../ipc/errorText";
+import type { DescribedError } from "../ipc/errorText";
 import { useContext, useEffect, useState } from "react";
-import type { Settings } from "../../bindings/Settings";
-import type { SettingsPatch } from "../../bindings/SettingsPatch";
-import type { BranchPrefix } from "../../bindings/BranchPrefix";
-import type { Key } from "../../i18n";
-import { useT } from "../../i18n";
-import { SettingsWriteMode } from "../../next/settings/saveSettings";
-import { useSettingDraft } from "../../next/settings/useSettingDraft";
-import { Field } from "./Field";
-import { composing } from "../../ui/hotkeys";
+import type { Settings } from "../bindings/Settings";
+import type { SettingsPatch } from "../bindings/SettingsPatch";
+import type { BranchPrefix } from "../bindings/BranchPrefix";
+import type { Key } from "../i18n";
+import { useT } from "../i18n";
+import { SettingsWriteMode } from "./settings/saveSettings";
+import { useSettingDraft } from "./settings/useSettingDraft";
+import { Field } from "./settings/Field";
+import { composing } from "../ui/hotkeys";
 
 export type SectionProps = { next?: boolean; visible: (id: string) => boolean; projectId?: string };
 export type PreferenceProps = SectionProps & {

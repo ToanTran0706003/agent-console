@@ -4,8 +4,8 @@ import type { SettingsPatch } from "../../../../bindings/SettingsPatch";
 import { useT } from "../../../../i18n";
 import { modesOf } from "../../../../features/chat/ModeChip";
 import { Icon } from "../../../../ui/Icon";
-import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
-import type { PreferenceProps } from "../../../../features/settings/controls";
+import { SettingsRow } from "../../primitives/SettingsRow";
+import type { PreferenceProps } from "../../../SettingsFields";
 
 /**
  * The mode the new sessions of an agent start in (S-PM-3). Bypass is confirmed in the page before it is saved (S-PM-2):

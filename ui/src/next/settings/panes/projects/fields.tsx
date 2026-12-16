@@ -7,8 +7,8 @@ import { useSettingDraft } from "../../useSettingDraft";
 import { useApi } from "../../../../ipc/context";
 import type { DescribedError } from "../../../../ipc/errorText";
 import { useSettings } from "../../../../state/settings";
-import { useSettingsBlock } from "../../../../features/settings/useSettingsBlock";
-import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
+import { useSettingsBlock } from "../../useSettingsBlock";
+import { SettingsRow } from "../../primitives/SettingsRow";
 import { composing } from "../../../../ui/hotkeys";
 
 // Contributions mount separately, but edits to a replaced block must share one queue per API.

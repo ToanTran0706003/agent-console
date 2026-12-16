@@ -6,9 +6,9 @@ import { useApi } from "../../../../ipc/context";
 import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { ErrorMessage } from "../../../../ui/ErrorState";
 import { formatSize } from "../../../../features/files/tree";
-import { Field } from "../../../../features/settings/Field";
+import { Field } from "../../Field";
 import { requireSettingsOnline, SettingsWriteMode, useSettingsWriteError } from "../../saveSettings";
-import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
+import { SettingsGroup } from "../../primitives/SettingsGroup";
 
 /** S-HD-5: what the app's data takes on disk, and giving back the room deleted rows left. */
 export function AppData() {

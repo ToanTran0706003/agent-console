@@ -2,7 +2,7 @@ import { screen } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
 import { setLanguage } from "../../i18n";
 import { renderWithApi } from "../../test/render";
-import { SettingsPage } from "../../next/Settings";
+import { SettingsPage } from "../Settings";
 
 beforeEach(() => setLanguage("en"));
 

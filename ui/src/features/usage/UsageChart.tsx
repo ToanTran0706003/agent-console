@@ -1,6 +1,6 @@
 import type { UsageDay } from "../../bindings/UsageDay";
 import { useT } from "../../i18n";
-import { Disclosure } from "../settings/primitives/Disclosure";
+import { Disclosure } from "../../next/settings/primitives/Disclosure";
 
 /** S-SE-14: SVG is a summary; the same daily values remain available as a native table. */
 export function UsageChart({ days, number, locale }: { days: UsageDay[]; number: Intl.NumberFormat; locale: string }) {

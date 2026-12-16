@@ -1,4 +1,4 @@
-import { SHORTCUTS } from "../../../../features/settings/shortcuts";
+import { SHORTCUTS } from "../../shortcuts";
 
 const arrowGlyphs: Record<string, string> = { arrowup: "↑", arrowdown: "↓", arrowleft: "←", arrowright: "→" };
 export const displayCombo = (combo: string) => combo.split("+").map(key => arrowGlyphs[key.toLowerCase()] ?? key).join("+");

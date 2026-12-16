@@ -1,14 +1,14 @@
-import type { SettingsPane } from "../../../../features/settings/registry";
+import type { SettingsPane } from "../../../settingsSections";
 import { useRef, useState } from "react";
 import { useT } from "../../../../i18n";
 import type { DescribedError } from "../../../../ipc/errorText";
 import { useSettings } from "../../../../state/settings";
 import { Switch } from "../../../../ui/Switch";
-import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
-import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
-import { useSettingsBlock } from "../../../../features/settings/useSettingsBlock";
+import { SettingsGroup } from "../../primitives/SettingsGroup";
+import { SettingsRow } from "../../primitives/SettingsRow";
+import { useSettingsBlock } from "../../useSettingsBlock";
 import { useSettingsWriteError } from "../../saveSettings";
-import type { SectionProps } from "../../../../features/settings/controls";
+import type { SectionProps } from "../../../SettingsFields";
 
 function GitSection({ visible }: SectionProps) {
   const t = useT();

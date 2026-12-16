@@ -4,7 +4,7 @@ import type { SettingsPatch } from "../../bindings/SettingsPatch";
 import { useApi } from "../../ipc/context";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
 import { useSettings } from "../../state/settings";
-import { SettingsWriteMode, saveSettings } from "../../next/settings/saveSettings";
+import { SettingsWriteMode, saveSettings } from "./saveSettings";
 
 type BlockKey = keyof typeof SETTINGS_BLOCK_DEFAULTS;
 

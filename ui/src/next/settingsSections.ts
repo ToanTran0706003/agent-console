@@ -1,9 +1,9 @@
 import type { ComponentType } from "react";
-import { t, type Key } from "../../i18n";
-import type { Project } from "../../bindings/Project";
-import type { IconName } from "../../ui/Icon";
-import { projectDisplayColor, projectSwatchName } from "../sidebar/colors";
-import type { PreferenceProps } from "./controls";
+import { t, type Key } from "../i18n";
+import type { Project } from "../bindings/Project";
+import type { IconName } from "../ui/Icon";
+import { projectDisplayColor, projectSwatchName } from "../features/sidebar/colors";
+import type { PreferenceProps } from "./SettingsFields";
 
 export const SETTINGS_GROUPS = ["start", "app", "agents", "git", "machines", "about", "repositories"] as const;
 export type SettingsGroupId = typeof SETTINGS_GROUPS[number];
@@ -30,7 +30,7 @@ export function createSettingsRegistry(modules: Record<string, RegistryModule>):
   };
 }
 
-export const settingsRegistry = createSettingsRegistry(import.meta.glob<RegistryModule>(["./panes/*/index.tsx", "./panes/*/contrib.tsx", "../../next/settings/panes/*/index.tsx", "../../next/settings/panes/*/contrib.tsx"], { eager: true }));
+export const settingsRegistry = createSettingsRegistry(import.meta.glob<RegistryModule>(["./settings/panes/*/index.tsx", "./settings/panes/*/contrib.tsx"], { eager: true }));
 
 /** The first initial of the project's sidebar tile (`monogram` in ProjectRow): its first letter or digit, upper case; `P` when the name has none. */
 const initial = (name: string) => (name.match(/[\p{L}\p{N}]/u)?.[0] ?? "P").toLocaleUpperCase("vi");

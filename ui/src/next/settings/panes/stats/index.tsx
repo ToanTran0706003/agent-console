@@ -11,12 +11,12 @@ import { Icon } from "../../../../ui/Icon";
 import { Switch } from "../../../../ui/Switch";
 import { periodStart } from "../../../../features/usage/period";
 import { UsageChart } from "../../../../features/usage/UsageChart";
-import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
-import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
-import { Segmented } from "../../../../features/settings/primitives/Segmented";
-import type { SettingsPane } from "../../../../features/settings/registry";
+import { SettingsGroup } from "../../primitives/SettingsGroup";
+import { SettingsRow } from "../../primitives/SettingsRow";
+import { Segmented } from "../../primitives/Segmented";
+import type { SettingsPane } from "../../../settingsSections";
 import { useSettingsWriteError } from "../../saveSettings";
-import { useSettingsBlock } from "../../../../features/settings/useSettingsBlock";
+import { useSettingsBlock } from "../../useSettingsBlock";
 import "../../../../features/usage/usage.css";
 import "./stats.css";
 

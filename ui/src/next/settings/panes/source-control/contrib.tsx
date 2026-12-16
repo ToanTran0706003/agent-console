@@ -7,11 +7,11 @@ import type { DescribedError } from "../../../../ipc/errorText";
 import { useSettings } from "../../../../state/settings";
 import { composing } from "../../../../ui/hotkeys";
 import { Switch } from "../../../../ui/Switch";
-import { Disclosure } from "../../../../features/settings/primitives/Disclosure";
-import { Segmented } from "../../../../features/settings/primitives/Segmented";
-import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
-import type { SettingsContribution, SettingsEntry } from "../../../../features/settings/registry";
-import { useSettingsBlock } from "../../../../features/settings/useSettingsBlock";
+import { Disclosure } from "../../primitives/Disclosure";
+import { Segmented } from "../../primitives/Segmented";
+import { SettingsRow } from "../../primitives/SettingsRow";
+import type { SettingsContribution, SettingsEntry } from "../../../settingsSections";
+import { useSettingsBlock } from "../../useSettingsBlock";
 import { SettingsWriteMode, useSettingsWriteError } from "../../saveSettings";
 import "./source-control.css";
 

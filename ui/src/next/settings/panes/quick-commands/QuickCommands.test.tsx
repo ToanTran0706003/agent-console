@@ -9,7 +9,7 @@ import { useUi } from "../../../../state/ui";
 import { useFlash } from "../../../../ui/flash";
 import { renderWithApi } from "../../../../test/render";
 import { buildResults, type PaletteData } from "../../../../features/palette/search";
-import { SettingsEffects } from "../../../../features/settings/SettingsEffects";
+import { SettingsEffects } from "../../SettingsEffects";
 import { SettingsPage } from "../../../Settings";
 import { pane } from "./index";
 import css from "./quick-commands.css?raw";

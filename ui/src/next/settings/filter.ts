@@ -1,7 +1,7 @@
 import { t as translate, translateFor, type UiLanguage } from "../../i18n";
 import type { Project } from "../../bindings/Project";
 import type { IconName } from "../../ui/Icon";
-import { paneEntries, settingsPanes, type SettingsPane, type SettingsRegistry } from "./registry";
+import { paneEntries, settingsPanes, type SettingsPane, type SettingsRegistry } from "../settingsSections";
 
 export function fold(text: string): string {
   return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");

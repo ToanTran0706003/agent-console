@@ -10,8 +10,8 @@ import { describeError, type DescribedError } from "../../ipc/errorText";
 import { Modal } from "../../ui/Modal";
 import { JobProgress, describeOpsError } from "../ops/JobProgress";
 import { BackupStep, type BackupStepHandle } from "../ops/BackupStep";
-import { SettingsGroup } from "../settings/primitives/SettingsGroup";
-import { SettingsRow } from "../settings/primitives/SettingsRow";
+import { SettingsGroup } from "../../next/settings/primitives/SettingsGroup";
+import { SettingsRow } from "../../next/settings/primitives/SettingsRow";
 
 type Action = { kind: "stop" | "export" | "clone" | "import"; distro?: string };
 export function WslDistros({ backupStep, visible = true }: { backupStep?: ReactNode; visible?: boolean } = {}) {

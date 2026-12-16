@@ -1,5 +1,5 @@
 import { ErrorMessage } from "../../../../ui/ErrorState";
-import type { SettingsPane } from "../../../../features/settings/registry";
+import type { SettingsPane } from "../../../settingsSections";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import type { Account } from "../../../../bindings/Account";
 import type { Provider } from "../../../../bindings/Provider";
@@ -13,14 +13,14 @@ import { Modal } from "../../../../ui/Modal";
 import { Icon } from "../../../../ui/Icon";
 import { Tooltip } from "../../../../ui/Tooltip";
 import { Switch } from "../../../../ui/Switch";
-import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
-import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
-import { Segmented } from "../../../../features/settings/primitives/Segmented";
+import { SettingsGroup } from "../../primitives/SettingsGroup";
+import { SettingsRow } from "../../primitives/SettingsRow";
+import { Segmented } from "../../primitives/Segmented";
 import { SettingsWriteMode, saveSettings, useSettingsWriteError } from "../../saveSettings";
-import { useSettingsBlock } from "../../../../features/settings/useSettingsBlock";
+import { useSettingsBlock } from "../../useSettingsBlock";
 import type { RunningSwitch } from "../../../../bindings/RunningSwitch";
-import { scrollWithin } from "../../../../features/settings/scrollWithin";
-import type { SectionProps } from "../../../../features/settings/controls";
+import { scrollWithin } from "../../scrollWithin";
+import type { SectionProps } from "../../../SettingsFields";
 import "../../../../features/accounts/accounts.css";
 
 /** Shared by Settings and the welcome flow: one provider, one selection, one hidden login. */

@@ -6,10 +6,10 @@ import { SETTINGS_BLOCK_DEFAULTS } from "../../../../ipc/seed";
 import { useSettings } from "../../../../state/settings";
 import { useUi } from "../../../../state/ui";
 import { renderWithApi } from "../../../../test/render";
-import { buildSettingsIndex, searchSettings } from "../../../../features/settings/filter";
-import { settingsRegistry } from "../../../../features/settings/registry";
+import { buildSettingsIndex, searchSettings } from "../../filter";
+import { settingsRegistry } from "../../../settingsSections";
 import { SettingsPage } from "../../../Settings";
-import settingsCss from "../../../../features/settings/settings.css?raw";
+import settingsCss from "../../../../ui/settings.css?raw";
 
 // S-SE-7
 describe("S-SE-7 Chat settings", () => {

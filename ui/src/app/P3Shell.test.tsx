@@ -16,7 +16,7 @@ import tabs from "../features/tabs/tabs.css?raw";
 import statusbar from "../features/statusbar/statusbar.css?raw";
 import needs from "../features/needs/needs.css?raw";
 import palette from "../features/palette/palette.css?raw";
-import settings from "../features/settings/settings.css?raw";
+import settings from "../ui/settings.css?raw";
 
 afterEach(() => vi.unstubAllGlobals());
 

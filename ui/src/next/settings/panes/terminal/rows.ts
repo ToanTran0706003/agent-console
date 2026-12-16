@@ -1,5 +1,5 @@
 import type { TerminalSettings } from "../../../../bindings/TerminalSettings";
-import type { SettingsEntry } from "../../../../features/settings/registry";
+import type { SettingsEntry } from "../../../settingsSections";
 
 type NumberKey = { [K in keyof TerminalSettings]: TerminalSettings[K] extends number | null ? K : never }[keyof TerminalSettings];
 type FlagKey = { [K in keyof TerminalSettings]: TerminalSettings[K] extends boolean ? K : never }[keyof TerminalSettings];

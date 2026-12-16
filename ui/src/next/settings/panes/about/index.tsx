@@ -1,7 +1,7 @@
 import { APP_NAME } from "../../../../app/constants";
 import { ErrorMessage } from "../../../../ui/ErrorState";
-import type { SettingsPane } from "../../../../features/settings/registry";
-import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
+import type { SettingsPane } from "../../../settingsSections";
+import { SettingsGroup } from "../../primitives/SettingsGroup";
 import { useEffect, useState } from "react";
 import type { HealthReport } from "../../../../bindings/HealthReport";
 import { useT } from "../../../../i18n";
@@ -10,8 +10,8 @@ import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useAccounts } from "../../../../state/accounts";
 import { flash } from "../../../../ui/flash";
 import { Icon } from "../../../../ui/Icon";
-import { Field } from "../../../../features/settings/Field";
-import type { SectionProps } from "../../../../features/settings/controls";
+import { Field } from "../../Field";
+import type { SectionProps } from "../../../SettingsFields";
 import { describeOs } from "./os";
 
 export function AboutSection({ visible }: SectionProps) {

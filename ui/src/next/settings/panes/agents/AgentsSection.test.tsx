@@ -4,7 +4,7 @@ import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { renderWithApi } from "../../../../test/render";
 import { SettingsPage } from "../../../Settings";
-import { buildSettingsIndex, searchSettings } from "../../../../features/settings/filter";
+import { buildSettingsIndex, searchSettings } from "../../filter";
 import { pane } from "./index";
 import css from "./agents.css?raw";
 import { useUi } from "../../../../state/ui";

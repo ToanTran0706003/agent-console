@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useApi } from "../../ipc/context";
-import { useSettingsBlock } from "../settings/useSettingsBlock";
+import { useSettingsBlock } from "../../next/settings/useSettingsBlock";
 import { fit } from "./fit";
 import { dropFirstFrame, firstFrame } from "./firstFrame";
 import { shouldPlay } from "./playback";

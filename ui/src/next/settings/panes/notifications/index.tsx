@@ -7,10 +7,10 @@ import { useApi } from "../../../../ipc/context";
 import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useSettings } from "../../../../state/settings";
 import { Switch } from "../../../../ui/Switch";
-import type { PreferenceProps } from "../../../../features/settings/controls";
-import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
-import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
-import type { SettingsPane } from "../../../../features/settings/registry";
+import type { PreferenceProps } from "../../../SettingsFields";
+import { SettingsGroup } from "../../primitives/SettingsGroup";
+import { SettingsRow } from "../../primitives/SettingsRow";
+import type { SettingsPane } from "../../../settingsSections";
 
 /** What the last press of "Send test notification" came to: nothing yet, a toast went out, or Windows refused it. */
 type TestResult = { kind: "none" } | { kind: "sent" } | { kind: "refused"; text: DescribedError | string };

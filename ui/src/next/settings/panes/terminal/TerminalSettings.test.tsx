@@ -16,7 +16,7 @@ test("S-GL custom scrollback reserves seven digits, padding, borders and native 
   expect(rule?.match(/width:\s*([^;]+);/)?.[1]).toBe("calc(8ch + var(--space-6) + 2px + var(--space-5))");
   expect(settingsCss).toMatch(/\.settings-number\s*\{[^}]*width: 96px;[^}]*font-variant-numeric: tabular-nums;/);
 });
-import settingsCss from "../../../../features/settings/settings.css?raw";
+import settingsCss from "../../../../ui/settings.css?raw";
 import { useUi } from "../../../../state/ui";
 import { useSessions } from "../../../../state/sessions";
 import { colourSlots } from "./rows";

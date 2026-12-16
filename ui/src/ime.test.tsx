@@ -6,7 +6,7 @@ import { ChangesView } from "./next/ChangesView";
 import { ChatView } from "./next/ChatView";
 import { CreateWorktreeDialog } from "./features/create/CreateWorktreeDialog";
 import { SplitView } from "./features/grid/SplitView";
-import { ColorField } from "./features/settings/primitives/ColorField";
+import { ColorField } from "./next/settings/primitives/ColorField";
 import { SettingsPage } from "./next/Settings";
 import { EditDetails } from "./features/sidebar/EditDetails";
 import { setLanguage, t } from "./i18n";

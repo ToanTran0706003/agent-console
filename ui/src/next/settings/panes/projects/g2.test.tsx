@@ -5,7 +5,7 @@ import { FakeApi } from "../../../../ipc/fake";
 import { useSettings } from "../../../../state/settings";
 import { renderWithApi } from "../../../../test/render";
 import { SettingsPage } from "../../../Settings";
-import { settingsRegistry } from "../../../../features/settings/registry";
+import { settingsRegistry } from "../../../settingsSections";
 import css from "./projects.css?raw";
 import type { AgentModel } from "../../../../bindings/AgentModel";
 

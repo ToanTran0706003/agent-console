@@ -1,4 +1,4 @@
-const modules = import.meta.glob<{ default: () => void }>(["./panes/*/effects.ts", "../../next/settings/panes/*/effects.ts"], { eager: true });
+const modules = import.meta.glob<{ default: () => void }>("./panes/*/effects.ts", { eager: true });
 
 function Effect({ useEffectHook }: { useEffectHook: () => void }) {
   useEffectHook();

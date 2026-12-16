@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { t } from "../../i18n";
-import { shortcutActions } from "../../next/settings/panes/shortcuts/actions";
+import { shortcutActions } from "./panes/shortcuts/actions";
 
 // S-GL-4, S-SH-5: shell/composer chords stay available until the user binds these two actions.
 test("settings_lists_the_two_nav_rows_unbound", () => {
