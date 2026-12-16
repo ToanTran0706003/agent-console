@@ -1,0 +1,69 @@
+/* @scale-checked */
+body[data-ui="next"] .session-create,
+body[data-ui="next"] .session-create form {
+  display: flex; flex-direction: column; gap: var(--space-2); min-width: 0;
+}
+body[data-ui="next"] .session-create { padding: var(--space-4); overflow: auto; overflow-wrap: anywhere; }
+body[data-ui="next"] .palette .session-create h2 {
+  padding: 0; font-size: var(--heading-size); line-height: var(--heading-line); font-weight: var(--medium);
+}
+body[data-ui="next"] .create-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3);
+}
+body[data-ui="next"] :is(.create-row, .create-agents) {
+  display: flex; align-items: end; gap: var(--space-2); flex-wrap: wrap;
+}
+body[data-ui="next"] .create-end { justify-content: end; }
+body[data-ui="next"] .session-create label { min-width: 0; flex: 1; color: var(--soft); }
+body[data-ui="next"] .session-create :is(input:not([type=checkbox], [type=radio]), select),
+body[data-ui="next"] .term-find input {
+  display: block; width: 100%; min-width: 0; height: 36px; padding: 0 var(--space-2);
+  background: var(--panel); border: 1px solid var(--mute); border-radius: var(--radius-control); color: var(--ink); font: inherit;
+}
+body[data-ui="next"] .session-create :is(input, select):hover { border-color: var(--soft); }
+body[data-ui="next"] .create-agents label {
+  display: flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: 0 var(--space-2);
+  border-radius: var(--radius-control); background: var(--field); flex: auto;
+}
+body[data-ui="next"] .session-create input:is([type=radio], [type=checkbox]) {
+  flex: none; height: auto; padding: 0; margin: 0 var(--space-1) 0 0; accent-color: var(--ink); vertical-align: middle;
+}
+body[data-ui="next"] .create-agents label:hover { background: var(--selection); }
+body[data-ui="next"] .create-agents label:has(:checked) { background: var(--raised); color: var(--ink); }
+body[data-ui="next"] .session-create small { font-size: var(--secondary-size); line-height: var(--secondary-line); color: var(--soft); }
+body[data-ui="next"] :is(.session-create, .terminal-pane) button { flex: none; gap: var(--space-1); background: var(--field); }
+body[data-ui="next"] .session-create button { height: 32px; }
+body[data-ui="next"] .session-create button.primary:enabled { background: var(--primary); color: var(--on-primary); }
+body[data-ui="next"] .session-create button.primary:enabled:hover { background: var(--soft); }
+body[data-ui="next"] :is(.session-create, .terminal-pane) :is(.danger, [role=alert]) { color: var(--removed); }
+body[data-ui="next"] :is(.session-create, .terminal-pane) button:enabled:hover { background: var(--raised); }
+body[data-ui="next"] :is(.session-create, .terminal-pane) button:enabled:active { background: var(--selection); }
+body[data-ui="next"] .pane-body[data-terminal] { display: flex; padding: 0; overflow: clip; text-align: start; }
+body[data-ui="next"] .pane-body[data-terminal] > div,
+body[data-ui="next"] .terminal-pane, body[data-ui="next"] .terminal-pane .term {
+  position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0;
+}
+body[data-ui="next"] .terminal-pane .term-host { min-height: 0; flex: 1; margin: var(--space-2); }
+body[data-ui="next"] .terminal-pane .xterm { height: 100%; }
+body[data-ui="next"] .terminal-pane .term-find, body[data-ui="next"] .terminal-line {
+  display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-4);
+  min-height: 36px; flex-wrap: wrap; background: var(--panel); color: var(--soft); overflow-wrap: anywhere;
+}
+body[data-ui="next"] .terminal-pane .xterm-viewport { background: var(--pane); }
+body[data-ui="next"] .terminal-origin {
+  max-width: 45%; font-size: var(--secondary-size); line-height: var(--secondary-line);
+  white-space: nowrap; min-width: 0; overflow-x: clip; text-overflow: ellipsis;
+}
+body[data-ui="next"] .terminal-line code {
+  direction: rtl; text-align: left;
+  flex: 1; font-family: var(--code-family); font-size: var(--body-size); text-overflow: ellipsis; min-width: 0; overflow-x: clip; white-space: nowrap;
+}
+body[data-ui="next"] .terminal-error { padding: var(--space-2) var(--space-4); overflow-wrap: anywhere; }
+body[data-ui="next"] .terminal-pane .term-find {
+  position: absolute; top: var(--space-2); right: var(--space-2); left: var(--space-2); z-index: var(--layer-floating);
+}
+body[data-ui="next"] .terminal-pane .term-find input { flex: 1; }
+body[data-ui="next"] .terminal-pane .term[data-kbd-focus] { outline: 2px solid var(--ink); outline-offset: -4px; }
+@media (max-width: 44em) {
+  body[data-ui="next"] .create-grid { grid-template-columns: minmax(0, 1fr); }
+}

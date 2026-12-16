@@ -7,6 +7,8 @@ import { useUi } from "../state/ui";
 import { composing } from "../ui/hotkeys";
 import { Icon } from "../ui/Icon";
 import { leaves, move, reconcile, resize, split, type Branch, type Layout, type Leaf, type Node } from "./panes";
+import { closeTerminals } from "../features/tabs/CloseTerminal";
+import { TerminalTabs } from "./TerminalTabs";
 import { Actions } from "./Actions";
 import type { Action } from "./shortcuts";
 import { ProviderMark } from "./ProviderMark";
@@ -61,6 +63,7 @@ export function Pane({ frame }: { frame: Action[] }) {
     if (tab.pinned) return;
     restoreFocus.current = true;
     if (tab.kind === "session") useUi.getState().closeTab(tab.session_id);
+    else if (tab.kind === "terminal") closeTerminals([tab.id]);
     else useUi.getState().closeFileTabs([tab.id]);
   }
   function transfer(id: string, target: string, before?: string) {
@@ -133,6 +136,8 @@ export function Pane({ frame }: { frame: Action[] }) {
     const active = tabs.find(tab => tab.id === node.active);
     const session = active && sessions[active.session_id];
     const next = nextPane(node);
+    const terminal = active && (active.kind === "terminal" || (active.kind === "session" && session?.mode === "terminal"));
+    const extra = frame.find(a => a.id === "new-terminal");
     return <section className="pane" key={node.key} data-focused={layout.focus === node.key}
       data-over={over === node.key} onDragOver={event => {
         if (drag.current?.workspace !== workspace?.key || !drag.current) return;
@@ -166,7 +171,15 @@ export function Pane({ frame }: { frame: Action[] }) {
                   event.currentTarget.focus();
                   setAnchor(event.currentTarget);
                 }}
-                onFocus={() => activate(node, id)} onClick={() => activate(node, id)}
+                onFocus={() => activate(node, id)} onClick={event => {
+                  activate(node, id);
+                  const pane = event.currentTarget.closest("section");
+                  requestAnimationFrame(() => {
+                    const slot = pane?.querySelector<HTMLElement>("[data-terminal]");
+                    if (slot?.dataset.terminal === id && pane?.dataset.focused === "true")
+                      slot.querySelector<HTMLElement>(".xterm-helper-textarea")?.focus();
+                  });
+                }}
                 onKeyDown={event => tabKey(event, tab, node)}>
                 {owner && <ProviderMark agent={owner.agent} />}<span>{title}</span>
               </button>
@@ -179,6 +192,8 @@ export function Pane({ frame }: { frame: Action[] }) {
             </div>;
           })}
         </div>
+        {extra && node === focused && <button title={extra.reason ?? extra.label} aria-label={extra.label}
+          disabled={!!extra.reason} onClick={extra.run}><Icon name="terminal" size={14} /></button>}
         {splits.map(({ axis, label, run }) => <button key={axis} disabled={!active}
           title={label} onClick={node === focused ? run : () => splitPane(node, axis)}>
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
@@ -187,9 +202,9 @@ export function Pane({ frame }: { frame: Action[] }) {
           </svg>
         </button>)}
       </div>
-      <div className="pane-body" role="tabpanel" aria-label={t("next.pane.activate")} tabIndex={0}
+      <div className="pane-body" data-terminal={terminal ? active.id : undefined} role="tabpanel" aria-label={t("next.pane.activate")} tabIndex={0}
         onPointerDown={() => activate(node)} onFocus={() => activate(node)}>
-        {!active ? t(Object.keys(sessions).length ? "next.frame.empty" : "sidebar.noSessions") : active.kind !== "session" ? t("next.frame.unavailable") : session ? <>
+        {terminal ? null : !active ? t(Object.keys(sessions).length ? "next.frame.empty" : "sidebar.noSessions") : active.kind !== "session" ? t("next.frame.unavailable") : session ? <>
           <div className="summary"><ProviderMark agent={session.agent} /><span title={session.title}>{session.title}</span></div>
           <span>{t("state." + session.state)}</span>
           {session.worktree && <code title={session.worktree.branch}>{session.worktree.branch}</code>}
@@ -198,6 +213,7 @@ export function Pane({ frame }: { frame: Action[] }) {
     </section>;
   }
   return <div className="tree" ref={root}>{renderNode(layout.tree)}
+    <TerminalTabs root={root} visible={items.map(i => i.active)} focused={selected?.id} />
     <Actions items={frame.concat(paneActions)} active={selected} workspace={workspace} anchor={anchor} closeMenu={() => setAnchor(undefined)} />
   </div>;
 }

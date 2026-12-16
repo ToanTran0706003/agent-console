@@ -219,6 +219,24 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     const term = seed.sessions.find(x => x.id === "s-sleep");
     if (term) { term.host_id = "ssh:build-box"; term.state = "disconnected"; term.reconnect = { attempt: 2, next_in_s: 15 }; }
   }
+  if (scenario === "three-terminals") {
+    const host_id = "ssh:build-box";
+    seed.hosts.push({ id: host_id, kind: "ssh", name: "build-box", enabled: true, distro: null, target: "build-box", work_root: "/srv/work" });
+    seed.hostPreflight.codex = "Codex";
+    seed.hostPreflight.signed_in.codex = true;
+    void fake.hostSetRepoPath(host_id, "a-api", "/srv/api");
+    let worktree_id: string | undefined;
+    for (const agent of ["claude", "codex", "blank"] as const) {
+      const name = agent === "blank" ? "Shell" : agent === "claude" ? "Claude" : "Codex";
+      void fake.sessionCreate({ agent, name, host_id, worktree_id, project_id: "a", repo_id: "a-api", mode: "terminal",
+        branch: null, parent_id: null, account_id: null, base_ref: null, note: null });
+      const session = seed.sessions.at(-1)!;
+      worktree_id = session.worktree!.id;
+      session.cwd = session.worktree!.path = "/srv/work/ac-wt-" + worktree_id;
+      session.state = "waiting_input";
+      void fake.tabsOpen({ session_id: session.id, kind: "session", target: null });
+    }
+  }
   if (scenario === "machines") {
     seed.sshAliases = ["gateway", "linux-box"];
     fake.sshConfiguredRoutes.add("gateway");

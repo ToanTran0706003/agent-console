@@ -37,7 +37,7 @@ import { Tooltip } from "../../ui/Tooltip";
 import { terminalSearchDecorations, terminalTheme } from "./theme";
 import { clearRequests, isTmuxTerminal } from "./tmux";
 import { fileLinks } from "./links";
-import "./terminal.css";
+
 
 type LineNotice =
   | { kind: "clear" }
@@ -291,7 +291,26 @@ export function CodexRestartChip({ session }: { session: Session }) {
   </>;
 }
 
-export function TerminalView({ session, tab, hidden = false }: { session: Session; tab?: TabRef; hidden?: boolean }) {
+export type TerminalControls = {
+  notice: LineNotice | null;
+  shellExit: number | null | undefined;
+  stoppedDistro: string | null;
+  startingDistro: boolean;
+  startDistro(): void;
+  openFind(): void;
+  retryOpen(): void;
+  restart(): void;
+  restartShell(): void;
+  wake(): void;
+  pressClear(): void;
+  cancelClear(): void;
+};
+
+export function TerminalView({ session, tab, hidden = false, active, renderControls, surface }: {
+  session: Session; tab?: TabRef; hidden?: boolean; active?: boolean;
+  surface?: () => string;
+  renderControls?: (controls: TerminalControls) => React.ReactNode;
+}) {
   const id = session.id;
   const tabId = tab?.id;
   const location = usePromptLocation(id);
@@ -306,7 +325,12 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
   const t = useT();
   const api = useApi();
   const [block] = useSettingsBlock("terminal");
-  const settings = useMemo(() => ({ ...SETTINGS_BLOCK_DEFAULTS.terminal, ...block }), [block]);
+  const settings = useMemo(() => {
+    const value = { ...SETTINGS_BLOCK_DEFAULTS.terminal, ...block };
+    if (!surface) return value;
+    const background = surface();
+    return { ...value, padding_x: null, padding_y: null, color_overrides: { ...value.color_overrides, background } };
+  }, [block, surface]);
   const current = useRef(settings);
   const applied = useRef(settings);
   current.current = settings;
@@ -316,6 +340,8 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
   const pane = useRef<HTMLDivElement>(null);
   const isHidden = useRef(hidden);
   const wasHidden = useRef(hidden);
+  const acceptsInput = useRef(active);
+  useLayoutEffect(() => { acceptsInput.current = active; }, [active]);
   const attached = useRef<{
     term: Terminal;
     fit(): void;
@@ -515,7 +541,7 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
         });
     };
     const write = (data: string) => {
-      if (terminalInputBlocked(session.host_id)) return;
+      if (!live || acceptsInput.current === false || terminalInputBlocked(session.host_id)) return;
       alternate = false;
       if (writing) waiting += data;
       else send(data);
@@ -749,7 +775,7 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
       if (e.type === "auxclick") {
         if (selectionBuffer) { typed(); term.paste(selectionBuffer); term.focus(); }
       } else {
-        void navigator.clipboard?.readText().then(text => { if (live && !isHidden.current) { typed(); term.paste(text); term.focus(); } }).catch(() => {});
+        void navigator.clipboard?.readText().then(text => { if (live && !isHidden.current && acceptsInput.current !== false) { typed(); term.paste(text); term.focus(); } }).catch(() => {});
       }
     };
     el.addEventListener("contextmenu", paste, true);
@@ -799,7 +825,7 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
       (back ? (items.filter(item => !after(item)).at(-1) ?? items.at(-1)) : (items.find(after) ?? items[0]))?.focus();
     };
     term.attachCustomKeyEventHandler(e => {
-      if (isHidden.current) return false;
+      if (isHidden.current || acceptsInput.current === false) return false;
       if (composing(e)) return true;
       if (e.type === "keydown" && isFindShortcut(e)) {
         e.preventDefault();
@@ -835,7 +861,7 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
     queueMicrotask(() => {
       if (live && !ended()) void open();
     });
-    if (!isHidden.current) term.focus();
+    if (!isHidden.current && acceptsInput.current !== false) term.focus();
 
     return () => {
       live = false;
@@ -868,7 +894,7 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
   useEffect(() => {
     if (!hidden && wasHidden.current) {
       attached.current?.fit();
-      attached.current?.term.focus();
+      if (acceptsInput.current !== false) attached.current?.term.focus();
     }
     wasHidden.current = hidden;
   }, [hidden]);
@@ -934,7 +960,7 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
   }, [clearArmed]);
   useHotkey("mod+k", () => pressClear(), { priority: true, allowInInput: true, enabled: tmux && focused && !hidden });
   // Esc only takes the arming back while it is armed; otherwise it stays the shell's key.
-  useHotkey("escape", () => { setClearArmed(false); attached.current?.term.focus(); }, { priority: true, allowInInput: true, inTerminal: true, enabled: clearArmed && !hidden });
+  useHotkey("escape", () => { setClearArmed(false); attached.current?.term.focus(); }, { priority: true, allowInInput: true, inTerminal: true, enabled: clearArmed && !hidden && active !== false });
 
   function closeFind() {
     setFindOpen(false);
@@ -1061,6 +1087,10 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
           </Tooltip>
         </div>
       )}
+      {renderControls ? renderControls({
+        notice, shellExit, stoppedDistro, startingDistro, startDistro, openFind, retryOpen, restart, restartShell, wake,
+        pressClear, cancelClear: () => { setClearArmed(false); attached.current?.term.focus(); },
+      }) : <>
       {/* M27-T02: as the reference app's exit card (TerminalProcessExitOverlay.tsx:33-53): at the foot of the terminal, over it */}
       {shellExit !== undefined && <div className="term-exit">
         <div className="term-exit-card" role="alert">
@@ -1107,6 +1137,7 @@ export function TerminalView({ session, tab, hidden = false }: { session: Sessio
               <Icon name="search" size={12} /><span>{t("look10.find")}</span><kbd className="kbd">Ctrl+F</kbd>
             </button></>} />
       </div>
+      </>}
     </div>
   );
 }

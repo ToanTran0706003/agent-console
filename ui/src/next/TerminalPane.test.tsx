@@ -1,0 +1,81 @@
+import css from "./NewSession.css?raw";
+import { act, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { previewFake } from "../ipc/preview";
+import { renderWithApi } from "../test/render";
+import App from "./App";
+
+it("never restarts a missing target and starts fresh only after explicit exit confirmation", async () => {
+  const api = previewFake("three-terminals");
+  api.seed.settings.language = "en";
+  const open = vi.spyOn(api, "ptyOpen");
+  const { user } = renderWithApi(<App />, api);
+  await screen.findByRole("tab", { name: "Shell" });
+  const s = api.seed.sessions.find(x => x.title === "Shell")!;
+  act(() => {
+    s.state = "disconnected";
+    api.emit("session-changed", structuredClone(s));
+  });
+  api.failNext("sessionReconnect", "[remote_tmux_terminal_missing] missing");
+  await user.click(await screen.findByRole("button", { name: "Reconnect" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/target/i);
+  expect(open.mock.calls.some(call => call[4])).toBe(false);
+  act(() => api.ptyExit(s.id, 0));
+  await user.click(await screen.findByRole("button", { name: "Start fresh" }));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(open.mock.calls.some(call => call[4])).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Start fresh" }));
+  await user.click(screen.getByRole("button", { name: "Confirm restart" }));
+  await waitFor(() => expect(open.mock.calls.some(call => call[0] === s.id && call[4])).toBe(true));
+});
+
+it("checks for running work before closing a local shell and keeps it on cancel", async () => {
+  const api = previewFake("workspaces");
+  api.seed.settings.language = "en";
+  api.seed.settings.general.confirm_close_running = true;
+  await api.tabsOpen({ kind: "session", session_id: "s-a1", target: null });
+  const { user } = renderWithApi(<App />, api);
+  await user.click(await screen.findByRole("button", { name: "New terminal" }));
+  await user.click(await screen.findByRole("button", { name: "Open shell" }));
+  await waitFor(() => expect(api.calls.some(c => c.name === "termOpen")).toBe(true));
+  vi.spyOn(api, "termRunningWork").mockResolvedValue(true);
+  await user.click(screen.getByTitle(/Close Terminal 1/));
+  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(screen.getByRole("tab", { name: "Terminal 1" })).toBeVisible();
+  expect(api.calls.some(c => c.name === "sessionCreate")).toBe(false);
+});
+
+it("keeps the full path on a separate end-preserving label and matches the viewport to the pane", async () => {
+  const api = previewFake("three-terminals");
+  api.seed.settings.language = "en";
+  renderWithApi(<App />, api);
+  const shell = api.seed.sessions.find(s => s.title === "Shell")!;
+  const path = await screen.findByTitle(shell.cwd);
+  expect(path.textContent).toBe(shell.cwd);
+  expect(path.closest("code")).toBeTruthy();
+  expect(path.closest(".terminal-line")?.querySelector("span")).toHaveTextContent("build-box");
+  expect(css).toMatch(/\.term-host\s*\{[^}]*margin: var\(--space-2\)/);
+  expect(css).toMatch(/\.xterm-viewport\s*\{[^}]*background: var\(--pane\)/);
+});
+
+it("drops an outdated reconnect failure after automatic recovery and focuses only the active session", async () => {
+  const api = previewFake("three-terminals");
+  api.seed.settings.language = "en";
+  const focus = vi.spyOn(api, "sessionFocus");
+  const open = vi.spyOn(api, "ptyOpen");
+  let reject!: (error: Error) => void;
+  vi.spyOn(api, "sessionReconnect").mockImplementation(() => new Promise((_, fail) => { reject = fail; }));
+  const { user } = renderWithApi(<App />, api);
+  await screen.findByRole("tab", { name: "Shell" });
+  const shell = api.seed.sessions.find(x => x.title === "Shell")!;
+  act(() => api.emit("session-changed", Object.assign({}, shell, { state: "disconnected" as const, reconnect: { attempt: 1, next_in_s: 3 } })));
+  await user.click(await screen.findByRole("button", { name: "Reconnect" }));
+  act(() => api.emit("session-changed", structuredClone(shell)));
+  await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+  await act(async () => reject(new Error("[remote_tmux_terminal_missing] stale")));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(focus).toHaveBeenLastCalledWith(shell.id);
+  await user.click(screen.getByRole("tab", { name: "Claude" }));
+  expect(focus).toHaveBeenLastCalledWith(api.seed.sessions.find(s => s.title === "Claude")!.id);
+  expect(open.mock.calls.some(call => call[4])).toBe(false);
+});

@@ -80,7 +80,7 @@ export function Actions({ items, active, workspace, anchor, closeMenu }: {
       reason: t("next.frame.unavailable"), run: () => {} },
     { id: "rename", label: t("next.actions.rename"), reason: active?.kind === "session" && active.session_id === session?.id ? undefined : unavailable,
       run: () => setRename(session) },
-    { id: "close-file-tab", label: t("settings.shortcut.close-file-tab"), reason: active?.kind === "file" || active?.kind === "diff" ? close.reason : unavailable, run: close.run },
+    { id: "close-file-tab", label: t("settings.shortcut.close-file-tab"), reason: active?.kind === "file" || active?.kind === "diff" || active?.kind === "terminal" ? close.reason : unavailable, run: close.run },
     { id: "reopen-tab", label: t("settings.shortcut.reopen-tab"), reason: !last || last.tab.kind === "terminal" ? unavailable : undefined,
       run: () => {
         for (let tab = useTabs.getState().reopen(); tab; tab = useTabs.getState().reopen()) {
@@ -108,13 +108,15 @@ export function Actions({ items, active, workspace, anchor, closeMenu }: {
   tabs.slice(0, 9).forEach((tab, slot) => actions.push({ id: "tab-number", slot,
     label: t("palette.openTab") + " " + (slot + 1), detail: tab.target ?? sessions[tab.session_id]?.title,
     run: () => useUi.getState().openTab(tab) }));
-  for (const id of ["create", "changes", "new-terminal", "new-tab", "open-database", "new-claude-session", "new-codex-session"] as const)
+  for (const id of ["changes", "open-database"] as const)
     actions.push({ id, label: t("settings.shortcut." + id), reason: t("next.frame.unavailable"), run: () => {} });
   for (const command of quick ?? []) {
     if (!quickCommandInScope(command, session)) continue;
     const terminal = command.action === "terminal_command";
     actions.push({ id: "quick-" + command.id, label: command.label, icon: terminal ? "terminal" : "chat",
-      reason: terminal ? t("next.frame.unavailable") : !session ? t("settings.q.noProject") : undefined,
+      reason: terminal && (active?.kind !== "session" || session?.mode !== "terminal" ||
+        !["starting", "working", "waiting_input", "needs_permission"].includes(session.state))
+        ? t("next.frame.unavailable") : !session ? t("settings.q.noProject") : undefined,
       run: () => runQuickCommand(command.id, currentSession) });
   }
   for (const command of commands ?? []) actions.push({ id: "slash-" + command.name, label: "/" + command.name,

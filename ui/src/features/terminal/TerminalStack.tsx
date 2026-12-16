@@ -1,3 +1,4 @@
+import "./terminal.css";
 import { createContext, useContext, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { useShallow } from "zustand/react/shallow";
