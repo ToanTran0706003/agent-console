@@ -109,8 +109,17 @@ fn open_in_editor_runs_code_through_cmd() {
         distro: None,
         enabled: true,
         target: Some("fake-box".into()),
+        ssh_endpoint: None,
+        ssh_config_route: false,
+        ssh_checked: Some(false),
         work_root: Some("/srv/w".into()),
     };
+    let direct = Host {
+        target: None,
+        ssh_checked: Some(true),
+        ..host.clone()
+    };
+    assert!(ac_core::open::vscode_remote_uri(&direct, "/srv/w").is_err());
     let remote = "/srv/w/x&md,injected %PATH% 100% a b";
     let uri =
         "vscode-remote://ssh-remote+fake-box/srv/w/x%26md%2Cinjected%20%25PATH%25%20100%25%20a%20b";
@@ -221,6 +230,9 @@ fn open_remote_in_editor_at_runs_code_with_goto_file_uri() {
         distro: Some("fake-distro".into()),
         enabled: true,
         target: None,
+        ssh_endpoint: None,
+        ssh_config_route: false,
+        ssh_checked: None,
         work_root: Some("/home/u/w".into()),
     };
     let path = "/home/u/w/x&md,injected %PATH% thư.ts";

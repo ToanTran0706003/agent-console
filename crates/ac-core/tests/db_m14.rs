@@ -31,7 +31,7 @@ fn assert_constraint(error: Error) {
 fn migration_m14_keeps_rows() {
     let dir = ac_core::testing::temp_dir();
     let path = dir.path().join("migration.db");
-    let (hosts, sessions) = {
+    let (mut hosts, sessions) = {
         let db = Db::open_at_version(&path, THROUGH_0022);
         let conn = db.conn();
         conn.execute_batch(
@@ -49,6 +49,9 @@ fn migration_m14_keeps_rows() {
         .unwrap();
         (rows(&conn, "hosts", None), rows(&conn, "sessions", None))
     };
+    for host in &mut hosts {
+        host.extend([Value::Integer(0), Value::Integer(0)]);
+    }
     for id in ["first", "second"] {
         let db = Db::open(&path).unwrap();
         let conn = db.conn();

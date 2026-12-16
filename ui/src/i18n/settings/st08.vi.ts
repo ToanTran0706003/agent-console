@@ -64,6 +64,7 @@ export default {
   "error.code.invalid_conversation_response": "Phản hồi tra cứu cuộc trò chuyện không hợp lệ",
   "error.code.invalid_draft_agent_json": "Agent trả về bản nháp sai định dạng",
   "error.code.invalid_git_url": "Địa chỉ Git không hợp lệ",
+  "error.code.ssh_endpoint_invalid": "Thông tin kết nối SSH đã lưu bị thiếu hoặc không hợp lệ. Hãy kiểm tra lại máy.",
   "error.code.invalid_host_target": "Địa chỉ máy không hợp lệ",
   "error.code.invalid_host_work_folder": "Thư mục làm việc của máy không hợp lệ",
   "error.code.invalid_project_name": "Tên dự án không hợp lệ",

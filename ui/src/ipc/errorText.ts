@@ -64,6 +64,7 @@ const TITLES: Record<ErrorCode, Key> = {
   invalid_draft_agent_json: "error.code.invalid_draft_agent_json",
   invalid_git_url: "error.code.invalid_git_url",
   invalid_host_target: "error.code.invalid_host_target",
+  ssh_endpoint_invalid: "error.code.ssh_endpoint_invalid",
   invalid_host_work_folder: "error.code.invalid_host_work_folder",
   invalid_project_name: "error.code.invalid_project_name",
   invalid_recipe_agent_json: "error.code.invalid_recipe_agent_json",

@@ -2,10 +2,9 @@
 import type { HostKind } from "./HostKind";
 
 /**
- * A machine sessions can run on: this computer (`id` `local`), a WSL distro (`wsl:<distro>`), an SSH host from
- * `~/.ssh/config` (`ssh:<alias>`) or a running Docker container (`docker:<name>`; M11-T14, S-VM-8).
+ * A local, WSL, SSH or Docker machine. Direct SSH machines have no alias target.
  * `target` is the SSH alias or the container name (it always passes `hosts::valid_target`) and is `None` for this
  * computer and for WSL hosts (they use `distro`); `work_root` is the absolute folder on the host that holds the
  * worktrees of its sessions, `None` until one is chosen (and always `None` for this computer).
  */
-export type Host = { id: string, kind: HostKind, name: string, distro: string | null, enabled: boolean, target: string | null, work_root: string | null, };
+export type Host = { id: string, kind: HostKind, name: string, distro: string | null, enabled: boolean, target: string | null, work_root: string | null, ssh_checked?: boolean, };

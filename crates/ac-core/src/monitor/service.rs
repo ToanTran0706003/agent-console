@@ -803,13 +803,13 @@ fn remote_pass(
     probes.pass(now, &wanted);
 }
 
-/// What the monitor may probe: a WSL row that names its distro, and an ENABLED SSH row that has its alias. This
-/// computer is sampled by the sampler itself; a Docker container is not probed (yet).
+/// Probe named WSL distributions and enabled SSH machines with a valid alias or checked endpoint.
+/// Sessions and probes share endpoint validation. Missing checked metadata never falls back to an alias.
 pub fn probe_candidates(list: Vec<HostRow>) -> Vec<HostRow> {
     list.into_iter()
         .filter(|host| match host.kind {
             HostKind::Wsl => host.distro.is_some(),
-            HostKind::Ssh => host.enabled && host.target.is_some(),
+            HostKind::Ssh => host.enabled && crate::hosts::endpoint::validate(host).is_ok(),
             _ => false,
         })
         .collect()
@@ -2211,6 +2211,22 @@ mod tests {
     fn probe_candidates_are_wsl_rows_and_enabled_ssh_rows() {
         let mut off = rows::ssh("off");
         off.enabled = false;
+        let dir = crate::testing::temp_dir();
+        let mut direct = rows::ssh("direct");
+        direct.id = "ssh:direct:38b41b84-90ce-4dd9-82c5-3008f08e4531".into();
+        direct.ssh_checked = Some(true);
+        direct.target = None;
+        direct.ssh_endpoint = Some(crate::model::SshEndpoint {
+            address: "host.test".into(),
+            port: 22,
+            user: "Dev".into(),
+            key_path: Some(dir.path().join("key")),
+            known_hosts: dir.path().join("known_hosts"),
+        });
+        let mut disabled = direct.clone();
+        disabled.enabled = false;
+        let mut lost = rows::ssh("lost");
+        lost.ssh_checked = Some(true);
         let mut no_alias = rows::ssh("noalias");
         no_alias.target = None;
         let mut no_distro = rows::wsl("nodistro");
@@ -2229,10 +2245,21 @@ mod tests {
             rows::ssh("box"),
             off,
             no_alias,
+            direct,
+            disabled,
+            lost,
             rows::docker("ctr"),
         ];
         let ids: Vec<String> = probe_candidates(list).into_iter().map(|h| h.id).collect();
-        assert_eq!(ids, ["wsl:Ubuntu", "wsl:Alpine", "ssh:box"]);
+        assert_eq!(
+            ids,
+            [
+                "wsl:Ubuntu",
+                "wsl:Alpine",
+                "ssh:box",
+                "ssh:direct:38b41b84-90ce-4dd9-82c5-3008f08e4531"
+            ]
+        );
     }
 
     // S-VM-2

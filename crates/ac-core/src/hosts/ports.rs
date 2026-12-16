@@ -471,6 +471,9 @@ mod tests {
             distro: None,
             enabled: true,
             target: None,
+            ssh_endpoint: None,
+            ssh_config_route: false,
+            ssh_checked: None,
             work_root: None,
         }
     }

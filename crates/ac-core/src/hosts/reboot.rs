@@ -2209,6 +2209,9 @@ mod tests {
             name: "Demo".into(),
             distro: None,
             target: Some("demo".into()),
+            ssh_endpoint: None,
+            ssh_config_route: false,
+            ssh_checked: None,
             work_root: Some("/srv/work".into()),
             enabled: true,
         }

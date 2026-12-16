@@ -1383,6 +1383,7 @@ struct InputRoute {
 }
 
 pub struct TerminalRuntime {
+    identities: OnceLock<Arc<crate::hosts::ssh_identity::AgentLeases>>,
     retries: Mutex<HashMap<String, Retry>>,
     pty: Arc<PtyManager>,
     settings: Arc<SettingsService>,
@@ -1416,8 +1417,13 @@ pub struct TerminalRuntime {
 }
 
 impl TerminalRuntime {
+    pub(crate) fn set_identities(&self, identities: Arc<crate::hosts::ssh_identity::AgentLeases>) {
+        let _ = self.identities.set(identities);
+    }
+
     pub fn new(pty: Arc<PtyManager>, settings: Arc<SettingsService>) -> Arc<TerminalRuntime> {
         let runtime = Arc::new_cyclic(|weak| Self {
+            identities: OnceLock::new(),
             retries: Mutex::new(HashMap::new()),
             pty,
             settings,
@@ -2427,6 +2433,11 @@ impl TerminalRuntime {
         self.exited.notify_all();
         drop(in_order);
         drop(trackers);
+        if remote_state == Some(SessionState::Exited) {
+            if let Some(leases) = self.identities.get() {
+                leases.end(id);
+            }
+        }
         let mut retries = self.retries.lock().unwrap();
         if let Some((token, confirmed)) = &episode {
             let current = retries
@@ -3109,6 +3120,11 @@ impl TerminalRuntime {
                 );
             }
         } else if let Some(r) = self.reporter() {
+            if context.host.kind == HostKind::Ssh {
+                if let Some(leases) = self.identities.get() {
+                    leases.session_started(&session.host_id, &session.id);
+                }
+            }
             if retry_valid.is_some() {
                 // The gate asks again when it admits the read: a Stop or expiry that came meanwhile reads nothing.
                 let health = io.health(&context.host, &still_wanted).ok().flatten();
@@ -4008,6 +4024,9 @@ impl TerminalRuntime {
                             return Err(remote_refused());
                         }
                         reporter.report(session_id, StateInput::Slept);
+                        if let Some(leases) = self.identities.get() {
+                            leases.end(session_id);
+                        }
                     }
                     // Fence the attach callback before closing its local client or deleting the worktree.
                     self.trackers.lock().unwrap().remove(session_id);
@@ -6281,6 +6300,9 @@ printf '%s\n' 'printf "fallback\n"' | sh -c "$T_NATIVE" sh shell"#,
             name: "Demo".into(),
             distro: Some("ac-test-demo".into()),
             target: None,
+            ssh_endpoint: None,
+            ssh_config_route: false,
+            ssh_checked: None,
             work_root: None,
             enabled: true,
         };
@@ -7315,6 +7337,9 @@ echo "$T_ALT $T_MODE"
             distro: Some("FixtureDistro".into()),
             enabled: true,
             target: Some("fixture".into()),
+            ssh_endpoint: None,
+            ssh_config_route: false,
+            ssh_checked: None,
             work_root: Some("/srv/work".into()),
         };
         let mut session = mk_session(id, SessionMode::Terminal);
@@ -7725,6 +7750,9 @@ echo "$T_ALT $T_MODE"
             distro: Some("FixtureDistro".into()),
             enabled: true,
             target: Some("fixture".into()),
+            ssh_endpoint: None,
+            ssh_config_route: false,
+            ssh_checked: None,
             work_root: Some("/srv/work".into()),
         };
         let remote = Arc::new(Remote(host.clone()));
