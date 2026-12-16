@@ -15,6 +15,12 @@ async function setup() {
   return Object.assign(view, { form });
 }
 
+it("labels the generated branch preview", async () => {
+  const { user, form } = await setup();
+  await user.type(form.getByLabelText("Session name"), "orders");
+  expect(await form.findByText("Branch to create: demo/orders")).toBeVisible();
+});
+
 it.each(["Claude", "Codex", "Plain terminal"])("creates %s on the selected SSH machine with a preview and one durable owner", async label => {
   const { api, user, form } = await setup();
   api.seed.hostPreflight.codex = "Codex";

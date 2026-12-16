@@ -68,6 +68,8 @@ export const en = {
   "next.create.newTree": "New worktree",
   "next.create.name": "Session name",
   "next.create.branch": "Branch",
+  "next.create.branchHint": "Branch to create: {name}",
+  "next.create.existingHint": "Existing branch: {name}",
   "next.create.base": "Start from",
   "next.create.suggested": "Suggested",
   "next.create.stale": "No recent resource data. Refresh to check again.",

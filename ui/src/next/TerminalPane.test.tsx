@@ -54,6 +54,8 @@ it("keeps the full path on a separate end-preserving label and matches the viewp
   expect(path.textContent).toBe(shell.cwd);
   expect(path.closest("code")).toBeTruthy();
   expect(path.closest(".terminal-line")?.querySelector("span")).toHaveTextContent("build-box");
+  expect(css).toMatch(/@container [^{]+\{\s*[^{}]*\.terminal-origin\s*\{\s*display: none/);
+  expect(css).toMatch(/\.terminal-line code\s*\{[^}]*min-width: min\(100%, \d+ch\)/);
   expect(css).toMatch(/\.term-host\s*\{[^}]*margin: var\(--space-2\)/);
   expect(css).toMatch(/\.xterm-viewport\s*\{[^}]*background: var\(--pane\)/);
 });

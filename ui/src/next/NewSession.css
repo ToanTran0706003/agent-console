@@ -58,6 +58,12 @@ body[data-ui="next"] .terminal-line code {
   direction: rtl; text-align: left;
   flex: 1; font-family: var(--code-family); font-size: var(--body-size); text-overflow: ellipsis; min-width: 0; overflow-x: clip; white-space: nowrap;
 }
+body[data-ui="next"] .terminal-pane { container-type: inline-size; }
+@container (max-width: 30em) {
+  body[data-ui="next"] .terminal-origin { display: none; }
+  body[data-ui="next"] .terminal-line { padding-inline: var(--space-2); gap: var(--space-1); }
+  body[data-ui="next"] .terminal-line code { min-width: min(100%, 16ch); }
+}
 body[data-ui="next"] .terminal-error { padding: var(--space-2) var(--space-4); overflow-wrap: anywhere; }
 body[data-ui="next"] .terminal-pane .term-find {
   position: absolute; top: var(--space-2); right: var(--space-2); left: var(--space-2); z-index: var(--layer-floating);

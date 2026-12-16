@@ -212,7 +212,10 @@ function Draft({ project, host, repo, agent, busy, lock, creating, setCreating, 
         <datalist id="create-branches">{branches.map(b => <option key={b} value={b} />)}</datalist>
         <label>{t("next.create.base")}<input list="create-branches" disabled={busy || (current?.exists && useExisting)}
           placeholder={repo.default_branch} value={base} onChange={e => from(e.target.value)} /></label>
-        {current && <div className="create-row"><code>{current.local_branch ?? current.branch}</code>
+        {current && <div className="create-row">
+          <span>{current.exists && useExisting
+            ? t("next.create.existingHint", { name: current.local_branch ?? current.branch })
+            : t("next.create.branchHint", { name: current.exists ? current.free_name : current.local_branch ?? current.branch })}</span>
           {current.exists && <label><input type="checkbox" disabled={busy} checked={useExisting}
             onChange={e => reuse(e.target.checked)} />{t("next.create.existing", { name: current.free_name })}</label>}</div>}
         {blocked && <span role="alert">{t("next.create.busy", { path: current.checked_out_at! })}</span>}

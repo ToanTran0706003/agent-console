@@ -23,6 +23,8 @@ const names = () => tabs().map(list => within(list).queryAllByRole("tab").map(ta
 
 it("keeps selection and focus independent, switches workspaces and closes only a tab", async () => {
   const { user, api } = await setup();
+  expect(within(document.querySelector("footer")!).getByTitle("Báo cáo doanh thu")).toBeVisible();
+  expect(css).toMatch(/footer span\[title\]\s*\{[^}]*max-width: \d+%/);
   await user.click(button("Split right"));
   expect(names()).toEqual([["Sửa lỗi đơn hàng"], ["Báo cáo doanh thu"]]);
   expect(screen.getAllByRole("tab", { selected: true })).toHaveLength(2);

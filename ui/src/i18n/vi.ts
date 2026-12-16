@@ -69,6 +69,8 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "next.create.newTree": "Worktree mới",
   "next.create.name": "Tên phiên",
   "next.create.branch": "Nhánh",
+  "next.create.branchHint": "Nhánh sẽ tạo: {name}",
+  "next.create.existingHint": "Nhánh đã có: {name}",
   "next.create.base": "Tạo từ",
   "next.create.suggested": "Đề xuất",
   "next.create.stale": "Chưa có số liệu mới. Hãy cập nhật để kiểm tra lại.",
