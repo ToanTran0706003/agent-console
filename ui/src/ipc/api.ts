@@ -10,6 +10,9 @@ import type { TabTarget } from "../bindings/TabTarget";
 import type { WorkspaceTabs } from "../bindings/WorkspaceTabs";
 import type { StorageInfo } from "../bindings/StorageInfo";
 import type { CompactResult } from "../bindings/CompactResult";
+import type { HostSignIn } from "../bindings/HostSignIn";
+import type { ScannedSignIn } from "../bindings/ScannedSignIn";
+import type { SshConfigHost } from "../bindings/SshConfigHost";
 import type { Account } from "../bindings/Account";
 import type { TeamView } from "../bindings/TeamView";
 import type { SpawnRequest } from "../bindings/SpawnRequest";
@@ -389,6 +392,10 @@ export interface Api {
   termRunningWork(tabId: string): Promise<boolean>;
   appCommandCheck(command: string): Promise<boolean>;
   /** The accounts agents run under: a Claude or a Codex login, each with its own config folder or the provider's own. */
+  accountsScan(onRow: (row: ScannedSignIn) => void): Promise<ScannedSignIn[]>;
+  accountUseScanned(provider: Provider, externalId: string): Promise<Account[]>;
+  hostSignIns(hostId: string): Promise<HostSignIn[]>;
+  sshConfigHosts(): Promise<SshConfigHost[]>;
   accountsList(): Promise<Account[]>;
   syncOrcaAccounts(): Promise<OrcaImportStatus>;
   /** Removes an account and resolves with the list. Removing the selection falls back to System default. */

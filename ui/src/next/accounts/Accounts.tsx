@@ -12,6 +12,7 @@ import { ProviderMark } from "../ProviderMark";
 import type { Action } from "../shortcuts";
 import { LoginDialog, loginFailure } from "./LoginDialog";
 import { SwitchAccount } from "./SwitchAccount";
+import { SignIns } from "./SignIns";
 import { Welcome } from "./Welcome";
 import "./Accounts.css";
 
@@ -73,8 +74,9 @@ function AccountList({ showSetup = false }: { showSetup?: boolean }) {
       setWarnings(names);
       useAccounts.getState().set(accounts);
       if (useSettings.getState().settings?.orca_import_enabled) await useAccounts.getState().syncOrca();
-      if (live) await useAccounts.getState().checkAccounts();
-      if (live) setPhase("ready");
+      if (!live) return;
+      for (const a of useAccounts.getState().list) void useAccounts.getState().check(a.provider, a.config_dir);
+      setPhase("ready");
     }).catch(() => { if (live) setPhase("failed"); });
     return () => { live = false; };
   }, [api, attempt, t]);
@@ -128,6 +130,7 @@ function AccountList({ showSetup = false }: { showSetup?: boolean }) {
   }
   return <div className="account-panel account-list" aria-busy={busy || loading}>
     <p>{t("next.accounts.localOnly")}</p>
+    <SignIns key={attempt} />
     {warnings.map(name => <div role="alert" key={name}>{t("accounts.claude.envWarning", { name })}</div>)}
     {phase === "failed" && <div role="alert">{t("accounts.loadFailed")}</div>}
     {error && !remove && <div role="alert">{error}</div>}

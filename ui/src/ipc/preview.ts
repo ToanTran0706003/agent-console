@@ -85,6 +85,20 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
   fake.orcaImport = { detected: true, claude: 1, codex: 0 };
   const lang = new URLSearchParams(location.search).get("lang");
   if (lang === "en" || lang === "vi") seed.settings.language = lang;
+  if (scenario?.startsWith("scan-")) {
+    const long = scenario === "scan-long";
+    const failed = scenario === "scan-error";
+    fake.scanRows = [
+      { provider: "claude", source: "system_default", folder: long ? "D:/sandbox/" + "team-workspace/".repeat(12) : "D:/sandbox/claude",
+        reference: "CLAUDE_CONFIG_DIR", added: !failed, problem: failed ? "timeout" : null,
+        status: { state: failed ? "unknown" : "logged_in", method: "account", email: failed ? null : "Demo", plan: null,
+          organization: long ? "Development and quality engineering ".repeat(8) : "Sandbox" } },
+      { provider: "codex", source: "system_default", folder: null, reference: null, added: false, problem: failed ? "missing_cli" : null,
+        status: { state: failed ? "unknown" : "logged_out", method: null, email: null, plan: null } },
+    ];
+    if (!failed) fake.scanRows.push({ provider: "codex", source: "orca", reference: "demo", folder: null, added: false,
+      problem: null, status: { state: "logged_in", method: "account", email: "Demo", plan: null, organization: "Workspace" } });
+  }
   if (scenario === "projects-error") {
     const list = fake.projectsList.bind(fake);
     let reads = 0;

@@ -7,6 +7,9 @@ import type { DeliveryItem } from "../bindings/DeliveryItem";
 import type { ChatImage } from "../bindings/ChatImage";
 import type { StorageInfo } from "../bindings/StorageInfo";
 import type { CompactResult } from "../bindings/CompactResult";
+import type { HostSignIn } from "../bindings/HostSignIn";
+import type { ScannedSignIn } from "../bindings/ScannedSignIn";
+import type { SshConfigHost } from "../bindings/SshConfigHost";
 import type { Account } from "../bindings/Account";
 import type { TeamView } from "../bindings/TeamView";
 import type { SpawnRequest } from "../bindings/SpawnRequest";
@@ -2693,6 +2696,53 @@ export class FakeApi implements Api {
   async appCommandCheck(command: string): Promise<boolean> {
     this.log("appCommandCheck", command);
     return this.knownCommands.has(command);
+  }
+
+  scanRows?: ScannedSignIn[];
+  machineLogins?: HostSignIn[];
+  configuredHosts?: SshConfigHost[];
+
+  async accountsScan(onRow: (row: ScannedSignIn) => void): Promise<ScannedSignIn[]> {
+    this.log("accountsScan");
+    const rows = this.scanRows ? structuredClone(this.scanRows) : (["claude", "codex"] as const).map((provider): ScannedSignIn => {
+      const status = this.seed.auth[statusKey(provider, null)] ?? { state: "logged_out", method: null, email: null, plan: null };
+      return { provider, source: "system_default", folder: null, reference: null, status, problem: null,
+        added: status.state === "logged_in" && !this.seed.accounts.some(a => a.provider === provider && a.is_default) };
+    });
+    for (const row of rows) onRow(structuredClone(row));
+    return rows;
+  }
+
+  async accountUseScanned(provider: Provider, externalId: string): Promise<Account[]> {
+    this.log("accountUseScanned", provider, externalId);
+    const row = this.scanRows?.find(r => r.provider === provider && r.source === "orca" && r.reference === externalId);
+    if (!row || !this.seed.settings.orca_import_enabled) throw new Error("Unavailable");
+    let account = this.seed.accounts.find(a => a.provider === provider && a.external_id === externalId);
+    if (!account) {
+      account = { id: "scan-" + externalId, provider, label: row.status.email ?? provider, is_default: false,
+        config_dir: "profile-" + externalId, source: "orca", external_id: externalId };
+      this.seed.accounts.push(account);
+      this.seed.auth[statusKey(provider, account.config_dir)] = row.status;
+    }
+    row.added = true;
+    return this.accountSelect(provider, account.id);
+  }
+
+  async hostSignIns(hostId: string): Promise<HostSignIn[]> {
+    this.log("hostSignIns", hostId);
+    return this.machineLogins ?? (["claude", "codex"] as const).map(provider => ({
+      provider, status: { state: "logged_out", email: null, method: null, plan: null },
+      problem: null, checked_at: new Date().toISOString(),
+    }));
+  }
+
+  async sshConfigHosts(): Promise<SshConfigHost[]> {
+    this.log("sshConfigHosts");
+    return this.configuredHosts ?? this.seed.sshAliases.map(alias => ({
+      alias, address: alias, port: 22, user: "dev", key_path: "fixture-key",
+      route: this.sshConfiguredRoutes.has(alias) ? "configured" : "direct",
+      added: [...this.sshTuples.values()].includes(JSON.stringify([alias.toLowerCase(), 22, "dev"])),
+    }));
   }
 
   async accountsList(): Promise<Account[]> {

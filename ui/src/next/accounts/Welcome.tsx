@@ -3,6 +3,7 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { useAccounts } from "../../state/accounts";
 import { useSettings } from "../../state/settings";
+import { SignIns } from "./SignIns";
 import { Modal } from "../../ui/Modal";
 import type { ReactNode } from "react";
 
@@ -43,6 +44,7 @@ export function Welcome({ children }: { children: ReactNode }) {
       {failed && <div role="alert">{t("next.accounts.failed")}</div>}
       {accounts ? children : <>
         <p>{t("a2a.onboardingIntro")}</p>
+        <SignIns />
         {(["git", "claude", "codex"] as const).map(tool => {
           const version = info?.[`${tool}_version`];
           return <div className="account-line" key={tool}>

@@ -74,12 +74,17 @@ const CLAUDE_AUTH_VARS: [&str; 4] = [
     "AWS_BEARER_TOKEN_BEDROCK",
 ];
 
-/// AC_FAKE_ENV_JSON (S-AC-2): which login folder this process was started on, and which Claude auth variables it has.
+/// AC_FAKE_ENV_JSON (S-AC-2): which login folder this process was started on, and which auth variables it has.
 /// The folders are the ones the test set; the auth variables are named, never their values.
-fn write_env_json(path: &str) -> io::Result<()> {
+fn write_env_json(path: &str, scan: bool) -> io::Result<()> {
     let folder = |name: &str| std::env::var(name).ok().map_or(Value::Null, Value::String);
     let auth_vars: Vec<&str> = CLAUDE_AUTH_VARS
         .into_iter()
+        .chain(
+            ["OPENAI_API_KEY", "CODEX_API_KEY"]
+                .into_iter()
+                .filter(|_| scan),
+        )
         .filter(|name| std::env::var_os(name).is_some())
         .collect();
     let json = serde_json::json!({
@@ -109,7 +114,18 @@ fn run() -> Result<i32, Box<dyn std::error::Error>> {
     }
     // first, so that a helper's run (`--output-format json`) reports it too
     if let Ok(path) = std::env::var("AC_FAKE_ENV_JSON") {
-        write_env_json(&path)?;
+        // A scan starts both providers before the matrix can collect either report.
+        if args == ["auth", "status"] {
+            write_env_json(&format!("{path}.claude"), true)?;
+            println!(r#"{{"loggedIn":false}}"#);
+            return Ok(0);
+        }
+        if args == ["login", "status"] {
+            write_env_json(&format!("{path}.codex"), true)?;
+            eprintln!("Not logged in");
+            return Ok(1);
+        }
+        write_env_json(&path, false)?;
     }
     if args
         .windows(2)

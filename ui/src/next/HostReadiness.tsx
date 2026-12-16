@@ -4,6 +4,7 @@ import type { Preflight } from "../bindings/Preflight";
 import type { ProvisionReport } from "../bindings/ProvisionReport";
 import { useApi } from "../ipc/context";
 import { useT } from "../i18n";
+import { HostSignIns } from "./HostSignIns";
 import { QuickTerminal } from "./QuickTerminal";
 
 const reasons: Record<string, string> = {
@@ -64,6 +65,7 @@ export function HostReadiness({ host, prepare, children, reportHealth, editorBus
       <button disabled={busy || !canPrepare} onClick={prepareHost}>{t("next.machine.prepare")}</button>
     </header>
     {shell && <QuickTerminal hostId={host.id} close={close} />}
+    {(host.kind === "ssh" || host.kind === "wsl") && <HostSignIns host={host} openShell={() => setShell(true)} />}
     {children}
     <strong>{t("vm21.preflight")}</strong>
     {!host.work_root ? <p>{t("vm21.failure.noWorkRoot")}</p> : !check ? <p>{t("next.machine.notChecked")}</p>

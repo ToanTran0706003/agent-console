@@ -1,5 +1,6 @@
 import { Icon } from "../ui/Icon";
 import { useEffect, useRef, useState } from "react";
+import type { SshConfigHost } from "../bindings/SshConfigHost";
 import type { Host } from "../bindings/Host";
 import type { SshAction } from "../bindings/SshAction";
 import type { SshCheck } from "../bindings/SshCheck";
@@ -15,7 +16,7 @@ export function SshAddForm({ onOpen, onCancel }: {
   const api = useApi();
   const t = useT();
   const [config, setConfig] = useState(false);
-  const [aliases, setAliases] = useState<string[]>();
+  const [aliases, setAliases] = useState<SshConfigHost[]>();
   const [alias, setAlias] = useState("");
   const [address, setAddress] = useState("");
   const [port, setPort] = useState("22");
@@ -61,9 +62,21 @@ export function SshAddForm({ onOpen, onCancel }: {
     const token = generation.current;
     setAliases(undefined);
     try {
-      const rows = await api.sshAliases();
+      const rows = await api.sshConfigHosts();
       if (token === generation.current) setAliases(rows);
     } catch { if (token === generation.current) setProblem("alias_unresolved"); }
+  }
+  function choose(value: string) {
+    edit();
+    setAlias(value);
+    const row = aliases?.find(a => a.alias === value);
+    if (row?.route !== "direct" || !row.address || !row.user || !row.port) return;
+    setAddress(row.address);
+    setUser(row.user);
+    setPort(String(row.port));
+    setName(row.alias);
+    setPath(row.key_path ?? "");
+    setConfig(false);
   }
   async function pick() {
     const token = generation.current;
@@ -138,10 +151,14 @@ export function SshAddForm({ onOpen, onCancel }: {
         onClick={() => { if (config !== value) void mode(value); }}>{t(value ? "sshAdd.config" : "sshAdd.direct")}</button>)}
     </div>
     {config ? aliases ? aliases.length ?
-      <label>{t("vm21.sshAlias")}<select name="alias" disabled={saving} value={alias} onChange={e => { edit(); setAlias(e.target.value); }}>
-        <option value="">{t("vm21.selectOption")}</option>{aliases.map(a => <option key={a}>{a}</option>)}
-      </select></label> : <p>{t("vm21.noSsh")}</p> : !problem && <p role="status">{t("sshAdd.loading")}</p>
+      <><label>{t("vm21.sshAlias")}<select name="alias" disabled={saving} value={alias} onChange={e => choose(e.target.value)}>
+        <option value="">{t("vm21.selectOption")}</option>{aliases.map(a => <option key={a.alias} value={a.alias}
+          disabled={a.added || !["configured", "direct"].includes(a.route)}>{a.alias}{a.added && " · " + t("next.scan.added")}</option>)}
+      </select></label>
+      {(["exec", "included_proxy", "unresolved"] as const).map(reason => aliases.some(a => a.route === reason) &&
+        <p key={reason}>{t("next.scan." + reason)}</p>)}</> : <p>{t("next.scan.noHosts")}</p> : !problem && <p role="status">{t("sshAdd.loading")}</p>
       : <>
+        {alias && <p className="machine-name" title={alias}>{alias} · {user}@{address}:{port}</p>}
         <div className="machine-fields">
           {([["address", address, setAddress], ["port", port, setPort], ["user", user, setUser], ["name", display, setName]] as const).map(([id, value, set]) =>
             <label key={id}>{t("sshAdd." + id)}<input autoComplete="off" name={id} disabled={saving} value={value}

@@ -117,6 +117,10 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::accounts::accounts_list,
+            commands::accounts::accounts_scan,
+            commands::accounts::account_use_scanned,
+            commands::hosts::host_sign_ins,
+            commands::hosts::ssh_config_hosts,
             commands::accounts::sync_orca_accounts,
             commands::accounts::account_remove,
             commands::accounts::account_select,

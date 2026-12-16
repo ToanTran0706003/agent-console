@@ -58,6 +58,7 @@ const SPAWN_PATHS: &[(&str, &[Row])] = &[
         "crates/ac-core/src/shell_wrappers.rs",
         &[Row::TerminalTab, Row::ChatShell],
     ),
+    ("crates/ac-core/src/account_scan.rs", &SCAN_ROWS),
     // the status check of one account's folder (`auth::check`)
     ("crates/ac-core/src/auth.rs", &[]),
     // the sign-in, only in a folder Termplex made (S-AC-14)
@@ -85,7 +86,11 @@ enum Row {
     TerminalTab,
     /// `claude` typed in a chat session's shell (the default shell), through the wrapper
     ChatShell,
+    ScanClaude,
+    ScanCodex,
 }
+
+const SCAN_ROWS: [Row; 2] = [Row::ScanClaude, Row::ScanCodex];
 
 /// The rows of `account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice`: a shell runs on, then switches.
 const SHELL_ROWS: [Row; 2] = [Row::TerminalTab, Row::ChatShell];
@@ -119,7 +124,8 @@ impl Row {
             Row::ChatCodex
             | Row::TerminalCodex
             | Row::PlusInWorktreeCodex
-            | Row::TeamWorkerCodex => Provider::Codex,
+            | Row::TeamWorkerCodex
+            | Row::ScanCodex => Provider::Codex,
             _ => Provider::Claude,
         }
     }
@@ -657,6 +663,9 @@ impl Matrix {
                     10
                 }))
             }
+            Row::ScanClaude | Row::ScanCodex => {
+                unreachable!("scan rows run together in accounts_scan")
+            }
             Row::TerminalTab | Row::ChatShell => {
                 unreachable!("{row:?} runs in account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice")
             }
@@ -1007,10 +1016,85 @@ fn account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice() {
     m.core.pty.kill_all();
 }
 
+// S-AC-2: discovering System default must ignore both the selected account and inherited credentials.
+#[test]
+fn account_matrix_scan_uses_only_system_folders_without_keys() {
+    const CHILD: &str = "AC_MATRIX_SCAN_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let temp = temp_dir();
+        let mut child = ac_core::proc::cmd(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                "account_matrix_scan_uses_only_system_folders_without_keys",
+            ])
+            .env(CHILD, "1")
+            .env("AC_FAKE_ENV_JSON", temp.path().join("scan"))
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("CODEX_HOME");
+        for name in ac_core::accounts::CLAUDE_AUTH_VARS
+            .into_iter()
+            .chain(["OPENAI_API_KEY", "CODEX_API_KEY"])
+        {
+            child.env(name, "fixture");
+        }
+        let output = child.output().unwrap();
+        assert!(
+            output.status.success(),
+            "scan matrix child failed: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+        return;
+    }
+    let m = Matrix::new();
+    let report = PathBuf::from(std::env::var_os("AC_FAKE_ENV_JSON").unwrap());
+    for row in SCAN_ROWS {
+        let provider = row.provider();
+        m.core
+            .accounts
+            .set_primary_for_test(provider, m.system[index(provider)].clone());
+    }
+    for column in COLUMNS {
+        m.choose(column, false);
+        let rows = m.core.accounts_scan(|_| {}).unwrap();
+        for row in SCAN_ROWS {
+            let provider = row.provider();
+            let scan = rows
+                .iter()
+                .find(|r| r.provider == provider && r.source == ScanSource::SystemDefault)
+                .unwrap();
+            assert_eq!(scan.problem, None, "{row:?} on {column:?}");
+            let path = report.with_extension(variable(provider));
+            let env: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            std::fs::remove_file(path).unwrap();
+            let expected = m.expected(provider, Column::SystemDefault);
+            assert!(
+                env[variable(provider)].as_str() == Some(expected.as_str()),
+                "{row:?} on {column:?}: wrong folder"
+            );
+            let other = if provider == Provider::Claude {
+                "codex"
+            } else {
+                "claude"
+            };
+            assert!(
+                env[other].is_null(),
+                "{row:?} inherited another login folder"
+            );
+            assert_eq!(
+                env["auth_vars"],
+                serde_json::json!([]),
+                "{row:?} on {column:?}"
+            );
+        }
+    }
+}
+
 // S-AC-2: the list the source guard compares with names each row once.
 #[test]
 fn every_row_has_a_spawn_path() {
-    for row in ROWS.into_iter().chain(SHELL_ROWS) {
+    for row in ROWS.into_iter().chain(SHELL_ROWS).chain(SCAN_ROWS) {
         assert_eq!(
             SPAWN_PATHS
                 .iter()

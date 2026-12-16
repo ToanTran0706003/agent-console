@@ -399,3 +399,71 @@ impl Core {
         })
     }
 }
+
+impl Core {
+    pub(crate) fn scanned_profiles(&self) -> Result<Vec<crate::model::Account>> {
+        if !self.settings.get()?.orca_import_enabled {
+            return Ok(Vec::new());
+        }
+        let snapshot = scan(self.orca_root.as_deref());
+        let existing = self.accounts.list()?;
+        let mut rows = Vec::new();
+        let mut seen = HashSet::new();
+        for profile in snapshot.accounts {
+            let key = provider_key(profile.provider);
+            if self.accounts.touches_system_default(&profile.path)
+                || !seen.insert((key, profile.external_id.clone()))
+                || self.db.conn().query_row("SELECT EXISTS(SELECT 1 FROM orca_account_exclusions WHERE provider=?1 AND external_id=?2)",params![key,profile.external_id],|r|r.get::<_,bool>(0))? {
+                continue;
+            }
+            let previous = existing.iter().find(|a| {
+                a.provider == profile.provider
+                    && a.config_dir
+                        .as_deref()
+                        .and_then(|dir| Path::new(dir).canonicalize().ok())
+                        .as_ref()
+                        == Some(&profile.canonical_path)
+            });
+            rows.push(crate::model::Account {
+                id: previous.map(|a| a.id.clone()).unwrap_or_default(),
+                provider: profile.provider,
+                label: profile.email,
+                organization: profile.organization,
+                config_dir: Some(profile.path.to_string_lossy().into_owned()),
+                is_default: false,
+                last_authenticated_at: profile.authenticated_at,
+                source: Some("orca".into()),
+                external_id: Some(profile.external_id),
+            });
+        }
+        Ok(rows)
+    }
+
+    pub fn account_use_scanned(
+        &self,
+        provider: Provider,
+        external_id: &str,
+    ) -> Result<Vec<crate::model::Account>> {
+        let id = {
+            let _guard = self
+                .orca_sync
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let row = self
+                .scanned_profiles()?
+                .into_iter()
+                .find(|a| a.provider == provider && a.external_id.as_deref() == Some(external_id))
+                .ok_or_else(|| crate::CoreError::NotFound("sign-in".into()))?;
+            if row.id.is_empty() {
+                crate::accounts::ensure_signed_in(&row, &self.settings.get()?)?;
+                let id = new_id();
+                self.db.conn().execute("INSERT INTO accounts(id,provider,label,config_dir,is_default,organization,last_authenticated_at,source,external_id) VALUES (?1,?2,?3,?4,0,?5,?6,'orca',?7)",
+                    params![id,provider_key(provider),row.label,row.config_dir,row.organization,row.last_authenticated_at,external_id])?;
+                id
+            } else {
+                row.id
+            }
+        };
+        self.select_account(provider, Some(&id))
+    }
+}

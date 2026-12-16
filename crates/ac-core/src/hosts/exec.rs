@@ -302,7 +302,7 @@ pub fn host_argv(
 /// `shared/shell/wsl/wsl-login-shell-command.ts:56-64,110`): the shell of the user's passwd entry, else `$SHELL`, else bash,
 /// else sh, as a login shell. A constant: the folder is the guard's `$1`, never part of this text.
 /// ponytail: no history file, shell-ready wrappers or `PATH` addition of the reference's setup (`shell-args.ts:113-116`).
-const LOGIN_SHELL: &str = r#"s=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7); if [ -z "$s" ] || [ ! -x "$s" ]; then s="${SHELL:-/bin/bash}"; fi; if [ -z "$s" ] || [ ! -x "$s" ]; then s=/bin/sh; fi; exec "$s" -l"#;
+pub(crate) const LOGIN_SHELL: &str = r#"s=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7); if [ -z "$s" ] || [ ! -x "$s" ]; then s="${SHELL:-/bin/bash}"; fi; if [ -z "$s" ] || [ ! -x "$s" ]; then s=/bin/sh; fi; exec "$s" -l"#;
 
 /// The program and arguments of a terminal tab's shell in the WSL folder `cwd` (M27-T08b, S-SH-4): `wsl.exe -d D --exec sh -c
 /// <CWD_GUARD> sh <cwd> sh -c <LOGIN_SHELL>`, the user's login shell in that folder; a folder that is not there ends it with
