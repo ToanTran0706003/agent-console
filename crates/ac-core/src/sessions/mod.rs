@@ -854,11 +854,9 @@ impl SessionService {
             .or_else(|| picked_local.clone())
             .or_else(|| input.branch.clone())
             .unwrap_or_else(|| creature.clone());
-        let mut cwd = project.root_path.clone();
         let mut base_commit = None;
         let mut local_undo: Option<LocalUndo> = None;
         let worktree = if let Some(w) = existing {
-            cwd.clone_from(&w.path);
             Some(w)
         } else if let (Some((runner, remote_repo)), Some(repo)) = (&remote, repo) {
             let (base_ref, commit) =
@@ -887,7 +885,7 @@ impl SessionService {
                 PickedBranch::New => (asked, commit.clone(), true, false),
             };
             let id = new_id();
-            cwd = runner
+            let path = runner
                 .add_worktree_with(
                     remote_repo,
                     &format!("ac-wt-{id}"),
@@ -905,7 +903,7 @@ impl SessionService {
             Some(Worktree {
                 id,
                 repo_id: repo.id.clone(),
-                path: cwd.clone(),
+                path,
                 branch,
                 base_ref,
             })
@@ -957,16 +955,22 @@ impl SessionService {
                 new_branch,
             });
             base_commit = Some(commit);
-            cwd = path.to_string_lossy().into_owned();
             Some(Worktree {
                 id: new_id(),
                 repo_id: repo.id.clone(),
-                path: cwd.clone(),
+                path: path.to_string_lossy().into_owned(),
                 branch,
                 base_ref,
             })
         } else {
             None
+        };
+        let cwd = match &worktree {
+            Some(w) if w.path.is_empty() => {
+                return Err(CoreError::Invalid("Worktree path is empty".into()));
+            }
+            Some(w) => w.path.clone(),
+            None => project.local_root()?.to_string_lossy().into_owned(),
         };
         let auto_named = input.name.is_none() && input.branch.is_none();
         let title = input.name.unwrap_or_else(|| creature.clone());
@@ -2705,6 +2709,9 @@ mod shared_worktree_tests {
         assert_eq!(joined.cwd, original.cwd);
         assert_eq!(joined.ticket.as_deref(), Some("DEMO-42"));
         assert_eq!(f.core.sessions.get(&joined.id).unwrap().cwd, original.cwd);
+        let fresh = f.core.create_session(f.input()).unwrap();
+        assert_eq!(fresh.cwd, fresh.worktree.unwrap().path);
+        assert_ne!(fresh.cwd, original.cwd);
         assert_eq!(
             f.core.sessions.get("rootless-remote").unwrap().cwd,
             remote_cwd
@@ -2751,7 +2758,37 @@ mod shared_worktree_tests {
                 ..Default::default()
             })
             .unwrap();
-        assert!(f.core.usage_stats(None).is_ok());
+        let usage = f._data.path().join("usage-fixture");
+        let transcripts = usage.join("projects").join("fixture");
+        std::fs::create_dir_all(&transcripts).unwrap();
+        let record = |cwd: &str, input| {
+            serde_json::json!({
+                "type": "assistant",
+                "cwd": cwd,
+                "timestamp": crate::ids::now_rfc3339(),
+                "message": {"model": "sonnet", "usage": {"input_tokens": input}},
+            })
+        };
+        std::fs::write(
+            transcripts.join("usage.jsonl"),
+            format!("{}\n{}\n", record(&original.cwd, 7), record(remote_cwd, 90)),
+        )
+        .unwrap();
+        f.core
+            .accounts
+            .set_primary_for_test(crate::model::Provider::Claude, usage);
+        let stats = f.core.usage_stats(None).unwrap();
+        assert_eq!(stats.days.iter().map(|day| day.input).sum::<u64>(), 7);
+
+        f.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET worktree_id=NULL WHERE id=?1",
+                [&joined.id],
+            )
+            .unwrap();
+        assert!(f.core.sessions.get(&joined.id).is_err());
     }
 
     #[test]

@@ -405,8 +405,11 @@ impl UsageAnalytics {
         let conn = self.db.conn();
         let mut stmt = conn.prepare(
             "SELECT p.root_path FROM sessions s JOIN projects p ON p.id=s.project_id
+             WHERE p.root_path <> ''
             UNION SELECT w.path FROM sessions s JOIN worktrees w ON w.id=s.worktree_id
-            UNION SELECT r.path FROM sessions s JOIN repos r ON r.project_id=s.project_id",
+             WHERE w.remote_repo_path IS NULL AND w.path <> ''
+            UNION SELECT r.path FROM sessions s JOIN repos r ON r.project_id=s.project_id
+             WHERE r.path <> ''",
         )?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         rows.map(|r| Ok(normalized_path(Path::new(&r?)))).collect()
