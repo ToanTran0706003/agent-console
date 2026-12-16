@@ -722,16 +722,19 @@ fn probe_local_repo(path: &str) -> Result<ScannedRepo> {
     if !path.is_absolute() || !git::is_repo(path) {
         return Err(invalid());
     }
-    let top =
-        git::run_git(path, &["rev-parse", "--show-toplevel"]).map_err(|error| match error {
-            git::GitError::Missing => error.into(),
-            _ => invalid(),
-        })?;
-    if path_key(top.trim_end_matches(['\r', '\n'])) != path_key(path.to_str().ok_or_else(invalid)?)
-    {
+    let location = git::run_git(
+        path,
+        &["rev-parse", "--is-inside-work-tree", "--show-prefix"],
+    )
+    .map_err(|error| match error {
+        git::GitError::Missing => error.into(),
+        _ => invalid(),
+    })?;
+    // At the checkout root Git reports true and an empty prefix, regardless of how the path was spelled.
+    if location.trim_end_matches(['\r', '\n']) != "true" {
         return Err(invalid());
     }
-    scanned_repo(&path.components().collect::<PathBuf>())
+    scanned_repo(&std::path::absolute(path)?)
 }
 
 fn ensure_local_location_free(
@@ -1356,6 +1359,23 @@ mod tests {
             .set_repo_path(&repo.id, &mapping_host.id, None)
             .unwrap();
         assert_eq!(core.projects.get(&project.id).unwrap(), project);
+    }
+
+    #[test]
+    fn local_repo_probe_accepts_an_alias_of_the_root() {
+        let repo = TestRepo::new();
+        let alias = repo.dir.path().join("checkout-alias");
+        crate::testing::dir_link(&repo.path, &alias);
+        std::fs::create_dir_all(alias.join("subdir").join(".git")).unwrap();
+
+        let scanned = probe_local_repo(alias.to_str().unwrap()).unwrap();
+        assert_eq!(Path::new(&scanned.path), alias);
+        assert_eq!(
+            probe_local_repo(alias.join("subdir").to_str().unwrap())
+                .unwrap_err()
+                .code(),
+            ErrorCode::NotGitRepository
+        );
     }
 
     #[test]
