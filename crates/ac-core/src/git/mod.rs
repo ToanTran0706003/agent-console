@@ -526,16 +526,42 @@ mod tests {
 
         let mut child = proc::cmd(if cfg!(windows) {
             let git = proc::resolve_program("git").expect("Git is needed for tests");
-            let parent = git.parent().unwrap();
-            [parent.join("bash.exe"), parent.join("../bin/bash.exe")]
-                .into_iter()
-                .find(|path| path.is_file())
+            git_bash_for(&git)
                 .expect("Git Bash alongside Git is needed for the recording transport")
         } else {
             "bash".into()
         });
         child.args(["-c", script]);
         child
+    }
+
+    fn git_bash_for(git: &Path) -> Option<std::path::PathBuf> {
+        git.parent()?
+            .ancestors()
+            .flat_map(|root| [root.join("bin/bash.exe"), root.join("usr/bin/bash.exe")])
+            .find(|path| path.is_file())
+    }
+
+    #[test]
+    fn git_bash_lookup_handles_git_for_windows_layouts() {
+        for (git, bash) in [
+            ("cmd/git.exe", "bin/bash.exe"),
+            ("bin/git.exe", "bin/bash.exe"),
+            ("mingw64/bin/git.exe", "usr/bin/bash.exe"),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let git_path = root.path().join(git);
+            let bash = root.path().join(bash);
+            for file in [&git_path, &bash] {
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, []).unwrap();
+            }
+            let located = git_bash_for(&git_path).and_then(|path| path.canonicalize().ok());
+            assert!(
+                located.is_some_and(|path| path == bash.canonicalize().unwrap()),
+                "Git Bash lookup failed for {git}"
+            );
+        }
     }
 
     fn commit_runner(id: &str) -> Runner {
