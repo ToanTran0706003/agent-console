@@ -35,3 +35,5 @@ Use named layers only. Base 0, content 1, seam 2, chrome 5, floating 6, drop 19,
 One action registry supplies name, icon, location, shortcut and command palette entry. Follow reading order with the keyboard. Protect terminal input and IME composition. Keep primary actions bottom right in dialogs. Confirm destructive actions in red with a safe default. Give every action hover, focus-visible, active, disabled and busy feedback. Disable repeat submission while busy. Every screen and list offers a next step for empty, loading, error and offline states, including retry after failure.
 
 Run the guard and compare each screen with its reference at 100% and 150% in Vietnamese and English with sparse and long content. Capture all eight states. Check keyboard and palette coverage, truncation and tooltips, alignment, status, contrast, feedback and reduced motion.
+
+Machines uses a fixed 80vh dialog within the existing overlay limit. The machine list and detail columns scroll independently. Machine actions are content-width, 32 high, with removal below a divider. The connection tabs are adjacent and 36 high.
