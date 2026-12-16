@@ -150,12 +150,11 @@ impl ProjectService {
                     .default_branch_prefix
             }
         };
-        let user = git::user_name(
-            project
-                .as_ref()
-                .and_then(|p| p.repos.first())
-                .map_or(Path::new("."), |r| Path::new(&r.path)),
-        );
+        let user = project
+            .as_ref()
+            .and_then(|p| p.repos.first())
+            .and_then(|repo| repo.local_path().ok())
+            .and_then(git::user_name);
         Ok(crate::names::branch_name(
             &prefix,
             user.as_deref(),
@@ -172,7 +171,7 @@ impl ProjectService {
             .flat_map(|p| p.repos)
             .find(|r| r.id == repo_id)
             .ok_or_else(|| CoreError::NotFound(format!("repository {repo_id}")))?;
-        Ok(git::worktree::list_branches(Path::new(&repo.path))?)
+        Ok(git::worktree::list_branches(repo.local_path()?)?)
     }
 
     pub fn scan_folder(&self, path: &Path) -> Result<ScanResult> {
@@ -417,10 +416,11 @@ impl ProjectService {
             .iter()
             .map(|n| n.to_lowercase())
             .collect();
-        let mut paths: HashSet<String> = column(&tx, "SELECT path FROM repos")?
-            .iter()
-            .map(|p| path_key(p))
-            .collect();
+        let mut paths: HashSet<String> =
+            column(&tx, "SELECT path FROM repos WHERE path IS NOT NULL")?
+                .iter()
+                .map(|p| path_key(p))
+                .collect();
         let config = serde_json::to_string(&ProjectConfig {
             branch_prefix: settings.default_branch_prefix,
             ..ProjectConfig::default()

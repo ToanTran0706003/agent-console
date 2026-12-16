@@ -170,6 +170,7 @@ export const en = {
   "next.worktrees.register": "Register on a machine",
   "next.worktrees.remote": "Link an existing repository to its path on WSL or SSH.",
   "next.worktrees.remove": "Remove “{name}” and its sessions, transcripts and queues from {app}? Files stay on disk.",
+  "next.projects.noLocalCopy": "No local copy",
   "next.frame.projects": "Projects",
   "next.frame.back": "Back",
   "next.frame.forward": "Forward",

@@ -340,6 +340,7 @@ impl Service {
             .iter()
             .find(|r| r.id == w.repo_id)
             .ok_or(Cause::GitError)?;
+        repo.local_path().map_err(|_| Cause::GitError)?;
         crate::git::validate_ref_argument(&repo.default_branch).map_err(|_| Cause::GitError)?;
         let merged = run_git(
             Path::new(&w.path),
@@ -403,6 +404,7 @@ impl Service {
             .iter()
             .find(|r| r.id == w.repo_id)
             .ok_or(Cause::GitError)?;
+        let repo_path = repo.local_path().map_err(|_| Cause::GitError)?;
         let git = |args: &[&str]| run_git(path, args).map_err(|_| Cause::GitError);
         // Verify it is a linked worktree of this repository, never a main checkout or a subfolder.
         let common = git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
@@ -412,7 +414,7 @@ impl Service {
             return Err(Cause::MainCheckout);
         }
         let repo_common = run_git(
-            Path::new(&repo.path),
+            repo_path,
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
         )
         .map_err(|_| Cause::GitError)?;
@@ -460,7 +462,7 @@ impl Service {
                     // repository, never here where HEAD..HEAD would hide local commits.
                     crate::git::validate_ref_argument(&w.base_ref).map_err(|_| Cause::GitError)?;
                     run_git(
-                        Path::new(&repo.path),
+                        repo_path,
                         &[
                             "rev-parse",
                             "--verify",

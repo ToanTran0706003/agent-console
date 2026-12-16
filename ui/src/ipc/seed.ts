@@ -338,6 +338,7 @@ const at = (hour: number, minute = 0) => `2026-11-16T${String(hour).padStart(2, 
  */
 function session(projects: Project[], id: string, projectId: string, repoId: string, slug: string, title: string, rest: Partial<Session>): Session {
   const repo = projects.find(p => p.id === projectId)!.repos.find(r => r.id === repoId)!;
+  if (!repo.path) throw new Error(`Missing local path in seed for repo ${repoId}`);
   const path = `${repo.path.replace(/\\[^\\]*$/, "")}\\.worktrees\\${repo.name}\\${slug}`;
   return {
     id,

@@ -157,11 +157,12 @@ impl SessionService {
             )?);
             return Ok(target);
         }
+        let repo_path = repo.local_path()?;
         let path = Path::new(&w.path);
-        if worktree::is_broken(Path::new(&repo.path), path)? {
+        if worktree::is_broken(repo_path, path)? {
             return Ok(target);
         }
-        target.registration = Some(worktree::registration(Path::new(&repo.path), path)?);
+        target.registration = Some(worktree::registration(repo_path, path)?);
         if path.try_exists()? {
             let status = crate::git::status::status(path)?;
             if !status.files.is_empty() {
@@ -195,7 +196,7 @@ impl SessionService {
             // S-SB-7: files Git ignores that exist only here go only with the user's tick on the list
             // they saw, read again now that the agent has stopped. Cleanup applies its own rule.
             let refused = |shown: Option<&LocalOnlyFiles>| -> Result<bool> {
-                let fresh = git::local_files::local_only_files(path, Path::new(&repo.path))?;
+                let fresh = git::local_files::local_only_files(path, repo_path)?;
                 Ok(fresh != LocalOnlyFiles::default() && shown != Some(&fresh))
             };
             let refuse = match local_files {
@@ -244,26 +245,27 @@ impl SessionService {
                     .run_git(Path::new(&remote_repo), &["branch", "-d", &w.branch])
                     .is_ok());
         }
+        let repo_path = repo.local_path()?;
         let path = Path::new(&w.path);
         if !registration.is_empty() {
-            hooks::worktree::before_remove(&project, Path::new(&repo.path), session)?;
+            hooks::worktree::before_remove(&project, repo_path, session)?;
         }
-        if worktree::registration(Path::new(&repo.path), path)? != registration {
+        if worktree::registration(repo_path, path)? != registration {
             return Err(changed());
         }
-        worktree::remove_worktree(Path::new(&repo.path), path, false)?;
+        worktree::remove_worktree(repo_path, path, false)?;
         let mut branch_deleted = false;
         if delete_branch {
             // A branch that does not exist locally (a row from before S-CW-10 names `origin/x`) is not kept:
             // there is nothing to keep, so the window does not say "Branch kept".
-            branch_deleted = match worktree::local_branch_exists(Path::new(&repo.path), &w.branch)
-                .and_then(|exists| {
-                    if exists {
-                        worktree::delete_branch(Path::new(&repo.path), &w.branch)
-                    } else {
-                        Ok(true)
-                    }
-                }) {
+            let deleted = worktree::local_branch_exists(repo_path, &w.branch).and_then(|exists| {
+                if exists {
+                    worktree::delete_branch(repo_path, &w.branch)
+                } else {
+                    Ok(true)
+                }
+            });
+            branch_deleted = match deleted {
                 Ok(deleted) => deleted,
                 Err(error) => {
                     tracing::warn!(id = %session.id, branch = %w.branch, %error, "worktree removed; branch deletion failed");

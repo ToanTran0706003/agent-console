@@ -170,6 +170,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "next.worktrees.register": "Đăng ký trên máy",
   "next.worktrees.remote": "Liên kết repo hiện có với đường dẫn trên máy WSL hoặc SSH.",
   "next.worktrees.remove": "Gỡ “{name}” cùng các phiên, lịch sử hội thoại và hàng đợi khỏi {app}? Các tệp vẫn còn trên đĩa.",
+  "next.projects.noLocalCopy": "Không có bản sao trên máy này",
   "next.frame.projects": "Dự án",
   "next.frame.back": "Quay lại",
   "next.frame.forward": "Tiến tới",

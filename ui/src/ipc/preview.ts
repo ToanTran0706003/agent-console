@@ -112,13 +112,17 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     seed.projects[0]!.repos = [];
     seed.sessions = seed.sessions.filter(s => s.project_id !== "a");
   }
-  if (scenario === "projects" || scenario === "projects-long") {
+  if (scenario === "projects" || scenario === "projects-long" || scenario === "projects-remote-only") {
     void fake.hostSetRepoPath("wsl:Ubuntu", "a-api", "/srv/work/project-a/api");
+    if (scenario === "projects-long" || scenario === "projects-remote-only") {
+      seed.projects[0]!.repos.find(repo => repo.id === "a-api")!.path = null;
+      seed.sessions = seed.sessions.filter(session => session.worktree?.repo_id !== "a-api");
+    }
     if (scenario === "projects-long") {
       const project = seed.projects[0]!;
       project.name = "Hệ thống quản lý bán hàng và phân phối miền Nam (bản thử nghiệm)";
       project.root_path = "C:/code/enterprise/warehouse/integration/services/operations/regional-sales/distribution/southern-region/project-a";
-      for (const repo of project.repos) repo.path = project.root_path + "/" + repo.name;
+      for (const repo of project.repos) if (repo.path) repo.path = project.root_path + "/" + repo.name;
     }
   }
   if (scenario === "changes" || scenario === "changes-error" || scenario === "changes-long") {
