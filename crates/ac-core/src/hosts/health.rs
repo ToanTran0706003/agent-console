@@ -153,7 +153,11 @@ pub fn parse_health(text: &str) -> Option<HostHealth> {
             .take(20)
             .map(|s| (*s).to_owned())
             .collect(),
-        updates: count(UPDATE_TOTAL_SUFFIX),
+        updates: count(UPDATE_TOTAL_SUFFIX).or_else(|| {
+            blocks[3]
+                .contains(&"1 update can be applied immediately.")
+                .then_some(1)
+        }),
         security_updates: SECURITY_SUFFIXES.iter().find_map(|suffix| count(suffix)),
         failed_units,
         disks: remote::parse_df(&blocks[5].join("\n")),

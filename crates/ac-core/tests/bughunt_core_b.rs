@@ -34,7 +34,6 @@ fn port_list_drops_an_invalid_ip() {
 }
 
 #[test]
-#[ignore = "BUG-core-b-05: one pending Ubuntu update is reported as unknown"]
 fn health_reads_singular_update_count() {
     let text = "@@boot\n@@os\n@@reboot\n0\n@@updates\n1 update can be applied immediately.\n@@failed\n@@df\n@@end";
     let health = ac_core::hosts::health::parse_health(text).unwrap();
