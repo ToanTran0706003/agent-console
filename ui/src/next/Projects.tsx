@@ -127,8 +127,11 @@ function Editor({ project, busy, lock, revision }: {
       <button onClick={() => error ? void load(api).catch(() => undefined) : retry(attempt + 1)}>{t("next.frame.retry")}</button>
     </p> : !paths && <p role="status">{t("next.frame.loading")}</p>}
     {project.repos.map(repo => <div key={repo.id} className="machine-stack repo-row">
-      <div className="machine-row"><strong title={repo.name}>{repo.name}</strong><small>{t("next.machine.local")}</small></div>
-      <Path label={t("next.worktrees.path")} path={repo.path} />
+      <div className="machine-row">
+        <strong title={repo.name}>{repo.name}</strong>
+        <small>{t(repo.path ? "next.machine.local" : "next.projects.noLocalCopy")}</small>
+      </div>
+      {repo.path && <Path label={t("next.worktrees.path")} path={repo.path} />}
       {paths?.filter(p => p.repo === repo.id).map(p => {
         const host = hosts.find(h => h.id === p.host);
         return <div className="repo-mapping" key={p.host}>
