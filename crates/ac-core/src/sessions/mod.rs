@@ -2637,6 +2637,96 @@ mod shared_worktree_tests {
         }
     }
 
+    #[test]
+    fn remote_repo_never_probes_local() {
+        let f = Fixture::new();
+        let session = f.create();
+        let registered_worktrees = f.git_worktrees();
+        let repo_id = &f.project.repos[0].id;
+        f.core
+            .sessions
+            .set_state_input(&session.id, StateInput::Slept)
+            .unwrap();
+        let mut config = f.project.config.clone();
+        config.branch_prefix = crate::model::BranchPrefix::GitUsername;
+        f.core
+            .projects
+            .update(
+                &f.project.id,
+                crate::model::ProjectPatch {
+                    config: Some(config),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        // Simulate T03's nullable column on this connection only.
+        f.core
+            .db
+            .conn()
+            .execute_batch(
+                "CREATE TEMP VIEW repos AS
+                 SELECT rowid, id, project_id, name, NULL AS path, default_branch FROM main.repos;",
+            )
+            .unwrap();
+        let project = f.core.projects.get(&f.project.id);
+        assert!(
+            project.is_ok(),
+            "remote-only repository must load: {project:?}"
+        );
+        assert!(serde_json::to_value(&project.unwrap().repos[0]).unwrap()["path"].is_null());
+
+        assert_eq!(
+            f.core
+                .projects
+                .branch_name_preview(Some(&f.project.id))
+                .unwrap(),
+            "triton",
+        );
+
+        let check_missing = |error: CoreError| {
+            assert_eq!(
+                serde_json::to_value(error.code()).unwrap(),
+                "local_repository_missing"
+            );
+        };
+        let explicit_local = CreateSessionInput {
+            host_id: Some("local".into()),
+            name: Some("remote only".into()),
+            ..f.input()
+        };
+        check_missing(f.core.projects.repo_branches(repo_id).unwrap_err());
+        check_missing(f.core.sessions.branch_plan(&explicit_local).unwrap_err());
+        let join = Fixture::join_input(explicit_local.clone(), session.worktree.as_ref().unwrap());
+        check_missing(f.core.sessions.create(explicit_local).unwrap_err());
+        check_missing(f.core.sessions.create(join).unwrap_err());
+        check_missing(f.core.sessions.delete_preview(&session.id).unwrap_err());
+        check_missing(
+            f.core
+                .sessions
+                .preflight_delete(&session.id, true)
+                .unwrap_err(),
+        );
+
+        let choices = f.core.placement_suggest(AgentKind::Codex, repo_id).unwrap();
+        let local = choices
+            .iter()
+            .find(|choice| choice.host_id == "local")
+            .unwrap();
+        assert!(local.blocked.is_some());
+        assert!(!local.suggested);
+        assert_eq!(local.free_disk_gb, None);
+
+        let cleanup = crate::cleanup::candidates(&f.core).unwrap();
+        assert!(cleanup.remove.is_empty());
+        assert!(cleanup.kept.iter().any(|kept| {
+            kept.session_id == session.id && kept.cause == crate::cleanup::Cause::GitError
+        }));
+        assert_eq!(f.core.sessions.list().unwrap().len(), 1);
+        assert_eq!(f.git_worktrees(), registered_worktrees);
+        assert!(Path::new(&session.cwd).is_dir());
+    }
+
     // S-SH-6 (M27-T06c): the model and effort the "+" card chose win over the Settings defaults; with none, the defaults
     // stay. A chosen model brings its own effort (none: the model's default), never the Settings one.
     #[test]
