@@ -1,6 +1,8 @@
 use std::process::Command;
 use std::time::Duration;
 
+use rusqlite::{params, Connection, OptionalExtension};
+
 use crate::error::ErrorCode;
 use crate::git::{self, Runner};
 use crate::hosts::gate::{HostGate, Priority};
@@ -70,6 +72,62 @@ pub(crate) fn probe_remote_repo(host: &Host, path: &str) -> Result<ScannedRepo> 
             )
         },
     )
+}
+
+pub(super) fn ensure_host_unchanged(conn: &Connection, host: &Host) -> Result<()> {
+    let kind = match host.kind {
+        HostKind::Ssh => "ssh",
+        HostKind::Wsl => "wsl",
+        _ => return Err(unreachable_host()),
+    };
+    let endpoint = host.ssh_endpoint.as_ref();
+    let unchanged = conn
+        .query_row(
+            "SELECT h.kind IS ?2 AND h.enabled = 1 AND h.distro IS ?3
+                AND h.target IS ?4 AND h.work_root IS ?5 AND h.ssh_config_route IS ?6
+                AND h.ssh_requires_endpoint IS ?7 AND e.address IS ?8 AND e.port IS ?9
+                AND e.user IS ?10 AND e.key_path IS ?11
+             FROM hosts h LEFT JOIN ssh_endpoints e ON h.id = e.host_id
+             WHERE h.id = ?1",
+            params![
+                host.id,
+                kind,
+                host.distro,
+                host.target,
+                host.work_root,
+                host.ssh_config_route,
+                endpoint.is_some(),
+                endpoint.map(|ep| ep.address.as_str()),
+                endpoint.map(|ep| ep.port),
+                endpoint.map(|ep| ep.user.as_str()),
+                endpoint.and_then(|ep| ep.key_path.as_ref()?.to_str()),
+            ],
+            |row| row.get::<_, bool>(0),
+        )
+        .optional()?
+        .ok_or_else(|| CoreError::NotFound(format!("host {:?}", host.id)))?;
+    if !unchanged {
+        return Err(CoreError::coded(
+            ErrorCode::HostUnreachable,
+            "The host changed during validation. Check the host settings and retry",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn ensure_location_free(conn: &Connection, host_id: &str, path: &str) -> Result<()> {
+    let mut stmt = conn.prepare("SELECT repo_path FROM repo_hosts WHERE host_id = ?1")?;
+    let paths = stmt.query_map([host_id], |row| row.get::<_, String>(0))?;
+    for saved_path in paths {
+        // Older mappings may predate POSIX normalization.
+        if git::posix_path(&saved_path?).is_ok_and(|saved| saved == path) {
+            return Err(CoreError::coded(
+                ErrorCode::RepositoryLocationTaken,
+                "A repository is already registered at this location",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn probe_via(

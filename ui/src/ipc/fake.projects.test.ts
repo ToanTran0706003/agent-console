@@ -70,6 +70,45 @@ test("projectAdd repo takes a repo that sits inside a scanned folder by its own 
   expect(added).toMatchObject({ name: "solo", kind: "repo", root_path: repo.path });
 });
 
+test("projectAddRemote emits the complete project and host mapping together", async () => {
+  const api = new FakeApi();
+  api.seed.projects = [];
+  const { id: host_id } = await api.hostsAddSsh("fixture");
+  await api.hostUpdate(host_id, { work_root: "/fixture/work" });
+  const seen = vi.fn();
+  api.on("projects-changed", projects => seen(projects, api.hostRepoPath(host_id, projects[0]!.repos[0]!.id)));
+
+  const project = await api.projectAddRemote({ name: "  Remote project  ", host_id, path: "/fixture//./Repo/" });
+  expect(project).toMatchObject({ name: "Remote project", kind: "repo", root_path: null, sort: 0, color: "", hidden: false });
+  expect(project.repos).toMatchObject([{ name: "Repo", path: null, project_id: project.id, default_branch: "main" }]);
+  expect(seen).toHaveBeenCalledOnce();
+  expect(seen.mock.calls[0]![0]).toEqual([project]);
+  await expect(seen.mock.calls[0]![1]).resolves.toBe("/fixture/Repo");
+
+  await expect(api.projectAddRemote({ name: "Duplicate", host_id, path: "/fixture/Repo" })).rejects.toThrow("[repository_location_taken]");
+  await expect(api.projectAddRemote({ name: "remote PROJECT", host_id, path: "/fixture/repo" })).rejects.toThrow("[project_name_taken]");
+  await expect(api.hostRemove(host_id)).rejects.toThrow("[host_in_use]");
+  expect(await api.projectsList()).toEqual([project]);
+  expect(seen).toHaveBeenCalledOnce();
+  await expect(api.projectAddRemote({ name: "Different case", host_id, path: "/fixture/repo" })).resolves.toMatchObject({ sort: 1 });
+});
+
+test("projectAddRemote validates the name, host and POSIX checkout before writing", async () => {
+  const api = new FakeApi();
+  const { id: host_id } = await api.hostsAddSsh("fixture");
+  const input = { name: "Remote", host_id, path: "/fixture/repo" };
+  await expect(api.projectAddRemote({ ...input, name: " " })).rejects.toThrow("[project_name_required]");
+  await expect(api.projectAddRemote({ ...input, name: "a/b" })).rejects.toThrow("[invalid_project_name]");
+  await expect(api.projectAddRemote({ ...input, host_id: "missing" })).rejects.toThrow("[not_found]");
+  await expect(api.projectAddRemote({ ...input, host_id: "local" })).rejects.toThrow("[host_unreachable]");
+  await expect(api.projectAddRemote(input)).rejects.toThrow("[invalid_host_work_folder]");
+  await api.hostUpdate(host_id, { work_root: "/fixture/work" });
+  await expect(api.projectAddRemote({ ...input, path: "/fixture/../repo" })).rejects.toThrow("[remote_repository_invalid]");
+  await api.hostUpdate(host_id, { enabled: false });
+  await expect(api.projectAddRemote(input)).rejects.toThrow("[host_unreachable]");
+  expect(await api.projectsList()).toHaveLength(3);
+});
+
 test("projectClone adds a Repo project named after the URL; a URL with 'missing' fails like git", async () => {
   const api = new FakeApi();
   const p = await api.projectClone("https://host/org/shiny.git", "C:\\code");
