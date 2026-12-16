@@ -458,7 +458,7 @@ test("queue card steer now, edit, delete, clear all", async () => {
   for (const text of ["one", "two", "three", "four"]) await api.sessionSend("s-run", text, text === "two" ? ["C:\\w\\q.md"] : [], false);
   const [one, two, three] = (await api.sessionQueueList("s-run")).map(m => m.id);
   const { user } = await renderChat("s-run", { api, wired: true });
-  expect(await screen.findByText("4 tin nhắn đang chờ, gửi khi agent xong lượt")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Đang chờ gửi" })).toBeInTheDocument();
   const cards = () => [...document.querySelectorAll(".queue-summary > :first-child")].map(e => e.textContent);
   const card = (text: string) => screen.getByText(text, { selector: ".queue-summary > :first-child" }).closest("li")!;
 
@@ -477,11 +477,14 @@ test("queue card steer now, edit, delete, clear all", async () => {
   expect(lastCall(api)).toEqual({ name: "sessionQueueRemove", args: ["s-run", three] });
   expect(cards()).toEqual(["four"]);
 
+  const session = api.sessions.find(s => s.id === "s-run")!;
+  session.queue_hold = "stopped";
+  act(() => api.emit("session-changed", structuredClone(session)));
   await user.click(screen.getByRole("button", { name: "Xoá hết" }));
   await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Xoá hết" }));
   expect(lastCall(api)).toEqual({ name: "sessionQueueClear", args: ["s-run"] });
   expect(cards()).toEqual([]);
-  expect(screen.queryByText(/tin nhắn đang chờ/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Đang chờ gửi" })).toBeNull();
 });
 
 // S-CH-6
@@ -497,14 +500,16 @@ test("Edit puts the queued text after what is already in the box instead of repl
 
 test("the cards follow queue-changed, and a message the agent sent from the queue goes from them", async () => {
   const { api } = await renderChat("s-run", { wired: true });
-  expect(screen.queryByText(/tin nhắn đang chờ/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Đang chờ gửi" })).toBeNull();
   await act(async () => {
     await api.sessionSend("s-run", "first", [], false);
     await api.sessionSend("s-run", "second", [], false);
   });
-  expect(screen.getByText("2 tin nhắn đang chờ, gửi khi agent xong lượt")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Đang chờ gửi" })).toBeInTheDocument();
+  expect(screen.getByText("first", { selector: ".queue-summary > span" })).toBeVisible();
+  expect(screen.getByText("second", { selector: ".queue-summary > span" })).toBeVisible();
   act(() => api.emit("queue-changed", { session_id: "s-run", items: [] })); // the agent finished its turn and took them
-  expect(screen.queryByText(/tin nhắn đang chờ/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Đang chờ gửi" })).toBeNull();
   act(() => api.emit("queue-changed", { session_id: "s-wait", items: [{ id: "q", session_id: "s-wait", position: 0, text: "other session", attachments: [] }] }));
   expect(screen.queryByText("other session")).toBeNull(); // another session's queue is not this one's
 });

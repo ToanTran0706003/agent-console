@@ -1,12 +1,12 @@
-import type { Api } from "../../ipc/api";
-import type { SendOutcome } from "../../bindings/SendOutcome";
-import { DeadlineError, withDeadline } from "../../ipc/deadline";
-import { describeError } from "../../ipc/errorText";
-import { signInAgainFor } from "../../state/accounts";
-import { useQueue } from "../../state/queue";
-import { useSessions } from "../../state/sessions";
-import { useUnsent, type Unsent } from "../../state/unsent";
-import { flash } from "../../ui/flash";
+import type { Api } from "../ipc/api";
+import type { SendOutcome } from "../bindings/SendOutcome";
+import { DeadlineError, withDeadline } from "../ipc/deadline";
+import { describeError } from "../ipc/errorText";
+import { flash } from "../ui/flash";
+import { signInAgainFor } from "./accounts";
+import { useQueue } from "./queue";
+import { useSessions } from "./sessions";
+import { useUnsent, type Unsent } from "./unsent";
 
 export const SENDING_LABEL_AFTER_MS = 300;
 export const SEND_DEADLINE_MS = 30_000;
@@ -24,7 +24,7 @@ export async function deliver(api: Api, sessionId: string): Promise<void> {
   const owns = () => useUnsent.getState().sendingBySession[sessionId]?.clientId === clientId;
   const settle = (outcome: SendOutcome) => {
     if (!owns() || !useUnsent.getState().finishSend(sessionId, draft)) return;
-    // The durable attempt now owns the payload. DeliveryStatus follows its writer receipt.
+    // The durable attempt now owns the payload. The delivery list follows its writer receipt.
     if (outcome.type === "attempted") return;
     if (outcome.type === "queued") {
       const store = useQueue.getState();

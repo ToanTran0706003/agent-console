@@ -84,7 +84,10 @@ test("another_queued_message_does_not_settle_it", () => {
   try {
     api.emit("queue-changed", { session_id: "s", items: [old, { ...old, id: "different", text: "another" }] });
     expect(useUnsent.getState().sendingBySession.s?.draft).toBe(draft);
-    api.emit("queue-changed", { session_id: "s", items: [old, { ...old, id: "own-new" }] });
+    const otherFile = { ...old, id: "other-file", attachments: ["other.txt"] };
+    api.emit("queue-changed", { session_id: "s", items: [old, otherFile] });
+    expect(useUnsent.getState().sendingBySession.s?.draft).toBe(draft);
+    api.emit("queue-changed", { session_id: "s", items: [old, otherFile, { ...old, id: "own-new" }] });
     expect(useUnsent.getState().sendingBySession.s).toBeUndefined();
   } finally { off(); }
 });

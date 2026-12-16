@@ -26,6 +26,7 @@ async function show(api: FakeApi) {
 
 test("a delayed queue from the previous destination cannot change which queue is cleared", async () => {
   const api = new FakeApi();
+  api.sessions.find(s => s.id === second.session_id)!.queue_hold = "stopped";
   let resolve!: (items: QueuedMessage[]) => void;
   vi.spyOn(api, "sessionQueueList").mockImplementation(id => id === first.session_id
     ? new Promise(done => { resolve = done; }) : Promise.resolve([second]));
@@ -55,6 +56,20 @@ test("queue-changed wins over the list already loading for that destination", as
   expect(screen.getByText(item.text)).toBeVisible();
 });
 
+test("folding the dock keeps the count available and takes hidden rows out of keyboard navigation", async () => {
+  const api = new FakeApi();
+  vi.spyOn(api, "sessionQueueList").mockResolvedValue([first]);
+  const { user } = await show(api);
+  const header = screen.getByRole("button", { name: "Queued" });
+  expect(header).toHaveAttribute("aria-expanded", "true");
+  await user.click(header);
+  expect(header).toHaveAccessibleName("1 queued");
+  expect(header).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("button", { name: "Steer now" })).toBeNull();
+  await user.click(header);
+  expect(screen.getByRole("button", { name: "Steer now" })).toBeVisible();
+});
+
 test("removal names the destination and attachment, and cancellation leaves the queue intact", async () => {
   const api = new FakeApi();
   vi.spyOn(api, "sessionQueueList").mockResolvedValue([first]);
@@ -75,6 +90,7 @@ test("removal names the destination and attachment, and cancellation leaves the 
 
 test("a new queue item invalidates an open clear confirmation", async () => {
   const api = new FakeApi();
+  api.sessions.find(s => s.id === first.session_id)!.queue_hold = "stopped";
   vi.spyOn(api, "sessionQueueList").mockResolvedValue([first]);
   const { user } = await show(api);
   await user.click(screen.getByRole("button", { name: "Clear all" }));
@@ -82,6 +98,35 @@ test("a new queue item invalidates an open clear confirmation", async () => {
   act(() => api.emit("queue-changed", { session_id: first.session_id, items: [first, { ...first, id: "new" }] }));
   expect(dialog.getByRole("button", { name: "Clear all" })).toBeDisabled();
   expect(mutations(api)).toEqual([]);
+});
+
+test("only a paused queue offers Clear all, and clear and resume exclude each other", async () => {
+  const api = new FakeApi();
+  await api.sessionSend(first.session_id, first.text, first.attachments, false);
+  const session = api.sessions.find(s => s.id === first.session_id)!;
+  const { user } = await show(api);
+  expect(screen.queryByRole("button", { name: "Clear all" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Delete" })).toBeEnabled();
+  session.queue_hold = "stopped";
+  act(() => api.emit("session-changed", structuredClone(session)));
+
+  let finishResume!: (items: QueuedMessage[]) => void;
+  const resume = vi.spyOn(api, "sessionQueueResume").mockReturnValue(new Promise(done => { finishResume = done; }));
+  fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+  expect(screen.getByRole("button", { name: "Clear all" })).toBeDisabled();
+  await act(async () => finishResume(await api.sessionQueueList(first.session_id)));
+
+  let finishClear!: (items: QueuedMessage[]) => void;
+  const clear = vi.spyOn(api, "sessionQueueClear").mockReturnValue(new Promise(done => { finishClear = done; }));
+  await user.click(screen.getByRole("button", { name: "Clear all" }));
+  const dialog = within(screen.getByRole("alertdialog"));
+  expect(dialog.getByText(session.title!)).toBeVisible();
+  expect(dialog.getByText("notes.txt")).toBeVisible();
+  await user.click(dialog.getByRole("button", { name: "Clear all" }));
+  expect(screen.getByRole("button", { name: "Resume" })).toBeDisabled();
+  expect(clear).toHaveBeenCalledExactlyOnceWith(first.session_id);
+  expect(resume).toHaveBeenCalledExactlyOnceWith(first.session_id);
+  await act(async () => finishClear([]));
 });
 
 test("a delayed queued send receipt cannot put a drained message back in the queue", async () => {
@@ -106,7 +151,7 @@ test("a second queue action waits for reconciliation after the first one fails",
   await show(api);
   fireEvent.click(screen.getByRole("button", { name: "Steer now" }));
   expect(steer).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("button", { name: "Clear all" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
   await act(async () => reject(new Error("[io] Could not send")));
   expect(screen.getByRole("alert")).toHaveTextContent("Could not send");
@@ -123,15 +168,23 @@ test("a second queue action waits for reconciliation after the first one fails",
   expect(steer).toHaveBeenCalledTimes(1);
 });
 
-test.each([["limit", "Usage limit reached"], ["stopped", "You stopped the turn"]] as const)(
+test.each([
+  ["limit", "Usage limit reached", "Đã chạm giới hạn sử dụng"],
+  ["stopped", "You stopped the turn", "Bạn đã dừng lượt"],
+  ["failed", "The last turn failed", "Lượt trước gặp lỗi"],
+] as const)(
   "the %s hold explains the pause and only resumes on an explicit action",
-  async (hold, reason) => {
+  async (hold, reason, translatedReason) => {
     const api = new FakeApi();
     await api.sessionSend(first.session_id, first.text, first.attachments, false);
     api.sessions.find(s => s.id === first.session_id)!.queue_hold = hold;
     await show(api);
     expect(screen.getByText("Queue paused")).toBeVisible();
     expect(screen.getByText(reason)).toBeVisible();
+    act(() => setLanguage("vi"));
+    expect(screen.getByText(translatedReason)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Gửi tiếp" })).toBeEnabled();
+    act(() => setLanguage("en"));
     expect(mutations(api)).toEqual([]);
     const resume = screen.getByRole("button", { name: "Resume" });
     fireEvent.click(resume);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DeliveryRow } from "../bindings/DeliveryRow";
+import { baseName } from "../features/chat/MessageBubble";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
 import { describeError, type DescribedError } from "../ipc/errorText";
@@ -62,9 +63,10 @@ export function DeliveryListError({ error, refresh, loading }: {
   );
 }
 
-export function SendAgainButton({ sessionId, attachments, disabled, onSend }: {
+export function SendAgainButton({ sessionId, attachments, transcriptSeq, disabled, onSend }: {
   sessionId: string;
   attachments: string[];
+  transcriptSeq?: number;
   disabled?: boolean;
   onSend: () => void;
 }) {
@@ -73,17 +75,29 @@ export function SendAgainButton({ sessionId, attachments, disabled, onSend }: {
   const close = () => setOpen(false);
   return <>
     <button type="button" className="btn btn-default btn-sm" disabled={disabled} onClick={() => setOpen(true)}>{t("m33.sendAgain")}</button>
-    {open && <MessageConfirmation action={t("m33.sendAgain")} sessionId={sessionId} attachments={attachments} detail={t("m33.resendWarning")}
+    {open && <MessageConfirmation action={t("m33.sendAgain")} sessionId={sessionId} attachments={attachments}
+      transcriptSeq={transcriptSeq} detail={t("m33.resendWarning")}
       disabled={disabled} onClose={close} onConfirm={() => { close(); onSend(); }} />}
   </>;
 }
 
-export function Delivery({ row, attachments = [], blocked, stale, refresh }: {
+export function DeliveryLabel({ failed, live }: { failed: boolean; live?: boolean }) {
+  const t = useT();
+  return <span className="delivery-label" data-rejected={failed || undefined} role={live ? "status" : undefined}>
+    <Icon name="alert" size={14} />
+    {t(failed ? "next.queue.rejected" : "next.queue.uncertain")}
+  </span>;
+}
+
+export function Delivery({ row, attachments = [], transcriptSeq, blocked, stale, refresh, message, onSettled }: {
   row: DeliveryRow;
   attachments?: string[];
+  message?: string;
+  transcriptSeq?: number;
   blocked?: boolean;
   stale?: boolean;
   refresh: () => Promise<void>;
+  onSettled?: () => void;
 }) {
   const api = useApi();
   const t = useT();
@@ -110,22 +124,30 @@ export function Delivery({ row, attachments = [], blocked, stale, refresh }: {
     } finally {
       await refresh();
       release();
+      onSettled?.();
     }
   }
   if (item.state === "delivered" || handled) return null;
-  const failed = item.state === "failed";
   return (
-    <div className="delivery-status" data-delivery-state={item.state} aria-busy={busy}>
-      <span className="delivery-label" role="status"><Icon name="alert" size={14} />
-        {t(failed ? "next.queue.rejected" : "next.queue.uncertain")}
-      </span>
-      {retry === "retry"
-        ? <SendAgainButton sessionId={item.session_id} attachments={attachments} disabled={busy || blocked || sending || stale}
-          onSend={() => void perform(true)} />
-        : <span>{t(retry === "reenter" ? "m33.reenter" : "m33.ended")}</span>}
-      <button type="button" className="btn btn-ghost btn-sm" disabled={busy || stale} onClick={() => setConfirm(true)}>{t("m33.discard")}</button>
+    <div className="delivery-status queue-row" data-delivery-state={item.state} aria-busy={busy}>
+      <div className="queue-summary">
+        {message && <span title={message}>{message}</span>}
+        <DeliveryLabel failed={item.state === "failed"} live />
+      </div>
+      <div className="queue-actions">
+        <button type="button" className="btn btn-ghost btn-icon-sm" disabled={busy || stale}
+          title={t("m33.discard")} aria-label={t("m33.discard")} onClick={() => setConfirm(true)}><Icon name="trash" size={14} /></button>
+        {attachments.length > 0 && <span className="queue-attachments" title={attachments.map(baseName).join(", ")}>
+          <Icon name="clip" size={14} aria-hidden />{attachments.length}
+        </span>}
+        {retry === "retry"
+          ? <SendAgainButton sessionId={item.session_id} attachments={attachments} transcriptSeq={transcriptSeq}
+            disabled={busy || blocked || sending || stale}
+            onSend={() => void perform(true)} />
+          : <span>{t(retry === "reenter" ? "m33.reenter" : "m33.ended")}</span>}
+      </div>
       {confirm && <MessageConfirmation action={t("m33.discard")} sessionId={item.session_id} attachments={attachments}
-        detail={t("next.queue.discardDelivery")} destructive disabled={busy || stale} onClose={() => setConfirm(false)}
+        transcriptSeq={transcriptSeq} detail={t("next.queue.discardDelivery")} destructive disabled={busy || stale} onClose={() => setConfirm(false)}
         onConfirm={() => void perform(false)} />}
       {error && <div role="alert"><ErrorMessage error={error} /></div>}
     </div>
