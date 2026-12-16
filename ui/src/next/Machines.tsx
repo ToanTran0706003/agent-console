@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { useEffect, useState } from "react";
 import type { Host } from "../bindings/Host";
 import { useApi } from "../ipc/context";
@@ -13,13 +14,16 @@ export function Machines({ close }: { close: () => void }) {
   const api = useApi();
   const t = useT();
   const { hosts, error, loading, load } = useHosts();
+  const [query, setQuery] = useState("");
+  const [health, setHealth] = useState(new Map<string, string>());
+  const rows = hosts.filter(h => h.name.toLowerCase().includes(query.trim().toLowerCase()));
   const [selected, select] = useState<string>();
   const [adding, setAdding] = useState(false);
   const [prepare, setPrepare] = useState(false);
   const [notice, setNotice] = useState("");
   const [detecting, setDetecting] = useState(false);
   const [failed, setFailed] = useState(false);
-  const host = hosts.find(h => h.id === selected) ?? hosts[0];
+  const host = rows.find(h => h.id === selected) ?? rows[0];
   function choose(id?: string) {
     select(id);
     setPrepare(false);
@@ -37,34 +41,44 @@ export function Machines({ close }: { close: () => void }) {
     onDismiss={() => adding ? setAdding(false) : close()} terminalKeys>
     <div className="machines machine-stack">
       <div className="machine-row"><h2>{t(adding ? "vm21.addSsh" : "next.machine.title")}</h2>
+        {!adding && <button className="primary" onClick={() => { setNotice(""); setAdding(true); }}>{t("vm21.addSsh")}</button>}
         <button onClick={close}>{t("common.close")}</button></div>
       {adding ? <SshAddForm onCancel={() => setAdding(false)} onOpen={(h, prep) => {
         if (!hosts.some(row => row.id === h.id)) {
           useHosts.setState(s => ({ hosts: s.hosts.filter(row => row.id !== h.id).concat(h) }));
           setNotice(t("sshAdd.saved", { name: h.name }));
         }
+        setQuery("");
         select(h.id);
         setPrepare(prep);
         setAdding(false);
         void load(api).catch(() => {});
       }} /> : <>
-        <div className="machine-row">
-          <button disabled={detecting} aria-busy={detecting} onClick={() => void detect()}>{t("next.machine.detect")}</button>
-          <button className="primary" onClick={() => { setNotice(""); setAdding(true); }}>{t("vm21.addSsh")}</button>
-        </div>
+
         {loading && <p role="status">{t("next.frame.loading")}</p>}
         {(error || failed) && <p role="alert">{t("next.machine.failed")}<button onClick={() => void load(api).then(() => setFailed(false), () => {})}>{t("sshAdd.retry")}</button></p>}
-        {!loading && !hosts.length && <p>{t("next.machine.empty")}</p>}
+        {!loading && !rows.length && <p>{t("next.machine.empty")}</p>}
         {notice && <p role="status">{notice}</p>}
         <div className="machine-columns">
-          <div className="machine-stack">
-            {hosts.map(h => <button key={h.id} aria-label={h.name} title={h.name} aria-pressed={host?.id === h.id} onClick={() => choose(h.id)}>
-              <span className="machine-name">{h.name}</span>
-              {h.ssh_checked === false && <small>{t("sshAdd.notChecked")}</small>}
-            </button>)}
+          <div className="machine-stack machine-list">
+            <input type="search" aria-label={t("next.machine.search")} placeholder={t("next.machine.search")}
+              value={query} onChange={e => setQuery(e.target.value)} />
+            {rows.map(h => {
+              const status = !h.enabled ? "offline" : health.get(h.id) ?? (h.kind !== "local" && !h.work_root ? "attention" : "notChecked");
+              const label = t(status === "ready" ? "vm21.ready" : "next.machine." + status);
+              return <button key={h.id} aria-label={h.name} title={h.name} aria-pressed={host?.id === h.id} onClick={() => choose(h.id)}>
+                <span title={t(h.kind === "local" ? "next.machine.local" : "vm21.kind." + h.kind)}>
+                  <Icon name={h.kind === "local" ? "monitor" : h.kind === "wsl" ? "terminal" : "server"} size={14} />
+                </span>
+                <span className="machine-name">{h.name}</span>
+                {h.ssh_checked === false && <small>{t("sshAdd.notChecked")}</small>}
+                <span role="img" title={label} aria-label={label} data-health={status} />
+              </button>;
+            })}
+            <button disabled={detecting} aria-busy={detecting} onClick={() => void detect()}>{t("next.machine.detect")}</button>
             <Keys />
           </div>
-          {host && <Details key={host.id} host={host} prepare={prepare} removed={() => choose()} />}
+          {host && <Details key={host.id} host={host} prepare={prepare} report={state => setHealth(old => new Map(old).set(host.id, state))} removed={() => choose()} />}
         </div>
       </>}
     </div>
@@ -89,7 +103,7 @@ function Keys() {
   </details>;
 }
 
-function Details({ host, prepare, removed }: { host: Host; prepare: boolean; removed: () => void }) {
+function Details({ host, prepare, removed, report }: { report: (state: string) => void; host: Host; prepare: boolean; removed: () => void }) {
   const api = useApi();
   const t = useT();
   const projects = useProjects(s => s.projects);
@@ -123,11 +137,13 @@ function Details({ host, prepare, removed }: { host: Host; prepare: boolean; rem
     const updated = await api.hostUpdate(host.id, { work_root: root.trim() || null, enabled });
     useHosts.setState(s => ({ hosts: s.hosts.map(h => h.id === host.id ? updated : h) }));
     if (repo && path !== undefined) await api.hostSetRepoPath(host.id, repo, path.trim() || null);
+    report(updated.work_root ? "notChecked" : "attention");
     setSaved(true);
   }
   return <div className="machine-stack" onChange={() => setSaved(false)}>
-    <strong className="machine-name" title={host.name}>{host.name}</strong>
-    {host.kind === "local" ? t("next.machine.local") : <>
+    {host.kind === "local" ? <><strong className="machine-name" title={host.name}>{host.name}</strong>{t("next.machine.local")}</> : <>
+      <HostReadiness key={String(host.enabled) + host.work_root} host={host} prepare={prepare} reportHealth={report}
+        editorBusy={busy} openEditor={() => void run(() => api.hostOpenVscode(host.id, host.work_root!))}>
       <p>{t("vm21.kind." + host.kind)}</p>
       <label><input type="checkbox" disabled={busy} checked={enabled} onChange={e => setEnabled(e.target.checked)} />{t("next.machine.enabled")}</label>
       <label>{t("vm21.workFolder")}<input disabled={busy} value={root} onChange={e => setRoot(e.target.value)} /></label>
@@ -136,21 +152,18 @@ function Details({ host, prepare, removed }: { host: Host; prepare: boolean; rem
         {repos.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
       </select></label>
       {repo && <label>{t("next.machine.path")}<input disabled={path === undefined || busy} value={path ?? ""} onChange={e => setPath(e.target.value)} /></label>}
-      <button className="primary" disabled={busy || (!!repo && path === undefined)} aria-busy={busy} onClick={() => void run(save)}>{t("next.machine.save")}</button>
+      <button className="primary machine-save" disabled={busy || (!!repo && path === undefined)} aria-busy={busy} onClick={() => void run(save)}>{t("next.machine.save")}</button>
       {saved && <p role="status">{t("next.machine.saved")}</p>}
-      {host.kind === "ssh" && <>
-        <button disabled={busy || direct || !host.work_root || !host.enabled} onClick={() => void run(() => api.hostOpenVscode(host.id, host.work_root!))}>{t("next.machine.editor")}</button>
-        {direct && <><p>{t("next.machine.directEditorUnavailable")}</p>
+      {direct && <><p>{t("next.machine.directEditorUnavailable")}</p>
           <AgentConsent value={remember} change={setRemember} />
           <button disabled={busy} onClick={() => void run(async () => {
             const issue = await api.sshHostLoadKey(host.id, remember);
             setRemember(false);
             if (issue) setError(t("sshAdd.error." + issue));
           })}>{t("sshAdd.load")}</button></>}
-      </>}
       {error && <p role="alert">{error}</p>}
-      <HostReadiness key={String(host.enabled) + host.work_root} host={host} prepare={prepare} />
-      {host.kind !== "wsl" && (confirm ? <div className="machine-row">
+      </HostReadiness>
+      {host.kind !== "wsl" && <div className="machine-danger">{confirm ? <div className="machine-row">
         <span>{t("next.machine.remove", { name: host.name })}</span>
         <button autoFocus onClick={() => setConfirm(false)}>{t("sshAdd.cancel")}</button>
         <button className="danger" disabled={busy} onClick={() => void run(async () => {
@@ -158,7 +171,7 @@ function Details({ host, prepare, removed }: { host: Host; prepare: boolean; rem
           await useHosts.getState().load(api);
           removed();
         })}>{t("vm21.removeHost")}</button>
-      </div> : <button className="danger" disabled={busy} onClick={() => setConfirm(true)}>{t("vm21.removeHost")}</button>)}
+      </div> : <button className="danger" disabled={busy} onClick={() => setConfirm(true)}>{t("vm21.removeHost")}</button>}</div>}
     </>}
   </div>;
 }

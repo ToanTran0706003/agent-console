@@ -73,7 +73,7 @@ it("cancels an edited check even when start resolves late", async () => {
 it("requires explicit consent for configured routes", async () => {
   const { user, api } = await setup();
   await user.click(button("Add SSH host"));
-  await user.click(button("From SSH config"));
+  await user.click(screen.getByRole("tab", { name: "From SSH config" }));
   await user.selectOptions(screen.getByLabelText("SSH alias"), "gateway");
   await user.click(button("Check connection"));
   expect(screen.getByText("Not checked")).toBeVisible();
@@ -121,7 +121,7 @@ it("cancels trust on keyboard dismissal without accepting a key", async () => {
 it("checks a simple alias and opens its preparation report only after a work folder exists", async () => {
   const { user, api } = await setup();
   await user.click(button("Add SSH host"));
-  await user.click(button("From SSH config"));
+  await user.click(screen.getByRole("tab", { name: "From SSH config" }));
   await user.selectOptions(screen.getByLabelText("SSH alias"), "linux-box");
   await user.click(button("Check connection"));
   await user.click(button("I verified it. Trust this key"));
@@ -139,7 +139,10 @@ it("refuses a changed preview key before login and keeps the draft editable", as
   const { api, user } = await direct();
   fireEvent.change(screen.getByLabelText("Host address"), { target: { value: "changed.test" } });
   await user.click(button("Check connection"));
+  expect(screen.getByRole("alert").querySelector("svg")).toBeTruthy();
   expect(screen.getByRole("alert")).toHaveTextContent("Fingerprint changed");
+  expect(screen.getByDisplayValue("fixture/key")).toHaveAttribute("readonly");
+  expect(screen.getByDisplayValue("fixture/key")).toHaveAttribute("title","fixture/key");
   expect(api.calls.some(c => c.name === "sshCheckStep")).toBe(false);
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Back" }));
   expect(screen.getByLabelText("Username")).toHaveValue("dev");

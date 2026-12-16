@@ -1,3 +1,4 @@
+import { Icon } from "../ui/Icon";
 import { useEffect, useRef, useState } from "react";
 import type { Host } from "../bindings/Host";
 import type { SshAction } from "../bindings/SshAction";
@@ -124,9 +125,17 @@ export function SshAddForm({ onOpen, onCancel }: {
   const ready = result?.kind === "ready" ? result.facts : null;
   return <form ref={form} className="machine-stack" onKeyDown={e => { if (e.key === "Enter" && composing(e)) e.preventDefault(); }}
     onSubmit={event => { event.preventDefault(); void check(); }}>
-    <div className="machine-row">
-      <button type="button" disabled={saving} aria-pressed={!config} onClick={() => void mode(false)}>{t("sshAdd.direct")}</button>
-      <button type="button" disabled={saving} aria-pressed={config} onClick={() => void mode(true)}>{t("sshAdd.config")}</button>
+    <div className="machine-method" role="tablist" aria-label={t("next.machine.method")}
+      onKeyDown={event => {
+        if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === "Home" ? false : event.key === "End" ? true : !config;
+        event.currentTarget.querySelectorAll("button")[Number(next)]?.focus();
+        if (next !== config) void mode(next);
+      }}>
+      {[false,true].map(value => <button key={String(value)} type="button" role="tab" disabled={saving}
+        aria-selected={config === value} tabIndex={config === value ? 0 : -1}
+        onClick={() => { if (config !== value) void mode(value); }}>{t(value ? "sshAdd.config" : "sshAdd.direct")}</button>)}
     </div>
     {config ? aliases ? aliases.length ?
       <label>{t("vm21.sshAlias")}<select name="alias" disabled={saving} value={alias} onChange={e => { edit(); setAlias(e.target.value); }}>
@@ -138,8 +147,8 @@ export function SshAddForm({ onOpen, onCancel }: {
             <label key={id}>{t("sshAdd." + id)}<input autoComplete="off" name={id} disabled={saving} value={value}
               onChange={e => { edit(); set(e.target.value); }} /></label>)}
         </div>
-        <div className="machine-row"><button name="key" type="button" disabled={saving} onClick={() => void pick()}>{t("sshAdd.pick")}</button>
-          <span className="machine-name" title={file}>{file}</span></div>
+        <div className="machine-key"><button name="key" type="button" disabled={saving} onClick={() => void pick()}>{t("sshAdd.pick")}</button>
+          <input readOnly aria-label={t("next.machine.keyPath")} value={path} title={path} dir="rtl" /></div>
         <p>{t("sshAdd.keyHelp")}</p>
       </>}
     <div aria-live="polite">
@@ -152,7 +161,9 @@ export function SshAddForm({ onOpen, onCancel }: {
       {ready && <><p>{t("sshAdd.facts", { os: ready.os, cpu: ready.cpu, ram: ready.ram_mib, disk: ready.disk_free_mib })}</p>
         {(["tmux","claude","codex"] as const).map((k,i) => <p key={k}>{t(ready[k] ? "sshAdd.present" : "sshAdd.missing", { tool: ["tmux","Claude","Codex"][i]! })}</p>)}</>}
     </div>
-    {problem && <div role="alert">{t("sshAdd.error." + problem)}{problem === "permissions" && <p>{t("sshAdd.aclHelp", { file })}</p>}</div>}
+    {problem === "changed" ? <div role="alert" className="machine-security">
+      <Icon name="shield-alert" size={16} /><div><strong>{t("next.machine.changed")}</strong><p>{t("sshAdd.error.changed")}</p></div>
+    </div> : problem && <div role="alert">{t("sshAdd.error." + problem)}{problem === "permissions" && <p>{t("sshAdd.aclHelp", { file })}</p>}</div>}
     <div className="machine-row machine-actions">
       <button ref={cancel} type="button" disabled={saving} onClick={onCancel}>{t("sshAdd.cancel")}</button>
       {problem === "changed" ? <button type="button" onClick={edit}>{t("sshAdd.back")}</button>

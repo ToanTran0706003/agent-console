@@ -40,3 +40,22 @@ it("edits the selected host and requires explicit removal", async () => {
   await user.click(button("Remove host"));
   expect(screen.queryByRole("button", { name: "build-box" })).toBeNull();
 });
+
+it("filters machines and groups all actions with their selected host", async () => {
+  const { user } = await setup();
+  const search = screen.getByRole("searchbox", { name: "Find machine" });
+  await user.type(search, "BUILD");
+  expect(screen.queryByRole("button", { name: "Ubuntu" })).toBeNull();
+  await user.click(button("build-box"));
+  const head = button("Quick shell").closest("header");
+  expect(head).toContainElement(button("VS Code"));
+  expect(head).toContainElement(button("Refresh readiness"));
+  expect(head).toContainElement(button("Prepare machine"));
+  expect(button("build-box").querySelector("svg")).toBeTruthy();
+  expect(button("build-box").querySelector("[data-health]")).toBeTruthy();
+  await user.click(button("Refresh readiness"));
+  expect(screen.getByText("Signed in").closest("[data-health]")).toHaveAttribute("data-health","ready");
+  await user.clear(search);
+  await user.type(search, "no-such-machine");
+  expect(screen.getByText("No machines found.")).toBeVisible();
+});
