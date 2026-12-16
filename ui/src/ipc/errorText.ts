@@ -126,6 +126,7 @@ const TITLES: Record<ErrorCode, Key> = {
   remote_terminal_startup_unavailable: "error.code.remote_terminal_startup_unavailable",
   remote_tmux_terminal_missing: "error.code.remote_tmux_terminal_missing",
   repository_already_added: "error.code.repository_already_added",
+  repository_location_taken: "error.code.repository_location_taken",
   session_busy: "error.code.session_busy",
   session_changed_during_deletion: "error.code.session_changed_during_deletion",
   session_is_not_team_lead: "error.code.session_is_not_team_lead",

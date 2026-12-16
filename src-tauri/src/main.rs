@@ -174,6 +174,7 @@ fn main() {
             commands::projects::projects_list,
             commands::projects::project_scan_folder,
             commands::projects::project_add,
+            commands::projects::project_add_remote,
             commands::projects::project_clone,
             commands::projects::project_create,
             commands::projects::project_update,

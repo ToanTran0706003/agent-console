@@ -1227,4 +1227,6 @@ export const en = {
   // M10-T26: terminal form tiles (a terminal worker is answered in its terminal)
   "team.codexOpen": "Needs you · open the worker to answer",
   "team.trustOpen": "Open to confirm the folder",
+  // P4-T05: remote project registration
+  "error.code.repository_location_taken": "A repository is already registered at this location",
 } as const;
