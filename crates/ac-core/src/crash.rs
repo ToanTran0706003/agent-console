@@ -4,11 +4,14 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 const PANIC_LOG: &str = "panic.log";
+const PANIC_LOG_CAP: usize = 1024 * 1024;
+static PANIC_LOG_WRITE: Mutex<()> = Mutex::new(());
 const RUN_MARK: &str = "run-mark.json";
 
 /// Writes each panic's message, place, thread name and `Backtrace::force_capture()` to `<logs_dir>/panic.log`, at once
@@ -33,24 +36,50 @@ pub fn install_panic_hook(logs_dir: PathBuf) {
             crate::ids::now_rfc3339()
         );
         let written = append(&logs_dir, &entry);
-        tracing::error!(
+        let summary = format!(
             "panic in thread '{thread}' at {place}: {message} ({})",
             match written {
                 Ok(()) => format!("details in {PANIC_LOG}"),
                 Err(e) => format!("could not write {PANIC_LOG}: {e}"),
             }
         );
+        tracing::error!("{}", crate::redact::redact(&summary));
         previous(info);
     }));
 }
 
 fn append(logs_dir: &Path, entry: &str) -> std::io::Result<()> {
+    const TRUNCATED: &str = "\n[truncated]\n\n";
+    let entry = crate::redact::redact(entry);
+    let (entry, suffix) = if entry.len() > PANIC_LOG_CAP {
+        (
+            &entry[..entry.floor_char_boundary(PANIC_LOG_CAP - TRUNCATED.len())],
+            TRUNCATED,
+        )
+    } else {
+        (entry.as_ref(), "")
+    };
+
+    let _write = PANIC_LOG_WRITE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     std::fs::create_dir_all(logs_dir)?;
+    let path = logs_dir.join(PANIC_LOG);
+    let remaining = PANIC_LOG_CAP - entry.len() - suffix.len();
+    match std::fs::metadata(&path) {
+        Ok(metadata) if metadata.len() > remaining as u64 => {
+            std::fs::rename(&path, logs_dir.join("panic.log.1"))?;
+        }
+        Ok(_) => (),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+        Err(error) => return Err(error),
+    }
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(logs_dir.join(PANIC_LOG))?;
+        .open(path)?;
     file.write_all(entry.as_bytes())?;
+    file.write_all(suffix.as_bytes())?;
     file.flush()
 }
 

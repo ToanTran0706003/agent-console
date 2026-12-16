@@ -581,10 +581,12 @@ pub fn kill_tree(child: &mut Child) {
     let _ = child.wait();
 }
 
-/// Route raw child-process failure output to the application log file only.
+/// Route redacted child-process failure output to the application log file only.
 pub const PRIVATE_PROCESS_OUTPUT_TARGET: &str = "ac_core::private_process_output";
 
 pub(crate) fn warn_process_output(operation: &str, output: &str) {
+    // Mask before taking the tail so a truncated credential cannot lose its identifying prefix.
+    let output = crate::redact::redact(output);
     let start = output.ceil_char_boundary(output.len().saturating_sub(2 * 1024));
     tracing::warn!(
         target: PRIVATE_PROCESS_OUTPUT_TARGET,

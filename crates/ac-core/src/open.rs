@@ -420,6 +420,12 @@ pub fn open_folder(path: &Path) -> Result<()> {
 
 fn folder_command(path: &Path) -> Result<std::process::Command> {
     ensure_exists(path)?;
+    if !path.is_dir() {
+        return Err(CoreError::coded(
+            ErrorCode::OpenFolderFailed,
+            "Path is not a folder",
+        ));
+    }
     let mut command = cmd(if cfg!(windows) {
         "explorer.exe"
     } else {
