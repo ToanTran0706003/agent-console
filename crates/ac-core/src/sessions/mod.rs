@@ -1545,7 +1545,7 @@ impl SessionService {
         if let Some(remote_repo) = self.remote_worktree_repo(&session)? {
             let host = crate::hosts::HostService::new(self.db.clone()).get(&session.host_id)?;
             if host.kind == crate::model::HostKind::Wsl
-                && !crate::monitor::remote::read_wsl_running().is_some_and(|running| {
+                && !git::changes_wsl_running().is_some_and(|running| {
                     host.distro
                         .as_deref()
                         .is_some_and(|distro| crate::monitor::remote::is_running(&running, distro))
