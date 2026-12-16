@@ -49,12 +49,15 @@ it("filters translated action names without accents and explains unavailable act
   expect(screen.getByRole("status")).toHaveTextContent("Không tìm thấy");
 });
 
-it("scopes Ctrl+P to files and drops a late answer after the session changes", async () => {
+it("scopes file search to files and drops a late answer after the session changes", async () => {
   const { user, api } = await setup();
   let finish!: (value: { paths: string[]; truncated: boolean }) => void;
   const find = vi.spyOn(api, "filesFind").mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
     .mockResolvedValue({ paths: ["new.ts"], truncated: false });
-  await user.keyboard("{Control>}p{/Control}ts");
+  await user.keyboard("{Control>}p{/Control}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  act(() => useUi.getState().setPaletteOpen(true, "files"));
+  await user.keyboard("ts");
   await waitFor(() => expect(find).toHaveBeenCalledWith("s-a2", "ts"));
   act(() => useUi.getState().openSession("s-a1"));
   await screen.findByText("new.ts");
@@ -69,7 +72,8 @@ it("retries failed file lookup and reports truncation without leaving file mode"
   const { api, user } = await setup();
   const find = vi.spyOn(api, "filesFind").mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce({ paths: ["index.ts"], truncated: true });
-  await user.keyboard("{Control>}k{/Control}{Control>}p{/Control}ind");
+  act(() => useUi.getState().setPaletteOpen(true, "files"));
+  await user.keyboard("ind");
   await screen.findByRole("alert");
   await user.click(screen.getByRole("button", { name: "Retry" }));
   await screen.findByText("index.ts");
@@ -95,7 +99,7 @@ it("invalidates in-flight conversation search on query and scope changes", async
   await act(async () => finish([{ session_id: "s-a2", title: "Sample", snippet: "oldquery unique", at: "" }]));
   expect(screen.queryByText("oldquery unique")).toBeNull();
   expect(status).toHaveBeenCalled();
-  await user.keyboard("{Control>}p{/Control}");
+  act(() => useUi.getState().setPaletteMode("files"));
   expect(screen.queryByText("result unique")).toBeNull();
   expect(screen.getByRole("status")).toHaveTextContent("Open a session");
 });

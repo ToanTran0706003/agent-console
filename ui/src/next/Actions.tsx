@@ -6,7 +6,6 @@ import { quickCommandInScope, runQuickCommand } from "../features/quick/palette"
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
 import { describeError } from "../ipc/errorText";
-import { useCommands } from "../state/commands";
 import { useSessions } from "../state/sessions";
 import { useSettings } from "../state/settings";
 import { useTabs, type Workspace } from "../state/tabs";
@@ -23,12 +22,12 @@ function Shortcut({ action, palette }: { action: Action; palette: boolean }) {
   const { id, slot } = action;
   useHotkey(defaultCombo(id, slot), event => {
     if (event.repeat) return;
-    if (palette) useUi.getState().setPaletteMode(id === "go-to-file" ? "files" : "all");
+    if (palette) useUi.getState().setPaletteMode("all");
     else action.run();
   }, {
     actionId: slot === undefined ? id : undefined,
     allowInInput: id !== "rename",
-    allowWithOverlay: palette && (id === "palette" || id === "go-to-file"),
+    allowWithOverlay: palette && id === "palette",
     outsideTerminal: id === "tab-recent" || id === "close-file-tab",
   });
   return null;
@@ -50,7 +49,6 @@ export function Actions({ items, active, workspace, anchor, closeMenu }: {
   const current = useUi(s => s.currentSessionId);
   const sessions = useSessions(s => s.byId);
   const session = current ? sessions[current] : undefined;
-  const commands = useCommands(s => current ? s.bySession[current] : undefined);
   const bindings = useSettings(s => s.settings?.shortcuts.bindings);
   const quick = useSettings(s => s.settings?.quick_commands.items);
   const [rename, setRename] = useState<Session>();
@@ -75,9 +73,6 @@ export function Actions({ items, active, workspace, anchor, closeMenu }: {
   const actions: Action[] = [
     ...items,
     ...accountCommands(),
-    { id: "go-to-file", label: t("next.actions.files"), icon: "file", run: () => useUi.getState().setPaletteOpen(true, "files") },
-    { id: "view", label: t("create.mode") + " · " + t(session?.mode === "terminal" ? "create.modeMessages" : "create.modeTerminal"),
-      reason: t("next.frame.unavailable"), run: () => {} },
     { id: "rename", label: t("next.actions.rename"), reason: active?.kind === "session" && active.session_id === session?.id ? undefined : unavailable,
       run: () => setRename(session) },
     { id: "close-file-tab", label: t("settings.shortcut.close-file-tab"), reason: active?.kind === "file" || active?.kind === "diff" || active?.kind === "terminal" ? close.reason : unavailable, run: close.run },
@@ -108,8 +103,6 @@ export function Actions({ items, active, workspace, anchor, closeMenu }: {
   tabs.slice(0, 9).forEach((tab, slot) => actions.push({ id: "tab-number", slot,
     label: t("palette.openTab") + " " + (slot + 1), detail: tab.target ?? sessions[tab.session_id]?.title,
     run: () => useUi.getState().openTab(tab) }));
-  for (const id of ["changes", "open-database"] as const)
-    actions.push({ id, label: t("settings.shortcut." + id), reason: t("next.frame.unavailable"), run: () => {} });
   for (const command of quick ?? []) {
     if (!quickCommandInScope(command, session)) continue;
     const terminal = command.action === "terminal_command";
@@ -119,8 +112,6 @@ export function Actions({ items, active, workspace, anchor, closeMenu }: {
         ? t("next.frame.unavailable") : !session ? t("settings.q.noProject") : undefined,
       run: () => runQuickCommand(command.id, currentSession) });
   }
-  for (const command of commands ?? []) actions.push({ id: "slash-" + command.name, label: "/" + command.name,
-    detail: command.description, reason: t("next.frame.unavailable"), run: () => {} });
 
   return <>
     {actions.filter(action => !action.reason && (defaultCombo(action.id, action.slot) || bindings?.[action.id]?.length)).map(action => <Shortcut key={action.id + ":" + action.slot} action={action} palette={open} />)}

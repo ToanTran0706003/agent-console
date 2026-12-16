@@ -12,6 +12,7 @@ import { useSettings } from "../state/settings";
 import { useTabs } from "../state/tabs";
 import { useUi } from "../state/ui";
 import { wireStores } from "../state/wire";
+import { ErrorMessage } from "../ui/ErrorState";
 import { flash, Flash } from "../ui/flash";
 import { Frame } from "./Frame";
 import "./tokens.css";
@@ -23,7 +24,7 @@ export default function App() {
     document.body.dataset.ui = "next";
     return () => { delete document.body.dataset.ui; };
   }, []);
-  return <ErrorBoundary><Startup /><QuitConfirm /><Flash /></ErrorBoundary>;
+  return <><ErrorBoundary><Startup /></ErrorBoundary><QuitConfirm /><Flash /></>;
 }
 
 function Startup() {
@@ -31,6 +32,14 @@ function Startup() {
   const t = useT();
   const [attempt, retry] = useState(0);
   const [phase, setPhase] = useState<"loading" | "ready" | { error: unknown }>("loading");
+  const [pending, setPending] = useState<"appRestart" | "windowClose">();
+  async function recover(action: "appRestart" | "windowClose") {
+    if (pending) return;
+    setPending(action);
+    try { await api[action](); }
+    catch (error) { flash(describeError(error)); }
+    finally { setPending(undefined); }
+  }
   const language = useUi(s => s.language);
   const session = useUi(s => s.currentSessionId);
   const scale = useSettings(s => s.settings?.ui_scale);
@@ -81,8 +90,12 @@ function Startup() {
   if (phase === "loading") return <div className="startup" role="status" aria-busy="true">{t("next.frame.loading")}</div>;
   if (phase !== "ready") return <div className="startup" role="alert" data-tauri-drag-region>
     <strong>{t("next.frame.failed")}</strong>
-    <span>{describeError(phase.error).title}</span>
-    <button onClick={() => { setPhase("loading"); retry(attempt + 1); }}>{t("next.frame.retry")}</button>
+    <ErrorMessage error={describeError(phase.error)} />
+    <div className="modal-footer">
+      <button disabled={!!pending} aria-busy={pending === "appRestart"} onClick={() => void recover("appRestart")}>{t("app.restart")}</button>
+      <button disabled={!!pending} aria-busy={pending === "windowClose"} onClick={() => void recover("windowClose")}>{t("common.close")}</button>
+      <button className="btn-default" disabled={!!pending} onClick={() => { setPhase("loading"); retry(attempt + 1); }}>{t("next.frame.retry")}</button>
+    </div>
   </div>;
   return <Frame />;
 }
