@@ -3,7 +3,7 @@ import { FilesView } from "./FilesView";
 import "./Changes.css";
 import { ProviderMark } from "./ProviderMark";
 import { Accounts, accountsAction } from "./accounts/Accounts";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
 import { describeError } from "../ipc/errorText";
@@ -33,7 +33,159 @@ import type { Project } from "../bindings/Project";
 const overlay = () => window.matchMedia("(max-width: 44em)").matches;
 const needsAttention = ({ state }: Session) => state === "needs_permission" || state === "waiting_input";
 const listId = "workspace-list";
+const detailsId = "workspace-details";
 const workspaceGroups = ["none", "project"] as const;
+const outerWidthsKey = "ac.next.outerWidths";
+const defaultOuterWidths = { left: 264, right: 256 };
+const minOuterWidth = 220;
+const maxLeftWidth = 500;
+const railWidth = 36;
+const minCenterWidth = 320;
+type OuterSide = keyof typeof defaultOuterWidths;
+type OuterWidths = Record<OuterSide, number>;
+type OuterDrag = { side: OuterSide; pointerId: number; handle: HTMLDivElement; x: number; width: number };
+
+function clampOuterWidth(width: number, max: number) {
+  return Math.min(max, Math.max(minOuterWidth, Math.round(width)));
+}
+
+function readOuterWidths(): OuterWidths {
+  try {
+    const saved = JSON.parse(localStorage.getItem(outerWidthsKey) ?? "null") as Partial<OuterWidths> | null;
+    const { left = defaultOuterWidths.left, right = defaultOuterWidths.right } = saved ?? {};
+    return {
+      left: Number.isFinite(left) ? clampOuterWidth(left, maxLeftWidth) : defaultOuterWidths.left,
+      right: Number.isFinite(right) ? clampOuterWidth(right, Infinity) : defaultOuterWidths.right,
+    };
+  } catch { return defaultOuterWidths; }
+}
+
+function fitOuterWidths(preferred: OuterWidths, width: number, leftOpen: boolean, rightOpen: boolean) {
+  const minLeft = leftOpen ? minOuterWidth : 0;
+  const minRight = rightOpen ? minOuterWidth : 0;
+  // Near the overlay breakpoint, keep visible panels usable and give the center the space left over.
+  const budget = Math.max(minLeft + minRight, width - railWidth - minCenterWidth);
+  const left = leftOpen ? Math.min(preferred.left, budget - minRight) : 0;
+  const right = rightOpen ? Math.min(preferred.right, budget - left) : 0;
+  return { budget, widths: { left, right } };
+}
+
+function useOuterPanelResize(leftOpen: boolean, rightOpen: boolean, inactive: boolean) {
+  const desktop = useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = useState(() => {
+    const preferred = readOuterWidths();
+    return { preferred, narrow: overlay(), ...fitOuterWidths(preferred, window.innerWidth, leftOpen, rightOpen) };
+  });
+  const [draft, setDraft] = useState<{ side: OuterSide; width: number } | null>(null);
+  const drag = useRef<OuterDrag | null>(null);
+  const release = useCallback(() => {
+    const active = drag.current;
+    if (!active) return;
+    drag.current = null;
+    if (active.handle.hasPointerCapture?.(active.pointerId)) active.handle.releasePointerCapture(active.pointerId);
+  }, []);
+  const cancel = useCallback(() => {
+    release();
+    setDraft(null);
+  }, [release]);
+
+  useLayoutEffect(() => release, [release]);
+  useLayoutEffect(() => {
+    function sync() {
+      const narrow = overlay();
+      const width = window.innerWidth;
+      const active = drag.current;
+      if (active && (narrow || inactive || (active.side === "left" ? !leftOpen : !rightOpen))) cancel();
+      setLayout(({ preferred }) => ({ preferred, narrow, ...fitOuterWidths(preferred, width, leftOpen, rightOpen) }));
+    }
+    sync();
+    window.addEventListener("resize", sync);
+    window.addEventListener("blur", cancel);
+    return () => {
+      window.removeEventListener("resize", sync);
+      window.removeEventListener("blur", cancel);
+    };
+  }, [leftOpen, rightOpen, inactive, cancel]);
+
+  const maxLeft = Math.min(maxLeftWidth, layout.budget - layout.widths.right);
+  const maxRight = layout.budget - layout.widths.left;
+  const width = (side: OuterSide, max: number) =>
+    draft?.side === side ? clampOuterWidth(draft.width, max) : layout.widths[side];
+  const leftWidth = layout.narrow ? defaultOuterWidths.left : width("left", maxLeft);
+  const rightWidth = layout.narrow ? defaultOuterWidths.right : width("right", maxRight);
+  useLayoutEffect(() => {
+    const frame = desktop.current!;
+    frame.style.setProperty("--left-width", `${leftWidth}px`);
+    frame.style.setProperty("--right-width", `${rightWidth}px`);
+  }, [leftWidth, rightWidth]);
+
+  function seam(side: OuterSide, label: string) {
+    if (layout.narrow || inactive || (side === "left" ? !leftOpen : !rightOpen)) return null;
+    const max = side === "left" ? maxLeft : maxRight;
+    const direction = side === "left" ? 1 : -1;
+    function commit(next: number) {
+      const value = clampOuterWidth(next, max);
+      if (value === layout.widths[side]) return;
+      const preferred = { ...layout.preferred, [side]: value };
+      setLayout(current => ({ ...current, preferred, widths: { ...current.widths, [side]: value } }));
+      try { localStorage.setItem(outerWidthsKey, JSON.stringify(preferred)); } catch { /* Storage can be unavailable. */ }
+    }
+    function matchingDrag(event: PointerEvent<HTMLDivElement>) {
+      const active = drag.current;
+      if (active?.handle === event.currentTarget && active.pointerId === event.pointerId) return active;
+    }
+    function cancelPointer(event: PointerEvent<HTMLDivElement>) {
+      if (matchingDrag(event)) cancel();
+    }
+    return <div className="seam outer-seam" data-side={side} data-dragging={draft?.side === side}
+      role="separator" tabIndex={0} aria-label={label} aria-controls={side === "left" ? listId : detailsId}
+      aria-orientation="vertical" aria-valuemin={minOuterWidth} aria-valuemax={max} aria-valuenow={width(side, max)}
+      onKeyDown={event => {
+        if (composing(event)) return;
+        if (event.key === "Escape" && drag.current?.handle === event.currentTarget) {
+          event.preventDefault();
+          event.stopPropagation();
+          cancel();
+          return;
+        }
+        if (drag.current || event.altKey || event.ctrlKey || event.metaKey) return;
+        const step = direction * (event.shiftKey ? 64 : 16);
+        const current = layout.widths[side];
+        let next: number;
+        switch (event.key) {
+          case "ArrowLeft": next = current - step; break;
+          case "ArrowRight": next = current + step; break;
+          case "Home": next = minOuterWidth; break;
+          case "End": next = max; break;
+          default: return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        commit(next);
+      }}
+      onPointerDown={event => {
+        if (event.button !== 0 || drag.current) return;
+        event.preventDefault();
+        const handle = event.currentTarget;
+        handle.focus({ preventScroll: true });
+        handle.setPointerCapture?.(event.pointerId);
+        drag.current = { side, handle, pointerId: event.pointerId, x: event.clientX, width: layout.widths[side] };
+      }}
+      onPointerMove={event => {
+        const active = matchingDrag(event);
+        if (active) setDraft({ side, width: active.width + (event.clientX - active.x) * direction });
+      }}
+      onPointerUp={event => {
+        const active = matchingDrag(event);
+        if (!active) return;
+        if (event.clientX !== active.x) commit(active.width + (event.clientX - active.x) * direction);
+        cancel();
+      }}
+      onPointerCancel={cancelPointer} onLostPointerCapture={cancelPointer} />;
+  }
+  return { desktop, seam };
+}
+
 type SidebarView = "projects" | "activity" | null;
 type RailEntry = {
   action: Action;
@@ -111,6 +263,7 @@ export function Frame() {
   const view = useUi(s => s.view);
   const intent = useUi(s => s.settingsTarget?.intent);
   const settingsOpen = view === "settings" && intent !== "manage" && intent !== "add";
+  const outerPanels = useOuterPanelResize(list !== null, right, settingsOpen);
   const [manageAccounts, setManageAccounts] = useState(false);
   const settings: Action = { id: "settings", label: t("sidebar.settings"), icon: "gear", run: () => useUi.getState().openSettings() };
   function closeSettings() {
@@ -182,7 +335,7 @@ export function Frame() {
     finally { setPending(null); }
   }
 
-  return <><div className="desktop" inert={settingsOpen} aria-hidden={settingsOpen || undefined} data-left={list !== null} data-right={right} data-panel={panel}>
+  return <><div className="desktop" ref={outerPanels.desktop} inert={settingsOpen} aria-hidden={settingsOpen || undefined} data-left={list !== null} data-right={right} data-panel={panel}>
     <header className="tools left-tools" data-tauri-drag-region>
       <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
         <rect width="9" height="20" rx="3" /><rect x="11" width="9" height="9" rx="3" /><rect x="11" y="11" width="9" height="9" rx="3" />
@@ -204,6 +357,7 @@ export function Frame() {
       items={menuActions.map(action => ({ kind: "item", id: action.id, label: action.label,
         icon: action.icon, onSelect: action.run }))} />}
     <ProjectList view={list} start={start} search={search} onSelect={id => { go(id); if (overlay()) setList(null); }} />
+    {outerPanels.seam("left", t("next.frame.resizeWorkspaceSidebar"))}
     <main><Pane finding={finding} closeFind={() => find(undefined)} frame={[...chatActions, manage, add, machines, settings, search, back, forward, sidebar, details, ...launch]} /></main>
     <div className="tools right-tools" data-tauri-drag-region>
       <button title={details.label} aria-pressed={right} onClick={details.run}><Icon name={details.icon!} /></button>
@@ -215,7 +369,8 @@ export function Frame() {
       </button>
       <button title={t("titlebar.close")} disabled={!!pending} aria-busy={pending === "windowClose"} onClick={() => void invoke("windowClose")}><Icon name="x" size={14} /></button>
     </div>
-    {right && <aside className="details" aria-label={t("details.title")}>
+    {outerPanels.seam("right", t("next.frame.resizeRightPanel"))}
+    {right && <aside id={detailsId} className="details" aria-label={t("details.title")}>
       {selected?.worktree ? <div className="worktree-sections" role="group" aria-label={t("details.tabs")}>
         {(["details", "changes", "files"] as const).map(id => <button key={id} aria-pressed={panel === id}
           onClick={() => select(id)}>{t("details.tab." + id)}</button>)}

@@ -1,6 +1,6 @@
 import css from "./frame.css?raw";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithApi } from "../test/render";
 import { previewFake } from "../ipc/preview";
 import { useUi } from "../state/ui";
@@ -20,6 +20,154 @@ async function setup() {
 const tabs = () => screen.getAllByRole("tablist");
 const button = (name: string) => screen.getByRole("button", { name });
 const names = () => tabs().map(list => within(list).queryAllByRole("tab").map(tab => tab.getAttribute("aria-label")));
+const paneSeam = () => screen.getByRole("separator", { name: "Resize panes" });
+
+describe("outer panel resize", () => {
+  const originalWidth = Object.getOwnPropertyDescriptor(window, "innerWidth")!;
+  const setWindowWidth = (width: number) => Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+  const leftSeam = () => screen.getByRole("separator", { name: "Resize workspace sidebar" });
+  const rightSeam = () => screen.getByRole("separator", { name: "Resize right panel" });
+  const widths = () => {
+    const { style } = screen.getByRole("main").parentElement!;
+    return [style.getPropertyValue("--left-width"), style.getPropertyValue("--right-width")];
+  };
+  const resizeWindow = (width: number) => act(() => {
+    setWindowWidth(width);
+    window.dispatchEvent(new Event("resize"));
+  });
+  const capture = (seam: HTMLElement) => Object.assign(seam, {
+    setPointerCapture: vi.fn(), hasPointerCapture: vi.fn(() => true), releasePointerCapture: vi.fn(),
+  });
+
+  beforeEach(() => {
+    setWindowWidth(1280);
+    const matchMedia = window.matchMedia.bind(window);
+    vi.spyOn(window, "matchMedia").mockImplementation(query => query === "(max-width: 44em)"
+      ? { ...matchMedia(query), matches: window.innerWidth <= 704 }
+      : matchMedia(query));
+  });
+  afterEach(() => {
+    localStorage.removeItem("ac.next.outerWidths");
+    vi.mocked(window.matchMedia).mockRestore();
+    Object.defineProperty(window, "innerWidth", originalWidth);
+  });
+
+  it("outer_seams_are_independent", async () => {
+    const api = previewFake("three-terminals");
+    api.seed.settings.language = "en";
+    const { container, user } = renderWithApi(<App />, api);
+    await screen.findByRole("tab", { name: "Shell" });
+    await user.click(button("Split down"));
+    const inner = paneSeam();
+    const terminal = container.querySelector(".term");
+    expect(terminal).toBeInTheDocument();
+    fireEvent.keyDown(inner, { key: "ArrowDown" });
+    expect(inner).toHaveAttribute("aria-valuenow", "52");
+    fireEvent.keyDown(inner, { key: "ArrowDown", shiftKey: true });
+    expect(inner).toHaveAttribute("aria-valuenow", "62");
+    expect(screen.queryByRole("separator", { name: "Resize workspace sidebar" })).toBeInTheDocument();
+    const left = capture(leftSeam());
+    const right = capture(rightSeam());
+    expect(left).toHaveAttribute("aria-orientation", "vertical");
+    expect(right).toHaveAttribute("aria-orientation", "vertical");
+    expect(widths()).toEqual(["264px", "256px"]);
+
+    fireEvent.pointerDown(left, { pointerId: 7, clientX: 300 });
+    expect(left.setPointerCapture).toHaveBeenCalledWith(7);
+    fireEvent.pointerMove(left, { pointerId: 7, clientX: 348 });
+    expect(widths()).toEqual(["312px", "256px"]);
+    fireEvent.pointerUp(left, { pointerId: 7, clientX: 348 });
+    expect(left.releasePointerCapture).toHaveBeenCalledWith(7);
+
+    act(() => right.focus());
+    await user.keyboard("{ArrowLeft}{Shift>}{ArrowLeft}{/Shift}");
+    expect(widths()).toEqual(["312px", "336px"]);
+    fireEvent.pointerDown(right, { pointerId: 8, clientX: 944 });
+    fireEvent.pointerMove(right, { pointerId: 8, clientX: 920 });
+    fireEvent.pointerUp(right, { pointerId: 8, clientX: 920 });
+    expect(widths()).toEqual(["312px", "360px"]);
+    expect(left).toHaveAttribute("aria-valuenow", "312");
+    expect(right).toHaveAttribute("aria-valuenow", "360");
+    expect(paneSeam()).toBe(inner);
+    expect(inner).toHaveAttribute("aria-valuenow", "62");
+    expect(container.querySelector(".term")).toBe(terminal);
+  });
+
+  it("clamps wide columns and restores their widths after collapse and narrow overlay", async () => {
+    const { user } = await setup();
+    fireEvent.keyDown(leftSeam(), { key: "End" });
+    expect(leftSeam()).toHaveAttribute("aria-valuemax", "500");
+    fireEvent.keyDown(rightSeam(), { key: "End" });
+    expect(widths()).toEqual(["500px", "424px"]);
+    fireEvent.keyDown(rightSeam(), { key: "Home" });
+    expect(rightSeam()).toHaveAttribute("aria-valuemin", "220");
+    expect(widths()).toEqual(["500px", "220px"]);
+    fireEvent.keyDown(rightSeam(), { key: "End" });
+
+    resizeWindow(1000);
+    expect(widths()).toEqual(["424px", "220px"]);
+    fireEvent.keyDown(leftSeam(), { key: "ArrowLeft" });
+    expect(widths()).toEqual(["408px", "220px"]);
+    expect(leftSeam()).toHaveAttribute("aria-valuemax", "424");
+    resizeWindow(1280);
+    expect(widths()).toEqual(["408px", "424px"]);
+    await user.click(button("Toggle projects"));
+    expect(screen.queryByRole("separator", { name: "Resize workspace sidebar" })).toBeNull();
+    await user.click(button("Toggle details"));
+    expect(screen.queryByRole("separator", { name: "Resize right panel" })).toBeNull();
+    await user.click(button("Toggle projects"));
+    await user.click(button("Toggle details"));
+    expect(widths()).toEqual(["408px", "424px"]);
+
+    const left = capture(leftSeam());
+    fireEvent.pointerDown(left, { pointerId: 7, clientX: 444 });
+    fireEvent.pointerMove(left, { pointerId: 7, clientX: 420 });
+    resizeWindow(640);
+    expect(left.releasePointerCapture).toHaveBeenCalledWith(7);
+    expect(screen.queryAllByRole("separator")).toHaveLength(0);
+    expect(screen.getByRole("navigation", { name: "Projects" })).toBeVisible();
+    expect(screen.getByRole("complementary")).toBeVisible();
+    resizeWindow(1280);
+    expect(widths()).toEqual(["408px", "424px"]);
+  });
+
+  it("cancels an outer drag and releases capture on Escape, pointer cancel and unmount", async () => {
+    const { unmount, user } = await setup();
+    const left = capture(leftSeam());
+    fireEvent.pointerDown(left, { pointerId: 7, clientX: 300 });
+    fireEvent.pointerMove(left, { pointerId: 7, clientX: 340 });
+    expect(widths()).toEqual(["304px", "256px"]);
+    await user.keyboard("{Escape}");
+    expect(left.releasePointerCapture).toHaveBeenCalledWith(7);
+    fireEvent.pointerMove(left, { pointerId: 7, clientX: 360 });
+    expect(widths()).toEqual(["264px", "256px"]);
+
+    const right = capture(rightSeam());
+    fireEvent.pointerDown(right, { pointerId: 8, clientX: 1024 });
+    fireEvent.pointerMove(right, { pointerId: 8, clientX: 900 });
+    expect(widths()).toEqual(["264px", "380px"]);
+    fireEvent.pointerCancel(right, { pointerId: 8 });
+    expect(right.releasePointerCapture).toHaveBeenCalledWith(8);
+    expect(widths()).toEqual(["264px", "256px"]);
+    fireEvent.pointerDown(right, { pointerId: 9, clientX: 1024 });
+    unmount();
+    expect(right.releasePointerCapture).toHaveBeenCalledWith(9);
+  });
+
+  it("restores only committed outer widths on remount", async () => {
+    const { unmount } = await setup();
+    fireEvent.keyDown(leftSeam(), { key: "ArrowRight" });
+    const right = capture(rightSeam());
+    fireEvent.pointerDown(right, { pointerId: 7, clientX: 1024 });
+    fireEvent.pointerMove(right, { pointerId: 7, clientX: 980 });
+    fireEvent.pointerUp(right, { pointerId: 7, clientX: 980 });
+    fireEvent.pointerDown(right, { pointerId: 8, clientX: 980 });
+    fireEvent.pointerMove(right, { pointerId: 8, clientX: 900 });
+    unmount();
+    await setup();
+    expect(widths()).toEqual(["280px", "300px"]);
+  });
+});
 
 it("rail_survives_list_toggle", async () => {
   const { user } = await setup();
@@ -248,7 +396,7 @@ it("supports arrow navigation, nested splits, keyboard moves and bounded separat
   await user.keyboard("{ArrowRight}{Enter}");
   expect(useUi.getState().currentSessionId).toBe("s-a1");
   await user.click(button("Split down"));
-  const seam = screen.getByRole("separator");
+  const seam = paneSeam();
   expect(seam).toHaveAttribute("aria-orientation", "horizontal");
   act(() => seam.focus());
   await user.keyboard("{ArrowDown}{Shift>}{ArrowDown}{/Shift}");
@@ -312,7 +460,7 @@ it("ignores composing key events and handles pointer cancellation without resizi
   fireEvent.keyDown(tab, { key: "Delete", isComposing: true });
   expect(screen.getAllByRole("tab")).toHaveLength(2);
   await user.click(button("Split right"));
-  const seam = screen.getByRole("separator");
+  const seam = paneSeam();
   seam.setPointerCapture = vi.fn();
   seam.releasePointerCapture = vi.fn();
   vi.spyOn(seam.parentElement!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
