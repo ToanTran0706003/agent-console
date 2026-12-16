@@ -348,3 +348,28 @@ test("SSH fake recognizes an alias for an already checked endpoint", async () =>
   }
   expect(await api.sshCheckStart({ kind: "alias", alias: "box" })).toMatchObject({ kind: "existing" });
 });
+
+test("recreating FakeApi with a saved seed preserves tuples and shared pins, never pending checks", async () => {
+  const api = new FakeApi();
+  const draft = { kind: "direct", address: "fixture.test", user: "first", port: 2222, name: "Fixture", key_path: "fixture/key" } as const;
+  const start = await api.sshCheckStart(draft);
+  if (start.kind !== "next") throw new Error("missing start");
+  for (const action of ["advance","advance","confirm","advance","advance","advance"] as const)
+    await api.sshCheckStep(start.id, action, false);
+  const saved = await api.sshCheckStep(start.id, "save", false);
+  if (saved.kind !== "saved") throw new Error("missing saved host");
+  const second = { ...draft, name: "Second", user: "second" };
+  const pending = await api.sshCheckStart(second);
+  if (pending.kind !== "next") throw new Error("missing pending check");
+  const reopened = new FakeApi(api.seed);
+  expect(await reopened.sshCheckStart(draft)).toEqual({ kind: "existing", host: saved.host });
+  expect(await reopened.sshCheckStep(pending.id, "advance", false)).toMatchObject({ kind: "failed", problem: "stale" });
+  const other = await reopened.sshCheckStart(second);
+  if (other.kind !== "next") throw new Error("missing second start");
+  await reopened.sshCheckStep(other.id, "advance", false);
+  expect(await reopened.sshCheckStep(other.id, "advance", false)).toMatchObject({ kind: "next", step: "login" });
+  expect(JSON.stringify([api.calls, reopened.calls, saved])).not.toContain(draft.key_path);
+  await reopened.sshCheckCancel(other.id);
+  await api.sshCheckCancel(pending.id);
+  expect(await new FakeApi().sshCheckStart(draft)).toMatchObject({ kind: "next" });
+});

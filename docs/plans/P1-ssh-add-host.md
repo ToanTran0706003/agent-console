@@ -100,11 +100,11 @@ Only load_key accepts Remember during check. Require false for other actions. Ex
 
 **Steps · red → green**
 
-1. [ ] Fail a Settings test opening Add SSH, expecting the direct form and no initial connection. Cover the form with scripted FakeApi, replacing the password state with the external console flow. Assert the legacy unchecked IPC is absent after migration. Test simple alias checks and a separate Not checked path for all four directive classes.
-2. [ ] Direct defaults to port 22. Suggest user@address until name edited. Require one selected private file via pickFiles, reject multiple selections, preserve previous selection on picker cancel. Show basename, path-only explanation and public-key prerequisite. Reuse existing key creation UI via the SSH tab. Never enumerate arbitrary key contents. Alias mode uses sshAliases with loading, empty, retry and selection states. Never fabricate a key path for an alias.
-3. [ ] Never render a passphrase field. At needs_agent show an unchecked Remember box, explain temporary cleanup and the shared Windows agent, then offer Open OpenSSH terminal. Wait for verified completion. On disabled or stopped service show the administrator instructions and Retry. Existing direct hosts offer Load key through sshHostLoadKey. For configured_route display Not checked, explain that OpenSSH will use the configured route, and offer explicit Add without checking or Cancel. Keep the badge on the saved row after reload. Never show check success or fabricated facts for this path.
-4. [ ] Enter in the form starts Check only. Render ordered progress in a live region and errors as alerts. Auto-advance only next. Pause at trust, show address, port, algorithm and full digest. Default focus Cancel. Only the explicit confirmation resumes. On change block with Back only. For permissions show the selected filename and selectable, copyable manual instructions, then offer a fresh check. For console failure offer reopening, for login focus user, for timeout offer retry. Cancel pending ID on edits or dismissal, ignore stale callbacks by generation, including a delayed start. Disable repeated submission.
-5. [ ] Show existing with Open, never append duplicates. On ready render facts and individual tool availability, focus Add, allow Edit or Add and open Prepare. Missing tools do not block Add. Only saved updates useHosts by ID and opens the selected panel. Refresh list for a race winner. Show translated success. Direct hosts are recognisable as SSH with null target. Apply D4 to both editor entry points (`HostPanel.tsx:86`, `sessionActions.tsx:57–58`). Keep the work-folder control and subsequent preflight unchanged.
+1. [x] Fail a Settings test opening Add SSH, expecting the direct form and no initial connection. Cover the form with scripted FakeApi, replacing the password state with the external console flow. Assert the legacy unchecked IPC is absent after migration. Test simple alias checks and a separate Not checked path for all four directive classes.
+2. [x] Direct defaults to port 22. Suggest user@address until name edited. Require one selected private file via pickFiles, reject multiple selections, preserve previous selection on picker cancel. Show basename, path-only explanation and public-key prerequisite. Reuse existing key creation UI via the SSH tab. Never enumerate arbitrary key contents. Alias mode uses sshAliases with loading, empty, retry and selection states. Never fabricate a key path for an alias.
+3. [x] Never render a passphrase field. At needs_agent show an unchecked Remember box, explain temporary cleanup and the shared Windows agent, then offer Open OpenSSH terminal. Wait for verified completion. On disabled or stopped service show the administrator instructions and Retry. Existing direct hosts offer Load key through sshHostLoadKey. For configured_route display Not checked, explain that OpenSSH will use the configured route, and offer explicit Add without checking or Cancel. Keep the badge on the saved row after reload. Never show check success or fabricated facts for this path.
+4. [x] Enter in the form starts Check only. Render ordered progress in a live region and errors as alerts. Auto-advance only next. Pause at trust, show address, port, algorithm and full digest. Default focus Cancel. Only the explicit confirmation resumes. On change block with Back only. For permissions show the selected filename and selectable, copyable manual instructions, then offer a fresh check. For console failure offer reopening, for login focus user, for timeout offer retry. Cancel pending ID on edits or dismissal, ignore stale callbacks by generation, including a delayed start. Disable repeated submission.
+5. [x] Show existing with Open, never append duplicates. On ready render facts and individual tool availability, focus Add, allow Edit or Add and open Prepare. Missing tools do not block Add. Only saved updates useHosts by ID and opens the selected panel. Refresh list for a race winner. Show translated success. Direct hosts are recognisable as SSH with null target. Apply D4 to both editor entry points (`HostPanel.tsx:86`, `sessionActions.tsx:57–58`). Keep the work-folder control and subsequent preflight unchanged.
 
 **Words en/vi** — Each suffix below has literal prefix `sshAdd.`. Use identical placeholders. Reuse existing vm21.addSsh, vm21.sshAlias, vm21.noSsh and vm21.selectOption.
 
@@ -116,8 +116,8 @@ Only load_key accepts Remember during check. Require false for other actions. Ex
 | port | Port | Cổng |
 | user | Username | Tài khoản |
 | name | Display name | Tên hiển thị |
-| pick | Choose private key… | Chọn file khoá riêng… |
-| keyHelp | Only the path is saved. Add the public key to authorized_keys on the server first. | Chỉ lưu đường dẫn. Hãy thêm khoá công khai vào authorized_keys trên máy chủ trước. |
+| pick | Choose private key… | Chọn tệp khoá riêng… |
+| keyHelp | Only the path is saved. Add the public key to authorized_keys on the server first. | Chỉ lưu đường dẫn. Hãy thêm khoá công khai vào authorized_keys trên máy chủ SSH trước. |
 | create | Create SSH key | Tạo khoá SSH |
 | load | Load key in OpenSSH terminal | Nạp khoá trong cửa sổ OpenSSH |
 | agentHelp | Type the passphrase only in OpenSSH. Windows shares this agent. Temporary keys are removed after the last session ends normally. | Chỉ nhập mật khẩu khoá trong OpenSSH. Windows dùng chung dịch vụ này. Khoá tạm được gỡ khi phiên cuối kết thúc bình thường. |
@@ -136,7 +136,7 @@ Only load_key accepts Remember during check. Require false for other actions. Ex
 | cancel | Cancel | Huỷ |
 | back | Back | Quay lại |
 | retry | Retry | Thử lại |
-| aclHelp | For {file} only, open Properties → Security → Advanced. Confirm you own the file. Disable inheritance, remove inherited entries and grant only your account read access. If unsure, ask an administrator. | Chỉ với file {file}, mở Thuộc tính → Bảo mật → Nâng cao. Xác nhận bạn sở hữu file. Tắt kế thừa, bỏ quyền kế thừa và chỉ cấp quyền đọc cho tài khoản của bạn. Nếu chưa rõ, hãy hỏi quản trị viên. |
+| aclHelp | For {file} only, open Properties → Security → Advanced. Confirm you own the file. Disable inheritance, remove inherited entries and grant only your account read access. If unsure, ask an administrator. | Chỉ với tệp {file}, mở Thuộc tính → Bảo mật → Nâng cao. Xác nhận bạn sở hữu tệp. Tắt kế thừa, bỏ quyền kế thừa và chỉ cấp quyền đọc cho tài khoản của bạn. Nếu chưa rõ, hãy hỏi quản trị viên. |
 | duplicate | This address, port and username already exist. | Địa chỉ, cổng và tài khoản này đã có trong danh sách. |
 | open | Open {name} | Mở {name} |
 | facts | {os} · {cpu} CPUs · {ram} MiB RAM · {disk} MiB free | {os} · {cpu} CPU · {ram} MiB RAM · Đĩa trống {disk} MiB |
@@ -147,21 +147,21 @@ Only load_key accepts Remember during check. Require false for other actions. Ex
 | edit | Edit details | Sửa thông tin |
 | saved | Added {name} | Đã thêm máy {name} |
 | editor | VS Code requires an SSH alias. | VS Code cần bí danh SSH. |
-| error.invalid | Check address, port, username, name and key selection. | Kiểm tra địa chỉ, cổng, tài khoản, tên và file khoá đã chọn. |
+| error.invalid | Check address, port, username, name and key selection. | Kiểm tra địa chỉ, cổng, tài khoản, tên và tệp khoá đã chọn. |
 | error.name_taken | Choose a different display name. | Hãy chọn tên hiển thị khác. |
 | error.ppk | Export the PuTTY key as an OpenSSH private key. | Hãy xuất khoá PuTTY sang khoá riêng định dạng OpenSSH. |
-| error.archive | Extract the archive yourself and select an OpenSSH private key. | Hãy giải nén trước rồi chọn file khoá riêng định dạng OpenSSH. |
-| error.key_invalid | Select one valid local private key. | Chọn một file khoá riêng hợp lệ trên máy này. |
+| error.archive | Extract the archive yourself and select an OpenSSH private key. | Hãy giải nén trước rồi chọn tệp khoá riêng định dạng OpenSSH. |
+| error.key_invalid | Select one valid local private key. | Chọn một tệp khoá riêng hợp lệ trên máy này. |
 | error.alias_unresolved | Cannot resolve this alias. Review the configuration. | Không xác định được bí danh. Hãy kiểm tra cấu hình. |
 | error.unavailable | Required SSH tools are unavailable. | Thiếu công cụ SSH cần thiết. |
 | error.unreachable | Cannot reach the port. Check the network and VPN. | Không tới được cổng. Kiểm tra mạng và VPN. |
 | error.timeout | This step timed out. Retry the check. | Bước này đã hết thời gian. Hãy kiểm tra lại. |
-| error.changed | Fingerprint changed. Connection blocked. Contact your administrator. | Dấu vân tay đã đổi. Đã chặn kết nối. Hãy liên hệ quản trị viên. |
-| error.trust_failed | Cannot verify or save the host key. | Không thể xác minh hoặc lưu khoá máy chủ. |
-| error.login | Check the username and public key on the server. | Kiểm tra tài khoản và khoá công khai trên máy chủ. |
-| error.agent_disabled | An administrator must enable OpenSSH Authentication Agent in Windows Services, set startup to Manual and start it. | Quản trị viên cần mở Dịch vụ Windows, đặt OpenSSH Authentication Agent sang chế độ khởi động thủ công rồi khởi động dịch vụ. |
-| error.permissions | Other users can read this key. Restrict access to its owner. | Người khác có thể đọc file khoá. Hãy giới hạn quyền cho chủ sở hữu. |
-| error.agent_stopped | Ask an administrator to start OpenSSH Authentication Agent in Windows Services. | Nhờ quản trị viên khởi động OpenSSH Authentication Agent trong Dịch vụ Windows. |
+| error.changed | Connection blocked. Contact your administrator. | Đã chặn kết nối. Hãy liên hệ quản trị viên. |
+| error.trust_failed | Cannot verify or save the host key. | Không thể xác minh hoặc lưu khoá máy chủ SSH. |
+| error.login | Check the username and public key on the server. | Kiểm tra tài khoản và khoá công khai trên máy chủ SSH. |
+| error.agent_disabled | An administrator must enable OpenSSH Authentication Agent in Windows Services, set startup to Manual and start it. | Quản trị viên cần mở Dịch vụ Windows, đặt OpenSSH Authentication Agent sang kiểu khởi chạy thủ công rồi khởi chạy dịch vụ. |
+| error.permissions | Other users can read this key. Restrict access to its owner. | Người khác có thể đọc tệp khoá. Hãy giới hạn quyền cho chủ sở hữu. |
+| error.agent_stopped | Ask an administrator to start OpenSSH Authentication Agent in Windows Services. | Nhờ quản trị viên khởi chạy OpenSSH Authentication Agent trong Dịch vụ Windows. |
 | error.agent_add_failed | OpenSSH did not load the selected key. Retry in its terminal. | OpenSSH chưa nạp khoá đã chọn. Hãy thử lại trong cửa sổ OpenSSH. |
 | error.agent_cleanup_failed | The key may still be in the Windows agent. Check it before leaving this computer. | Khoá có thể vẫn còn trong ssh-agent của Windows. Hãy kiểm tra trước khi rời máy. |
 | error.probe_failed | Cannot read machine details. Retry. | Không đọc được thông tin máy. Hãy thử lại. |
@@ -176,11 +176,15 @@ Only load_key accepts Remember during check. Require false for other actions. Ex
 
 **Steps · red → green**
 
-1. [ ] First reproduce a fake that loses the direct endpoint after reload or accepts a late ready result. Assert the saved ID, strict pin, identity, port and user still reach git, monitor, forward, terminal and reconnect builders after dropping and reopening Core in a TempDir. Never invoke the resulting programs. Check independent simultaneous terminal requests without shared mutable selection.
-2. [ ] Script changed key before and after trust, two users sharing a pin, malicious scan output, crossed check IDs, double Add, lost response after commit, failed temporary identity removal and cancel during login. Assert at most one row per tuple, zero secret-bearing log records, zero pending jobs after teardown, no writes outside the fixture. Drop Core before TempDir.
-3. [ ] Fix only a demonstrated omission in the owning task, rerun focused tests and full repository checks. A fake never proves Windows behavior. Owner-only packaged checks cover visible OpenSSH, shared-agent retention and removal, manual ACL recovery and login/terminal flows. No internal feature flag.
+1. [x] First reproduce a fake that loses the direct endpoint after reload or accepts a late ready result. Assert the saved ID, strict pin, identity, port and user still reach git, monitor, forward, terminal and reconnect builders after dropping and reopening Core in a TempDir. Never invoke the resulting programs. Check independent simultaneous terminal requests without shared mutable selection.
+2. [x] Script changed key before and after trust, two users sharing a pin, malicious scan output, crossed check IDs, double Add, lost response after commit, failed temporary identity removal and cancel during login. Assert at most one row per tuple, zero secret-bearing log records, zero pending jobs after teardown, no writes outside the fixture. Drop Core before TempDir.
+3. [x] Fix only a demonstrated omission in the owning task, rerun focused tests and full repository checks. A fake never proves Windows behavior. Owner-only packaged checks cover visible OpenSSH, shared-agent retention and removal, manual ACL recovery and login/terminal flows. No internal feature flag.
 
 **Edge cases and acceptance** — Reopen with remembered, preloaded and missing identities. Confirm no automatic prompt, file deletion, extra connection or trust replacement. Verify route badges and unchanged legacy aliases. Both locales pass. Commit `test(P1-T05): cover SSH enrollment races and reload with fake transports`.
+
+## Delivery scope
+
+P3-T04 delivers enrollment in Machines. Legacy Settings still uses hostsAddSsh until its callers migrate. Machines shows readiness after saving. Full preparation and key creation move to P3-T14. A changed key blocks login, but the current failure response does not include both fingerprints.
 
 ## Verification remaining
 
