@@ -1061,7 +1061,6 @@ struct Reports {
 /// that rings nothing, and so do the OSC strings a shell writes (prompt marks, the working folder); a BEL inside a DCS,
 /// SOS, PM or APC string is payload. The terminal on screen reads them the same way. Fixed state: no payload is kept
 /// (the tracker keeps the one of `OSC 7501` itself).
-/// (CAN and SUB end a string on screen too; here only ST, an ESC and, for OSC, a BEL do.)
 #[derive(Clone, Copy)]
 enum Escape {
     Text,
@@ -1077,6 +1076,7 @@ impl Escape {
     /// Moves over one byte; true when that byte is a bell that rings.
     fn step(&mut self, byte: u8) -> bool {
         let (next, rings) = match (*self, byte) {
+            (_, 0x18 | 0x1a) => (Self::Text, false),
             (_, 0x1b) => (Self::Esc, false),
             (Self::Osc, 0x07) => (Self::Text, false),
             (Self::Osc, _) => (Self::Osc, false),
@@ -1233,6 +1233,7 @@ impl ActivityTracker {
             }
             // An ESC inside the string: its ST follows, or the string is cut short.
             (Escape::Osc, 0x1b) => {}
+            (Escape::Osc, 0x18 | 0x1a) => self.osc = None,
             (Escape::Osc, _) => self.keep(byte),
             // Anything after an ESC but those cuts the string short; outside a string none is open.
             _ => self.osc = None,
@@ -9514,15 +9515,17 @@ echo "$T_ALT $T_MODE"
     }
 
     #[test]
-    #[ignore = "BUG-core-a-04: cancelling a terminal title suppresses the next real bell"]
     fn bughunt_cancelled_title_loses_bell() {
         let mut tracker = ActivityTracker::new(IDLE_AFTER);
         let now = Instant::now();
         tracker.on_bytes(now, b"\x1b]0;unfinished\x18");
+        assert!(tracker.osc.is_none());
         assert!(
             tracker.on_bytes(now, b"\x07").contains(&Activity::Ring),
             "bell after cancelled title should ring"
         );
+        assert_rings(b"\x1b]7501;idle\x1a\x07", 1);
+        assert_rings(b"\x1bPpayload\x18\x07", 1);
     }
 
     #[test]
