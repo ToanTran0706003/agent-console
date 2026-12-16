@@ -897,6 +897,21 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "BUG-core-a-01: Unicode case changes bypass duplicate account detection"]
+    fn bughunt_unicode_duplicate() {
+        let s = svc();
+        let first = tempfile::tempdir().unwrap();
+        let next = tempfile::tempdir().unwrap();
+        s.add_authenticated(Provider::Codex, "É", first.path(), None)
+            .unwrap();
+        assert!(
+            s.add_authenticated(Provider::Codex, "é", next.path(), None)
+                .is_err(),
+            "same identity added twice with a Unicode case change"
+        );
+    }
+
+    #[test]
     fn add_validates_label_and_folder() {
         let s = svc();
         assert!(s.add(Provider::Claude, "  ", None).is_err());
