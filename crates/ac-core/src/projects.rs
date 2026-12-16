@@ -196,6 +196,19 @@ impl ProjectService {
         let all = self.announce()?;
         Ok(all.into_iter().filter(|p| ids.contains(&p.id)).collect())
     }
+    #[cfg(test)]
+    fn add_remote_with_probe(
+        &self,
+        _hosts: &crate::hosts::HostService,
+        _name: &str,
+        _host_id: &str,
+        _path: &str,
+        _probe: impl FnOnce(&crate::model::Host, &str) -> Result<ScannedRepo>,
+    ) -> Result<Project> {
+        Err(CoreError::Invalid(
+            "remote project registration is not implemented".into(),
+        ))
+    }
 
     /// Applies the patch (all of it or none) and returns the project. A rename keeps names unique ignoring
     /// case; the colour is a preset or a hex RGB value, stored as lower-case `#rrggbb`.
@@ -696,6 +709,209 @@ fn load_all(conn: &Connection) -> Result<Vec<Project>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::events::RecordingSink;
+    use crate::hosts::HostService;
+    use crate::model::{Host, HostPatch};
+    use std::cell::Cell;
+    use std::sync::Barrier;
+
+    fn remote_host(hosts: &HostService, alias: &str) -> Host {
+        let host = hosts.add_ssh(alias).unwrap();
+        hosts
+            .update(
+                &host.id,
+                HostPatch {
+                    work_root: Some(Some("/fixture/work".into())),
+                    ..HostPatch::default()
+                },
+            )
+            .unwrap()
+    }
+
+    fn scripted_probe(_host: &Host, path: &str) -> Result<ScannedRepo> {
+        let path = git::posix_path(path)?;
+        Ok(ScannedRepo {
+            name: path.rsplit('/').next().unwrap().into(),
+            path,
+            default_branch: "trunk".into(),
+        })
+    }
+
+    #[test]
+    fn first_remote_project() {
+        let dir = crate::testing::temp_dir();
+        let db_path = dir.path().join("projects.db");
+        let sink = RecordingSink::new();
+        let probes = Cell::new(0);
+        let (project, host) = {
+            let db = Arc::new(Db::open(&db_path).unwrap());
+            let projects = ProjectService::new(db.clone(), sink.clone());
+            let hosts = HostService::new(db);
+            let host = remote_host(&hosts, "fixture");
+            assert!(projects.list().unwrap().is_empty());
+            let project = projects
+                .add_remote_with_probe(
+                    &hosts,
+                    "  Remote project  ",
+                    &host.id,
+                    "/fixture//./Mã nguồn/",
+                    |candidate, path| {
+                        assert_eq!(candidate, &host);
+                        probes.set(probes.get() + 1);
+                        scripted_probe(candidate, path)
+                    },
+                )
+                .expect("registration should create the first remote project");
+            assert_eq!(project.name, "Remote project");
+            assert_eq!(project.root_path, None);
+            assert_eq!(project.kind, ProjectKind::Repo);
+            assert_eq!(project.sort, 0);
+            assert_eq!(project.color, "");
+            assert!(!project.hidden);
+            let [repo] = project.repos.as_slice() else {
+                panic!("expected one repo");
+            };
+            assert_eq!(repo.project_id, project.id);
+            assert_eq!(repo.path, None);
+            assert_eq!(repo.name, "Mã nguồn");
+            assert_eq!(repo.default_branch, "trunk");
+            assert!(
+                matches!(sink.events().as_slice(), [CoreEvent::ProjectsChanged(all)] if all == std::slice::from_ref(&project))
+            );
+            assert_eq!(
+                hosts.remove(&host.id).unwrap_err().code(),
+                ErrorCode::HostInUse
+            );
+            hosts
+                .update(
+                    &host.id,
+                    HostPatch {
+                        enabled: Some(false),
+                        ..HostPatch::default()
+                    },
+                )
+                .unwrap();
+            (project, host)
+        };
+
+        let db = Arc::new(Db::open(&db_path).unwrap());
+        let projects = ProjectService::new(db.clone(), sink.clone());
+        let hosts = HostService::new(db);
+        assert_eq!(
+            projects.list().unwrap().as_slice(),
+            std::slice::from_ref(&project)
+        );
+        assert_eq!(
+            hosts
+                .repo_path(&project.repos[0].id, &host.id)
+                .unwrap()
+                .as_deref(),
+            Some("/fixture/Mã nguồn")
+        );
+        assert_eq!(probes.get(), 1, "reopening and listing must not probe");
+        assert_eq!(sink.events().len(), 1);
+    }
+
+    #[test]
+    fn host_removed_after_probe() {
+        let db = Arc::new(Db::open_in_memory().unwrap());
+        let sink = RecordingSink::new();
+        let projects = ProjectService::new(db.clone(), sink.clone());
+        let hosts = HostService::new(db.clone());
+        let host = remote_host(&hosts, "fixture");
+        let error = projects
+            .add_remote_with_probe(&hosts, "Remote", &host.id, "/fixture/repo", |host, path| {
+                let result = scripted_probe(host, path)?;
+                hosts.remove(&host.id).unwrap();
+                Ok(result)
+            })
+            .unwrap_err();
+        assert_eq!(
+            error.code(),
+            ErrorCode::NotFound,
+            "a removed host must abort registration"
+        );
+        assert_eq!(hosts.get(&host.id).unwrap_err().code(), ErrorCode::NotFound);
+        assert_remote_rows(&db, 0);
+        assert!(sink.events().is_empty());
+    }
+
+    #[test]
+    fn concurrent_remote_location_has_one_project() {
+        let db = Arc::new(Db::open_in_memory().unwrap());
+        let sink = RecordingSink::new();
+        let projects = ProjectService::new(db.clone(), sink.clone());
+        let hosts = HostService::new(db.clone());
+        let host = remote_host(&hosts, "fixture");
+        let barrier = Barrier::new(2);
+        let results = std::thread::scope(|scope| {
+            let add = |name, path| {
+                projects.add_remote_with_probe(&hosts, name, &host.id, path, |host, path| {
+                    let result = scripted_probe(host, path);
+                    barrier.wait();
+                    result
+                })
+            };
+            let a = scope.spawn(move || add("One", "/fixture/Repo"));
+            let b = scope.spawn(move || add("Two", "/fixture//./Repo/"));
+            [a.join().unwrap(), b.join().unwrap()]
+        });
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+        let error = results.iter().find_map(|r| r.as_ref().err()).unwrap();
+        assert!(crate::error::ipc_error(error).starts_with("[repository_location_taken] "));
+        assert_remote_rows(&db, 1);
+        assert_eq!(sink.events().len(), 1);
+
+        projects
+            .add_remote_with_probe(&hosts, "Three", &host.id, "/fixture/repo", scripted_probe)
+            .unwrap();
+        let other_host = remote_host(&hosts, "other-fixture");
+        projects
+            .add_remote_with_probe(
+                &hosts,
+                "Four",
+                &other_host.id,
+                "/fixture/Repo",
+                scripted_probe,
+            )
+            .unwrap();
+        assert_remote_rows(&db, 3);
+    }
+
+    #[test]
+    fn remote_mapping_insert_failure_rolls_back_project_and_repo() {
+        let db = Arc::new(Db::open_in_memory().unwrap());
+        let sink = RecordingSink::new();
+        let projects = ProjectService::new(db.clone(), sink.clone());
+        let hosts = HostService::new(db.clone());
+        let host = remote_host(&hosts, "fixture");
+        db.conn()
+            .execute_batch(
+                "CREATE TRIGGER fail_mapping BEFORE INSERT ON repo_hosts
+                 BEGIN SELECT RAISE(ABORT, 'fixture rejected third insert'); END;",
+            )
+            .unwrap();
+        let error = projects
+            .add_remote_with_probe(&hosts, "Remote", &host.id, "/fixture/repo", scripted_probe)
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("fixture rejected third insert"),
+            "{error}"
+        );
+        assert_remote_rows(&db, 0);
+        assert!(sink.events().is_empty());
+        hosts.remove(&host.id).unwrap();
+    }
+
+    fn assert_remote_rows(db: &Db, expected: i64) {
+        let conn = db.conn();
+        for table in ["projects", "repos", "repo_hosts"] {
+            let count: i64 = conn
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(count, expected, "{table}");
+        }
+    }
 
     // S-GL-13
     #[test]
