@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export function leftovers(root, { readdirSync, lstatSync } = fs) {
+export function leftovers(root, { readdirSync, lstatSync } = fs, profileRoot) {
   return [...readdirSync(root)].sort().map((name) => {
     const entry = { name, size: 0, hasAppDb: false, hasGit: false };
     const pending = [join(root, name)];
@@ -20,11 +20,25 @@ export function leftovers(root, { readdirSync, lstatSync } = fs) {
       } else if (stat.isFile()) {
         entry.size += stat.size;
       } else {
-        entry.hasLink = true;
+        if (profileRoot && name === "AppData" && path !== join(root, name) &&
+            stat.isSymbolicLink() && internalOrDangling(path, profileRoot)) {
+          (entry.links ??= []).push(path);
+        } else {
+          entry.hasLink = true;
+        }
       }
     }
     return entry;
   });
+}
+
+function internalOrDangling(path, runRoot) {
+  try {
+    const target = relative(runRoot, fs.realpathSync.native(path));
+    return !isAbsolute(target) && target !== ".." && !target.startsWith(".." + sep);
+  } catch (error) {
+    return error.code === "ENOENT";
+  }
 }
 
 export function runExitCode(cargoStatus, entries) {
@@ -96,23 +110,30 @@ function main(args) {
   const cargoStatus = cargo.status ?? 1;
   if (cargo.error) console.error(`Could not run Cargo: ${cargo.error.code ?? cargo.error.message}`);
   if (cargo.signal) console.error(`Cargo stopped on signal ${cargo.signal}`);
+  return cleanupRun(testTmp, runRoot, created, createdHome, cargoStatus);
+}
+
+export function cleanupRun(testTmp, runRoot, created, createdHome, cargoStatus) {
+  const home = join(runRoot, "home");
   try {
     if (!fs.lstatSync(testTmp).isDirectory() || !fs.lstatSync(runRoot).isDirectory()) {
       throw new Error("the test temp folder was replaced");
     }
     if (!sameFolder(created, fs.lstatSync(runRoot, { bigint: true })) ||
-        !sameFolder(createdHome, fs.lstatSync(env.HOME, { bigint: true }))) {
+        !sameFolder(createdHome, fs.lstatSync(home, { bigint: true }))) {
       throw new Error("the test root or home was replaced");
     }
-    const names = fs.readdirSync(env.HOME);
+    const names = fs.readdirSync(home);
     const forbidden = primaryEntries(names);
     for (const name of forbidden) console.error(`Forbidden test home entry: home/${name}`);
     if (forbidden.length) return runExitCode(cargoStatus, forbidden);
     // Windows PowerShell writes its cache and command history inside the disposable profile.
-    for (const entry of leftovers(env.HOME)) {
-      if (disposableProfileEntry(entry)) fs.rmSync(join(env.HOME, "AppData"), { recursive: true, maxRetries: 3 });
+    for (const entry of leftovers(home, fs, fs.realpathSync.native(runRoot))) {
+      if (!disposableProfileEntry(entry)) continue;
+      for (const link of entry.links ?? []) fs.unlinkSync(link);
+      fs.rmSync(join(home, "AppData"), { recursive: true, maxRetries: 3 });
     }
-    if (!fs.readdirSync(env.HOME).length) fs.rmdirSync(env.HOME);
+    if (!fs.readdirSync(home).length) fs.rmdirSync(home);
     const entries = leftovers(runRoot);
     if (entries.length === 0) {
       if (!sameFolder(created, fs.statSync(runRoot, { bigint: true }))) throw new Error("the run folder was replaced");

@@ -219,7 +219,23 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     const term = seed.sessions.find(x => x.id === "s-sleep");
     if (term) { term.host_id = "ssh:build-box"; term.state = "disconnected"; term.reconnect = { attempt: 2, next_in_s: 15 }; }
   }
-  if (scenario === "ssh-host") seed.hosts.push({ id: "ssh:build-box", kind: "ssh", name: "build-box", distro: null, enabled: true, target: "build-box", work_root: "/home/demo/work" });
+  if (scenario === "machines") {
+    seed.sshAliases = ["gateway", "linux-box"];
+    fake.sshConfiguredRoutes.add("gateway");
+    const example = new URLSearchParams(location.search).get("sshState");
+    const key = example === "archive" ? "fixture/key.zip" : example === "ppk" ? "fixture/key.ppk" : "fixture/key";
+    fake.pickFiles = async () => [key];
+    if (example === "needs_agent") fake.sshEncryptedKeys.add(key);
+    const start = fake.sshCheckStart.bind(fake);
+    fake.sshCheckStart = async draft => {
+      if (draft.kind === "direct" && (draft.address === "changed.test" || example === "changed"))
+        return { kind: "failed", id: null, step: "fingerprint", problem: "changed" };
+      if (example === "timeout" || example === "permissions" || example === "agent_disabled" || example === "login")
+        return { kind: "failed", id: null, step: example === "timeout" ? "port" : "login", problem: example };
+      return start(draft);
+    };
+  }
+  if (scenario === "machines" || scenario === "ssh-host") seed.hosts.push({ id: "ssh:build-box", kind: "ssh", name: "build-box", distro: null, enabled: true, target: "build-box", work_root: "/home/demo/work" });
   if (scenario === "placement") {
     // M14-T17: Run on with each host's load and one suggestion; dev servers on cards, in Details and in the port list.
     seed.hosts.push({ id: "ssh:build-box", kind: "ssh", name: "build-box", distro: null, enabled: true, target: "build-box", work_root: "/home/demo/work" });

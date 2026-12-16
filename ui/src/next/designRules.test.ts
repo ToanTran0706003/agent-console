@@ -98,3 +98,10 @@ function violations(path: string, source: string): string[] {
   }
   return errors;
 }
+
+it("keeps the Machines dialog fixed while list and details scroll independently", () => {
+  const css = sources["./Machines.css"];
+  expect(css).toContain("block-size: 80vh");
+  expect(css).toMatch(/machines .machine-method[^}]*height: 36px; flex: none/);
+  expect(css).toMatch(/machine-columns > .machine-stack[^}]*overflow: auto/);
+});
