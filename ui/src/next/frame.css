@@ -25,7 +25,18 @@ body[data-ui="next"] button:active:enabled, body[data-ui="next"] button[aria-pre
 body[data-ui="next"] button:disabled { color: var(--mute); cursor: default; opacity: .55; }
 body[data-ui="next"] [aria-busy="true"] { cursor: progress; }
 body[data-ui="next"] :is(.startup, .pane-body) { display: grid; align-content: center; justify-items: center; gap: 8px; }
-body[data-ui="next"] .startup { height: 100vh; }
+body[data-ui="next"] .startup { height: 100vh; padding: 16px; overflow: auto; overflow-wrap: anywhere; }
+body[data-ui="next"] .startup-error { width: min(100%, 420px); min-width: 0; }
+body[data-ui="next"] .startup-error h1 {
+  margin: 0 0 12px; font-size: var(--heading-size); line-height: var(--heading-line); font-weight: var(--medium);
+}
+body[data-ui="next"] .startup-error strong { font-weight: var(--regular); color: var(--soft); }
+body[data-ui="next"] .startup-error details { margin: 8px 0; }
+body[data-ui="next"] .startup-error summary { cursor: pointer; }
+body[data-ui="next"] .startup-error .btn-ghost { margin-left: -8px; color: var(--soft); text-decoration: underline; }
+body[data-ui="next"] .startup-error .btn-ghost:hover { color: var(--ink); background: var(--selection); }
+body[data-ui="next"] .startup .modal-footer { flex-wrap: wrap; }
+body[data-ui="next"] .startup .btn-default { background: var(--primary); color: var(--on-primary); }
 body[data-ui="next"] .desktop {
   --left: 264px;
   --right: 256px;

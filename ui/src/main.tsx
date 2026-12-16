@@ -12,10 +12,9 @@ async function currentApp() {
   return import("./app/App");
 }
 
-const next = import.meta.env.DEV && (
-  new URLSearchParams(location.search).get("ui") === "next" || import.meta.env.VITE_UI === "next"
-);
-void (next ? import("./next/App") : currentApp()).then(({ default: App }) => {
+const compare = import.meta.env.DEV && import.meta.env.VITE_INTERNAL_BUILD !== "1" &&
+  new URLSearchParams(location.search).get("ui") === "old";
+void (compare ? currentApp() : import("./next/App")).then(({ default: App }) => {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <App />

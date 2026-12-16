@@ -1,0 +1,26 @@
+{
+  "productName": "Termplex Internal",
+  "mainBinaryName": "termplex-internal",
+  "identifier": "com.agentconsole.app.internal",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Termplex Internal",
+        "width": 1280,
+        "height": 800,
+        "maximized": true,
+        "minWidth": 960,
+        "minHeight": 600,
+        "decorations": false
+      }
+    ]
+  },
+  "bundle": {
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}
