@@ -1,7 +1,8 @@
 // S-RS-5: the view tells the core how much of its output xterm has parsed, so a program that prints faster than the
 // window can draw waits instead of piling output up in the window.
-import { act, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
+import App from "../../app/App";
 import type { PtyAttach } from "../../bindings/PtyAttach";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
@@ -141,4 +142,33 @@ test("parsed_before_the_answer_is_acked_after_it", async () => {
   await act(async () => answer());
   await waitFor(() => expect(answers).toHaveLength(1));
   await waitFor(() => expect(acks(api)).toEqual([["s1", answers[0]!.subscription, GREETING]]));
+});
+
+async function openedShell() {
+  const api = new FakeApi();
+  api.seed.settings.language = "en";
+  await api.tabsOpen({ session_id: "s-a1", kind: "session", target: null });
+  const { tabs } = await api.tabsOpen({ session_id: "s-a1", kind: "terminal", target: null });
+  const id = tabs.at(-1)!.id;
+  const open = vi.spyOn(api, "termOpen");
+  const write = vi.spyOn(api, "termWrite");
+  renderWithApi(<App />, api);
+  const tab = await screen.findByRole("tab", { name: "Terminal 1" });
+  await waitFor(() => expect(open).toHaveBeenCalledWith(id, expect.any(Number), expect.any(Number), expect.any(Function)));
+  const key = (key: string, init?: KeyboardEventInit) => term.attachCustomKeyEventHandler.mock.calls.at(-1)![0](
+    new KeyboardEvent("keydown", { ...init, key }),
+  );
+  const input = (data: string) => term.onData.mock.calls.at(-1)![0](data);
+  const end = (code: number) => act(async () => api.emit("term-ended", { tab_id: id, code }));
+  return { tab, id, open, write, key, input, end };
+}
+
+test("m33_rejected_input_keeps_exit_tab", async () => {
+  const { tab, id, write, key, input, end } = await openedShell();
+  write.mockRejectedValueOnce(new Error("[pty_input_failed] PTY input failed"));
+  await act(async () => { if (key("x")) input("x"); });
+  expect(write).toHaveBeenCalledExactlyOnceWith(id, "x");
+  await end(7);
+  expect(tab).toBeInTheDocument();
+  expect(screen.getByText("The shell ended with exit code 7. Its output is kept.")).toBeVisible();
 });

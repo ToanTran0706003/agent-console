@@ -2425,6 +2425,37 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn m33_shell_ack_waits_for_writer() {
+        let pty = gated_pty("shell-ack");
+        let writing = pty.manager.clone();
+        let (done_tx, done) = mpsc::channel();
+        let task = std::thread::spawn(move || {
+            done_tx.send(writing.write("shell-ack", "x")).unwrap();
+        });
+        pty.entered.recv_timeout(Duration::from_secs(5)).unwrap();
+        let early = done.recv_timeout(Duration::from_millis(100));
+        pty.release.send(()).unwrap();
+        task.join().unwrap();
+        let delivered = done.try_recv();
+        let writes = written_until(&pty.writes, "x");
+
+        pty.manager.writer_for_test(
+            "shell-ack",
+            Box::new(std::io::Cursor::new(Box::<[u8]>::default())),
+        );
+        let failed = pty.manager.write("shell-ack", "y");
+        pty.manager.kill_all();
+
+        assert!(
+            matches!(early, Err(mpsc::RecvTimeoutError::Timeout)),
+            "write returned before the sink completed: {early:?}"
+        );
+        delivered.unwrap().unwrap();
+        assert_eq!(writes, ["x"]);
+        assert!(failed.is_err(), "the failed sink returned {failed:?}");
+    }
     // S-RS-3
     #[cfg(windows)]
     #[test]
