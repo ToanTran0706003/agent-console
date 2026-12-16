@@ -1209,4 +1209,6 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   // M10-T26: terminal form tiles (a terminal worker is answered in its terminal)
   "team.codexOpen": "Cần bạn · mở worker để trả lời",
   "team.trustOpen": "Mở để xác nhận thư mục",
+  // P4-T05: remote project registration
+  "error.code.repository_location_taken": "Đã có repo đăng ký ở vị trí này",
 };

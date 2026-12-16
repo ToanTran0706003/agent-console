@@ -171,4 +171,5 @@ export default {
   "error.code.storage_space": "Not enough free disk space to compact. At least the size of the app's data must be free.",
   "error.code.image_refused": "This image cannot be shown.",
   "error.code.image_missing": "Image no longer available.",
+  "error.code.repository_location_taken": en["error.code.repository_location_taken"],
 } satisfies Record<`error.code.${ErrorCode}` | "error.details" | `error.background.${"io" | "save" | "unknown"}`, string>;

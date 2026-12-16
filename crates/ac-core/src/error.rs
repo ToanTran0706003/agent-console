@@ -136,6 +136,7 @@ pub enum ErrorCode {
     RemoteTerminalStartupUnavailable,
     RemoteTmuxTerminalMissing,
     RepositoryAlreadyAdded,
+    RepositoryLocationTaken,
     SessionBusy,
     SessionChangedDuringDeletion,
     SessionIsNotTeamLead,
@@ -219,6 +220,7 @@ impl ErrorCode {
                 | ErrorCode::SshKeyExists
                 | ErrorCode::HostBusy
                 | ErrorCode::RepositoryAlreadyAdded
+                | ErrorCode::RepositoryLocationTaken
                 | ErrorCode::FolderExists
                 | ErrorCode::ProjectNameTaken
                 | ErrorCode::PtyAlreadyAlive

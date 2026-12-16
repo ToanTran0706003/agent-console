@@ -574,6 +574,13 @@ impl Core {
         Ok(core)
     }
 
+    pub fn project_add_remote(
+        &self,
+        input: model::AddRemoteProjectInput,
+    ) -> Result<model::Project> {
+        self.projects.add_remote(&self.hosts, input)
+    }
+
     /// Remove only project metadata, ending its processes and releasing session memory first.
     pub fn remove_project(&self, id: &str) -> Result<()> {
         let _reservation = self
