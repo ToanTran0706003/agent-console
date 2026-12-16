@@ -83,3 +83,18 @@ fn migration_preserves_manual_database_copies() {
 fn branch_prefix_rejects_a_leading_dash() {
     assert!(ac_core::projects::branch_prefix_check("-topic").is_some());
 }
+
+#[test]
+#[ignore = "BUG-core-b-09: settings persist a permission timeout that cannot become a deadline"]
+fn settings_reject_unrepresentable_permission_deadline() {
+    use ac_core::{db::Db, events::NullSink, model::SettingsPatch, settings::SettingsService};
+    use std::sync::Arc;
+
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let service = SettingsService::new(db, Arc::new(NullSink));
+    let patch = SettingsPatch {
+        permission_timeout_secs: Some(1_000_000_000_000_000),
+        ..Default::default()
+    };
+    assert!(service.set(patch).is_err());
+}
