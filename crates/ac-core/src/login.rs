@@ -421,6 +421,17 @@ mod tests {
     use super::*;
     use std::{sync::atomic::AtomicBool, time::Duration};
 
+    #[test]
+    #[ignore = "BUG-core-a-02: a query alone qualifies an unrelated page as a sign-in URL"]
+    fn bughunt_login_query_is_not_path() {
+        let output =
+            "https://chatgpt.com/help?next=/device https://auth.openai.com/oauth/authorize";
+        assert_eq!(
+            parse_login_url(output).as_deref(),
+            Some("https://auth.openai.com/oauth/authorize")
+        );
+    }
+
     fn envs(command: &std::process::Command) -> Vec<(String, String)> {
         command
             .get_envs()
