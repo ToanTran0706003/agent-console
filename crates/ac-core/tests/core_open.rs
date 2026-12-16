@@ -160,8 +160,8 @@ fn opens_a_version_six_database_without_reapplying_migrations() {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        // One per registered migration: 0033_ssh_endpoints is the 31st (0016 and 0018 were never used).
-        assert_eq!(version, 31);
+        // One per registered migration: 0034_optional_local_paths is the 32nd (0016 and 0018 were never used).
+        assert_eq!(version, 32);
         // S-SE-13: upgrading old sessions leaves the unknown creation base nullable.
         let base_columns: i64 = conn
             .query_row(
