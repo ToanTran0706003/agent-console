@@ -15,6 +15,71 @@ async function setup() {
   return Object.assign(view, { form });
 }
 
+it.each(["Claude", "Codex", "Plain terminal"])("remote_only_never_defaults_local (%s)", async label => {
+  const api = previewFake("machines");
+  api.seed.settings.language = "en";
+  api.seed.projects[0]!.root_path = null;
+  api.seed.projects[0]!.repos.find(repo => repo.id === "a-api")!.path = null;
+  api.seed.hostPreflight.codex = "Codex";
+  api.seed.hostPreflight.signed_in.codex = true;
+  await api.hostSetRepoPath("ssh:build-box", "a-api", "/srv/api");
+  const { user } = renderWithApi(<App />, api);
+  await user.click(await screen.findByRole("button", { name: "New session" }));
+  const form = within(screen.getByRole("dialog"));
+  await waitFor(() => expect(form.getByLabelText("Machine")).toHaveValue("ssh:build-box"));
+  expect(form.getByRole("option", { name: api.seed.hosts.find(host => host.kind === "local")!.name })).toBeDisabled();
+  await user.click(form.getByRole("radio", { name: label }));
+  await user.click(await form.findByRole("button", { name: "Create session" }));
+  await waitFor(() => expect(api.calls.find(call => call.name === "sessionCreate")?.args[0]).toMatchObject({
+    host_id: "ssh:build-box", repo_id: "a-api", mode: "terminal",
+    agent: label === "Plain terminal" ? "blank" : label.toLowerCase(),
+  }));
+  expect(api.seed.sessions.at(-1)?.cwd).toMatch(/^\/.*\/ac-wt-/);
+  expect(api.calls.some(call => call.name === "repoBranches" && !call.args[1])).toBe(false);
+});
+
+it("renamed_checkout_blocks_start and offers repair on the same machine", async () => {
+  const { api, user, form } = await setup();
+  api.failNext("sessionCreate", "[remote_repository_invalid] the mapped checkout has moved");
+  const sessions = api.seed.sessions.length;
+  await user.click(await form.findByRole("button", { name: "Create session" }));
+  expect(api.seed.sessions).toHaveLength(sessions);
+  const repair = await form.findByRole("button", { name: "Repair repository path" });
+  await user.click(repair);
+  const path = form.getByLabelText("Repository path on this machine");
+  await user.clear(path);
+  await user.type(path, "/srv/renamed-api");
+  await user.click(form.getByRole("button", { name: "Save" }));
+  await form.findByRole("button", { name: "Create session" });
+  expect(await api.hostRepoPath("ssh:build-box", "a-api")).toBe("/srv/renamed-api");
+  expect(form.getByLabelText("Machine")).toHaveValue("ssh:build-box");
+  await user.click(await form.findByRole("button", { name: "Create session" }));
+  await waitFor(() => expect(api.seed.sessions).toHaveLength(sessions + 1));
+  expect(api.seed.sessions.at(-1)?.host_id).toBe("ssh:build-box");
+});
+
+it("disables a stopped WSL location and lets the user select it once running", async () => {
+  const api = previewFake("machines");
+  api.seed.settings.language = "en";
+  const host = api.seed.hosts.find(machine => machine.kind === "wsl")!;
+  await api.hostSetRepoPath(host.id, "a-api", "/srv/api");
+  const reading = { hostId: host.id, cpuPct: null, freeRamMb: null, freeDiskGb: null, suggested: false };
+  api.seed.placement = [{ ...reading, blocked: "stopped" }];
+  const { user } = renderWithApi(<App />, api);
+  await user.click(await screen.findByRole("button", { name: "New session" }));
+  const form = within(screen.getByRole("dialog"));
+  const option = await form.findByRole("option", { name: host.name });
+  await waitFor(() => expect(option).toBeDisabled());
+  expect(api.calls.some(call => call.name === "hostPreflight")).toBe(false);
+  api.seed.placement = [{ ...reading, blocked: null }];
+  await user.click(form.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(option).toBeEnabled());
+  await user.selectOptions(form.getByLabelText("Machine"), host.id);
+  await user.click(form.getByRole("radio", { name: "Plain terminal" }));
+  await user.click(await form.findByRole("button", { name: "Create session" }));
+  await waitFor(() => expect(api.calls.find(call => call.name === "sessionCreate")?.args[0]).toMatchObject({ host_id: host.id }));
+});
+
 it("labels the generated branch preview", async () => {
   const { user, form } = await setup();
   await user.type(form.getByLabelText("Session name"), "orders");

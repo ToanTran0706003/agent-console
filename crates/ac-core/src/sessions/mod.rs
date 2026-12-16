@@ -2652,6 +2652,309 @@ mod shared_worktree_tests {
         }
     }
 
+    const REMOTE_REPO: &str = "/fixture/repo";
+    const REMOTE_OID: &str = "0123456789abcdef0123456789abcdef01234567";
+
+    struct RemoteTestRuntime;
+
+    impl SessionRuntime for RemoteTestRuntime {
+        fn supports_remote_terminal(&self) -> bool {
+            true
+        }
+
+        fn start(&self, session: &Session) -> Result<()> {
+            assert!(session.cwd.starts_with("/fixture/work/ac-wt-"));
+            assert_ne!(session.host_id, "local");
+            Ok(())
+        }
+
+        fn stop(&self, _: &str) -> Result<()> {
+            Ok(())
+        }
+
+        fn is_running(&self, _: &str) -> bool {
+            false
+        }
+    }
+
+    fn remote_fixture(kind: &str) -> (TestDir, Core, CreateSessionInput) {
+        let data = temp_dir();
+        let core = Core::open_with_runtime(
+            data.path(),
+            RecordingSink::new(),
+            Arc::new(RemoteTestRuntime),
+        )
+        .unwrap();
+        let host_id = format!("{kind}:session-fixture");
+        {
+            let conn = core.db.conn();
+            conn.execute(
+                "INSERT INTO hosts(id,kind,name,distro,target,work_root,enabled)
+                 VALUES (?1,?2,'Session fixture',?3,?4,'/fixture/work',1)",
+                rusqlite::params![
+                    host_id,
+                    kind,
+                    (kind == "wsl").then_some("session-fixture"),
+                    (kind != "wsl").then_some("session-fixture")
+                ],
+            )
+            .unwrap();
+            conn.execute_batch(
+                "INSERT INTO projects(id,name,kind,color,created_at) VALUES ('remote-p','Fixture','repo','blue','now');
+                 INSERT INTO repos(id,project_id,name,default_branch) VALUES ('remote-r','remote-p','Fixture','main');",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO repo_hosts(repo_id,host_id,repo_path) VALUES ('remote-r',?1,?2)",
+                rusqlite::params![host_id, REMOTE_REPO],
+            )
+            .unwrap();
+        }
+        let input = CreateSessionInput {
+            project_id: "remote-p".into(),
+            repo_id: Some("remote-r".into()),
+            host_id: Some(host_id),
+            mode: SessionMode::Terminal,
+            ..Default::default()
+        };
+        (data, core, input)
+    }
+
+    fn capture(stdout: impl Into<String>, code: i32) -> (crate::proc::Captured, i32) {
+        (
+            crate::proc::Captured {
+                stdout: stdout.into(),
+                stderr: String::new(),
+                success: code == 0,
+            },
+            code,
+        )
+    }
+
+    fn preflight_answer() -> (crate::proc::Captured, i32) {
+        capture(
+            "preflight=1\ngit.found=1\ngit.version=git 2.34\ntmux.found=1\ntmux.version=tmux 3.2\nwork.exists=1\n\
+             claude.found=1\nclaude.version=2.1 (Claude Code)\nclaude.auth_exit=0\n\
+             codex.found=1\ncodex.version=codex-cli 0.166.0\ncodex.auth_exit=0\n",
+            0,
+        )
+    }
+
+    fn start_answer(
+        command: &std::process::Command,
+        probe: &str,
+        exact_root: bool,
+    ) -> (crate::proc::Captured, i32) {
+        let contains = |word: &str| {
+            command
+                .get_args()
+                .any(|arg| arg.to_string_lossy().contains(word))
+        };
+        if contains("work.exists") {
+            preflight_answer()
+        } else if contains("--show-toplevel") {
+            assert_eq!(command.get_args().last().unwrap(), REMOTE_REPO);
+            if exact_root {
+                capture(probe, 0)
+            } else {
+                capture("", 98)
+            }
+        } else if contains("--quiet") {
+            capture("", 1)
+        } else if contains("--end-of-options") {
+            capture(REMOTE_OID, 0)
+        } else {
+            assert!(["remote", "user.name", "worktree"]
+                .into_iter()
+                .any(|word| command.get_args().any(|arg| arg == word)));
+            capture("", 0)
+        }
+    }
+
+    #[test]
+    fn remote_only_never_defaults_local() {
+        use crate::hosts::gate::scripted::with_transport;
+
+        let (data, core, input) = remote_fixture("wsl");
+        let reloaded_ids = with_transport(
+            |host, command| {
+                assert_eq!(host, "wsl:session-fixture");
+                assert_eq!(command.get_program(), "wsl.exe");
+                let args: Vec<_> = command.get_args().collect();
+                assert!(args.starts_with(&[
+                    std::ffi::OsStr::new("-d"),
+                    std::ffi::OsStr::new("session-fixture")
+                ]));
+                Some(start_answer(
+                    command,
+                    &format!("{REMOTE_REPO}\nmain\n{REMOTE_OID}\n"),
+                    true,
+                ))
+            },
+            || {
+                let mut ids = Vec::new();
+                for agent in [AgentKind::Claude, AgentKind::Codex, AgentKind::Blank] {
+                    let mut start = CreateSessionInput {
+                        agent,
+                        host_id: None,
+                        base_ref: Some("main".into()),
+                        branch: Some(format!("start-{}", ids.len())),
+                        ..input.clone()
+                    };
+                    assert_eq!(
+                        core.create_session(start.clone()).unwrap_err().code(),
+                        ErrorCode::LocalRepositoryMissing
+                    );
+                    start.host_id.clone_from(&input.host_id);
+                    let session = core.create_session(start.clone()).unwrap();
+                    assert_eq!(session.agent, agent);
+                    assert_eq!(session.cwd, session.worktree.as_ref().unwrap().path);
+                    assert!(session.cwd.starts_with("/fixture/work/ac-wt-"));
+                    assert_eq!(Some(&session.host_id), input.host_id.as_ref());
+                    start.host_id = Some("local".into());
+                    let wrong_host = Fixture::join_input(start, session.worktree.as_ref().unwrap());
+                    assert!(core
+                        .create_session(wrong_host)
+                        .unwrap_err()
+                        .to_string()
+                        .contains("worktree of another project/repo/host"));
+                    ids.push((session.id, session.cwd));
+                }
+                ids
+            },
+        );
+        core.hosts
+            .set_repo_path("remote-r", "wsl:session-fixture", Some("/fixture/moved"))
+            .unwrap();
+        drop(core);
+        let core =
+            Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
+                .unwrap();
+        for (id, cwd) in reloaded_ids {
+            let session = core.sessions.get(&id).unwrap();
+            assert_eq!(session.cwd, cwd);
+            let target = core.sessions.remote_terminal(&session).unwrap().unwrap();
+            assert_eq!(target.host.id, "wsl:session-fixture");
+            assert_eq!(target.repo, REMOTE_REPO);
+        }
+        with_transport(
+            |host, _| {
+                assert_eq!(host, "wsl:session-fixture");
+                Some(capture("", 255))
+            },
+            || {
+                assert_eq!(
+                    core.sessions.branch_plan(&input).unwrap_err().code(),
+                    ErrorCode::HostUnreachable
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn renamed_checkout_blocks_start() {
+        use crate::hosts::gate::scripted::with_transport;
+
+        let (_data, core, input) = remote_fixture("ssh");
+        with_transport(
+            |host, command| {
+                assert_eq!(host, "ssh:session-fixture");
+                assert_eq!(command.get_program(), "ssh.exe");
+                let args = command.get_args().last().unwrap().to_string_lossy();
+                Some(if args.contains("work.exists") {
+                    preflight_answer()
+                } else if args.contains("--show-toplevel") {
+                    assert!(args.ends_with("'/fixture/work' '/fixture/repo'"));
+                    capture("", 98)
+                } else {
+                    capture("", 1)
+                })
+            },
+            || {
+                for agent in [AgentKind::Claude, AgentKind::Blank] {
+                    let start = CreateSessionInput {
+                        agent,
+                        ..input.clone()
+                    };
+                    assert_eq!(
+                        core.sessions
+                            .branch_plan(&start)
+                            .expect_err("preview must reject the renamed checkout")
+                            .code(),
+                        ErrorCode::RemoteRepositoryInvalid
+                    );
+                    assert_eq!(
+                        core.create_session(start).unwrap_err().code(),
+                        ErrorCode::RemoteRepositoryInvalid
+                    );
+                }
+                assert!(core.sessions.list().unwrap().is_empty());
+            },
+        );
+        drop(core);
+    }
+
+    #[test]
+    fn docker_start_requires_the_exact_checkout_root() {
+        use crate::hosts::gate::scripted::with_transport;
+
+        for exact_root in [true, false] {
+            let (_data, core, input) = remote_fixture("docker");
+            let result = with_transport(
+                move |host, command| {
+                    assert_eq!(host, "docker:session-fixture");
+                    assert_eq!(command.get_program(), "docker");
+                    Some(start_answer(command, REMOTE_REPO, exact_root))
+                },
+                || {
+                    core.create_session(CreateSessionInput {
+                        agent: AgentKind::Blank,
+                        base_ref: Some("main".into()),
+                        branch: Some("docker-start".into()),
+                        ..input
+                    })
+                },
+            );
+            if exact_root {
+                let session = result.unwrap();
+                assert_eq!(session.host_id, "docker:session-fixture");
+                assert!(session.cwd.starts_with("/fixture/work/ac-wt-"));
+            } else {
+                assert_eq!(
+                    result.unwrap_err().code(),
+                    ErrorCode::RemoteRepositoryInvalid
+                );
+                assert!(core.sessions.list().unwrap().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn reconnect_refuses_legacy_ssh_label_on_local_worktree() {
+        use crate::hosts::gate::scripted::with_transport;
+
+        let f = Fixture::new();
+        let original = f.create();
+        let host = f.core.hosts.add_ssh("session-fixture").unwrap();
+        f.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET host_id=?2, mode='terminal', state='disconnected' WHERE id=?1",
+                rusqlite::params![original.id, host.id],
+            )
+            .unwrap();
+        let session = f.core.sessions.get(&original.id).unwrap();
+        assert_eq!(session.cwd, original.cwd);
+        with_transport(
+            |_, _| panic!("legacy worktree reached the host"),
+            || {
+                assert!(f.core.terminal.reconnect(&session).is_err());
+            },
+        );
+        assert!(f.core.sessions.remote_terminal(&session).unwrap().is_none());
+    }
+
     #[test]
     fn rootless_worktree_round_trip() {
         let f = Fixture::new();
