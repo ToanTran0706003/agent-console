@@ -25,7 +25,7 @@ import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useTranscript } from "../../state/transcript";
 import { useUi } from "../../state/ui";
-import { shellRestarted, shellTyped, useShellExits } from "../tabs/terminalShells";
+import { shellGeneration, shellRestarted, shellTyped, useShellExits } from "../tabs/terminalShells";
 import { flash } from "../../ui/flash";
 import { composing, useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
@@ -144,9 +144,6 @@ const CLEAR_ARM_MS = 4000;
  */
 const ACK_UNITS = 64 * 1024;
 const ACK_IDLE_MS = 1000;
-/** M27-T02: a key that only modifies the next one is not typing into a terminal tab's shell. */
-const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock"]);
-
 /** The session's PTY runs or is starting: an open attaches to it, where in any other state it only replays the last screen. */
 function runs(state: Session["state"]) {
   return state === "starting" || state === "waiting_input" || state === "working" || state === "needs_permission";
@@ -393,8 +390,6 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
       ack: (subscription: number, units: number) => api.termAck(tabId, subscription, units),
       detach: (subscription: number) => api.termDetach(tabId, subscription),
     };
-    /** A key or a paste reached a terminal tab's shell: its end now closes the tab (M27-T02). */
-    const typed = () => { if (tabId !== undefined) shellTyped(tabId); };
     /** A terminal tab's shell ended untouched and the tab stays, with "Terminal exited". */
     const ended = () => tabId !== undefined && Object.hasOwn(useShellExits.getState(), tabId);
     /** The distro of a terminal tab of a WSL session (M27-T08b), whose refused open means the distro is not running. */
@@ -522,29 +517,36 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
     // settles; leaving copy mode goes first in the same chain. A failed write is said in place until one succeeds, except
     // a write to a PTY that has exited: the banner already says so.
     let writing = false;
-    let waiting = "";
-    const send = (data: string) => {
+    let waiting: { data: string; generation: symbol | undefined } | undefined;
+    const send = (data: string, generation: symbol | undefined) => {
+      const sameShell = () => tabId === undefined || (!ended() && shellGeneration(tabId) === generation);
+      if (!live || !sameShell()) return;
       writing = true;
       const leave = inCopy ? api.sessionScroll(id, "exit", 1).catch(() => {}) : null;
       inCopy = false;
       void (leave ? leave.then(() => pty.write(data)) : pty.write(data))
         .then(
-          () => { if (live) setInputError(null); },
-          error => { if (live && describeError(error).code !== "pty_exited") setInputError({ error }); },
+          () => {
+            if (!sameShell()) return;
+            if (tabId !== undefined) shellTyped(tabId);
+            if (live) setInputError(null);
+          },
+          error => { if (live && sameShell() && describeError(error).code !== "pty_exited") setInputError({ error }); },
         )
         .finally(() => {
           writing = false;
-          if (!live || !waiting) return;
           const next = waiting;
-          waiting = "";
-          send(next);
+          waiting = undefined;
+          if (next) send(next.data, next.generation);
         });
     };
     const write = (data: string) => {
-      if (!live || acceptsInput.current === false || terminalInputBlocked(session.host_id)) return;
+      if (!data || !live || ended() || acceptsInput.current === false || terminalInputBlocked(session.host_id)) return;
       alternate = false;
-      if (writing) waiting += data;
-      else send(data);
+      const generation = tabId === undefined ? undefined : shellGeneration(tabId);
+      if (!writing) send(data, generation);
+      else if (waiting && waiting.generation === generation) waiting.data += data;
+      else waiting = { data, generation };
     };
     const open = (restart = false) => {
       const generation = attachGeneration.current;
@@ -773,9 +775,9 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.type === "auxclick") {
-        if (selectionBuffer) { typed(); term.paste(selectionBuffer); term.focus(); }
+        if (selectionBuffer) { term.paste(selectionBuffer); term.focus(); }
       } else {
-        void navigator.clipboard?.readText().then(text => { if (live && !isHidden.current && acceptsInput.current !== false) { typed(); term.paste(text); term.focus(); } }).catch(() => {});
+        void navigator.clipboard?.readText().then(text => { if (live && !isHidden.current && acceptsInput.current !== false) { term.paste(text); term.focus(); } }).catch(() => {});
       }
     };
     el.addEventListener("contextmenu", paste, true);
@@ -839,9 +841,6 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
         }
         return false;
       }
-      // M27-T02: a key the shell gets is typing; xterm's own replies to the shell's queries (ConPTY asks for the cursor at
-      // start) come through `onData` too, so `onData` cannot tell (reference: terminal-input-activity.ts:34)
-      if (e.type === "keydown" && !MODIFIER_KEYS.has(e.key)) typed();
       return !(e.type === "keydown" && e.ctrlKey && e.key.toLowerCase() === "v");
     });
 

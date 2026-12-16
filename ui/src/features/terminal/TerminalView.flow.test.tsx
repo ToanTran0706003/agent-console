@@ -1,12 +1,13 @@
 // S-RS-5: the view tells the core how much of its output xterm has parsed, so a program that prints faster than the
 // window can draw waits instead of piling output up in the window.
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import App from "../../app/App";
+import LegacyApp from "../../app/App";
 import type { PtyAttach } from "../../bindings/PtyAttach";
 import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
-import { mkSession } from "../../test/factories";
+import App from "../../next/App";
+import { mkSession, mkWorktree } from "../../test/factories";
 import { renderWithApi } from "../../test/render";
 import { TerminalView } from "./TerminalView";
 
@@ -144,7 +145,7 @@ test("parsed_before_the_answer_is_acked_after_it", async () => {
   await waitFor(() => expect(acks(api)).toEqual([["s1", answers[0]!.subscription, GREETING]]));
 });
 
-async function openedShell() {
+async function openedShell(ShellApp = LegacyApp) {
   const api = new FakeApi();
   api.seed.settings.language = "en";
   await api.tabsOpen({ session_id: "s-a1", kind: "session", target: null });
@@ -152,7 +153,7 @@ async function openedShell() {
   const id = tabs.at(-1)!.id;
   const open = vi.spyOn(api, "termOpen");
   const write = vi.spyOn(api, "termWrite");
-  renderWithApi(<App />, api);
+  renderWithApi(<ShellApp />, api);
   const tab = await screen.findByRole("tab", { name: "Terminal 1" });
   await waitFor(() => expect(open).toHaveBeenCalledWith(id, expect.any(Number), expect.any(Number), expect.any(Function)));
   const key = (key: string, init?: KeyboardEventInit) => term.attachCustomKeyEventHandler.mock.calls.at(-1)![0](
@@ -171,4 +172,67 @@ test("m33_rejected_input_keeps_exit_tab", async () => {
   await end(7);
   expect(tab).toBeInTheDocument();
   expect(screen.getByText("The shell ended with exit code 7. Its output is kept.")).toBeVisible();
+});
+
+test("m33_acknowledged_paste_closes_exit_tab", async () => {
+  const { tab, id, write, key, input, end } = await openedShell(App);
+  const paste = "\x1b[200~printf hello\x1b[201~";
+  expect(key("v", { ctrlKey: true })).toBe(false);
+  await act(async () => input(paste));
+  expect(write).toHaveBeenCalledExactlyOnceWith(id, paste);
+  await end(0);
+  await waitFor(() => expect(tab).not.toBeInTheDocument());
+});
+
+test("m33_navigation_modifiers_and_empty_data_keep_exit_tab", async () => {
+  const { tab, write, key, input, end } = await openedShell();
+  await act(async () => {
+    key("Shift");
+    key("ArrowLeft");
+    key("Tab", { ctrlKey: true });
+    input("");
+  });
+  expect(write).not.toHaveBeenCalled();
+  await end(7);
+  expect(tab).toBeInTheDocument();
+  expect(screen.getByText("The shell ended with exit code 7. Its output is kept.")).toBeVisible();
+});
+
+test("m33_late_ack_keeps_exit_tab_and_does_not_mark_restarted_shell", async () => {
+  const { tab, id, open, write, input, end } = await openedShell();
+  let acknowledge!: () => void;
+  write.mockImplementationOnce(() => new Promise<void>(resolve => { acknowledge = resolve; }));
+  act(() => { input("old"); input("queued for old"); });
+  expect(write).toHaveBeenCalledExactlyOnceWith(id, "old");
+
+  await end(7);
+  expect(tab).toBeInTheDocument();
+  expect(screen.getByText("The shell ended with exit code 7. Its output is kept.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Restart" }));
+  await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
+  await act(async () => acknowledge());
+  expect(write).toHaveBeenCalledExactlyOnceWith(id, "old");
+
+  await end(8);
+  expect(tab).toBeInTheDocument();
+  expect(screen.getByText("The shell ended with exit code 8. Its output is kept.")).toBeVisible();
+});
+
+test("m33_failed_copy_mode_exit_still_sends_agent_input_once", async () => {
+  const api = new FakeApi();
+  const session = mkSession({
+    id: "s1", mode: "terminal", state: "working", host_id: "ssh:box", worktree: mkWorktree(),
+  });
+  const scroll = vi.spyOn(api, "sessionScroll")
+    .mockResolvedValueOnce({ in_copy_mode: true, alternate: false })
+    .mockRejectedValueOnce(new Error("copy mode exit failed"));
+  const write = vi.spyOn(api, "ptyWrite").mockResolvedValue(undefined);
+  const { container } = renderWithApi(<TerminalView session={session} />, api);
+  await waitFor(() => expect(api.calls.some(call => call.name === "ptyOpen")).toBe(true));
+  fireEvent.wheel(container.querySelector(".term-host")!, { deltaY: -100 });
+  await waitFor(() => expect(scroll).toHaveBeenCalledWith("s1", "up", expect.any(Number)));
+  await act(async () => { await scroll.mock.results[0]!.value; });
+  await act(async () => term.onData.mock.calls.at(-1)![0]("x"));
+  expect(scroll).toHaveBeenLastCalledWith("s1", "exit", 1);
+  expect(write).toHaveBeenCalledExactlyOnceWith("s1", "x");
 });

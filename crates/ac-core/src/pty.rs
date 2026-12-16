@@ -306,7 +306,13 @@ enum InputJob {
         data: String,
         permits: Vec<OperationPermit>,
     },
-    /// Automated no-prompt input. Manual input always uses Keys.
+    /// Shell-tab input, acknowledged only after the pipe write and flush.
+    Confirmed {
+        data: String,
+        permits: Vec<OperationPermit>,
+        reply: mpsc::Sender<()>,
+    },
+    /// Automated no-prompt input.
     Gated {
         data: String,
         guard: Delivery,
@@ -371,14 +377,23 @@ fn write_input(
                             data.push_str(&more);
                             held.push(permits);
                         }
-                        gated => {
-                            next = Some(gated);
+                        other => {
+                            next = Some(other);
                             break;
                         }
                     }
                 }
                 write(&data, &mut 0)?;
                 drop(held);
+            }
+            InputJob::Confirmed {
+                data,
+                permits,
+                reply,
+            } => {
+                write(&data, &mut 0)?;
+                drop(permits);
+                let _ = reply.send(());
             }
             InputJob::Gated { data, guard, reply } => {
                 if let Err(error) = guard.check(true) {
@@ -1094,6 +1109,45 @@ impl PtyManager {
         data: &str,
         permits: Vec<OperationPermit>,
     ) -> Result<()> {
+        self.queue_input(
+            key,
+            InputJob::Keys {
+                data: data.to_owned(),
+                permits,
+            },
+        )
+    }
+    /// Waits for the shell's writer to finish nonempty input. A timeout leaves delivery uncertain, and the writer
+    /// keeps the permits until the job finishes or is dropped.
+    pub(crate) fn write_confirmed(
+        &self,
+        key: &str,
+        data: &str,
+        permits: Vec<OperationPermit>,
+    ) -> Result<()> {
+        if data.is_empty() {
+            return Ok(());
+        }
+        let (reply, answer) = mpsc::channel();
+        self.queue_input(
+            key,
+            InputJob::Confirmed {
+                data: data.to_owned(),
+                permits,
+                reply,
+            },
+        )?;
+        match answer.recv_timeout(self.input_stall()) {
+            Ok(()) => Ok(()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(input_failed(key)),
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(CoreError::coded(
+                ErrorCode::PtyInputStalled,
+                format!("PTY input write did not finish: {key} (delivery uncertain)"),
+            )),
+        }
+    }
+
+    fn queue_input(&self, key: &str, job: InputJob) -> Result<()> {
         let entry = self.entry_for_write(key)?;
         let input = entry.writer.lock().unwrap_or_else(PoisonError::into_inner);
         let input = input
@@ -1112,16 +1166,10 @@ impl PtyManager {
         {
             return Err(stalled(key));
         }
-        input
-            .jobs
-            .try_send(InputJob::Keys {
-                data: data.to_owned(),
-                permits,
-            })
-            .map_err(|error| match error {
-                mpsc::TrySendError::Full(_) => stalled(key),
-                mpsc::TrySendError::Disconnected(_) => input_failed(key),
-            })
+        input.jobs.try_send(job).map_err(|error| match error {
+            mpsc::TrySendError::Full(_) => stalled(key),
+            mpsc::TrySendError::Disconnected(_) => input_failed(key),
+        })
     }
 
     /// Refusals before the gate (no writer, the program ended) have not handed any bytes off. After the gate, an `Err`
@@ -2432,7 +2480,9 @@ mod tests {
         let writing = pty.manager.clone();
         let (done_tx, done) = mpsc::channel();
         let task = std::thread::spawn(move || {
-            done_tx.send(writing.write("shell-ack", "x")).unwrap();
+            done_tx
+                .send(writing.write_confirmed("shell-ack", "x", Vec::new()))
+                .unwrap();
         });
         pty.entered.recv_timeout(Duration::from_secs(5)).unwrap();
         let early = done.recv_timeout(Duration::from_millis(100));
@@ -2445,7 +2495,7 @@ mod tests {
             "shell-ack",
             Box::new(std::io::Cursor::new(Box::<[u8]>::default())),
         );
-        let failed = pty.manager.write("shell-ack", "y");
+        let failed = pty.manager.write_confirmed("shell-ack", "y", Vec::new());
         pty.manager.kill_all();
 
         assert!(
@@ -2454,8 +2504,56 @@ mod tests {
         );
         delivered.unwrap().unwrap();
         assert_eq!(writes, ["x"]);
-        assert!(failed.is_err(), "the failed sink returned {failed:?}");
+        assert!(
+            matches!(
+                failed,
+                Err(CoreError::Coded {
+                    code: ErrorCode::PtyInputFailed,
+                    ..
+                })
+            ),
+            "the failed sink returned {failed:?}"
+        );
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn m33_shell_ack_timeout_keeps_permit_until_delivery_finishes() {
+        use crate::hosts::maintenance::{hold_for_op_until, permit};
+
+        let host = "m33-shell-ack-timeout";
+        let pty = gated_pty("shell-timeout");
+        *pty.manager.input_stall.lock().unwrap() = Duration::from_millis(100);
+        let writing = pty.manager.clone();
+        let (done_tx, done) = mpsc::channel();
+        let permit = permit(host).unwrap();
+        let task = std::thread::spawn(move || {
+            done_tx
+                .send(writing.write_confirmed("shell-timeout", "x", vec![permit]))
+                .unwrap();
+        });
+        pty.entered.recv_timeout(Duration::from_secs(5)).unwrap();
+        let outcome = done.recv_timeout(Duration::from_secs(2));
+        let still_admitted = hold_for_op_until(host, &|| true).is_none();
+        pty.release.send(()).unwrap();
+        task.join().unwrap();
+        let writes = written_until(&pty.writes, "x");
+        pty.manager.kill_all();
+
+        assert!(
+            matches!(
+                outcome,
+                Ok(Err(CoreError::Coded {
+                    code: ErrorCode::PtyInputStalled,
+                    ..
+                }))
+            ),
+            "expected uncertain failure while the sink was paused: {outcome:?}"
+        );
+        assert!(still_admitted, "the writer dropped its permit on timeout");
+        assert_eq!(writes, ["x"]);
+    }
+
     // S-RS-3
     #[cfg(windows)]
     #[test]
