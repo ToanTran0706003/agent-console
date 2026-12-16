@@ -423,10 +423,14 @@ fn exited(key: &str) -> CoreError {
 
 #[cfg(feature = "testing")]
 type ExitProbe = Box<dyn FnMut(bool) + Send>;
+#[cfg(feature = "testing")]
+type ForgetProbe = Box<dyn FnMut() -> Result<()> + Send>;
 
 struct Entry {
     #[cfg(feature = "testing")]
     exit_probe: Mutex<Option<ExitProbe>>,
+    #[cfg(feature = "testing")]
+    forget_probe: Mutex<Option<ForgetProbe>>,
     info: PtyInfo,
     master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     /// Taken (so the writer thread ends) when the program exits.
@@ -768,6 +772,8 @@ impl PtyManager {
         let entry = Arc::new(Entry {
             #[cfg(feature = "testing")]
             exit_probe: Mutex::new(None),
+            #[cfg(feature = "testing")]
+            forget_probe: Mutex::new(None),
             info: PtyInfo {
                 id: key.into(),
                 pid: child.process_id(),
@@ -1154,6 +1160,10 @@ impl PtyManager {
     pub fn probe_exit(&self, key: &str, probe: ExitProbe) {
         *self.entry(key).unwrap().exit_probe.lock().unwrap() = Some(probe);
     }
+    #[cfg(feature = "testing")]
+    pub fn probe_forget(&self, key: &str, probe: ForgetProbe) {
+        *self.entry(key).unwrap().forget_probe.lock().unwrap() = Some(probe);
+    }
 
     pub fn kill(&self, key: &str) -> Result<()> {
         self.kill_if_alive(key).map(|_| ())
@@ -1195,6 +1205,10 @@ impl PtyManager {
         // ponytail: a kill that fails leaves no slot to try again from (it kept the slot before S-RS-10); put it back
         // if a kill ever fails in practice (taskkill and TerminateProcess both refused).
         if let Some(entry) = removed.as_ref().and_then(Slot::entry) {
+            #[cfg(feature = "testing")]
+            if let Some(probe) = entry.forget_probe.lock().unwrap().as_mut() {
+                probe()?;
+            }
             entry.kill()?;
         }
         Ok(())
