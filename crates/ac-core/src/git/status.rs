@@ -90,6 +90,16 @@ pub fn status_with_runner(runner: &super::Runner, worktree: &Path) -> Result<Git
         .map(|output| parse_porcelain_v2(&output))
 }
 
+pub(crate) fn refresh_after_write(
+    runner: &super::Runner,
+    worktree: &Path,
+) -> Result<GitStatus, GitError> {
+    status_with_runner(runner, worktree).map_err(|error| match runner {
+        super::Runner::Local => error,
+        _ => GitError::ChangesRefreshFailed(Box::new(error)),
+    })
+}
+
 /// None preserves today's index/worktree diff. Prefer the actual full upstream
 /// ref, avoiding ambiguity between a local and remote branch of the same name.
 pub fn compare_base(

@@ -13,7 +13,7 @@ import { composing } from "../ui/hotkeys";
  * and "Copy git command" (the same commit as a PowerShell line, for whoever prefers to run it). A failed commit says why
  * under the box and keeps the text. Nothing here pushes (ARCHITECTURE §8.1).
  */
-export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(message: string): Promise<void>; onSuggest?: () => Promise<string> }) {
+export function CommitBox(props: { hasStaged: boolean; busy: boolean; refreshRequired: boolean; commitIssue: DescribedError | null; onCommit(message: string): Promise<void>; onSuggest?: () => Promise<string> }) {
   const t = useT();
   const [message, setMessage] = useState("");
   const [error, setError] = useState<DescribedError | null>(null);
@@ -21,11 +21,12 @@ export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(m
   const [suggesting, setSuggesting] = useState(false);
   const edits = useRef(0);
   const written = message.trim() !== "";
-  const reason = !props.hasStaged ? t("next.changes.needStaged") : !written ? t("next.changes.needMessage") : "";
-  const ready = props.hasStaged && written && !props.busy && !committing && !suggesting;
+  const reason = props.refreshRequired ? t("next.projects.refreshBeforeRetry") : !props.hasStaged ? t("next.changes.needStaged") : !written ? t("next.changes.needMessage") : "";
+  const ready = props.hasStaged && written && !props.busy && !props.refreshRequired && !committing && !suggesting;
+  const shownError = props.commitIssue ?? error;
 
   async function suggest() {
-    if (!props.onSuggest || suggesting || committing || props.busy || !props.hasStaged) return;
+    if (!props.onSuggest || suggesting || committing || props.busy || props.refreshRequired || !props.hasStaged) return;
     setSuggesting(true); setError(null);
     const revision = edits.current;
     try {
@@ -41,13 +42,17 @@ export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(m
     setError(null);
     try {
       await props.onCommit(message);
-      setMessage("");
-      flash(t("changes.committed"));
     } catch (e) {
-      setError(describeError(e));
+      const failure = describeError(e);
+      if (failure.code !== "git_changes_refresh_failed") {
+        if (failure.code !== "remote_commit_uncertain") setError(failure);
+        return;
+      }
     } finally {
       setCommitting(false);
     }
+    setMessage("");
+    flash(t("changes.committed"));
   }
 
   async function copy() {
@@ -84,14 +89,14 @@ export function CommitBox(props: { hasStaged: boolean; busy: boolean; onCommit(m
         onKeyDown={onKeyDown}
         readOnly={committing}
       />
-      {error !== null ? (
-        <p className="chg-commit-err" role="alert">
-          <ErrorMessage error={error} />
-        </p>
+      {shownError !== null ? (
+        <div className="chg-commit-err" role="alert">
+          <ErrorMessage error={shownError} />
+        </div>
       ) : null}
       <div className="chg-commit-acts">
-        {props.onSuggest && <Tooltip content={t("changes.aiSuggest")}><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("changes.aiSuggest")} aria-busy={suggesting} disabled={suggesting || committing || props.busy || !props.hasStaged} onClick={() => void suggest()}><Icon name="sparkles" size={14} /></button></Tooltip>}
-        <button type="button" className="btn btn-ghost btn-sm" disabled={!written} onClick={() => void copy()}>
+        {props.onSuggest && <Tooltip content={t("changes.aiSuggest")}><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("changes.aiSuggest")} aria-busy={suggesting} disabled={suggesting || committing || props.busy || props.refreshRequired || !props.hasStaged} onClick={() => void suggest()}><Icon name="sparkles" size={14} /></button></Tooltip>}
+        <button type="button" className="btn btn-ghost btn-sm" disabled={!written || props.refreshRequired} onClick={() => void copy()}>
           {t("changes.copyCommand")}
         </button>
         <Tooltip content={reason}>

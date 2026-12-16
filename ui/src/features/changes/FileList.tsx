@@ -41,6 +41,7 @@ export function FileList(props: {
   groupOrder: GroupOrder;
   selected: Selection | null;
   busy: boolean;
+  discardReason?: string;
   onSelect(selection: Selection): void;
   onStage(path: string): void;
   onUnstage(path: string): void;
@@ -128,11 +129,11 @@ export function FileList(props: {
                       </Tooltip>
                     ) : (
                       <>
-                        <Tooltip content={discardLabel}>
+                        <Tooltip content={props.discardReason ?? discardLabel}>
                         <button
                           type="button"
                           className={`btn btn-ghost btn-icon-xs${confirming ? " chg-confirm" : ""}`}
-                          disabled={busy}
+                          disabled={busy || Boolean(props.discardReason)}
                           aria-label={discardLabel}
                           onClick={() => void discard(g.id, f.path)}
                           onKeyDown={e => { if (!composing(e) && e.key === "Escape") cancel(); }}

@@ -1,5 +1,11 @@
 import type { GitFileStatus } from "../../bindings/GitFileStatus";
 import type { GitStatus } from "../../bindings/GitStatus";
+import type { Session } from "../../bindings/Session";
+
+/** Remote storage exposes an absolute POSIX path. Older remote sessions can own a Windows worktree. */
+export function isRemoteWorktree(session: Session | undefined): boolean {
+  return Boolean(session && session.host_id !== "local" && /^\/(?!\/)/.test(session.worktree?.path ?? ""));
+}
 
 /** One line of a unified diff as the viewer draws it. `text` has no `+` / `-` / space sign and no trailing `\r`. */
 export type DiffLine = { kind: "meta" | "hunk" | "add" | "del" | "ctx" | "note"; text: string; oldNo?: number; newNo?: number };
