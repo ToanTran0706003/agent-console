@@ -25,7 +25,7 @@ mod changes_tests {
         r"printf '# branch.head demo\0001 M. N... 100644 100644 100644 0 0 edit\000? other\000'";
     const COMMITTED: &str = r"printf '# branch.head demo\000? other\000'";
 
-    type Call = (&'static [&'static str], &'static str);
+    type Call = (&'static [&'static str], String);
 
     thread_local! {
         static CALLS: RefCell<Option<VecDeque<Call>>> = const { RefCell::new(None) };
@@ -35,8 +35,13 @@ mod changes_tests {
         CALLS.with_borrow(Option::is_some)
     }
 
-    fn expect_calls(calls: &[Call]) {
-        CALLS.replace(Some(calls.iter().copied().collect()));
+    fn expect_calls(calls: &[(&'static [&'static str], &str)]) {
+        CALLS.replace(Some(
+            calls
+                .iter()
+                .map(|(args, response)| (*args, (*response).into()))
+                .collect(),
+        ));
     }
 
     fn assert_calls_consumed() {
@@ -92,7 +97,7 @@ mod changes_tests {
                 "WSL arguments or saved worktree differ from expected"
             );
         }
-        tests::recording_child(response)
+        tests::recording_child(&response)
     }
 
     fn session(kind: &str) -> (Arc<crate::db::Db>, Arc<crate::sessions::SessionService>) {
@@ -139,21 +144,18 @@ mod changes_tests {
         (db, service)
     }
 
-    // Mirrors the IPC's current mutation entry point until it moves into core.
     fn write(
         sessions: &crate::sessions::SessionService,
         command: &str,
         values: &[&str],
     ) -> crate::Result<crate::model::GitStatus> {
-        let path = sessions.worktree_path("s1")?;
         let paths: Vec<String> = values.iter().map(|path| (*path).into()).collect();
-        match command {
-            "add" => diff::stage(&path, &paths)?,
-            "restore" => diff::unstage(&path, &paths)?,
-            "commit" => diff::commit(&path, values[0])?,
+        sessions.change_git_worktree("s1", |runner, worktree| match command {
+            "add" => diff::stage_with_runner(runner, worktree, &paths),
+            "restore" => diff::unstage_with_runner(runner, worktree, &paths),
+            "commit" => diff::commit_with_runner(runner, Path::new(worktree), values[0]),
             _ => unreachable!(),
-        }
-        Ok(status::status(&path)?)
+        })
     }
 
     #[test]
@@ -227,7 +229,10 @@ mod changes_tests {
     #[test]
     fn remote_changes_refuse_missing_host_and_reassigned_worktree() {
         let (db, sessions) = session("ssh");
-        expect_calls(&[(STATUS, "exit 97")]);
+        expect_calls(&[
+            (STATUS, MODIFIED),
+            (&["--literal-pathspecs", "add", "--", "edit"], "exit 97"),
+        ]);
         assert_eq!(
             write(&sessions, "add", &["edit"]).unwrap_err().code(),
             ErrorCode::RemoteGitOperationRefused
@@ -249,6 +254,7 @@ mod changes_tests {
         for invalid in [
             "../elsewhere",
             "/etc/passwd",
+            "C:/outside",
             "nested\\leaf",
             ".",
             "nested/..",
@@ -289,24 +295,67 @@ mod changes_tests {
 
     #[test]
     fn remote_commit_failure_disconnect_and_refresh_failure_are_distinct() {
+        let repo = crate::testing::TestRepo::new();
+        std::fs::write(repo.path.join("edit"), "staged change").unwrap();
+        run_git(&repo.path, &["add", "--", "edit"]).unwrap();
+        let hook = repo.path.join(".git/hooks/pre-commit");
+        std::fs::write(
+            &hook,
+            "#!/bin/sh\nprintf 'pre-commit refused' >&2\nexit 1\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let before = run_git(&repo.path, &["rev-parse", "HEAD"]).unwrap();
+        let cwd = repo.path.to_str().unwrap().replace('\\', "/");
+        let script = format!(
+            "set -- git -C {} -c core.hooksPath=.git/hooks commit -F -\n{WRITE_RESULT}",
+            crate::hosts::exec::sh_quote(&cwd)
+        );
         let (_, sessions) = session("ssh");
-        expect_calls(&[(
-            COMMIT,
-            "cat >/dev/null; printf 'pre-commit refused' >&2; exit 98",
-        )]);
+        expect_calls(&[(COMMIT, &script)]);
         let error = write(&sessions, "commit", &["message"]).unwrap_err();
         assert_eq!(error.code(), ErrorCode::Git);
         assert!(error.to_string().contains("pre-commit refused"));
+        assert_eq!(run_git(&repo.path, &["rev-parse", "HEAD"]).unwrap(), before);
         assert_calls_consumed();
 
         expect_calls(&[(COMMIT, "cat >/dev/null; exit 255")]);
         let error = write(&sessions, "commit", &["message"]).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::RemoteCommitUncertain);
         assert!(error.to_string().contains("outcome is uncertain"));
         assert_calls_consumed();
 
         expect_calls(&[(COMMIT, "cat >/dev/null"), (STATUS, "exit 255")]);
         let error = write(&sessions, "commit", &["message"]).unwrap_err();
+        assert_eq!(error.code(), ErrorCode::GitChangesRefreshFailed);
         assert!(error.to_string().contains("succeeded"));
+        assert_calls_consumed();
+    }
+
+    #[test]
+    fn remote_index_write_reports_an_interrupted_transport() {
+        let (_, sessions) = session("wsl");
+        expect_calls(&[
+            (STATUS, MODIFIED),
+            (&["--literal-pathspecs", "add", "--", "edit"], "exit 255"),
+        ]);
+        assert_eq!(
+            write(&sessions, "add", &["edit"]).unwrap_err().code(),
+            ErrorCode::RemoteIndexWriteUncertain
+        );
+        assert_calls_consumed();
+    }
+
+    #[test]
+    fn remote_index_write_ignores_stale_selection() {
+        let (_, sessions) = session("ssh");
+        expect_calls(&[(STATUS, MODIFIED)]);
+        let status = write(&sessions, "restore", &["edit", "removed"]).unwrap();
+        assert_eq!(status.files.len(), 2);
         assert_calls_consumed();
     }
 }
@@ -330,6 +379,22 @@ pub enum Runner {
         path: String,
     },
 }
+
+#[derive(Clone, Copy)]
+enum HostInvocation {
+    Standard,
+    IndexWrite,
+    Commit,
+}
+
+// Keep guarded Git's exit codes distinct from the transport's own failures and the worktree guard.
+const WRITE_RESULT: &str = r#"
+    "$@"
+    result=$?
+    [ "$result" -eq 0 ] && exit 0
+    [ "$result" -le 128 ] && exit 98
+    exit 99
+"#;
 
 // Fixed shell text; all paths and command arguments arrive as positional parameters.
 pub(crate) const TRUSTED_WORK_ROOT: &str = r#"
@@ -407,7 +472,7 @@ impl Runner {
         program: &str,
         args: &[&str],
     ) -> Result<(std::path::PathBuf, Vec<std::ffi::OsString>), GitError> {
-        self.host_argv_for(cwd, program, args, false)
+        self.host_argv_for(cwd, program, args, HostInvocation::Standard)
     }
 
     fn host_argv_for(
@@ -415,25 +480,32 @@ impl Runner {
         cwd: &str,
         program: &str,
         args: &[&str],
-        forward_stdin: bool,
+        invocation: HostInvocation,
     ) -> Result<(std::path::PathBuf, Vec<std::ffi::OsString>), GitError> {
         if let Self::HostWorktree { host, repo, path } = self {
             let (_, repo, root) = Self::Host(host.clone()).host_context(repo)?;
             if cwd != path || posix_path(path)? != *path {
                 return Err(remote_refusal());
             }
-            let script = format!("{TRUSTED_WORK_ROOT}{WORKTREE_GUARD}\ncd -- \"$2\" || exit 97\n[ \"$(pwd -P)\" = \"$2\" ] || exit 97\nverify_worktree \"$1\" \"$2\" \"$3\" </dev/null || exit 97\nshift 3\nexec \"$@\"");
+            let run = match invocation {
+                HostInvocation::Standard => r#"exec "$@""#,
+                HostInvocation::IndexWrite | HostInvocation::Commit => WRITE_RESULT,
+            };
+            let script = format!("{TRUSTED_WORK_ROOT}{WORKTREE_GUARD}\ncd -- \"$2\" || exit 97\n[ \"$(pwd -P)\" = \"$2\" ] || exit 97\nverify_worktree \"$1\" \"$2\" \"$3\" </dev/null || exit 97\nshift 3\n{run}");
             let argv = [
                 ["-c", &script, "sh", &root, path, &repo, program].as_slice(),
                 args,
             ]
             .concat();
-            return if forward_stdin {
+            return if matches!(invocation, HostInvocation::Commit) {
                 crate::hosts::exec::host_argv_with_stdin(host, "sh", &argv)
             } else {
                 crate::hosts::exec::host_argv(host, None, "sh", &argv)
             }
             .map_err(|_| remote_refusal());
+        }
+        if !matches!(invocation, HostInvocation::Standard) {
+            return Err(remote_refusal());
         }
         let (host, cwd, _) = self.host_context(cwd)?;
         crate::hosts::exec::host_argv(host, Some(&cwd), program, args).map_err(|_| remote_refusal())
@@ -485,6 +557,29 @@ impl Runner {
         }
     }
 
+    pub(super) fn run_remote_index_write(&self, cwd: &str, args: &[&str]) -> Result<(), GitError> {
+        let Self::HostWorktree { host, .. } = self else {
+            return Err(remote_refusal());
+        };
+        let safe_args = [["-c", "core.fsmonitor=false"].as_slice(), args].concat();
+        let (program, argv) =
+            self.host_argv_for(cwd, "git", &safe_args, HostInvocation::IndexWrite)?;
+        let capture = HostGate::global().run_if_with_code(
+            &host.id,
+            Priority::User,
+            None,
+            || crate::recovery::wsl_ready(host, changes_wsl_running),
+            remote_command(&program, &argv),
+            Duration::from_secs(30),
+        );
+        match capture {
+            Ok(Some((output, Some(0)))) if output.success => Ok(()),
+            Ok(Some((output, Some(98)))) => Err(remote_write_failed("index change", output.stderr)),
+            Ok(None | Some((_, Some(97)))) => Err(remote_refusal()),
+            _ => Err(GitError::RemoteIndexWriteUncertain),
+        }
+    }
+
     pub fn run_git_stdin(
         &self,
         cwd: &Path,
@@ -499,7 +594,7 @@ impl Runner {
                     cwd.to_str().ok_or_else(remote_refusal)?,
                     "git",
                     &args,
-                    true,
+                    HostInvocation::Commit,
                 )?;
                 let command = remote_command(&program, &argv);
                 let timeout = Duration::from_secs(30);
@@ -518,6 +613,9 @@ impl Runner {
                         match proc::run_capture_with_stdin(command, budget, input.as_bytes()) {
                             Ok((output, Some(0))) if !remaining(timeout).is_zero() => {
                                 Ok(output.stdout)
+                            }
+                            Ok((output, Some(98))) if !remaining(timeout).is_zero() => {
+                                Err(remote_write_failed("commit", output.stderr))
                             }
                             Ok((_, Some(97))) | Err(proc::StdinCaptureError::NotStarted) => {
                                 Err(remote_refusal())
@@ -587,6 +685,17 @@ impl Runner {
     }
 }
 
+fn remote_write_failed(action: &str, stderr: String) -> GitError {
+    GitError::Failed {
+        args: action.into(),
+        stderr: if stderr.trim().is_empty() {
+            format!("Remote Git {action} failed")
+        } else {
+            stderr
+        },
+    }
+}
+
 fn remote_command(program: &Path, argv: &[std::ffi::OsString]) -> std::process::Command {
     let mut command = proc::cmd(program);
     command.args(argv);
@@ -617,6 +726,10 @@ pub enum GitError {
     RemoteOperationRefused,
     #[error("Remote commit outcome is uncertain")]
     RemoteCommitUncertain,
+    #[error("Remote index change outcome is uncertain")]
+    RemoteIndexWriteUncertain,
+    #[error("Git change succeeded, but status refresh failed: {0}")]
+    ChangesRefreshFailed(Box<GitError>),
     #[error("Git refs must not start with '-'")]
     RefStartsWithDash,
     #[error("{detail}")]
@@ -634,9 +747,12 @@ impl GitError {
             Self::CommitMessageEmpty => ErrorCode::CommitMessageEmpty,
             Self::InvalidBaseUpstream(_) => ErrorCode::InvalidBaseUpstream,
             Self::RemoteOperationRefused => ErrorCode::RemoteGitOperationRefused,
+            Self::RemoteCommitUncertain => ErrorCode::RemoteCommitUncertain,
+            Self::RemoteIndexWriteUncertain => ErrorCode::RemoteIndexWriteUncertain,
+            Self::ChangesRefreshFailed(_) => ErrorCode::GitChangesRefreshFailed,
             Self::RefStartsWithDash => ErrorCode::GitRefStartsWithDash,
             Self::BranchRefused { code, .. } => *code,
-            Self::Failed { .. } | Self::Invalid(_) | Self::RemoteCommitUncertain => ErrorCode::Git,
+            Self::Failed { .. } | Self::Invalid(_) => ErrorCode::Git,
         }
     }
 }

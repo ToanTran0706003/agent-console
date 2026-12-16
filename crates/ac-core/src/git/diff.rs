@@ -1,6 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 
-use super::{run_git, run_git_allow_codes, run_git_stdin, GitError};
+use super::{run_git, run_git_allow_codes, GitError, Runner};
+use crate::model::GitStatus;
 
 pub fn ensure_inside(worktree: &Path, rel: &str) -> Result<PathBuf, GitError> {
     let path = Path::new(rel);
@@ -61,17 +62,10 @@ pub fn diff_file_with_runner(
     staged: bool,
     preference: crate::settings_blocks::source_control::CompareBase,
 ) -> Result<String, GitError> {
-    if matches!(runner, super::Runner::Local) {
+    if matches!(runner, Runner::Local) {
         return diff_file_with_base(Path::new(worktree), path, staged, preference);
     }
-    if path.is_empty()
-        || path.starts_with('/')
-        || path.contains('\\')
-        || path.chars().any(char::is_control)
-        || path.split('/').any(|s| s == "..")
-    {
-        return Err(super::remote_refusal());
-    }
+    validate_remote_file(path).map_err(|_| super::remote_refusal())?;
     // Path is only an opaque adapter for Runner's shared signature; it is never opened locally.
     let cwd = Path::new(worktree);
     let options = ["--literal-pathspecs", "-c", "core.fsmonitor=false"];
@@ -110,7 +104,7 @@ pub fn diff_file_with_runner(
 }
 
 pub fn stage(worktree: &Path, paths: &[String]) -> Result<(), GitError> {
-    let mut args = vec!["add", "--"];
+    let mut args = vec!["--literal-pathspecs", "add", "--"];
     for path in paths {
         ensure_inside(worktree, path)?;
         args.push(path);
@@ -122,7 +116,7 @@ pub fn stage(worktree: &Path, paths: &[String]) -> Result<(), GitError> {
 }
 
 pub fn unstage(worktree: &Path, paths: &[String]) -> Result<(), GitError> {
-    let mut args = vec!["restore", "--staged", "--"];
+    let mut args = vec!["--literal-pathspecs", "restore", "--staged", "--"];
     for path in paths {
         ensure_inside(worktree, path)?;
         args.push(path);
@@ -131,6 +125,88 @@ pub fn unstage(worktree: &Path, paths: &[String]) -> Result<(), GitError> {
         return Ok(());
     }
     run_git(worktree, &args).map(|_| ())
+}
+
+fn validate_remote_file(path: &str) -> Result<(), GitError> {
+    if path.contains('\\')
+        || (path.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+            && path.as_bytes().get(1..3) == Some(b":/"))
+        || path.chars().any(char::is_control)
+        || path.split('/').any(|part| matches!(part, "" | "." | ".."))
+    {
+        return Err(GitError::PathOutsideWorktree);
+    }
+    Ok(())
+}
+
+pub fn stage_with_runner(
+    runner: &Runner,
+    worktree: &str,
+    paths: &[String],
+) -> Result<GitStatus, GitError> {
+    match runner {
+        Runner::Local => {
+            let worktree = Path::new(worktree);
+            stage(worktree, paths)?;
+            super::status::status(worktree)
+        }
+        _ => change_remote_index(runner, worktree, paths, true),
+    }
+}
+
+pub fn unstage_with_runner(
+    runner: &Runner,
+    worktree: &str,
+    paths: &[String],
+) -> Result<GitStatus, GitError> {
+    match runner {
+        Runner::Local => {
+            let worktree = Path::new(worktree);
+            unstage(worktree, paths)?;
+            super::status::status(worktree)
+        }
+        _ => change_remote_index(runner, worktree, paths, false),
+    }
+}
+
+fn change_remote_index(
+    runner: &Runner,
+    worktree: &str,
+    paths: &[String],
+    stage: bool,
+) -> Result<GitStatus, GitError> {
+    if !matches!(runner, Runner::HostWorktree { .. }) {
+        return Err(super::remote_refusal());
+    }
+    for path in paths {
+        validate_remote_file(path)?;
+    }
+    // A stale selection may now be absent, in the other group, or a directory with new children.
+    let status = super::status::status_with_runner(runner, Path::new(worktree))?;
+    let mut args = if stage {
+        vec!["--literal-pathspecs", "add", "--"]
+    } else {
+        vec!["--literal-pathspecs", "restore", "--staged", "--"]
+    };
+    let boundary = args.len();
+    for path in paths {
+        let Some(file) = status.files.iter().find(|file| file.path == *path) else {
+            continue;
+        };
+        let changed_side = if stage {
+            file.worktree != '.'
+        } else {
+            !matches!(file.index, '.' | '?')
+        };
+        if changed_side {
+            args.push(path);
+        }
+    }
+    if args.len() == boundary {
+        return Ok(status);
+    }
+    runner.run_remote_index_write(worktree, &args)?;
+    super::status::refresh_after_write(runner, Path::new(worktree))
 }
 
 /// The path's entry in `git status --porcelain=v2 -z --untracked-files=no -- <path>` has XY `.A`: an intent-to-add entry.
@@ -379,10 +455,25 @@ fn shell_path(path: &Path) -> std::io::Result<Vec<u16>> {
 }
 
 pub fn commit(worktree: &Path, message: &str) -> Result<(), GitError> {
+    write_commit(&Runner::Local, worktree, message)
+}
+
+pub fn commit_with_runner(
+    runner: &Runner,
+    worktree: &Path,
+    message: &str,
+) -> Result<GitStatus, GitError> {
+    write_commit(runner, worktree, message)?;
+    super::status::refresh_after_write(runner, worktree)
+}
+
+fn write_commit(runner: &Runner, worktree: &Path, message: &str) -> Result<(), GitError> {
     if message.trim().is_empty() {
         return Err(GitError::CommitMessageEmpty);
     }
-    run_git_stdin(worktree, &["commit", "-F", "-"], message).map(|_| ())
+    runner
+        .run_git_stdin(worktree, &["commit", "-F", "-"], message)
+        .map(|_| ())
 }
 
 pub fn commit_command_text(message: &str) -> String {

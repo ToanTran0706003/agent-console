@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use ac_core::git::{diff, status, GitError};
+use ac_core::git::{diff, status, GitError, Runner};
 use ac_core::model::GitStatus;
 use tauri::AppHandle;
 
@@ -53,8 +53,8 @@ pub async fn git_stage(
     session_id: String,
     paths: Vec<String>,
 ) -> Result<GitStatus, String> {
-    change(app, session_id, move |worktree| {
-        diff::stage(worktree, &paths)
+    change(app, session_id, move |runner, worktree| {
+        diff::stage_with_runner(runner, worktree, &paths)
     })
     .await
 }
@@ -65,8 +65,8 @@ pub async fn git_unstage(
     session_id: String,
     paths: Vec<String>,
 ) -> Result<GitStatus, String> {
-    change(app, session_id, move |worktree| {
-        diff::unstage(worktree, &paths)
+    change(app, session_id, move |runner, worktree| {
+        diff::unstage_with_runner(runner, worktree, &paths)
     })
     .await
 }
@@ -78,8 +78,11 @@ pub async fn git_discard(
     session_id: String,
     paths: Vec<String>,
 ) -> Result<GitStatus, String> {
-    change(app, session_id, move |worktree| {
-        diff::discard(worktree, &paths)
+    let core = state::core(&app)?;
+    blocking(move || {
+        let worktree = core.sessions.worktree_path(&session_id)?;
+        diff::discard(&worktree, &paths)?;
+        Ok(status::status(&worktree)?)
     })
     .await
 }
@@ -91,8 +94,8 @@ pub async fn git_commit(
     session_id: String,
     message: String,
 ) -> Result<GitStatus, String> {
-    change(app, session_id, move |worktree| {
-        diff::commit(worktree, &message)
+    change(app, session_id, move |runner, worktree| {
+        diff::commit_with_runner(runner, Path::new(worktree), &message)
     })
     .await
 }
@@ -101,13 +104,8 @@ pub async fn git_commit(
 async fn change(
     app: AppHandle,
     session_id: String,
-    run: impl FnOnce(&Path) -> Result<(), GitError> + Send + 'static,
+    run: impl FnOnce(&Runner, &str) -> Result<GitStatus, GitError> + Send + 'static,
 ) -> Result<GitStatus, String> {
     let core = state::core(&app)?;
-    blocking(move || {
-        let worktree = core.sessions.worktree_path(&session_id)?;
-        run(&worktree)?;
-        Ok(status::status(&worktree)?)
-    })
-    .await
+    blocking(move || core.sessions.change_git_worktree(&session_id, run)).await
 }
