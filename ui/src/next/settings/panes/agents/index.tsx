@@ -8,13 +8,13 @@ import { useApi } from "../../../../ipc/context";
 import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { Icon } from "../../../../ui/Icon";
 import { Tooltip } from "../../../../ui/Tooltip";
-import { TextControl, type PreferenceProps } from "../../controls";
-import { Segmented } from "../../primitives/Segmented";
-import { SettingsGroup } from "../../primitives/SettingsGroup";
-import { SettingsRow } from "../../primitives/SettingsRow";
-import type { SettingsPane } from "../../registry";
+import { TextControl, type PreferenceProps } from "../../../../features/settings/controls";
+import { Segmented } from "../../../../features/settings/primitives/Segmented";
+import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
+import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
+import type { SettingsPane } from "../../../../features/settings/registry";
 import { StartModeField } from "./StartModeField";
-import { ModelRows, SessionRows, sessionEntries } from "../projects/contrib";
+import { ModelRows, SessionRows, sessionEntries } from "../../../../features/settings/panes/projects/contrib";
 import { NamingRow, namingEntries } from "../source-control/contrib";
 import { LaunchRows, launchEntries } from "../terminal/contrib";
 import "./agents.css";
@@ -25,7 +25,7 @@ export const INSTALL_DOCS = {
   codex: "https://github.com/openai/codex",
 };
 
-function ExecutablePath({ agent, settings, save, errors }: PreferenceProps & { agent: typeof AGENTS[number] }) {
+function ExecutablePath({ agent, settings, save, errors }: Pick<PreferenceProps, "settings" | "save" | "errors"> & { agent: typeof AGENTS[number] }) {
   const t = useT();
   const id = `agents.${agent}`;
   // Blur can save a draft just before Reset is clicked. Keep Reset last even over slow IPC.
@@ -92,7 +92,7 @@ export function AgentsSection(props: PreferenceProps) {
           {health && version === null && <button type="button" className="btn btn-link btn-sm agents-install" onClick={() => void api.openDocsUrl(INSTALL_DOCS[agent]).catch(e => setDetectError({ agent, error: describeError(e) }))}><Icon name="external-link" />{t("settings.a.install", { agent: t(`agent.${agent}`) })}</button>}
           {visible(`agents.${agent}.mode`) && <StartModeField agent={agent} settings={s} save={save} errors={errors} />}
           <ModelRows agent={agent} />
-          {visible(`agents.${agent}`) && <ExecutablePath agent={agent} {...props} />}
+          {visible(`agents.${agent}`) && <ExecutablePath agent={agent} settings={s} save={save} errors={errors} />}
           {launchRows(agent)}
         </div>
       </section>;

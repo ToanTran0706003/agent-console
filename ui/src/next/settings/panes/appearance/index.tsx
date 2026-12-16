@@ -3,7 +3,7 @@ import type { AppearanceSettings } from "../../../../bindings/AppearanceSettings
 import type { StatusbarSettings } from "../../../../bindings/StatusbarSettings";
 import { useT } from "../../../../i18n";
 import { useApi } from "../../../../ipc/context";
-import { describeError, type DescribedError } from "../../../../ipc/errorText";
+import type { DescribedError } from "../../../../ipc/errorText";
 import { saveSidebarPrefs, UI_SCALES, useSettings } from "../../../../state/settings";
 import { Switch } from "../../../../ui/Switch";
 import type { PreferenceProps } from "../../../../features/settings/controls";
@@ -13,10 +13,12 @@ import { Segmented } from "../../../../features/settings/primitives/Segmented";
 import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
 import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
 import { useSettingsBlock } from "../../../../features/settings/useSettingsBlock";
+import { requireSettingsOnline, saveSettings, useSettingsWriteError } from "../../saveSettings";
 import { BackgroundSettings } from "../../../../features/background/BackgroundSettings";
 
 function AppearanceSection({ settings: s, save, errors, visible, next }: PreferenceProps) {
   const t = useT();
+  const writeError = useSettingsWriteError();
   const api = useApi();
   const [appearance, setAppearance] = useSettingsBlock("appearance");
   const [statusbar, setStatusbar] = useSettingsBlock("statusbar");
@@ -29,7 +31,7 @@ function AppearanceSection({ settings: s, save, errors, visible, next }: Prefere
         setBlockErrors(previous => ({ ...previous, [id]: "" }));
         return true;
       } catch (error) {
-        setBlockErrors(previous => ({ ...previous, [id]: describeError(error) }));
+        setBlockErrors(previous => ({ ...previous, [id]: writeError(error) }));
         return false;
       }
     });
@@ -38,6 +40,12 @@ function AppearanceSection({ settings: s, save, errors, visible, next }: Prefere
   }
   const saveAppearance = (id: string, patch: Partial<AppearanceSettings>) => saveBlock(id, () => setAppearance({ ...(useSettings.getState().settings?.appearance ?? appearance), ...patch }));
   const saveStatusbar = (id: string, patch: Partial<StatusbarSettings>) => saveBlock(id, () => setStatusbar({ ...(useSettings.getState().settings?.statusbar ?? statusbar), ...patch }));
+  const saveLayout = (layout: typeof s.sidebar.layout) => saveBlock("appearance.cardLayout", async () => {
+    if (!next) return saveSidebarPrefs(api, { layout });
+    requireSettingsOnline();
+    const current = await api.settingsGet();
+    await saveSettings(api, { sidebar: { ...current.sidebar, layout } });
+  });
   const row = (id: string, key: string, children: ReactNode) => visible(id) && <SettingsRow key={id} id={id} label={t(key)} description={t(`${key}Description`)} error={blockErrors[id] ?? errors[id]}>{children}</SettingsRow>;
   return <>
     <SettingsGroup>
@@ -56,7 +64,7 @@ function AppearanceSection({ settings: s, save, errors, visible, next }: Prefere
       <BackgroundSettings settings={s} save={save} errors={errors} visible={visible} />
     </SettingsGroup>
     <SettingsGroup title={t("settings.u.sidebar")}>
-      {row("appearance.cardLayout", "settings.u.cardLayout", <Segmented label={t("settings.u.cardLayout")} value={s.sidebar.layout} options={(["detailed", "compact"] as const).map(value => ({ value, label: t(value === "detailed" ? "sidebar.layoutDetailed" : "sidebar.layoutCompact") }))} onChange={layout => void saveBlock("appearance.cardLayout", () => saveSidebarPrefs(api, { layout }))} />)}
+      {row("appearance.cardLayout", "settings.u.cardLayout", <Segmented label={t("settings.u.cardLayout")} value={s.sidebar.layout} options={(["detailed", "compact"] as const).map(value => ({ value, label: t(value === "detailed" ? "sidebar.layoutDetailed" : "sidebar.layoutCompact") }))} onChange={layout => void saveLayout(layout)} />)}
       {row("appearance.pinned", "settings.u.pinned", <Switch id="appearance.pinned" aria-label={t("settings.u.pinned")} checked={appearance.show_pinned_in_groups} onCheckedChange={show_pinned_in_groups => void saveAppearance("appearance.pinned", { show_pinned_in_groups })} />)}
     </SettingsGroup>
     <SettingsGroup title={t("settings.u.statusbar")}>

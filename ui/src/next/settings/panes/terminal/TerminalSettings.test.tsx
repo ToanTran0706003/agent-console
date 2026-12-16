@@ -4,7 +4,7 @@ import type { AvailableShells } from "../../../../bindings/AvailableShells";
 import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { renderWithApi } from "../../../../test/render";
-import { SettingsPage } from "../../../../next/Settings";
+import { SettingsPage } from "../../../Settings";
 import { terminalEntries } from "./rows";
 import en from "../../../../i18n/settings/t.en";
 import vi from "../../../../i18n/settings/t.vi";
@@ -16,7 +16,7 @@ test("S-GL custom scrollback reserves seven digits, padding, borders and native 
   expect(rule?.match(/width:\s*([^;]+);/)?.[1]).toBe("calc(8ch + var(--space-6) + 2px + var(--space-5))");
   expect(settingsCss).toMatch(/\.settings-number\s*\{[^}]*width: 96px;[^}]*font-variant-numeric: tabular-nums;/);
 });
-import settingsCss from "../../settings.css?raw";
+import settingsCss from "../../../../features/settings/settings.css?raw";
 import { useUi } from "../../../../state/ui";
 import { useSessions } from "../../../../state/sessions";
 import { colourSlots } from "./rows";
@@ -615,7 +615,7 @@ test("T search rows have matching English and Vietnamese copy and stable control
   expect(settingsCss).toMatch(/\.settings-control\s*\{[^}]*width: 270px/s);
   expect(settingsCss).not.toMatch(/\.settings-control\s*\{[^}]*width: (?:240|280)px/);
   expect(css).toMatch(/\.terminal-colour-grid[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)[^}]*column-gap: (?:32px|var\(--space-8\))/s);
-  expect(css).toMatch(/@media \(max-width: 1000px\)[\s\S]*\.terminal-colour-grid[^}]*grid-template-columns: minmax\(0, 1fr\)/);
+  expect(css).toMatch(/@media \(max-width: 62\.5rem\)[\s\S]*\.terminal-colour-grid[^}]*grid-template-columns: minmax\(0, 1fr\)/);
   expect(css).toContain("font-variant-numeric: tabular-nums");
   expect(Object.values(vi).join(" ")).not.toContain("Orca");
 });

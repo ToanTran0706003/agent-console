@@ -2,10 +2,10 @@ import { useState } from "react";
 import type { PermissionMode } from "../../../../bindings/PermissionMode";
 import type { SettingsPatch } from "../../../../bindings/SettingsPatch";
 import { useT } from "../../../../i18n";
-import { modesOf } from "../../../chat/ModeChip";
+import { modesOf } from "../../../../features/chat/ModeChip";
 import { Icon } from "../../../../ui/Icon";
-import { SettingsRow } from "../../primitives/SettingsRow";
-import type { PreferenceProps } from "../../controls";
+import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
+import type { PreferenceProps } from "../../../../features/settings/controls";
 
 /**
  * The mode the new sessions of an agent start in (S-PM-3). Bypass is confirmed in the page before it is saved (S-PM-2):

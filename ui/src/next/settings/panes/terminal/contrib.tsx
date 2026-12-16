@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { useT } from "../../../../i18n";
 import { Switch } from "../../../../ui/Switch";
-import { SettingsRow } from "../../primitives/SettingsRow";
-import type { SettingsContribution, SettingsEntry } from "../../registry";
+import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
+import type { SettingsContribution, SettingsEntry } from "../../../../features/settings/registry";
 import { TextRow, useBlockEditor } from "./fields";
 import "./terminal-settings.css";
 

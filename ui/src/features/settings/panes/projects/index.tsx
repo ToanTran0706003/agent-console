@@ -18,8 +18,8 @@ import { TextControl, type SectionProps } from "../../controls";
 import { TicketRow } from "./ticket";
 import { IconRow, WorkflowFields } from "./workflow";
 import { entry } from "./contrib";
-import { useSourceControlWriter } from "../source-control/contrib";
-import { TextRow } from "../terminal/fields";
+import { useSourceControlWriter } from "../../../../next/settings/panes/source-control/contrib";
+import { TextRow } from "../../../../next/settings/panes/terminal/fields";
 import "./projects.css";
 
 export function ProjectsSection({ visible, projectId }: SectionProps) {

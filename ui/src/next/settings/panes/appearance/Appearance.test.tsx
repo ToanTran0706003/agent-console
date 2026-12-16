@@ -9,7 +9,7 @@ import { SettingsEffects } from "../../../../features/settings/SettingsEffects";
 import { buildSettingsIndex, searchSettings } from "../../../../features/settings/filter";
 import { pane } from "./index";
 import { pane as generalPane } from "../general";
-import { pane as gitPane } from "../../../../features/settings/panes/git";
+import { pane as gitPane } from "../git";
 import settingsCss from "../../../../features/settings/settings.css?raw";
 
 afterEach(() => vi.restoreAllMocks());

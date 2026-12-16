@@ -64,12 +64,12 @@ it("lists keep shortcut keys in one column and versions in a bounded CLI header 
   const shortcuts = rules(PANE_CSS["../../next/settings/panes/shortcuts/shortcuts.css"]!);
   expect(shortcuts.find(r => r.selector === ".shortcuts-combos")?.body).toMatch(/flex-direction:\s*row/);
   expect(shortcuts.find(r => r.selector === ".shortcuts-pane .settings-shortcuts td")?.body).toMatch(/width:\s*auto/);
-  const header = rules(PANE_CSS["./panes/agents/agents.css"]!);
+  const header = rules(PANE_CSS["../../next/settings/panes/agents/agents.css"]!);
   const installation = header.find(r => r.selector === ".agents-installation")?.body;
   expect(installation).toMatch(/flex:\s*1/);
   expect(installation).toMatch(/min-width:\s*0/);
   const versionBox = header.find(r => r.selector === ".agents-installation > .tooltip-trigger")?.body;
-  expect(versionBox).toMatch(/max-width:\s*160px/);
+  expect(versionBox).toMatch(/max-width:\s*164px/);
   expect(versionBox).toMatch(/min-width:\s*0/);
   const version = header.find(r => r.selector === ".agents-version")?.body;
   expect(version).toMatch(/min-width:\s*0/);

@@ -1,0 +1,62 @@
+import { act, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { FakeApi } from "../ipc/fake";
+import { renderWithApi } from "../test/render";
+import App from "./App";
+
+async function pane(name: string, api = new FakeApi()) {
+  api.seed.settings.language = "en";
+  const view = renderWithApi(<App />, api);
+  await view.user.click(await screen.findByRole("button", { name: "Settings" }));
+  await view.user.click(await screen.findByRole("button", { name }));
+  return view;
+}
+
+it("preserves an edited chat font when the same field changes elsewhere", async () => {
+  const { api, user } = await pane("Chat");
+  const font = screen.getByRole("textbox", { name: "Font family" });
+  await user.type(font, "Local draft");
+  await act(async () => {
+    await api.settingsSet({ chat: Object.assign({}, api.seed.settings.chat, { font_family: "Saved elsewhere" }) });
+  });
+
+  expect(font).toHaveValue("Local draft");
+  expect(screen.getByRole("alert")).toHaveTextContent("This setting changed elsewhere");
+  await user.keyboard("{Enter}");
+  expect(api.seed.settings.chat.font_family).toBe("Saved elsewhere");
+  await user.keyboard("{Escape}");
+  expect(font).toHaveValue("Saved elsewhere");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("keeps a refused terminal number and reloads the successful retry", async () => {
+  const { api, user, unmount } = await pane("Terminal");
+  const size = screen.getByRole("spinbutton", { name: "Font size" });
+  const original = structuredClone(api.seed.settings.terminal);
+  api.failNext("settingsSet", "Font size cannot be saved yet.");
+  await user.clear(size);
+  await user.type(size, "19{Enter}");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Font size cannot be saved yet.");
+  expect(size).toHaveValue(19);
+  expect(api.seed.settings.terminal).toEqual(original);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(api.seed.settings.terminal.font_size).toBe(19));
+  expect(api.calls.filter(c => c.name === "settingsSet").at(-1)?.args).toEqual([{ terminal: Object.assign({}, original, { font_size: 19 }) }]);
+
+  unmount();
+  await pane("Terminal", api);
+  expect(screen.getByRole("spinbutton", { name: "Font size" })).toHaveValue(19);
+});
+
+it("reports offline appearance changes before a settings write", async () => {
+  const { api, user } = await pane("Appearance");
+  const write = vi.spyOn(api, "settingsSet");
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  try {
+    await user.click(screen.getByRole("switch", { name: "Also show pinned sessions in groups" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Settings are offline");
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    online.mockRestore();
+  }
+});

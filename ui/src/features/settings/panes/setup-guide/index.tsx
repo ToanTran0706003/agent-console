@@ -14,7 +14,7 @@ import { checkEverything, ProviderLogin, ToolRows } from "../../../onboarding/On
 import { SETUP_STEPS, useSetupProgress, type SetupStep } from "../../../onboarding/setupGuide";
 import type { SettingsPane } from "../../registry";
 import { Segmented } from "../../primitives/Segmented";
-import { INSTALL_DOCS } from "../agents";
+import { INSTALL_DOCS } from "../../../../next/settings/panes/agents";
 import "./setup-guide.css";
 
 export function SetupGuidePane() {

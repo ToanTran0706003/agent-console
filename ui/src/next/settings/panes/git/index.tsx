@@ -1,16 +1,18 @@
-import type { SettingsPane } from "../../registry";
+import type { SettingsPane } from "../../../../features/settings/registry";
 import { useRef, useState } from "react";
 import { useT } from "../../../../i18n";
-import { describeError, type DescribedError } from "../../../../ipc/errorText";
+import type { DescribedError } from "../../../../ipc/errorText";
 import { useSettings } from "../../../../state/settings";
 import { Switch } from "../../../../ui/Switch";
-import { SettingsGroup } from "../../primitives/SettingsGroup";
-import { SettingsRow } from "../../primitives/SettingsRow";
-import { useSettingsBlock } from "../../useSettingsBlock";
-import type { SectionProps } from "../../controls";
+import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
+import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
+import { useSettingsBlock } from "../../../../features/settings/useSettingsBlock";
+import { useSettingsWriteError } from "../../saveSettings";
+import type { SectionProps } from "../../../../features/settings/controls";
 
 function GitSection({ visible }: SectionProps) {
   const t = useT();
+  const writeError = useSettingsWriteError();
   const [appearance, setAppearance] = useSettingsBlock("appearance");
   const [error, setError] = useState<string | DescribedError>("");
   const pending = useRef(Promise.resolve());
@@ -19,7 +21,7 @@ function GitSection({ visible }: SectionProps) {
       try {
         await setAppearance({ ...(useSettings.getState().settings?.appearance ?? appearance), show_git_ignored });
         setError("");
-      } catch (error) { setError(describeError(error)); }
+      } catch (error) { setError(writeError(error)); }
     });
   };
   return <SettingsGroup title={t("settings.u.fileExplorer")}>

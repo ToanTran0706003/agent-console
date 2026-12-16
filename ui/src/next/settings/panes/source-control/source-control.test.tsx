@@ -4,7 +4,7 @@ import { setLanguage, t } from "../../../../i18n";
 import { FakeApi } from "../../../../ipc/fake";
 import { useUi } from "../../../../state/ui";
 import { renderWithApi } from "../../../../test/render";
-import { SettingsPage } from "../../../../next/Settings";
+import { SettingsPage } from "../../../Settings";
 
 beforeEach(() => setLanguage("en"));
 const writes = (api: FakeApi) => api.calls.filter(c => c.name === "settingsSet");

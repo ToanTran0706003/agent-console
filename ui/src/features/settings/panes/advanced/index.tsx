@@ -1,8 +1,8 @@
 import { useT } from "../../../../i18n";
 import { SettingsGroup } from "../../primitives/SettingsGroup";
 import type { SettingsPane } from "../../registry";
-import { TextRow, useBlockEditor } from "../terminal/fields";
-import "../terminal/terminal-settings.css";
+import { TextRow, useBlockEditor } from "../../../../next/settings/panes/terminal/fields";
+import "../../../../next/settings/panes/terminal/terminal-settings.css";
 import { AppData } from "./AppData";
 
 export function AdvancedPane() {

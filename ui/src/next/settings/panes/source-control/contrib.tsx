@@ -1,17 +1,18 @@
 import { ErrorMessage } from "../../../../ui/ErrorState";
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import type { Recipe } from "../../../../bindings/Recipe";
 import type { SourceControlSettings } from "../../../../bindings/SourceControlSettings";
 import { useT } from "../../../../i18n";
-import { describeError, type DescribedError } from "../../../../ipc/errorText";
+import type { DescribedError } from "../../../../ipc/errorText";
 import { useSettings } from "../../../../state/settings";
 import { composing } from "../../../../ui/hotkeys";
 import { Switch } from "../../../../ui/Switch";
-import { Disclosure } from "../../primitives/Disclosure";
-import { Segmented } from "../../primitives/Segmented";
-import { SettingsRow } from "../../primitives/SettingsRow";
-import type { SettingsContribution, SettingsEntry } from "../../registry";
-import { useSettingsBlock } from "../../useSettingsBlock";
+import { Disclosure } from "../../../../features/settings/primitives/Disclosure";
+import { Segmented } from "../../../../features/settings/primitives/Segmented";
+import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
+import type { SettingsContribution, SettingsEntry } from "../../../../features/settings/registry";
+import { useSettingsBlock } from "../../../../features/settings/useSettingsBlock";
+import { SettingsWriteMode, useSettingsWriteError } from "../../saveSettings";
 import "./source-control.css";
 
 type RecipeId = keyof SourceControlSettings["recipes"];
@@ -46,8 +47,11 @@ const without = (draft: Partial<Recipe>, field: Field) => {
 /** The agent saves when chosen; the arguments and the template save on blur or Enter, like every other text setting (S-SE-1). */
 function RecipeEditor({ recipe, advanced = false }: { recipe: RecipeId; advanced?: boolean }) {
   const t = useT();
+  const nextUi = useContext(SettingsWriteMode);
+  const writeError = useSettingsWriteError();
   const [block, setBlock] = useSettingsBlock("source_control");
   const [draft, setDraft] = useState<Partial<Recipe>>({});
+  const startedFrom = useRef<Partial<Record<Field, string>>>({});
   const [pending, setPending] = useState<Partial<Record<Field, boolean>>>({});
   const [errors, setErrors] = useState<Partial<Record<Field, string | DescribedError>>>({});
   /** The newest write of each field, as an object: a write compares its own object with it, so an older one that ends later does not clear it, show its error or end the busy state. */
@@ -59,7 +63,10 @@ function RecipeEditor({ recipe, advanced = false }: { recipe: RecipeId; advanced
   const id = templateId(recipe, advanced);
   const title = t(`settings.g1.${recipe}`);
 
+  const changed = (field: Field) => nextUi && !pending[field] && draft[field] !== undefined && saved[field] !== startedFrom.current[field] && saved[field] !== draft[field];
+  const displayError = (field: Field) => changed(field) ? t("next.settings.conflict") : errors[field];
   const edit = (field: Field, text: string) => {
+    if (draft[field] === undefined) startedFrom.current[field] = saved[field];
     setDraft(old => ({ ...old, [field]: text }));
     setErrors(old => ({ ...old, [field]: "" }));
   };
@@ -73,6 +80,7 @@ function RecipeEditor({ recipe, advanced = false }: { recipe: RecipeId; advanced
   };
   /** Saves one field; the rest of the block is whatever is stored when the write runs. A refused write keeps the draft and the error, and the next blur or Enter tries again. */
   async function commit(field: Field, text: string) {
+    if (changed(field)) return;
     const running = inflight.current[field];
     if (running?.text === text) return;
     // `saved` is not the last word while a write of this field is in flight (a select can change meanwhile): the stored value chosen again is a change then, queued behind it.
@@ -90,7 +98,7 @@ function RecipeEditor({ recipe, advanced = false }: { recipe: RecipeId; advanced
       });
       setDraft(old => old[field] === text ? without(old, field) : old);
     } catch (e) {
-      if (inflight.current[field] === mine) setErrors(old => ({ ...old, [field]: describeError(e) }));
+      if (inflight.current[field] === mine) setErrors(old => ({ ...old, [field]: writeError(e) }));
     } finally {
       if (inflight.current[field] === mine) {
         delete inflight.current[field];
@@ -99,7 +107,14 @@ function RecipeEditor({ recipe, advanced = false }: { recipe: RecipeId; advanced
     }
   }
   const onEnter = (field: Field, allowNewLine: boolean) => (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    if (e.key !== "Enter" || composing(e) || (allowNewLine && e.shiftKey)) return;
+    if (composing(e)) return;
+    if (e.key === "Escape" && nextUi && draft[field] !== undefined) {
+      e.preventDefault();
+      setDraft(old => without(old, field));
+      setErrors(old => ({ ...old, [field]: "" }));
+      return;
+    }
+    if (e.key !== "Enter" || (allowNewLine && e.shiftKey)) return;
     e.preventDefault();
     void commit(field, e.currentTarget.value);
   };
@@ -117,7 +132,7 @@ function RecipeEditor({ recipe, advanced = false }: { recipe: RecipeId; advanced
   return <fieldset className="source-control-recipe" aria-label={t("settings.g1.recipe", { name: title })}>
     {!advanced && <>
       <div className="source-control-recipe-head"><h4>{title}</h4><p className="settings-description">{t(`settings.g1.${recipe}Description`)}</p></div>
-      <SettingsRow id={`source_control.recipes.${recipe}.agent`} label={t("settings.g1.agent")} description={t(`settings.g1.${recipe}AgentDescription`)} error={errors.agent}>
+      <SettingsRow id={`source_control.recipes.${recipe}.agent`} label={t("settings.g1.agent")} description={t(`settings.g1.${recipe}AgentDescription`)} error={displayError("agent")}>
         {/* ponytail: Rust stores custom_command but does not execute it yet; hide custom agents and git.9. */}
         <select id={`source_control.recipes.${recipe}.agent`} value={value.agent === "custom" ? "" : value.agent} aria-busy={pending.agent || undefined}
           onChange={e => { const agent = e.target.value as Recipe["agent"]; edit("agent", agent); void commit("agent", agent); }}>
@@ -125,14 +140,14 @@ function RecipeEditor({ recipe, advanced = false }: { recipe: RecipeId; advanced
           <option value="none">{t("settings.g1.none")}</option><option value="claude">Claude</option><option value="codex">Codex</option>
         </select>
       </SettingsRow>
-      <SettingsRow id={`source_control.recipes.${recipe}.args`} label={t("settings.g1.args")} description={t(`settings.g1.${recipe}ArgsDescription`)} error={errors.args}>
-        <input id={`source_control.recipes.${recipe}.args`} spellCheck={false} value={value.args} readOnly={pending.args} aria-busy={pending.args || undefined}
+      <SettingsRow id={`source_control.recipes.${recipe}.args`} label={t("settings.g1.args")} description={t(`settings.g1.${recipe}ArgsDescription`)} error={displayError("args")}>
+        <input id={`source_control.recipes.${recipe}.args`} spellCheck={false} value={value.args} readOnly={pending.args} aria-busy={pending.args || undefined} data-local-escape={nextUi && draft.args !== undefined ? "" : undefined}
           onChange={e => edit("args", e.target.value)} onBlur={e => void commit("args", e.currentTarget.value)} onKeyDown={onEnter("args", false)} />
       </SettingsRow>
     </>}
     <div className="source-control-template">
-      <SettingsRow id={id} label={t(advanced ? "settings.g1.branchTemplate" : "settings.g1.template")} description={t(advanced ? "settings.g1.branchTemplateDescription" : "settings.g1.templateDescription")} error={errors.template}>
-        <textarea ref={textarea} id={id} rows={advanced ? 4 : 3} spellCheck={false} placeholder="{basePrompt}" value={value.template} readOnly={pending.template} aria-busy={pending.template || undefined}
+      <SettingsRow id={id} label={t(advanced ? "settings.g1.branchTemplate" : "settings.g1.template")} description={t(advanced ? "settings.g1.branchTemplateDescription" : "settings.g1.templateDescription")} error={displayError("template")}>
+        <textarea ref={textarea} id={id} rows={advanced ? 4 : 3} spellCheck={false} placeholder="{basePrompt}" value={value.template} readOnly={pending.template} aria-busy={pending.template || undefined} data-local-escape={nextUi && draft.template !== undefined ? "" : undefined}
           onFocus={() => { caretSeen.current = true; }} onChange={e => edit("template", e.target.value)}
           onBlur={e => void commit("template", e.currentTarget.value)} onKeyDown={onEnter("template", true)} />
         <div className="source-control-variables">{VARIABLES[recipe].map(variable => <button key={variable} type="button" className="btn btn-ghost btn-xs" aria-label={t("settings.g1.insert", { variable: `{${variable}}` })} title={t(`settings.g1.variable.${variable}`)} onMouseDown={e => e.preventDefault()} onClick={() => insert(variable)}>{`{${variable}}`}</button>)}</div>
@@ -142,6 +157,7 @@ function RecipeEditor({ recipe, advanced = false }: { recipe: RecipeId; advanced
 }
 
 export function useSourceControlWriter() {
+  const writeError = useSettingsWriteError();
   const [block, setBlock] = useSettingsBlock("source_control");
   const [error, setError] = useState<string | DescribedError>(""), [saving, setSaving] = useState(false);
   const write = async (patch: Partial<SourceControlSettings>) => {
@@ -150,7 +166,7 @@ export function useSourceControlWriter() {
       await inOrder(() => setBlock({ ...currentBlock(block), ...patch }));
       return true;
     } catch (e) {
-      setError(describeError(e));
+      setError(writeError(e));
       return false;
     }
     finally { setSaving(false); }

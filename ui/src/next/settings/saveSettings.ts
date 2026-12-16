@@ -1,9 +1,12 @@
+import { createContext, useContext } from "react";
 import type { Settings } from "../../bindings/Settings";
 import type { SettingsPatch } from "../../bindings/SettingsPatch";
 import { t } from "../../i18n";
 import type { Api } from "../../ipc/api";
 import { describeError, withErrorTitle } from "../../ipc/errorText";
 import { useSettings } from "../../state/settings";
+
+export const SettingsWriteMode = createContext(false);
 
 class SettingsOffline extends Error {}
 
@@ -13,6 +16,10 @@ export function requireSettingsOnline() {
 
 export function settingsSaveError(error: unknown) {
   return error instanceof SettingsOffline ? t("next.settings.offline") : withErrorTitle(describeError(error), t("next.settings.saveFailed"));
+}
+
+export function useSettingsWriteError() {
+  return useContext(SettingsWriteMode) ? settingsSaveError : describeError;
 }
 
 export async function saveSettings(api: Api, proposed: SettingsPatch) {

@@ -1,4 +1,4 @@
-import { FontPicker } from "../../../fonts/FontPicker";
+import { FontPicker } from "../../../../features/fonts/FontPicker";
 import { ErrorMessage } from "../../../../ui/ErrorState";
 import { useEffect, useId, useRef, useState } from "react";
 import type { AvailableShells } from "../../../../bindings/AvailableShells";
@@ -13,9 +13,9 @@ import { Icon } from "../../../../ui/Icon";
 import { Modal } from "../../../../ui/Modal";
 import { Switch } from "../../../../ui/Switch";
 import { Tooltip } from "../../../../ui/Tooltip";
-import { terminalColour } from "../../../terminal/theme";
-import type { SettingsPane } from "../../registry";
-import { ColorField, Disclosure, NumberField, Segmented, SettingsGroup, SettingsRow } from "../../primitives";
+import { terminalColour } from "../../../../features/terminal/theme";
+import type { SettingsPane } from "../../../../features/settings/registry";
+import { ColorField, Disclosure, NumberField, Segmented, SettingsGroup, SettingsRow } from "../../../../features/settings/primitives";
 import { NumberInput, TextRow, useBlockEditor } from "./fields";
 import { colourSlots, flags, numbers, terminalEntries } from "./rows";
 import "./terminal-settings.css";

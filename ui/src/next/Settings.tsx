@@ -21,7 +21,7 @@ import { scrollWithin } from "../features/settings/scrollWithin";
 import { displayCombo, shortcutActions } from "./settings/panes/shortcuts/actions";
 import "../features/settings/settings.css";
 import "./Settings.css";
-import { saveSettings, settingsSaveError } from "./settings/saveSettings";
+import { SettingsWriteMode, saveSettings, settingsSaveError } from "./settings/saveSettings";
 
 export const SETTINGS_TARGET_HIGHLIGHT_MS = 3000;
 const searchAction = shortcutActions.find(action => action.id === "settings.search")!;
@@ -185,8 +185,10 @@ export function SettingsPage({ initialSection, registry = settingsRegistry, next
           {pane && Component && pref && <section aria-labelledby={`settings-${pane.id}`}>
             <header className="settings-pane-heading"><h2 id={`settings-${pane.id}`}>{pane.title ?? t(pane.id === "accounts" ? "accounts.pageTitle" : pane.titleKey)}</h2><p className="settings-description">{t(pane.descKey)}</p></header>
             {link && <button className="settings-destination" type="button" onClick={link}><Icon name="external-link" size={14} />{t(pane.id === "hosts" ? "next.settings.openMachines" : "next.settings.openAccounts")}</button>}
-            {createElement(Component, Object.assign({ key: pane.id }, pref))}
-            {registry.contributions.filter(c => c.pane === (pane.projectId ? "projects" : pane.id)).map((contribution, i) => <SettingsGroup key={`${contribution.group}-${i}`} title={t(contribution.group)}>{createElement(contribution.Rows, pref)}</SettingsGroup>)}
+            <SettingsWriteMode.Provider value={next}>
+              {createElement(Component, Object.assign({ key: pane.id }, pref))}
+              {registry.contributions.filter(c => c.pane === (pane.projectId ? "projects" : pane.id)).map((contribution, i) => <SettingsGroup key={`${contribution.group}-${i}`} title={t(contribution.group)}>{createElement(contribution.Rows, pref)}</SettingsGroup>)}
+            </SettingsWriteMode.Provider>
           </section>}
         </div>
       </div>

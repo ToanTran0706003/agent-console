@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChatSettings } from "../../../../bindings/ChatSettings";
 import { useT, type t } from "../../../../i18n";
-import { describeError, type DescribedError } from "../../../../ipc/errorText";
+import type { DescribedError } from "../../../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../../../ipc/seed";
 import { useSettings } from "../../../../state/settings";
 import { useUi } from "../../../../state/ui";
 import { Icon } from "../../../../ui/Icon";
 import { Switch } from "../../../../ui/Switch";
-import { TextControl, type PreferenceProps } from "../../controls";
-import { NumberField } from "../../primitives/NumberField";
-import { Segmented } from "../../primitives/Segmented";
-import { SettingsGroup } from "../../primitives/SettingsGroup";
-import { SettingsRow } from "../../primitives/SettingsRow";
-import type { SettingsPane } from "../../registry";
-import { useSettingsBlock } from "../../useSettingsBlock";
+import { TextControl, type PreferenceProps } from "../../../../features/settings/controls";
+import { NumberField } from "../../../../features/settings/primitives/NumberField";
+import { Segmented } from "../../../../features/settings/primitives/Segmented";
+import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
+import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
+import type { SettingsPane } from "../../../../features/settings/registry";
+import { useSettingsBlock } from "../../../../features/settings/useSettingsBlock";
+import { useSettingsWriteError } from "../../saveSettings";
 import "./chat.css";
 
 const defaults = SETTINGS_BLOCK_DEFAULTS.chat;
@@ -22,6 +23,7 @@ const appearance = ({ contrast, font_family, font_size, code_font_size, width }:
 
 export function ChatSection({ settings, visible }: PreferenceProps) {
   const t = useT();
+  const writeError = useSettingsWriteError();
   const [block, setBlock] = useSettingsBlock("chat");
   const [errors, setErrors] = useState<Record<string, string | DescribedError>>({});
   const [contrast, setContrast] = useState(block.contrast);
@@ -36,7 +38,7 @@ export function ChatSection({ settings, visible }: PreferenceProps) {
         await setBlock({ ...(useSettings.getState().settings?.chat ?? defaults), ...patch });
         report("");
         return true;
-      } catch (e) { report(describeError(e)); return false; }
+      } catch (e) { report(writeError(e)); return false; }
     });
     pending.current = next;
     return next;
