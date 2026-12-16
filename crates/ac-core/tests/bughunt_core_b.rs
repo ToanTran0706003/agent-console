@@ -49,3 +49,31 @@ fn health_rejects_repeated_complete_sections() {
     let report = "@@boot\n@@os\n@@reboot\n0\n@@updates\n@@failed\n@@df\n@@end\n";
     assert!(ac_core::hosts::health::parse_health(&report.repeat(2)).is_none());
 }
+
+#[cfg(feature = "testing")]
+#[test]
+#[ignore = "BUG-core-b-07: migration deletes a manually named database copy"]
+fn migration_preserves_manual_database_copies() {
+    use ac_core::db::Db;
+    use std::fs;
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("agent-console.db");
+    drop(Db::open_at_version(&db, 22));
+    let backups = dir.path().join("db-backups");
+    fs::create_dir(&backups).unwrap();
+    let manual = backups.join("agent-console-v22-manual.db");
+    fs::copy(&db, &manual).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&manual)
+        .unwrap()
+        .set_modified(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap();
+    for n in 1..=2 {
+        let name = format!("agent-console-v{n}-20260101-000000.db");
+        fs::copy(&db, backups.join(name)).unwrap();
+    }
+    drop(Db::open(&db).unwrap());
+    assert!(manual.exists(), "migration removed a manual copy");
+}
