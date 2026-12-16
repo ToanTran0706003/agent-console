@@ -626,7 +626,7 @@ mod tests {
     // S-AC-7
     #[test]
     fn hidden_login_cancel_closes_unterminated_url_callbacks() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::{atomic::Ordering, mpsc};
 
         let dir = crate::testing::temp_dir();
         let script = dir.path().join("waiting.cmd");
@@ -647,21 +647,16 @@ mod tests {
             }
             cancel.store(true, Ordering::SeqCst);
         });
-        let calls = Arc::new(AtomicUsize::new(0));
-        let captured = calls.clone();
+        let (completed, callbacks) = mpsc::channel();
         let result = run_hidden(
             command,
             Provider::Codex,
             Duration::from_secs(20),
             &cancelled,
             &Default::default(),
-            move |url| {
-                assert_eq!(url, "https://auth.openai.com/oauth/authorize?state=test");
-                // Keep an EOF callback in flight long enough to expose an early return.
-                std::thread::sleep(Duration::from_millis(200));
-                captured.fetch_add(1, Ordering::SeqCst);
-            },
+            move |url| completed.send((url, std::time::Instant::now())).unwrap(),
         );
+        let returned = std::time::Instant::now();
         cancel_thread.join().unwrap();
         let error = result.unwrap_err().to_string();
         assert!(error.contains("cancelled"), "{error}");
@@ -669,13 +664,20 @@ mod tests {
             dir.path().join("ready").exists(),
             "fake CLI never emitted its URL"
         );
-        let at_return = calls.load(Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(500));
-        assert_eq!(
-            calls.load(Ordering::SeqCst),
-            at_return,
-            "URL callback completed after run_hidden returned"
-        );
+        // Only disconnecting both pipe readers rules out a later callback.
+        loop {
+            match callbacks.recv_timeout(Duration::from_secs(10)) {
+                Ok((url, finished)) => {
+                    assert_eq!(url, "https://auth.openai.com/oauth/authorize?state=test");
+                    assert!(
+                        finished <= returned,
+                        "URL callback completed after run_hidden returned"
+                    );
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => panic!("login pipe readers did not finish"),
+            }
+        }
     }
 
     // S-AC-7
