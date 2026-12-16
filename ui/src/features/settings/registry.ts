@@ -2,7 +2,7 @@ import type { ComponentType } from "react";
 import { t, type Key } from "../../i18n";
 import type { Project } from "../../bindings/Project";
 import type { IconName } from "../../ui/Icon";
-import { projectDisplayColor, projectInk } from "../sidebar/colors";
+import { projectDisplayColor, projectSwatchName } from "../sidebar/colors";
 import type { PreferenceProps } from "./controls";
 
 export const SETTINGS_GROUPS = ["start", "app", "agents", "git", "machines", "about", "repositories"] as const;
@@ -13,8 +13,8 @@ export type SettingsPane = {
   entries: SettingsEntry[]; Component: ComponentType<PreferenceProps>; order?: number; keywords?: string[];
   /** Project panes are expanded by the registry, one per project. */
   projectId?: string; title?: string;
-  /** Project panes only: the tile that stands for the project in the nav, in the colour its sidebar tile is drawn with ("" for none). */
-  monogram?: { letter: string; color: string };
+  /** Project panes only: the tile that stands for the project in the nav, in the colour its sidebar tile is drawn with. */
+  monogram?: { letter: string; color: ReturnType<typeof projectSwatchName> };
 };
 export type SettingsContribution = {
   pane: string; group: Key; order: number; entries: SettingsEntry[]; Rows: ComponentType<PreferenceProps>;
@@ -37,7 +37,7 @@ const initial = (name: string) => (name.match(/[\p{L}\p{N}]/u)?.[0] ?? "P").toLo
 
 export function settingsPanes(registry: SettingsRegistry, projects: Project[]): SettingsPane[] {
   return registry.panes.flatMap(pane => pane.id === "projects"
-    ? projects.map(project => ({ ...pane, id: `repo-${project.id}`, projectId: project.id, title: project.name + (project.hidden ? ` ${t("settings.projects.hidden")}` : ""), monogram: { letter: initial(project.name), color: projectInk(projectDisplayColor(project.color)) } }))
+    ? projects.map(project => ({ ...pane, id: `repo-${project.id}`, projectId: project.id, title: project.name + (project.hidden ? ` ${t("settings.projects.hidden")}` : ""), monogram: { letter: initial(project.name), color: projectSwatchName(projectDisplayColor(project.color)) } }))
     : [pane]);
 }
 

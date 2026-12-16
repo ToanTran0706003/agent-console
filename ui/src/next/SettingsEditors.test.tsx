@@ -60,3 +60,34 @@ it("reports offline appearance changes before a settings write", async () => {
     online.mockRestore();
   }
 });
+
+it("keeps auto-reconnect unchanged and reports an offline save", async () => {
+  const { api, user } = await pane("Hosts");
+  const toggle = screen.getByRole("switch", { name: "Auto-reconnect" });
+  const oldValue = toggle.getAttribute("aria-checked");
+  const write = vi.spyOn(api, "settingsSet");
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  try {
+    await user.click(toggle);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Settings are offline");
+    expect(toggle).toHaveAttribute("aria-checked", oldValue);
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    online.mockRestore();
+  }
+});
+
+it("reports an offline storage action without showing a compaction result", async () => {
+  const { api, user } = await pane("Data and network");
+  const button = screen.getByRole("button", { name: "Compact" });
+  await waitFor(() => expect(button).toBeEnabled());
+  const compact = vi.spyOn(api, "storageCompact");
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  try {
+    await user.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Settings are offline");
+    expect(compact).not.toHaveBeenCalled();
+  } finally {
+    online.mockRestore();
+  }
+});

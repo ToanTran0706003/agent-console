@@ -74,6 +74,13 @@
 .settings-control > .input[readonly] { text-overflow: ellipsis; }
 .settings-control > .settings-error { flex-basis: 100%; }
 .settings-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+[data-project-swatch="sage"] { --project-color: var(--project-sage); }
+[data-project-swatch="slate"] { --project-color: var(--project-slate); }
+[data-project-swatch="blue"] { --project-color: var(--project-blue); }
+[data-project-swatch="indigo"] { --project-color: var(--project-indigo); }
+[data-project-swatch="orchid"] { --project-color: var(--project-orchid); }
+[data-project-swatch="mauve"] { --project-color: var(--project-mauve); }
+.settings-swatch[data-project-swatch] { background-color: var(--project-color); }
 .settings-swatch[aria-pressed="true"] { outline: 2px solid var(--ring); outline-offset: 2px; }
 .settings-shortcuts { width: 100%; border-collapse: collapse; }
 .settings-shortcuts th, .settings-shortcuts td { padding: 14px 0; border-top: 1px solid var(--border); text-align: left; font-size: 14px; line-height: 20px; font-weight: 400; }

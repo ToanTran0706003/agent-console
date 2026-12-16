@@ -6,7 +6,7 @@ import { sidebarIsCollapsed, useUi } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { useSetupProgress } from "./setupGuide";
-import "../settings/panes/setup-guide/setup-guide.css";
+import "../../next/settings/panes/setup-guide/setup-guide.css";
 
 export function SetupProgressRing({ done, total }: { done: number; total: number }) {
   return <svg className="setup-progress-ring" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">

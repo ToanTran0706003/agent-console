@@ -14,7 +14,7 @@ import { SettingsGroup } from "../../../../features/settings/primitives/Settings
 import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
 import type { SettingsPane } from "../../../../features/settings/registry";
 import { StartModeField } from "./StartModeField";
-import { ModelRows, SessionRows, sessionEntries } from "../../../../features/settings/panes/projects/contrib";
+import { ModelRows, SessionRows, sessionEntries } from "../projects/contrib";
 import { NamingRow, namingEntries } from "../source-control/contrib";
 import { LaunchRows, launchEntries } from "../terminal/contrib";
 import "./agents.css";

@@ -8,7 +8,7 @@ import { paneEntries, SETTINGS_GROUPS, settingsRegistry, settingsPanes } from ".
 import { buildSettingsIndex, searchSettings } from "./filter";
 import { useUi } from "../../state/ui";
 import { useProjects } from "../../state/projects";
-import { PROJECT_COLORS, PROJECT_SWATCHES, projectDisplayColor, projectInk } from "../sidebar/colors";
+import { PROJECT_COLORS, PROJECT_SWATCHES, projectDisplayColor, projectInk, projectSwatchName } from "../sidebar/colors";
 import { ProjectRow } from "../sidebar/ProjectRow";
 import sidebarCss from "../sidebar/sidebar.css?raw";
 import tokens from "../../styles/tokens.css?raw";
@@ -332,7 +332,7 @@ it("a project row in the nav is a tile with the first letter of the project in i
     expect(tile.textContent).toBe(letters[i]);
     expect(tile).toHaveAttribute("aria-hidden", "true");
     // M20-T18: the tile wears the colour the sidebar row is drawn with (a legacy stored colour maps to its new swatch)
-    expect(tile.style.getPropertyValue("--project-color")).toBe(projectInk(projectDisplayColor(project.color)));
+    expect(tile.getAttribute("data-project-swatch")).toBe(projectSwatchName(projectDisplayColor(project.color)) ?? null);
     expect((railTiles[i] as HTMLElement).style.getPropertyValue("--project-color")).toBe(projectInk(projectDisplayColor(project.color)));
     expect(row.querySelector("svg")).toBeNull();
     // the same project starts with the same letter in the sidebar

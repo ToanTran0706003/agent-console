@@ -55,7 +55,7 @@ it.each([
 });
 
 it("saved quick commands keep mono descriptions, the empty line stays in the UI font (finding 6)", () => {
-  const css = PANE_CSS["./panes/quick-commands/quick-commands.css"]!;
+  const css = PANE_CSS["../../next/settings/panes/quick-commands/quick-commands.css"]!;
   const mono = rules(css).filter(r => /font-family\s*:\s*var\(--font-mono\)/.test(r.body)).map(r => r.selector);
   expect(mono.some(s => /\.quick-list \.settings-description(?![\w-])/.test(s))).toBe(false);
 });

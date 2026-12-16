@@ -11,7 +11,7 @@ import { copy } from "../../ui/copy";
 import { HostTerminal } from "./HostTerminal";
 import { SettingsGroup } from "../settings/primitives/SettingsGroup";
 import { SettingsRow } from "../settings/primitives/SettingsRow";
-import { HostCheck } from "../settings/panes/hosts";
+import { HostCheck } from "../../next/settings/panes/hosts";
 import "./host-panel.css";
 import "@xterm/xterm/css/xterm.css";
 

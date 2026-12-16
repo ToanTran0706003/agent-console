@@ -15,7 +15,7 @@ import { Sidebar } from "../sidebar/Sidebar";
 import { buildSettingsIndex, searchSettings } from "../settings/filter";
 import { settingsPanes, settingsRegistry } from "../settings/registry";
 import { SettingsPage } from "../../next/Settings";
-import guideCss from "../settings/panes/setup-guide/setup-guide.css?raw";
+import guideCss from "../../next/settings/panes/setup-guide/setup-guide.css?raw";
 
 test.each(["hover", "active"])("S-GL current setup step keeps its %s feedback", state => {
   expect(guideCss.split("\n")[0]).toBe("/* @scale-checked */");
@@ -382,11 +382,11 @@ test("sidebar resolves existing default logins without requiring the guide to be
 // S-SE-1, S-GL-6
 test("guide layout uses pane width, fixed rail and count boxes, tokens and shared focus primitives", async () => {
   expect(guideCss.startsWith("/* @scale-checked */")).toBe(true);
-  expect(guideCss).toMatch(/@container \(min-width: 900px\)/);
-  expect(guideCss).toContain("grid-template-columns: 240px minmax(0, 1fr)");
+  expect(guideCss).toMatch(/@container \(min-width: 56\.25rem\)/);
+  expect(guideCss).toContain("grid-template-columns: 256px minmax(0, 1fr)");
   expect(guideCss).toMatch(/\.setup-guide-count\s*\{[^}]*width: 32px/);
   expect(guideCss).toContain("font-variant-numeric: tabular-nums");
-  expect(guideCss).toMatch(/\.setup-guide-agent-selection\s*\{[^}]*min-height: 16px/);
+  expect(guideCss).toMatch(/\.setup-guide-agent-selection\s*\{[^}]*min-block-size: 16px/);
   expect(guideCss).toContain('.setup-guide-agent-selection[aria-hidden="true"] { visibility: hidden; }');
   expect(guideCss).not.toMatch(/var\(--(?:canvas|surface|bg2|blue|acc|bub|badge|line|text|sub|faint)\)|#[\da-f]{3,8}\b|\.btn[\s.:{]|\.menu[\s.:{]/i);
   const { container } = await guide();
