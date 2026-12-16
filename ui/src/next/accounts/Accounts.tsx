@@ -43,8 +43,7 @@ export function Accounts() {
   const provider = providers.find(p => pending[p]);
   return <>
     {open && !setup && <Modal title={t("accounts.pageTitle")} size="list" closeLabel={t("common.close")} onClose={useUi.getState().closeSettings}>
-      <AccountList />
-      <div className="account-buttons"><button onClick={useAccounts.getState().openSetup}>{t("next.accounts.setup")}</button></div>
+      <AccountList showSetup />
     </Modal>}
     {(first || setup) && <Welcome><AccountList /></Welcome>}
     {provider && <LoginDialog key={pending[provider]?.requestId} provider={provider} />}
@@ -52,7 +51,7 @@ export function Accounts() {
   </>;
 }
 
-function AccountList() {
+function AccountList({ showSetup = false }: { showSetup?: boolean }) {
   const api = useApi();
   const t = useT();
   const store = useAccounts();
@@ -108,7 +107,7 @@ function AccountList() {
     const label = account ? accountDisplayLabel(account, store.list) : t("next.accounts.default");
     const detail = typeof status !== "object" ? t(status === "failed" ? "accounts.status.failed" : "accounts.status.checking")
       : status.state === "logged_out" ? t("accounts.signedOut") : status.state === "unknown" ? t("accounts.status.unknown")
-      : (!account && status.email) || account?.organization || t("accounts.status.loggedIn");
+      : account ? account.organization || t("accounts.status.loggedIn") : status.email || t("host.local");
     return <div className="account-line" key={account?.id ?? provider}>
       <div className="account-name">
         <div title={label}>{label}</div>
@@ -119,7 +118,7 @@ function AccountList() {
           : <button disabled={busy || status === "failed" || !!account && typeof status === "object" && status.state === "logged_out"}
             onClick={() => run(() => store.select(provider, account?.id ?? null))}>{t("accounts.pick.submit")}</button>}
         {account && !linked && <button disabled={busy} onClick={() => signIn(provider, account)}>
-          {t(provider === "claude" ? "accounts.signInAgain" : "accounts.reauthenticate")}
+          {t("accounts.signInAgain")}
         </button>}
         {account && <button className="account-remove" disabled={busy} onClick={() => { setError(""); setRemove(account); }}>
           {t("accounts.remove")}
@@ -127,7 +126,7 @@ function AccountList() {
       </div>
     </div>;
   }
-  return <div className="account-panel" aria-busy={busy || loading}>
+  return <div className="account-panel account-list" aria-busy={busy || loading}>
     <p>{t("next.accounts.localOnly")}</p>
     {warnings.map(name => <div role="alert" key={name}>{t("accounts.claude.envWarning", { name })}</div>)}
     {phase === "failed" && <div role="alert">{t("accounts.loadFailed")}</div>}
@@ -147,7 +146,7 @@ function AccountList() {
           {!accounts.length && <small>{t("next.accounts.empty")}</small>}
         </section>;
       })}
-      <div className="account-line">
+      <div className="account-line account-footer">
         <label><input type="checkbox" checked={!!enabled} disabled={busy || phase === "failed"} onChange={event => {
           const next = event.target.checked;
           void run(async () => {
@@ -156,7 +155,10 @@ function AccountList() {
             await store.checkAccounts();
           });
         }} />{t("accounts.import.label")}</label>
-        <button disabled={busy} onClick={() => retry(attempt + 1)}>{t(error || phase === "failed" ? "next.frame.retry" : "next.accounts.refresh")}</button>
+        <div className="account-buttons">
+          <button disabled={busy} onClick={() => retry(attempt + 1)}>{t(error || phase === "failed" ? "next.frame.retry" : "next.accounts.refresh")}</button>
+          {showSetup && <button disabled={busy} onClick={store.openSetup}>{t("next.accounts.setup")}</button>}
+        </div>
       </div>
     </>}
     {remove && <Modal role="alertdialog" size="confirm" title={t(`accounts.${remove.provider}.removeTitle`)}

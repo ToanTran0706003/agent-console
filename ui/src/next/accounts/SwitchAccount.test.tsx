@@ -1,5 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { t } from "../../i18n";
 import { useAccounts } from "../../state/accounts";
 import { openAccounts } from "./fixture";
 
@@ -67,4 +68,17 @@ it("a failed refresh never resubmits the switch and dismissing answers once", as
   expect(api.calls.filter(c => c.name === "accountSwitchConfirm")).toHaveLength(1);
   expect(api.calls.filter(c => c.name === "accountSwitchAnswer").map(c => c.args[1])).toEqual([[]]);
   expect(useAccounts.getState().list[0]?.is_default).toBe(true);
+});
+
+it("shows both identities and the session's provider, full title, project and live state", async () => {
+  const { api, user } = await openAccounts();
+  const session = api.seed.sessions.find(s => s.agent === "claude" && s.host_id === "local")!;
+  const project = api.seed.projects.find(p => p.id === session.project_id)!;
+  await user.click(screen.getByText("Switch"));
+  const review = within(screen.getByRole("dialog", { name: "Review account switch" }));
+  expect(review.getByText("System default → Work")).toBeVisible();
+  const row = within(review.getByTitle(session.title).closest("label")!);
+  expect(row.getByRole("img", { name: "Claude" })).toBeVisible();
+  expect(row.getByText(project.name)).toBeVisible();
+  expect(row.getByText(t("state." + session.state)).querySelector(".indicator")).toHaveAttribute("data-state", session.state);
 });

@@ -69,3 +69,14 @@ it("opens provider sign-in once through the palette and cancels on unmount", asy
   unmount();
   expect(api.calls.filter(c => c.name === "accountLoginCancel")).toHaveLength(1);
 });
+
+it("uses the local computer label and the same sign-in action for both providers", async () => {
+  const api = seeded();
+  api.seed.auth["claude|"]!.email = null;
+  api.seed.accounts.push({ id: "b", provider: "codex", label: "Other", config_dir: "second", is_default: false });
+  await openAccounts(api);
+  expect(screen.getByText("This computer")).toBeVisible();
+  expect(screen.getAllByRole("button", { name: "Sign in again" })).toHaveLength(2);
+  const footer = within(screen.getByRole("checkbox").closest(".account-line")!);
+  expect(footer.getByText("Check again").parentElement).toBe(footer.getByText("Run setup again").parentElement);
+});
