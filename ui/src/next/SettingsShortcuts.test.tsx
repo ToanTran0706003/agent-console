@@ -8,7 +8,7 @@ async function pane(name: string) {
   const api = new FakeApi();
   api.seed.settings.language = "en";
   const view = renderWithApi(<App />, api);
-  await view.user.click(await screen.findByRole("button", { name: "More" }));
+  await view.user.click(await screen.findByRole("button", { name: "Accounts" }));
   await view.user.click(screen.getByRole("menuitem", { name: "Settings" }));
   await view.user.click(await screen.findByRole("button", { name }));
   return view;

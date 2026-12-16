@@ -6,8 +6,7 @@ import App from "./App";
 
 const button = (name: string) => screen.getByRole("button", { name });
 async function openProjects(user: ReturnType<typeof renderWithApi>["user"]) {
-  await user.click(await screen.findByRole("button", { name: "More" }));
-  await user.click(screen.getByRole("menuitem", { name: "Projects" }));
+  await user.click(await screen.findByRole("button", { name: "Projects" }));
 }
 
 async function setup(empty = false) {

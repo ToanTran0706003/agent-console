@@ -49,6 +49,14 @@ body[data-ui="next"] .desktop {
 }
 body[data-ui="next"] .desktop[data-left="false"] { --left: 0px; }
 body[data-ui="next"] .desktop[data-right="false"] { --right: 0px; }
+body[data-ui="next"] .desktop::after {
+  content: "";
+  grid-area: 1/1/2/-1;
+  align-self: end;
+  border-bottom: 1px solid var(--rule);
+  z-index: var(--layer-chrome);
+  pointer-events: none;
+}
 body[data-ui="next"] .tools {
   display: flex;
   align-items: center;
@@ -85,7 +93,7 @@ body[data-ui="next"] .destination-rail [role="toolbar"] {
   gap: 8px;
   padding: 8px 0 4px;
 }
-body[data-ui="next"] .destination-rail button[aria-expanded="true"] { background: var(--selection); color: var(--ink); }
+body[data-ui="next"] .destination-rail button:is([aria-expanded="true"], [aria-pressed="true"]) { background: var(--selection); color: var(--ink); }
 body[data-ui="next"] .destination-rail .rail-account { margin-top: auto; }
 body[data-ui="next"] .destination-menu {
   z-index: var(--layer-menu);

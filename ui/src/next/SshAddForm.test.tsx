@@ -7,8 +7,7 @@ import App from "./App";
 
 const button = (name: string) => screen.getByRole("button", { name });
 async function openMachines(user: ReturnType<typeof renderWithApi>["user"]) {
-  await user.click(await screen.findByRole("button", { name: "More" }));
-  await user.click(screen.getByRole("menuitem", { name: "Machines" }));
+  await user.click(await screen.findByRole("button", { name: "Machines" }));
 }
 
 async function setup() {

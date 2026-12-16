@@ -9,8 +9,7 @@ async function setup() {
   const api = previewFake("machines");
   api.seed.settings.language = "en";
   const view = renderWithApi(<App />, api);
-  await view.user.click(await screen.findByRole("button", { name: "More" }));
-  await view.user.click(screen.getByRole("menuitem", { name: "Machines" }));
+  await view.user.click(await screen.findByRole("button", { name: "Machines" }));
   return view;
 }
 

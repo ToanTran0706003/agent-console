@@ -3,7 +3,7 @@ import { FilesView } from "./FilesView";
 import "./Changes.css";
 import { ProviderMark } from "./ProviderMark";
 import { Accounts, accountsAction } from "./accounts/Accounts";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
 import { describeError } from "../ipc/errorText";
@@ -31,6 +31,13 @@ import { SessionDetails } from "./SessionDetails";
 const overlay = () => window.matchMedia("(max-width: 44em)").matches;
 const needsAttention = ({ state }: Session) => state === "needs_permission" || state === "waiting_input";
 const listId = "workspace-list";
+type RailEntry = {
+  action: Action;
+  expanded?: boolean;
+  controls?: string;
+  pressed?: boolean;
+  anchor?: RefObject<HTMLButtonElement | null>;
+};
 
 function moveRailFocus(event: KeyboardEvent<HTMLDivElement>) {
   if (composing(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -50,8 +57,20 @@ export function Frame() {
   const [list, setList] = useState<"projects" | "activity" | null>(() => useUi.getState().sidebarCollapsed ? null : "projects");
   const [right, setRight] = useState(() => !overlay() && window.innerWidth >= 900);
   const [railTabStop, setRailTabStop] = useState("sidebar");
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [railMenu, setRailMenu] = useState<"more" | "accounts">();
+  const [railCapacity, setRailCapacity] = useState(Infinity);
+  const toolbar = useRef<HTMLDivElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
+  const accountsButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const rail = toolbar.current!;
+    const observer = new ResizeObserver(() => {
+      // The toolbar has 12 px of padding, 28 px buttons, and an 8 px gap between buttons.
+      setRailCapacity(Math.floor((rail.clientHeight - 4) / 36));
+    });
+    observer.observe(rail);
+    return () => observer.disconnect();
+  }, []);
   const nav = useNav();
   const current = useUi(s => s.currentSessionId);
   const sessions = useSessions(s => s.byId);
@@ -92,7 +111,7 @@ export function Frame() {
   const settings: Action = { id: "settings", label: t("sidebar.settings"), icon: "gear", run: () => useUi.getState().openSettings() };
   function closeSettings() {
     useUi.getState().closeSettings();
-    requestAnimationFrame(() => moreButton.current?.focus());
+    requestAnimationFrame(() => accountsButton.current?.focus());
   }
   const [projectDialog, showProjects] = useState<"add" | "manage">();
   const add: Action = { id: "add-project", label: t("sidebar.addProject"), icon: "folder", run: () => showProjects("add") };
@@ -115,7 +134,35 @@ export function Frame() {
   }
   const sidebar: Action = { id: "sidebar", label: t("next.frame.left"), icon: "layers", run: () => toggleList("projects") };
   const activity: Action = { id: "activity", label: t("next.frame.activity"), icon: "bell", run: () => toggleList("activity") };
-  const more: Action = { id: "more", label: t("next.frame.more"), icon: "dots", run: () => setMoreOpen(open => !open) };
+  function toggleRailMenu(menu: "more" | "accounts") {
+    setRailMenu(open => open === menu ? undefined : menu);
+  }
+  const more: Action = { id: "more", label: t("next.frame.more"), icon: "dots", run: () => toggleRailMenu("more") };
+  const accountMenu: Action = { ...accounts, run: () => toggleRailMenu("accounts") };
+  const destinations = [
+    { action: manage, pressed: projectDialog === "manage" },
+    { action: machines, pressed: showMachines },
+  ];
+  const pinnedCount = 3; // Workspaces, Activity, and Accounts.
+  const shownCount = railCapacity >= pinnedCount + destinations.length
+    ? destinations.length
+    : Math.max(0, railCapacity - pinnedCount - 1);
+  const folded = destinations.slice(shownCount);
+  const railEntries: RailEntry[] = [
+    { action: sidebar, expanded: list === "projects", controls: list === "projects" ? listId : undefined },
+    { action: activity, expanded: list === "activity", controls: list === "activity" ? listId : undefined },
+    ...destinations.slice(0, shownCount),
+    ...(folded.length ? [{ action: more, expanded: railMenu === "more", anchor: moreButton }] : []),
+    { action: accountMenu, expanded: railMenu === "accounts", anchor: accountsButton },
+  ];
+  const tabStop = railEntries.some(({ action }) => action.id === railTabStop) ? railTabStop
+    : folded.length ? more.id : manage.id;
+  useEffect(() => {
+    if (!folded.length) setRailMenu(open => open === "more" ? undefined : open);
+  }, [folded.length]);
+  const menu = railMenu === "accounts" ? accountMenu : railMenu === "more" && folded.length ? more : undefined;
+  const anchor = menu === accountMenu ? accountsButton.current : moreButton.current;
+  const menuActions = menu === accountMenu ? [accounts, settings] : folded.map(({ action }) => action);
   const details: Action = { id: "details", label: t("next.frame.right"), icon: "sidebarRight",
     run: () => { setRight(!right); if (overlay()) setList(null); } };
   const back: Action = { id: "nav-back", label: t("next.frame.back"), icon: "chevl",
@@ -140,22 +187,17 @@ export function Frame() {
       <button title={forward.label} disabled={!!forward.reason} onClick={forward.run}><Icon name={forward.icon!} /></button>
     </header>
     <nav className="destination-rail" aria-label={t("next.frame.destinations")}>
-      <div role="toolbar" aria-label={t("next.frame.destinations")} aria-orientation="vertical" onKeyDown={moveRailFocus}>
-        {[
-          { action: sidebar, expanded: list === "projects", controls: list === "projects" ? listId : undefined },
-          { action: activity, expanded: list === "activity", controls: list === "activity" ? listId : undefined },
-          { action: more, expanded: moreOpen },
-          { action: accounts },
-        ].map(({ action, expanded, controls }) => <button key={action.id} ref={action === more ? moreButton : undefined}
-          title={action.label} aria-label={action.label} aria-expanded={expanded} aria-controls={controls}
-          aria-haspopup={action === more ? "menu" : undefined} tabIndex={railTabStop === action.id ? 0 : -1}
-          className={action === accounts ? "rail-account" : undefined}
+      <div ref={toolbar} role="toolbar" aria-label={t("next.frame.destinations")} aria-orientation="vertical" onKeyDown={moveRailFocus}>
+        {railEntries.map(({ action, expanded, controls, pressed, anchor }) => <button key={action.id} ref={anchor}
+          title={action.label} aria-label={action.label} aria-expanded={expanded} aria-controls={controls} aria-pressed={pressed}
+          aria-haspopup={anchor ? "menu" : undefined} tabIndex={tabStop === action.id ? 0 : -1}
+          className={action === accountMenu ? "rail-account" : undefined}
           onFocus={() => setRailTabStop(action.id)} onClick={action.run}><Icon name={action.icon!} /></button>)}
       </div>
     </nav>
-    {moreOpen && moreButton.current && <Menu anchor={moreButton.current} label={more.label} className="destination-menu"
-      returnFocusOnTab onClose={() => setMoreOpen(false)}
-      items={[manage, machines, settings].map(action => ({ kind: "item", id: action.id, label: action.label,
+    {menu && anchor && <Menu key={menu.id} anchor={anchor} label={menu.label} className="destination-menu"
+      returnFocusOnTab onClose={() => setRailMenu(undefined)}
+      items={menuActions.map(action => ({ kind: "item", id: action.id, label: action.label,
         icon: action.icon, onSelect: action.run }))} />}
     {list && <ProjectList activity={list === "activity"} start={start} search={search} onSelect={id => { go(id); if (overlay()) setList(null); }} />}
     <main><Pane finding={finding} closeFind={() => find(undefined)} frame={[...chatActions, manage, add, machines, settings, search, back, forward, sidebar, details, ...launch]} /></main>

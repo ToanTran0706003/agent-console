@@ -28,20 +28,59 @@ it("rail_survives_list_toggle", async () => {
   expect(screen.queryByRole("navigation", { name: "Projects" })).not.toBeInTheDocument();
 
   const rail = within(screen.getByRole("navigation", { name: "Destinations" }));
-  for (const name of ["Toggle projects", "Activity", "More", "Accounts"])
+  for (const name of ["Toggle projects", "Activity", "Projects", "Machines", "Accounts"])
     expect(rail.getByRole("button", { name })).toBeVisible();
+  expect(rail.queryByRole("button", { name: "More" })).not.toBeInTheDocument();
+  const projects = rail.getByRole("button", { name: "Projects" });
+  expect(projects).toHaveAttribute("title", "Projects");
+  expect(projects).toHaveAttribute("aria-pressed", "false");
+  await user.click(projects);
+  expect(projects).toHaveAttribute("aria-pressed", "true");
+});
+
+it("folds destinations into More only while the rail is too short", async () => {
+  const original = window.ResizeObserver;
+  let resizeRail: (() => void) | undefined;
+  let height = 184;
+  vi.stubGlobal("ResizeObserver", class extends original {
+    constructor(private readonly callback: ResizeObserverCallback) { super(callback); }
+    observe(target: Element) {
+      if (target.getAttribute("aria-label") !== "Destinations") return;
+      vi.spyOn(target, "clientHeight", "get").mockImplementation(() => height);
+      resizeRail = () => this.callback([], this);
+    }
+  });
+  try {
+    const { user } = await setup();
+    act(() => resizeRail!());
+    expect(button("Machines")).toBeVisible();
+    height = 183;
+    act(() => resizeRail!());
+    const rail = within(screen.getByRole("navigation", { name: "Destinations" }));
+    expect(rail.getAllByRole("button").map(item => item.getAttribute("aria-label")))
+      .toEqual(["Toggle projects", "Activity", "More", "Accounts"]);
+    await user.click(rail.getByRole("button", { name: "More" }));
+    const menu = within(screen.getByRole("menu", { name: "More" }));
+    expect(menu.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["Projects", "Machines"]);
+    height = 184;
+    act(() => resizeRail!());
+    expect(screen.queryByRole("menu", { name: "More" })).not.toBeInTheDocument();
+    expect(rail.getByRole("button", { name: "Projects" })).toHaveAttribute("tabindex", "0");
+  } finally {
+    vi.stubGlobal("ResizeObserver", original);
+  }
 });
 
 it("moves rail focus and opens Activity and Settings from the keyboard", async () => {
   const { user } = await setup();
   const workspaces = button("Toggle projects");
   const activity = button("Activity");
-  const more = button("More");
+  const accounts = button("Accounts");
   act(() => workspaces.focus());
   fireEvent.keyDown(workspaces, { key: "ArrowDown", isComposing: true });
   expect(workspaces).toHaveFocus();
   await user.keyboard("{End}");
-  expect(button("Accounts")).toHaveFocus();
+  expect(accounts).toHaveFocus();
   await user.keyboard("{Home}{ArrowDown}{Enter}");
   expect(activity).toHaveFocus();
   expect(activity).toHaveAttribute("aria-expanded", "true");
@@ -50,14 +89,14 @@ it("moves rail focus and opens Activity and Settings from the keyboard", async (
   expect(inbox.getByRole("button", { name: "Sửa lỗi đơn hàng" })).toBeVisible();
   expect(inbox.queryByRole("button", { name: "Báo cáo doanh thu" })).not.toBeInTheDocument();
 
-  await user.keyboard("{ArrowDown}{Enter}");
-  expect(screen.getByRole("menu", { name: "More" })).toBeVisible();
+  await user.keyboard("{End}{Enter}");
+  expect(screen.getByRole("menu", { name: "Accounts" })).toBeVisible();
   await user.keyboard("{Escape}");
-  expect(more).toHaveFocus();
+  expect(accounts).toHaveFocus();
   await user.keyboard("{Enter}{End}{Enter}");
   await screen.findByRole("navigation", { name: "Settings" });
   await user.click(button("Back to app"));
-  await waitFor(() => expect(more).toHaveFocus());
+  await waitFor(() => expect(accounts).toHaveFocus());
   expect(activity).toHaveAttribute("aria-expanded", "true");
 });
 
