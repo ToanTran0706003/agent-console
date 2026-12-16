@@ -18,7 +18,7 @@ import { settingsRegistry, type SettingsRegistry } from "../features/settings/re
 import { SettingsGroup } from "../features/settings/primitives/SettingsGroup";
 import { SettingsNav } from "../features/settings/SettingsNav";
 import { scrollWithin } from "../features/settings/scrollWithin";
-import { displayCombo, shortcutActions } from "../features/settings/panes/shortcuts/actions";
+import { displayCombo, shortcutActions } from "./settings/panes/shortcuts/actions";
 import "../features/settings/settings.css";
 import "./Settings.css";
 import { saveSettings, settingsSaveError } from "./settings/saveSettings";

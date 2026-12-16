@@ -6,7 +6,7 @@ import { useSessions } from "../../state/sessions";
 import { useTabs } from "../../state/tabs";
 import { sidebarIsCollapsed, useUi } from "../../state/ui";
 import { resolveCombo } from "../../ui/hotkeys";
-import { displayCombo } from "../settings/panes/shortcuts/actions";
+import { displayCombo } from "../../next/settings/panes/shortcuts/actions";
 import { requestCloseTab } from "../tabs/closing";
 import type { PaletteItem } from "./search";
 

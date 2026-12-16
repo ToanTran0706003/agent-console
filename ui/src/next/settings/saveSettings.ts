@@ -7,6 +7,10 @@ import { useSettings } from "../../state/settings";
 
 class SettingsOffline extends Error {}
 
+export function requireSettingsOnline() {
+  if (!navigator.onLine) throw new SettingsOffline();
+}
+
 export function settingsSaveError(error: unknown) {
   return error instanceof SettingsOffline ? t("next.settings.offline") : withErrorTitle(describeError(error), t("next.settings.saveFailed"));
 }
@@ -17,6 +21,6 @@ export async function saveSettings(api: Api, proposed: SettingsPatch) {
     value !== undefined && JSON.stringify(value) !== JSON.stringify(current?.[key as keyof Settings]),
   ));
   if (!Object.keys(patch).length) return;
-  if (!navigator.onLine) throw new SettingsOffline();
+  requireSettingsOnline();
   useSettings.getState().set(await api.settingsSet(patch));
 }

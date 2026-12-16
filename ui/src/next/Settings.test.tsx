@@ -13,6 +13,14 @@ async function ready(api = new FakeApi()) {
   return view;
 }
 
+it("gives Data and Network a different icon from General", async () => {
+  await ready();
+  const navigation = within(screen.getByRole("navigation", { name: "Settings" }));
+  const dataIcon = navigation.getByRole("button", { name: /data and network/i }).querySelector("svg");
+  expect(dataIcon).toBeVisible();
+  expect(dataIcon?.innerHTML).not.toBe(navigation.getByRole("button", { name: "General" }).querySelector("svg")?.innerHTML);
+});
+
 it("opens Settings from the command palette and shows one window close button", async () => {
   const api = new FakeApi();
   api.seed.settings.language = "en";

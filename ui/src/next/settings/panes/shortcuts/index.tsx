@@ -1,5 +1,6 @@
 import { ErrorMessage } from "../../../../ui/ErrorState";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { requireSettingsOnline, saveSettings, settingsSaveError } from "../../saveSettings";
 import type { KeybindingsReload } from "../../../../bindings/KeybindingsReload";
 import { useApi } from "../../../../ipc/context";
 import type { ShortcutsSettings } from "../../../../bindings/ShortcutsSettings";
@@ -8,19 +9,19 @@ import { describeError, type DescribedError } from "../../../../ipc/errorText";
 import { useSettings } from "../../../../state/settings";
 import { Icon } from "../../../../ui/Icon";
 import { Tooltip } from "../../../../ui/Tooltip";
-import type { SettingsPane } from "../../registry";
-import { SettingsGroup } from "../../primitives/SettingsGroup";
-import { SettingsRow } from "../../primitives/SettingsRow";
-import { Segmented } from "../../primitives/Segmented";
-import type { SectionProps } from "../../controls";
-import { useSettingsBlock } from "../../useSettingsBlock";
+import type { SettingsPane } from "../../../../features/settings/registry";
+import { SettingsGroup } from "../../../../features/settings/primitives/SettingsGroup";
+import { SettingsRow } from "../../../../features/settings/primitives/SettingsRow";
+import { Segmented } from "../../../../features/settings/primitives/Segmented";
+import type { SectionProps } from "../../../../features/settings/controls";
+import { useSettingsBlock } from "../../../../features/settings/useSettingsBlock";
 import { comboIdentity, conflictingActions, displayCombo, effectiveBindings, recordedCombo, shortcutActions, type ShortcutAction } from "./actions";
 import { composing } from "../../../../ui/hotkeys";
-import { capSettingsQuery, fold } from "../../filter";
+import { capSettingsQuery, fold } from "../../../../features/settings/filter";
 import "./shortcuts.css";
 
 type Filter = "all" | "modified" | "unassigned" | "conflicts";
-type Recording = { id: string; index: number };
+type Recording = { id: string; index: number; original: string };
 
 export function keybindingMessage(text: string, t: ReturnType<typeof useT>): string {
   const prefixes = [
@@ -50,12 +51,12 @@ export function parentFolder(path: string): string {
   return path.slice(0, index === 0 || index === 2 && path[1] === ":" ? index + 1 : index);
 }
 
-export function ShortcutsSection({ visible }: SectionProps) {
+export function ShortcutsSection({ visible, next }: SectionProps) {
   const t = useT();
   const api = useApi();
   const [filePath, setFilePath] = useState<string | null>(null);
   const [pathFailed, setPathFailed] = useState(false);
-  const [fileError, setFileError] = useState<DescribedError | null>(null);
+  const [fileError, setFileError] = useState<DescribedError | string | null>(null);
   const showFileError = (e: unknown) => {
     const error = describeError(e);
     const title = keybindingMessage(error.detail, t);
@@ -86,8 +87,13 @@ export function ShortcutsSection({ visible }: SectionProps) {
     setReloadResult(null);
     setFileError(null);
     setReloading(true);
-    try { setReloadResult(await api.keybindingsReload()); }
-    catch (error) { showFileError(error); }
+    try {
+      if (next) requireSettingsOnline();
+      setReloadResult(await api.keybindingsReload());
+    } catch (error) {
+      if (next && !navigator.onLine) setFileError(t("next.settings.offline"));
+      else showFileError(error);
+    }
     finally { setReloading(false); }
   }
 
@@ -109,6 +115,8 @@ export function ShortcutsSection({ visible }: SectionProps) {
   const [pending, setPending] = useState(false);
   const saving = useRef(false);
   const root = useRef<HTMLDivElement>(null);
+  const recordedAction = shortcutActions.find(action => action.id === recording?.id);
+  const changed = next && recordedAction && !pending && recording?.original !== JSON.stringify(effectiveBindings(recordedAction, block.bindings));
 
   async function commit(id: string, edit: (current: ShortcutsSettings) => ShortcutsSettings): Promise<boolean> {
     if (saving.current) return false;
@@ -116,12 +124,14 @@ export function ShortcutsSection({ visible }: SectionProps) {
     setPending(true);
     try {
       // Whole-block writes retain overrides/policy received since the last render.
-      await patch(edit(useSettings.getState().settings?.shortcuts ?? block));
+      const shortcuts = edit(useSettings.getState().settings?.shortcuts ?? block);
+      if (next) await saveSettings(api, { shortcuts });
+      else await patch(shortcuts);
       setErrors(current => ({ ...current, [id]: "" }));
       setRecording(null);
       return true;
     } catch (error) {
-      setErrors(current => ({ ...current, [id]: describeError(error) }));
+      setErrors(current => ({ ...current, [id]: next ? settingsSaveError(error) : describeError(error) }));
       return false;
     } finally { saving.current = false; setPending(false); }
   }
@@ -150,7 +160,7 @@ export function ShortcutsSection({ visible }: SectionProps) {
       const action = shortcutActions.find(action => action.id === recording.id)!;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (saving.current || event.repeat) return;
+      if (saving.current || changed || event.repeat) return;
       if (event.key === "Backspace" && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
         void commit(action.id, current => ({ ...current, bindings: { ...current.bindings, [action.id]: [] } }));
         return;
@@ -195,7 +205,7 @@ export function ShortcutsSection({ visible }: SectionProps) {
     const compact = numbered && !modified && numberSlotsOpen !== action.id && !armed;
     const label = t(action.labelKey);
     const begin = (index: number) => {
-      setRecording({ id: action.id, index });
+      setRecording({ id: action.id, index, original: JSON.stringify(combos) });
       setErrors(current => ({ ...current, [action.id]: "" }));
     };
     if (action.fixed) return <><td>
@@ -221,7 +231,7 @@ export function ShortcutsSection({ visible }: SectionProps) {
   }
 
   function detail(action: ShortcutAction, conflicts: ShortcutAction[]) {
-    const error = errors[action.id] || (conflicts.length ? t("settings.k.usedBy", { actions: conflicts.map(other => t(other.labelKey)).join(", ") }) : "");
+    const error = (changed && recording?.id === action.id ? t("next.settings.conflict") : errors[action.id]) || (conflicts.length ? t("settings.k.usedBy", { actions: conflicts.map(other => t(other.labelKey)).join(", ") }) : "");
     return <div id={`shortcut-detail-${action.id}`}>
       {error && <div role="alert" className="settings-error shortcuts-error"><Icon name="alert" size={12} /><ErrorMessage error={error} /></div>}
       {recording?.id === action.id && <p className="settings-description" role="status">{t("settings.k.recordingHelp")}</p>}
@@ -278,5 +288,5 @@ export const pane = {
     { id: "terminal-shortcut-policy", titleKey: "settings.k.terminalPolicy", keywords: ["terminal shortcuts policy", "ưu tiên phím tắt", "app first terminal first"] },
     ...shortcutActions.map(action => ({ id: action.rowId, titleKey: action.labelKey, keywords: action.keywords })),
   ],
-  Component: props => <ShortcutsSection {...props} />,
+  Component: ShortcutsSection,
 } satisfies SettingsPane;

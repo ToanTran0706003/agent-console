@@ -179,7 +179,7 @@ test("no handler reads isComposing itself: every one asks composing()", () => {
   expect(Object.keys(sources).length).toBeGreaterThan(100);
   expect(Object.entries(sources).filter(([path, text]) => path !== "./ui/hotkeys.ts" && /isComposing/.test(text)).map(([path]) => path)).toEqual([]);
   // a keydown handler that acts on Enter or Esc asks it too; a tree row, a tab and the shortcut validator take no text
-  const notText = new Set(["./features/files/FileTree.tsx", "./features/settings/panes/shortcuts/actions.ts"]);
+  const notText = new Set(["./features/files/FileTree.tsx", "./next/settings/panes/shortcuts/actions.ts"]);
   const handlers = Object.entries(sources).filter(([path, text]) => !notText.has(path) && /(key\s*[!=]==\s*"(Enter|Escape)"|case "(Enter|Escape)")/.test(text) && /onKeyDown|"keydown"/.test(text));
   expect(handlers.length).toBeGreaterThan(15);
   expect(handlers.filter(([, text]) => !/\bcomposing\(/.test(text)).map(([path]) => path)).toEqual([]);

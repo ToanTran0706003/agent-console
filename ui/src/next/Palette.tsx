@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import type { FileMatches } from "../bindings/FileMatches";
 import type { Hit } from "../bindings/Hit";
 import type { Session } from "../bindings/Session";
-import { displayCombo } from "../features/settings/panes/shortcuts/actions";
+import { displayCombo } from "./settings/panes/shortcuts/actions";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
 import { describeError } from "../ipc/errorText";

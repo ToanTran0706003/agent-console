@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { anyOpen } from "./overlay";
 import { useSettings } from "../state/settings";
-import { comboIdentity, shortcutActions } from "../features/settings/panes/shortcuts/actions";
+import { comboIdentity, shortcutActions } from "../next/settings/panes/shortcuts/actions";
 
 export type HotkeyOptions = {
   /** Identify a registry action explicitly when resolving its saved binding (also a shortcut without a default chord). */

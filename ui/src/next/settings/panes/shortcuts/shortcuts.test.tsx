@@ -4,10 +4,10 @@ import { setLanguage, t } from "../../../../i18n";
 import { useSettings } from "../../../../state/settings";
 import { useUi } from "../../../../state/ui";
 import { renderWithApi } from "../../../../test/render";
-import { SettingsPage } from "../../../../next/Settings";
-import { settingsRegistry } from "../../registry";
+import { SettingsPage } from "../../../Settings";
+import { settingsRegistry } from "../../../../features/settings/registry";
 import css from "./shortcuts.css?raw";
-import settingsCss from "../../settings.css?raw";
+import settingsCss from "../../../../features/settings/settings.css?raw";
 import primitiveCss from "../../../../ui/primitives.css?raw";
 import en from "../../../../i18n/settings/k.en";
 import viCopy from "../../../../i18n/settings/k.vi";
@@ -389,7 +389,7 @@ it.each([
 
 // S-SE-6: source assertions cover paint/layout that jsdom cannot simulate.
 it("uses the same fixed chip box and visible hover and pressed states for both chip actions", () => {
-  expect(css).toMatch(/(?:^|\n)\.shortcuts-combo\s*\{[^}]*max-width:\s*160px;[^}]*height:\s*var\(--h-xs\)/);
+  expect(css).toMatch(/(?:^|\n)\.shortcuts-combo\s*\{[^}]*max-width:\s*164px;[^}]*height:\s*20px/);
   expect(css).toMatch(/\.shortcuts-binding \.shortcuts-combo\s*\{[^}]*padding-right:\s*var\(--space-6\)/);
   expect(css).toMatch(/\.shortcuts-combo-trigger:hover \.shortcuts-combo[^{}]*\{[^}]*background:\s*var\(--active-fill\)/);
   expect(css).toMatch(/\.shortcuts-remove:hover[^{}]*\{[^}]*background:\s*var\(--active-fill\)/);
@@ -425,7 +425,7 @@ it("uses a recognisable 16px ban glyph for Disable and consistent Vietnamese del
   const disable = await screen.findByRole("button", { name: `Disable ${PALETTE}` });
   expect(disable.querySelector("svg")).toHaveAttribute("width", "16");
   expect(disable.querySelector("circle")).not.toBeNull();
-  expect(css).toMatch(/\.shortcuts-disable\.btn \.i\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px/);
+  expect(css).toMatch(/\.shortcuts-disable\.btn \.i\s*\{[^}]*width:\s*16px;[^}]*block-size:\s*16px/);
   act(() => disable.focus());
   expect(await screen.findByRole("tooltip")).toHaveTextContent("Disable shortcut");
   expect(viCopy["settings.k.clearSearch"]).toBe("Xoá tìm kiếm phím tắt");

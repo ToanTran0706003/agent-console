@@ -1,7 +1,7 @@
 import ts from "typescript";
 import { expect, it } from "vitest";
 
-const sources = import.meta.glob<string>(["./**/*.css", "./**/*.tsx"], {
+const sources = import.meta.glob<string>(["./**/*.css", "./**/*.tsx", "!./**/*.test.tsx"], {
   query: "?raw", import: "default", eager: true,
 });
 
@@ -105,6 +105,13 @@ function violations(path: string, source: string): string[] {
   }
   return errors;
 }
+
+it("uses the primary token for an enabled Settings switch", () => {
+  const onSwitch = sources["./Settings.css"]?.match(/\.switch\[aria-checked="true"\] \{([^}]+)\}/)?.[1];
+  expect(onSwitch).toMatch(/background:\s*var\(--primary\)/);
+  expect(onSwitch).not.toContain("--attention");
+  expect(sources["./tokens.css"]).toMatch(/--primary:\s*var\(--ink\)/);
+});
 
 it("keeps the Machines dialog fixed while list and details scroll independently", () => {
   const css = sources["./Machines.css"];

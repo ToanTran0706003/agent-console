@@ -19,9 +19,9 @@ test("Settings search hint stays inside the input padding with end ellipsis", ()
 
 // S-SE-6
 test("shortcut policy wraps below its label before squeezing option padding", () => {
-  const sheet = sheets["./features/settings/panes/shortcuts/shortcuts.css"]!;
+  const sheet = sheets["./next/settings/panes/shortcuts/shortcuts.css"]!;
   expect(sheet).toMatch(/\.shortcuts-pane \.settings-field\s*\{[^}]*flex-wrap:\s*wrap/);
-  expect(sheet).toMatch(/\.shortcuts-pane \.settings-label\s*\{[^}]*flex-basis:\s*240px/);
+  expect(sheet).toMatch(/\.shortcuts-pane \.settings-label\s*\{[^}]*flex-basis:\s*256px/);
   expect(sheet).toMatch(/\.shortcuts-pane \.settings-control\s*\{[^}]*max-width:\s*100%/);
   const control = rules.find(r => r.selector === ".shortcuts-pane .settings-control")!.body;
   expect(control).not.toMatch(/(?:^|[;\s])(?:width|flex|flex-basis)\s*:/);

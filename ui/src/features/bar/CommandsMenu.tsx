@@ -12,7 +12,7 @@ import { Menu, type MenuItem } from "../../ui/Menu";
 import { Tooltip } from "../../ui/Tooltip";
 import { quickCommandInScope, runQuickCommand } from "../quick/palette";
 import { CommandForm, newQuickCommand } from "../settings/panes/quick-commands/CommandForm";
-import { displayCombo } from "../settings/panes/shortcuts/actions";
+import { displayCombo } from "../../next/settings/panes/shortcuts/actions";
 import { useSettingsBlock } from "../settings/useSettingsBlock";
 import { useSessionActions } from "./sessionActions";
 

@@ -1,7 +1,4 @@
 /* @scale-checked */
-body[data-ui="next"] {
-  --settings-change: var(--attention);
-}
 html[data-theme="light"] [data-ui="next"] {
   color-scheme: light;
   --frame: var(--background);
@@ -144,11 +141,11 @@ body[data-ui="next"] .next-settings .switch {
   justify-content: flex-start;
 }
 body[data-ui="next"] .next-settings .switch[aria-checked="true"] {
-  background: var(--settings-change);
-  border-color: var(--settings-change);
+  background: var(--primary);
+  border-color: transparent;
 }
 body[data-ui="next"] .next-settings .switch-thumb { background: var(--ink); }
-body[data-ui="next"] .next-settings .switch[aria-checked="true"] .switch-thumb { background: var(--frame); }
+body[data-ui="next"] .next-settings .switch[aria-checked="true"] .switch-thumb { background: var(--on-primary); }
 body[data-ui="next"] .next-settings .open-in-add .btn { height: 28px; border: 0; gap: var(--space-1); }
 body[data-ui="next"] .next-settings .open-in-row-actions .btn { width: 28px; padding: 0; }
 body[data-ui="next"] .next-settings .settings-destination {
