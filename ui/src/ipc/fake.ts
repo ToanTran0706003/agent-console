@@ -23,6 +23,7 @@ import type { PtyInfo } from "../bindings/PtyInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AddRemoteProjectInput } from "../bindings/AddRemoteProjectInput";
+import type { AttachRepoInput } from "../bindings/AttachRepoInput";
 import type { AgentEvent } from "../bindings/AgentEvent";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { RunningWork } from "../bindings/RunningWork";
@@ -1310,12 +1311,158 @@ export class FakeApi implements Api {
     if (name === "") throw new Error("[project_name_required] Project name is required");
     if (!validProjectName(name)) throw new Error("[invalid_project_name] Invalid project name");
 
-    const host = this.seed.hosts.find(h => h.id === input.host_id);
-    if (!host) throw new Error("[not_found] not found: host " + JSON.stringify(input.host_id));
+    const host = this.mappingHost(input.host_id);
+    const path = this.probeRemoteRepo(host, input.path);
+    this.ensureRemoteLocationFree(host.id, path);
+    const repo = { name: pathSegments(path).at(-1)!, path: null, default_branch: "main" };
+    const [project] = this.insertProjects(
+      [{ name, root_path: null, kind: "repo", repos: [repo] }],
+      { host_id: host.id, path },
+    );
+    return project!;
+  }
+  async projectAttachRepo(input: AttachRepoInput): Promise<Project> {
+    this.log("projectAttachRepo", input);
+    const project = this.projectById(input.project_id);
+    this.requireRepoProject(project);
+    const host = this.mappingHost(input.host_id);
+    const remotePath = host.kind === "local" ? null : this.probeRemoteRepo(host, input.path);
+    const checkout = remotePath === null
+      ? this.probeLocalRepo(input.path)
+      : { name: pathSegments(remotePath).at(-1)!, path: null, default_branch: "main" };
+    if (checkout.path !== null) this.ensureLocalLocationFree(checkout.path);
+    if (remotePath !== null) this.ensureRemoteLocationFree(host.id, remotePath);
+    if (project.kind === "repo") {
+      this.ensureAnchorChangeAllowed(project);
+      project.kind = "group";
+      project.root_path = null;
+    }
+    const repo = { ...checkout, id: crypto.randomUUID(), project_id: project.id };
+    project.repos.push(repo);
+    if (remotePath !== null) {
+      const paths = this.remoteRepoPaths.get(host.id) ?? new Map<string, string>();
+      paths.set(repo.id, remotePath);
+      this.remoteRepoPaths.set(host.id, paths);
+    }
+    this.emit("projects-changed", structuredClone(this.seed.projects));
+    return structuredClone(project);
+  }
+  async projectDetachRepo(projectId: string, repoId: string): Promise<Project> {
+    this.log("projectDetachRepo", projectId, repoId);
+    const project = this.projectById(projectId);
+    const repo = this.memberRepo(project, repoId);
+    if (project.repos.length === 1) throw new Error("[last_repository] Remove the project to detach its last repository");
+    this.ensureRepoUnused(repoId, false);
+    this.rememberLocalCheckout(repo);
+    project.repos.splice(project.repos.indexOf(repo), 1);
+    for (const paths of this.remoteRepoPaths.values()) paths.delete(repo.id);
+    this.emit("projects-changed", structuredClone(this.seed.projects));
+    return structuredClone(project);
+  }
+  async projectSetLocalRepoPath(projectId: string, repoId: string, path: string | null): Promise<Project> {
+    this.log("projectSetLocalRepoPath", projectId, repoId, path);
+    const project = this.projectById(projectId);
+    const repo = this.memberRepo(project, repoId);
+    const nextPath = path === null ? null : this.probeLocalRepo(path).path;
+    if (this.localPathKey(repo.path) !== this.localPathKey(nextPath)) {
+      if (nextPath === null) this.ensureRemoteLocationRemains(repoId, null);
+      else this.ensureLocalLocationFree(nextPath, repoId);
+      this.ensureRepoUnused(repoId, true);
+      if (project.kind === "repo") {
+        this.ensureAnchorChangeAllowed(project);
+        project.root_path = nextPath;
+      }
+      this.rememberLocalCheckout(repo);
+      repo.path = nextPath;
+    }
+    this.emit("projects-changed", structuredClone(this.seed.projects));
+    return structuredClone(project);
+  }
+  private mappingHost(id: string): Host {
+    const host = this.seed.hosts.find(host => host.id === id);
+    if (!host) throw new Error("[not_found] not found: host " + JSON.stringify(id));
+    return host;
+  }
+  private requireRepoProject(project: Project): void {
+    if (project.kind === "folder") throw new Error("[project_folder_only] Folder projects cannot contain repositories");
+  }
+  private memberRepo(project: Project, repoId: string): Repo {
+    this.requireRepoProject(project);
+    const repo = project.repos.find(repo => repo.id === repoId);
+    if (!repo) throw new Error("[not_found] not found: repository in project");
+    return repo;
+  }
+  private ensureAnchorChangeAllowed(project: Project): void {
+    if (project.config.ledger !== null) throw new Error("[conflict] Disable the project ledger before changing its local folder");
+  }
+  private ensureRepoUnused(repoId: string, localOnly: boolean): void {
+    if (this.sessions.some(session => session.worktree?.repo_id === repoId && (!localOnly || !isRemoteWorktree(session)))) {
+      throw new Error("[repository_in_use] This repository is used by a worktree or a pending deletion");
+    }
+  }
+  private ensureRemoteLocationRemains(repoId: string, excludedHost: string | null): void {
+    if (![...this.remoteRepoPaths].some(([host, paths]) => host !== excludedHost && paths.has(repoId))) {
+      throw new Error("[last_location] A repository must keep at least one location");
+    }
+  }
+  private localPathKey(path: string | null): string | null {
+    return path?.split(/[\\/]+/).filter(part => part !== ".").join("\\").replace(/\\+$/, "").toLowerCase() ?? null;
+  }
+  private probeLocalRepo(path: string): ScannedRepo {
+    const key = this.localPathKey(path);
+    const checkouts = [
+      ...Object.values(this.seed.scans).flatMap(scan => scan.repos),
+      ...this.seed.projects.flatMap(project => project.repos),
+    ];
+    const checkout = checkouts.find(repo => repo.path !== null && this.localPathKey(repo.path) === key);
+    if (!checkout) throw new Error("[not_git_repository] Choose the root of a Git repository");
+    return { name: checkout.name, default_branch: checkout.default_branch, path };
+  }
+  private rememberLocalCheckout(repo: Repo): void {
+    const { name, path, default_branch } = repo;
+    if (path !== null) {
+      this.seed.scans[path] ??= { kind: "repo", path, name, repos: [{ name, path, default_branch }] };
+    }
+  }
+  private ensureLocalLocationFree(path: string, repoId?: string): void {
+    const key = this.localPathKey(path);
+    if (this.seed.projects.some(project => project.repos.some(repo => repo.id !== repoId && this.localPathKey(repo.path) === key))) {
+      throw new Error("[repository_location_taken] A repository is already registered at this location");
+    }
+  }
+  private ensureRemoteLocationFree(hostId: string, path: string, repoId?: string): void {
+    const paths = this.remoteRepoPaths.get(hostId);
+    if (paths && [...paths].some(([id, saved]) => id !== repoId && saved === path)) {
+      throw new Error("[repository_location_taken] A repository is already registered at this location");
+    }
+  }
+  private setRemoteRepoPath(hostId: string, repoId: string, path: string | null): void {
+    const host = this.mappingHost(hostId);
+    if (host.kind === "local") throw new Error("[local_host_uses_local_repo] This computer uses the local repository path");
+    if (path !== null && !validWorkRoot(path)) {
+      throw new Error("[remote_git_operation_refused] git: Invalid remote repository path");
+    }
+    const repo = this.seed.projects.flatMap(project => project.repos).find(repo => repo.id === repoId);
+    if (!repo) throw new Error("[not_found] not found: repository " + JSON.stringify(repoId));
+    const nextPath = path === null ? null : "/" + pathSegments(path).join("/");
+    const mappings = this.remoteRepoPaths.get(hostId) ?? new Map<string, string>();
+    if (nextPath !== (mappings.get(repoId) ?? null)) {
+      if (nextPath === null) {
+        if (!repo.path) this.ensureRemoteLocationRemains(repoId, hostId);
+        mappings.delete(repoId);
+      } else {
+        this.ensureRemoteLocationFree(hostId, nextPath, repoId);
+        mappings.set(repoId, nextPath);
+        this.remoteRepoPaths.set(hostId, mappings);
+      }
+    }
+    this.emit("projects-changed", structuredClone(this.seed.projects));
+  }
+  private probeRemoteRepo(host: Host, path: string): string {
     if (!host.enabled || (host.kind !== "ssh" && host.kind !== "wsl")) {
       throw new Error("[host_unreachable] Choose an enabled SSH or WSL host and retry");
     }
-    if (!validWorkRoot(input.path) || (host.kind === "ssh" && input.path.includes("\\"))) {
+    if (!validWorkRoot(path) || (host.kind === "ssh" && path.includes("\\"))) {
       throw new Error("[remote_repository_invalid] Choose the root of a Git repo with commits and a usable default branch");
     }
     if (!host.work_root || !validWorkRoot(host.work_root) || (host.kind === "ssh" && host.work_root.includes("\\"))) {
@@ -1334,19 +1481,7 @@ export class FakeApi implements Api {
       }
     }
 
-    const segments = pathSegments(input.path);
-    const path = "/" + segments.join("/");
-    const mappings = this.remoteRepoPaths.get(host.id);
-    if (mappings && Array.from(mappings.values()).includes(path)) {
-      throw new Error("[repository_location_taken] A repository is already registered at this location");
-    }
-    // Fake checkouts use a synthetic default branch. Tests can fail the probe via failNext.
-    const repo = { name: segments.at(-1)!, path: null, default_branch: "main" };
-    const [project] = this.insertProjects(
-      [{ name, root_path: null, kind: "repo", repos: [repo] }],
-      { host_id: host.id, path },
-    );
-    return project!;
+    return "/" + pathSegments(path).join("/");
   }
 
   /** A URL with "missing" in it fails like a repository that does not exist; any other becomes a Repo project named after the URL. */
@@ -1545,19 +1680,7 @@ export class FakeApi implements Api {
 
   async hostSetRepoPath(id: string, repoId: string, path: string | null): Promise<void> {
     this.log("hostSetRepoPath", id, repoId, path);
-    const host = this.seed.hosts.find(host => host.id === id);
-    if (!host) throw new Error(`[not_found] not found: host ${JSON.stringify(id)}`);
-    if (host.kind === "local") throw new Error("[local_host_uses_local_repo] This computer uses the local repository path");
-    if (path === null) {
-      this.remoteRepoPaths.get(id)?.delete(repoId);
-      return;
-    }
-    if (!validWorkRoot(path) || !this.seed.projects.some(project => project.repos.some(repo => repo.id === repoId))) {
-      throw new Error("[remote_git_operation_refused] git: Invalid remote repository path");
-    }
-    const paths = this.remoteRepoPaths.get(id) ?? new Map<string, string>();
-    paths.set(repoId, "/" + pathSegments(path).join("/"));
-    this.remoteRepoPaths.set(id, paths);
+    this.setRemoteRepoPath(id, repoId, path);
   }
 
   /**

@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
-use ac_core::model::{AddProjectInput, AddRemoteProjectInput, Project, ProjectPatch, ScanResult};
+use ac_core::model::{
+    AddProjectInput, AddRemoteProjectInput, AttachRepoInput, Project, ProjectPatch, ScanResult,
+};
 use tauri::AppHandle;
 
 use super::blocking;
@@ -45,6 +47,36 @@ pub async fn project_add_remote(
 ) -> Result<Project, String> {
     let core = state::core(&app)?;
     blocking(move || core.project_add_remote(input)).await
+}
+
+#[tauri::command]
+pub async fn project_attach_repo(
+    app: AppHandle,
+    input: AttachRepoInput,
+) -> Result<Project, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.project_attach_repo(input)).await
+}
+
+#[tauri::command]
+pub async fn project_detach_repo(
+    app: AppHandle,
+    project_id: String,
+    repo_id: String,
+) -> Result<Project, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.project_detach_repo(&project_id, &repo_id)).await
+}
+
+#[tauri::command]
+pub async fn project_set_local_repo_path(
+    app: AppHandle,
+    project_id: String,
+    repo_id: String,
+    path: Option<String>,
+) -> Result<Project, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.project_set_local_repo_path(&project_id, &repo_id, path.as_deref())).await
 }
 
 #[tauri::command]

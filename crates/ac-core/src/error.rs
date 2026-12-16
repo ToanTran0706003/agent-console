@@ -76,6 +76,8 @@ pub enum ErrorCode {
     InvalidRecipeAgentJson,
     InvalidTerminalWorkerTask,
     InvalidTicketPattern,
+    LastLocation,
+    LastRepository,
     LaunchArgRefused,
     LedgerNotConfigured,
     LedgerPathOutsideProject,
@@ -105,6 +107,7 @@ pub enum ErrorCode {
     PathOutsideWorktree,
     ProjectAddEmpty,
     ProjectConfigInvalid,
+    ProjectFolderOnly,
     ProjectNameRequired,
     ProjectNameTaken,
     ProjectRepositoryChanged,
@@ -136,6 +139,7 @@ pub enum ErrorCode {
     RemoteTerminalStartupUnavailable,
     RemoteTmuxTerminalMissing,
     RepositoryAlreadyAdded,
+    RepositoryInUse,
     RepositoryLocationTaken,
     SessionBusy,
     SessionChangedDuringDeletion,
@@ -220,7 +224,10 @@ impl ErrorCode {
                 | ErrorCode::SshKeyExists
                 | ErrorCode::HostBusy
                 | ErrorCode::RepositoryAlreadyAdded
+                | ErrorCode::RepositoryInUse
                 | ErrorCode::RepositoryLocationTaken
+                | ErrorCode::LastLocation
+                | ErrorCode::LastRepository
                 | ErrorCode::FolderExists
                 | ErrorCode::ProjectNameTaken
                 | ErrorCode::PtyAlreadyAlive

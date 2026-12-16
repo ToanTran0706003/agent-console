@@ -28,6 +28,7 @@ import type { FontInfo } from "../bindings/FontInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AddRemoteProjectInput } from "../bindings/AddRemoteProjectInput";
+import type { AttachRepoInput } from "../bindings/AttachRepoInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { RunningWork } from "../bindings/RunningWork";
 import type { BranchPlan } from "../bindings/BranchPlan";
@@ -311,6 +312,15 @@ export class TauriApi implements Api {
   }
   projectAddRemote(input: AddRemoteProjectInput): Promise<Project> {
     return invoke<Project>("project_add_remote", { input });
+  }
+  projectAttachRepo(input: AttachRepoInput): Promise<Project> {
+    return invoke<Project>("project_attach_repo", { input });
+  }
+  projectDetachRepo(projectId: string, repoId: string): Promise<Project> {
+    return invoke<Project>("project_detach_repo", { projectId, repoId });
+  }
+  projectSetLocalRepoPath(projectId: string, repoId: string, path: string | null): Promise<Project> {
+    return invoke<Project>("project_set_local_repo_path", { projectId, repoId, path });
   }
 
   projectClone(url: string, destDir: string): Promise<Project> {

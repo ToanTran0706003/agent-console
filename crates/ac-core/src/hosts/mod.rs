@@ -20,10 +20,11 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use crate::db::Db;
 use crate::model::{Host, HostKind, HostPatch, SshEndpoint};
+use crate::projects::remote::{ensure_location_free, ensure_other_location};
 use crate::{proc, CoreError, Result};
 
 /// WSL output is UTF-16LE (a Unix `wsl` and test fixtures may print UTF-8).
@@ -363,6 +364,18 @@ fn host_from_row(
     Ok(host)
 }
 
+fn load_host(conn: &Connection, id: &str) -> Result<Host> {
+    let row = conn
+        .query_row(
+            &format!("{HOST_SELECT} WHERE h.id = ?1"),
+            [id],
+            read_host_row,
+        )
+        .optional()?
+        .ok_or_else(|| CoreError::NotFound(format!("host {id:?}")))?;
+    host_from_row(conn, row)
+}
+
 /// The machines sessions run on. `local` always exists; WSL distros are added by [`HostService::detect`] and start
 /// disabled; an SSH host or a Docker container is added by the user (M11-T14) and starts enabled, because the user named
 /// it on purpose. Nothing here starts a process: `ssh`, `docker` and `wsl` are never run by the code of this module
@@ -423,18 +436,7 @@ impl HostService {
     }
 
     pub fn get(&self, id: &str) -> Result<Host> {
-        let conn = self.db.conn();
-        let row = conn
-            .query_row(
-                &format!("{HOST_SELECT} WHERE h.id = ?1"),
-                [id],
-                read_host_row,
-            )
-            .optional()?;
-        host_from_row(
-            &conn,
-            row.ok_or_else(|| CoreError::NotFound(format!("host {id:?}")))?,
-        )
+        load_host(&self.db.conn(), id)
     }
 
     /// Asks `wsl.exe -l -q` which distros exist and adds the unseen ones as disabled hosts. A missing
@@ -640,26 +642,45 @@ impl HostService {
 
     /// A mapping is configuration only. Creating a session verifies the path on the host.
     pub fn set_repo_path(&self, repo_id: &str, host_id: &str, path: Option<&str>) -> Result<()> {
-        if self.get(host_id)?.kind == HostKind::Local {
+        let path = path.map(crate::git::posix_path).transpose();
+        let mut conn = self.db.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if load_host(&tx, host_id)?.kind == HostKind::Local {
             return Err(CoreError::coded(
                 ErrorCode::LocalHostUsesLocalRepo,
                 "This computer uses the local repository path",
             ));
         }
-        let path = path.map(crate::git::posix_path).transpose()?;
-        let conn = self.db.conn();
+        let path = path?;
+        let current: Option<String> = tx
+            .query_row(
+                "SELECT mapping.repo_path FROM repos repo
+             LEFT JOIN repo_hosts mapping ON mapping.repo_id = repo.id AND mapping.host_id = ?2
+             WHERE repo.id = ?1",
+                params![repo_id, host_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound(format!("repository {repo_id:?}")))?;
+        let saved = current.as_deref().map(crate::git::posix_path).transpose();
+        if saved.is_ok_and(|saved| saved == path) {
+            return Ok(());
+        }
         if let Some(path) = path {
-            conn.execute(
+            ensure_location_free(&tx, host_id, &path, Some(repo_id))?;
+            tx.execute(
                 "INSERT INTO repo_hosts(repo_id, host_id, repo_path) VALUES (?1, ?2, ?3)
                  ON CONFLICT(repo_id, host_id) DO UPDATE SET repo_path = excluded.repo_path",
                 params![repo_id, host_id, path],
             )?;
         } else {
-            conn.execute(
+            ensure_other_location(&tx, repo_id, Some(host_id))?;
+            tx.execute(
                 "DELETE FROM repo_hosts WHERE repo_id = ?1 AND host_id = ?2",
                 params![repo_id, host_id],
             )?;
         }
+        tx.commit()?;
         Ok(())
     }
 

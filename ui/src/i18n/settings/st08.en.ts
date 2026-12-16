@@ -172,4 +172,8 @@ export default {
   "error.code.image_refused": "This image cannot be shown.",
   "error.code.image_missing": "Image no longer available.",
   "error.code.repository_location_taken": en["error.code.repository_location_taken"],
+  "error.code.repository_in_use": en["error.code.repository_in_use"],
+  "error.code.last_repository": en["error.code.last_repository"],
+  "error.code.last_location": en["error.code.last_location"],
+  "error.code.project_folder_only": en["error.code.project_folder_only"],
 } satisfies Record<`error.code.${ErrorCode}` | "error.details" | `error.background.${"io" | "save" | "unknown"}`, string>;

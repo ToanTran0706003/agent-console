@@ -1,7 +1,7 @@
 use crate::error::ErrorCode;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
@@ -11,8 +11,8 @@ use crate::git;
 use crate::hosts::HostService;
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
-    AddMode, AddProjectInput, AddRemoteProjectInput, Host, Project, ProjectConfig, ProjectKind,
-    ProjectPatch, Repo, ScanKind, ScanResult, ScannedRepo,
+    AddMode, AddProjectInput, AddRemoteProjectInput, AttachRepoInput, Host, HostKind, Project,
+    ProjectConfig, ProjectKind, ProjectPatch, Repo, ScanKind, ScanResult, ScannedRepo,
 };
 use crate::{CoreError, Result};
 
@@ -239,7 +239,7 @@ impl ProjectService {
             let mut conn = self.db.conn();
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             remote::ensure_host_unchanged(&tx, &host)?;
-            remote::ensure_location_free(&tx, host_id, &repo.path)?;
+            remote::ensure_location_free(&tx, host_id, &repo.path, None)?;
             ensure_name_free(&tx, name)?;
             let project_id =
                 insert_project(&tx, name, None, ProjectKind::Repo, next_sort(&tx)?, &config)?;
@@ -252,6 +252,146 @@ impl ProjectService {
             let project = all
                 .iter()
                 .find(|p| p.id == project_id)
+                .cloned()
+                .ok_or_else(|| CoreError::NotFound(format!("project {project_id}")))?;
+            tx.commit()?;
+            (project, all)
+        };
+        self.sink.emit(CoreEvent::ProjectsChanged(all));
+        Ok(project)
+    }
+
+    pub(crate) fn attach_repo(
+        &self,
+        hosts: &HostService,
+        worktrees: &Mutex<()>,
+        input: AttachRepoInput,
+    ) -> Result<Project> {
+        self.attach_repo_with_probe(hosts, worktrees, input, remote::probe_remote_repo)
+    }
+
+    fn attach_repo_with_probe(
+        &self,
+        hosts: &HostService,
+        worktrees: &Mutex<()>,
+        input: AttachRepoInput,
+        probe: impl FnOnce(&Host, &str) -> Result<ScannedRepo>,
+    ) -> Result<Project> {
+        let AttachRepoInput {
+            project_id,
+            host_id,
+            path,
+        } = input;
+        require_repo_project(&self.get(&project_id)?)?;
+        let host = hosts.get(&host_id)?;
+        let local = host.kind == HostKind::Local;
+        let repo = if local {
+            probe_local_repo(&path)?
+        } else {
+            probe(&host, &path)?
+        };
+        self.edit_repositories(worktrees, &project_id, |tx, project| {
+            require_repo_project(project)?;
+            remote::ensure_host_unchanged(tx, &host)?;
+            if local {
+                ensure_local_location_free(tx, &repo.path, None)?;
+            } else {
+                remote::ensure_location_free(tx, &host_id, &repo.path, None)?;
+            }
+            if project.kind == ProjectKind::Repo {
+                ensure_anchor_change_allowed(project)?;
+                tx.execute(
+                    "UPDATE projects SET kind = 'group', root_path = NULL WHERE id = ?1",
+                    [&project_id],
+                )?;
+            }
+            let id = insert_repo(tx, &project_id, &repo, local.then_some(repo.path.as_str()))?;
+            if !local {
+                tx.execute(
+                    "INSERT INTO repo_hosts(repo_id, host_id, repo_path) VALUES (?1, ?2, ?3)",
+                    params![id, host_id, repo.path],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
+    pub(crate) fn detach_repo(
+        &self,
+        worktrees: &Mutex<()>,
+        project_id: &str,
+        repo_id: &str,
+    ) -> Result<Project> {
+        self.edit_repositories(worktrees, project_id, |tx, project| {
+            repo_in_project(project, repo_id)?;
+            if project.repos.len() == 1 {
+                return Err(CoreError::coded(
+                    ErrorCode::LastRepository,
+                    "Remove the project to detach its last repository",
+                ));
+            }
+            ensure_repo_unused(tx, repo_id, false)?;
+            tx.execute("DELETE FROM repos WHERE id = ?1", [repo_id])?;
+            Ok(())
+        })
+    }
+
+    pub(crate) fn set_local_repo_path(
+        &self,
+        worktrees: &Mutex<()>,
+        project_id: &str,
+        repo_id: &str,
+        path: Option<&str>,
+    ) -> Result<Project> {
+        repo_in_project(&self.get(project_id)?, repo_id)?;
+        let path = path
+            .map(probe_local_repo)
+            .transpose()?
+            .map(|repo| repo.path);
+        self.edit_repositories(worktrees, project_id, |tx, project| {
+            let current = repo_in_project(project, repo_id)?;
+            if current.path.as_deref().map(path_key) == path.as_deref().map(path_key) {
+                return Ok(());
+            }
+            if let Some(path) = &path {
+                ensure_local_location_free(tx, path, Some(repo_id))?;
+            } else {
+                remote::ensure_other_location(tx, repo_id, None)?;
+            }
+            ensure_repo_unused(tx, repo_id, true)?;
+            if project.kind == ProjectKind::Repo {
+                ensure_anchor_change_allowed(project)?;
+                tx.execute(
+                    "UPDATE projects SET root_path = ?1 WHERE id = ?2",
+                    params![path, project_id],
+                )?;
+            }
+            tx.execute(
+                "UPDATE repos SET path = ?1 WHERE id = ?2",
+                params![path, repo_id],
+            )?;
+            Ok(())
+        })
+    }
+
+    fn edit_repositories(
+        &self,
+        worktrees: &Mutex<()>,
+        project_id: &str,
+        edit: impl FnOnce(&Connection, &Project) -> Result<()>,
+    ) -> Result<Project> {
+        let (project, all) = {
+            // Session creation rechecks the repository while holding this same reservation.
+            let _reservation = worktrees
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut conn = self.db.conn();
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            edit(&tx, &load_project(&tx, project_id)?)?;
+            let all = load_all(&tx)?;
+            let project = all
+                .iter()
+                .find(|project| project.id == project_id)
                 .cloned()
                 .ok_or_else(|| CoreError::NotFound(format!("project {project_id}")))?;
             tx.commit()?;
@@ -515,11 +655,103 @@ impl ProjectService {
     }
 
     /// Tells the UI the list changed; returns the new list.
-    fn announce(&self) -> Result<Vec<Project>> {
+    pub(crate) fn announce(&self) -> Result<Vec<Project>> {
         let all = self.list()?;
         self.sink.emit(CoreEvent::ProjectsChanged(all.clone()));
         Ok(all)
     }
+}
+
+fn require_repo_project(project: &Project) -> Result<()> {
+    if project.kind == ProjectKind::Folder {
+        return Err(CoreError::coded(
+            ErrorCode::ProjectFolderOnly,
+            "Folder projects cannot contain repositories",
+        ));
+    }
+    Ok(())
+}
+
+fn repo_in_project<'a>(project: &'a Project, repo_id: &str) -> Result<&'a Repo> {
+    require_repo_project(project)?;
+    project
+        .repos
+        .iter()
+        .find(|repo| repo.id == repo_id)
+        .ok_or_else(|| CoreError::NotFound("repository in project".into()))
+}
+
+fn ensure_anchor_change_allowed(project: &Project) -> Result<()> {
+    if project.config.ledger.is_some() {
+        return Err(CoreError::Conflict(
+            "Disable the project ledger before changing its local folder".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn ensure_repo_unused(conn: &Connection, repo_id: &str, local_only: bool) -> Result<()> {
+    // A pending deletion's persisted identity includes the local repo path, even for a remote worktree.
+    let in_use: bool = conn.query_row(
+        "SELECT EXISTS (
+            SELECT 1 FROM worktrees WHERE repo_id = ?1 AND (NOT ?2 OR remote_repo_path IS NULL)
+         ) OR EXISTS (
+            SELECT 1 FROM deletion_journal WHERE stage != 'RowsRemoved'
+              AND CASE WHEN json_valid(identity) THEN json_extract(identity, '$[4].repo_id') END = ?1
+         )",
+        params![repo_id, local_only],
+        |row| row.get(0),
+    )?;
+    if in_use {
+        return Err(CoreError::coded(
+            ErrorCode::RepositoryInUse,
+            "This repository is used by a worktree or a pending deletion",
+        ));
+    }
+    Ok(())
+}
+
+fn probe_local_repo(path: &str) -> Result<ScannedRepo> {
+    let path = Path::new(path);
+    let invalid = || {
+        CoreError::coded(
+            ErrorCode::NotGitRepository,
+            "Choose the root of a Git repository",
+        )
+    };
+    if !path.is_absolute() || !git::is_repo(path) {
+        return Err(invalid());
+    }
+    let location = git::run_git(
+        path,
+        &["rev-parse", "--is-inside-work-tree", "--show-prefix"],
+    )
+    .map_err(|error| match error {
+        git::GitError::Missing => error.into(),
+        _ => invalid(),
+    })?;
+    // At the checkout root Git reports true and an empty prefix, regardless of how the path was spelled.
+    if location.trim_end_matches(['\r', '\n']) != "true" {
+        return Err(invalid());
+    }
+    scanned_repo(&std::path::absolute(path)?)
+}
+
+fn ensure_local_location_free(
+    conn: &Connection,
+    path: &str,
+    except_repo_id: Option<&str>,
+) -> Result<()> {
+    let mut stmt =
+        conn.prepare("SELECT path FROM repos WHERE path IS NOT NULL AND id IS NOT ?1")?;
+    let paths = stmt.query_map([except_repo_id], |row| row.get::<_, String>(0))?;
+    let key = path_key(path);
+    for saved in paths {
+        if path_key(&saved?) == key {
+            return Err(remote::location_taken());
+        }
+    }
+    Ok(())
 }
 
 /// What one `add` creates, worked out from the scan and the mode before the database is touched.
@@ -798,8 +1030,11 @@ fn load_all(conn: &Connection) -> Result<Vec<Project>> {
 mod tests {
     use super::*;
     use crate::events::{NullSink, RecordingSink};
-    use crate::model::{BranchPrefix, HostPatch, SettingsPatch};
+    use crate::model::{BranchPrefix, CreateSessionInput, HostPatch, LedgerConfig, SettingsPatch};
+    use crate::sessions::{hooks::worktree::remote_context, runtime::NoopRuntime};
     use crate::settings::SettingsService;
+    use crate::testing::{temp_dir, TestRepo};
+    use crate::Core;
     use std::cell::Cell;
     use std::sync::Barrier;
 
@@ -823,6 +1058,430 @@ mod tests {
             path,
             default_branch: "trunk".into(),
         })
+    }
+
+    fn attach_remote(core: &Core, project_id: &str, host_id: &str, path: &str) -> Result<Project> {
+        core.projects.attach_repo_with_probe(
+            &core.hosts,
+            &core.sessions.worktrees,
+            AttachRepoInput {
+                project_id: project_id.into(),
+                host_id: host_id.into(),
+                path: path.into(),
+            },
+            scripted_probe,
+        )
+    }
+
+    fn local_project(core: &Core, repo: &TestRepo) -> Project {
+        core.projects
+            .add(AddProjectInput {
+                path: repo.path.to_str().unwrap().into(),
+                mode: AddMode::Repo,
+            })
+            .unwrap()
+            .remove(0)
+    }
+
+    fn second_checkout() -> TestRepo {
+        let mut repo = TestRepo::new();
+        let renamed = repo.dir.path().join("other");
+        std::fs::rename(&repo.path, &renamed).unwrap();
+        repo.path = renamed;
+        repo
+    }
+
+    fn remote_project(core: &Core, host: &Host) -> Project {
+        core.projects
+            .add_remote_with_probe(
+                &core.hosts,
+                "Remote",
+                &host.id,
+                "/fixture/one",
+                scripted_probe,
+            )
+            .unwrap()
+    }
+
+    fn error_name<T: std::fmt::Debug>(result: Result<T>) -> serde_json::Value {
+        serde_json::to_value(result.unwrap_err().code()).unwrap()
+    }
+
+    #[test]
+    fn detach_one_keeps_siblings() {
+        let first = TestRepo::new();
+        let second = second_checkout();
+        let data = temp_dir();
+        let sink = RecordingSink::new();
+        let core =
+            Core::open_with_runtime(data.path(), sink.clone(), Arc::new(NoopRuntime)).unwrap();
+        let original = local_project(&core, &first);
+        let original_repo = &original.repos[0];
+        assert_eq!(
+            error_name(core.project_detach_repo(&original.id, &original_repo.id)),
+            "last_repository"
+        );
+        assert_eq!(core.projects.get(&original.id).unwrap(), original);
+
+        let host = remote_host(&core.hosts, "membership");
+        let mut config = original.config.clone();
+        config.ledger = Some(LedgerConfig {
+            path: "ledger.md".into(),
+            template: "Ledger".into(),
+        });
+        let with_ledger = core
+            .projects
+            .update(
+                &original.id,
+                ProjectPatch {
+                    config: Some(config),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            error_name(attach_remote(&core, &original.id, &host.id, "/fixture/one")),
+            "conflict"
+        );
+        assert_eq!(core.projects.get(&original.id).unwrap(), with_ledger);
+        core.projects
+            .update(
+                &original.id,
+                ProjectPatch {
+                    config: Some(original.config.clone()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        let project = attach_remote(&core, &original.id, &host.id, "/fixture/one").unwrap();
+        assert_eq!(project.kind, ProjectKind::Group);
+        assert_eq!(project.root_path, None);
+        assert_eq!(project.repos[0], *original_repo);
+        let remote = &project.repos[1];
+        let other = local_project(&core, &second);
+        let count = sink.events().len();
+        assert_eq!(
+            error_name(core.project_detach_repo(&project.id, &other.repos[0].id)),
+            "not_found"
+        );
+        assert_eq!(
+            error_name(attach_remote(&core, &other.id, &host.id, "/fixture//one/")),
+            "repository_location_taken"
+        );
+        assert_eq!(core.projects.get(&other.id).unwrap(), other);
+        assert_eq!(sink.events().len(), count);
+        let after = core
+            .project_detach_repo(&project.id, &original_repo.id)
+            .unwrap();
+        assert_eq!(after.kind, ProjectKind::Group);
+        assert_eq!(after.repos.as_slice(), std::slice::from_ref(remote));
+        assert_eq!(after.config, original.config);
+        assert_eq!(after.sort, original.sort);
+        assert_eq!(
+            core.hosts
+                .repo_path(&remote.id, &host.id)
+                .unwrap()
+                .as_deref(),
+            Some("/fixture/one")
+        );
+        assert!(first.path.join(".git").exists());
+        assert!(second.path.join(".git").exists());
+        assert_eq!(sink.events().len(), count + 1);
+        assert!(
+            matches!(sink.events().last(), Some(CoreEvent::ProjectsChanged(projects)) if projects.contains(&after))
+        );
+
+        let reattached = core
+            .project_attach_repo(AttachRepoInput {
+                project_id: after.id.clone(),
+                host_id: "local".into(),
+                path: first.path.to_str().unwrap().into(),
+            })
+            .unwrap();
+        assert_eq!(reattached.root_path, None);
+        assert_eq!(reattached.repos[0], *remote);
+        let local = &reattached.repos[1];
+        assert_ne!(local.id, original_repo.id);
+        assert_eq!(local.local_path().unwrap(), first.path);
+        assert_eq!(
+            error_name(core.project_set_local_repo_path(&reattached.id, &local.id, None)),
+            "last_location"
+        );
+        assert_eq!(core.projects.get(&reattached.id).unwrap(), reattached);
+    }
+
+    #[test]
+    fn detach_keeps_pending_deletion_ownership() {
+        let db = Arc::new(Db::open_in_memory().unwrap());
+        let projects = ProjectService::new(db.clone(), RecordingSink::new());
+        let hosts = HostService::new(db.clone());
+        let primary = remote_host(&hosts, "primary");
+        let secondary = remote_host(&hosts, "secondary");
+        let path = "/fixture/shared";
+        let project = projects
+            .add_remote_with_probe(&hosts, "Remote", &primary.id, path, scripted_probe)
+            .unwrap();
+        let reservation = Mutex::new(());
+        let group = projects
+            .attach_repo_with_probe(
+                &hosts,
+                &reservation,
+                AttachRepoInput {
+                    project_id: project.id.clone(),
+                    host_id: secondary.id.clone(),
+                    path: path.into(),
+                },
+                scripted_probe,
+            )
+            .unwrap();
+        let repo = &group.repos[1];
+        let identity = serde_json::json!([
+            group.id, "created", secondary.id, "/fixture/work/ac-wt-secondary",
+            { "repo_id": repo.id }, null, path, false
+        ]);
+        db.conn().execute(
+            "INSERT INTO deletion_journal(id, session_id, delete_branch, stage, worktree_path, identity, local_files)
+             VALUES ('journal', 'session', 1, 'FilesRemoved', '/fixture/work/ac-wt-secondary', ?1, '[]')",
+            [identity.to_string()],
+        ).unwrap();
+        assert_eq!(
+            error_name(projects.detach_repo(&reservation, &group.id, &repo.id)),
+            "repository_in_use"
+        );
+        assert_eq!(projects.get(&group.id).unwrap(), group);
+        db.conn()
+            .execute("UPDATE deletion_journal SET stage = 'RowsRemoved'", [])
+            .unwrap();
+        let updated = projects
+            .detach_repo(&reservation, &group.id, &repo.id)
+            .unwrap();
+        assert_eq!(updated.repos, project.repos);
+        assert_eq!(hosts.repo_path(&repo.id, &secondary.id).unwrap(), None);
+        assert_eq!(
+            hosts
+                .repo_path(&updated.repos[0].id, &primary.id)
+                .unwrap()
+                .as_deref(),
+            Some(path)
+        );
+    }
+
+    #[test]
+    fn last_location_is_guarded() {
+        let db = Arc::new(Db::open_in_memory().unwrap());
+        let projects = ProjectService::new(db.clone(), RecordingSink::new());
+        let hosts = HostService::new(db);
+        let host = remote_host(&hosts, "last-location");
+        let saved = projects
+            .add_remote_with_probe(&hosts, "Remote", &host.id, "/fixture/one", scripted_probe)
+            .unwrap();
+        let repo = &saved.repos[0];
+        hosts
+            .update(
+                &host.id,
+                HostPatch {
+                    enabled: Some(false),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let result = hosts.set_repo_path(&repo.id, &host.id, None);
+        assert!(result.is_err(), "unlinking the only location must fail");
+        assert_eq!(error_name(result), "last_location");
+        assert_eq!(
+            hosts.repo_path(&repo.id, &host.id).unwrap().as_deref(),
+            Some("/fixture/one")
+        );
+        assert_eq!(projects.get(&saved.id).unwrap(), saved);
+    }
+
+    #[test]
+    fn mixed_repo_routes_by_host() {
+        let local = TestRepo::new();
+        let other_local = second_checkout();
+        let data = temp_dir();
+        let core =
+            Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
+                .unwrap();
+        let project = local_project(&core, &local);
+        let other = local_project(&core, &other_local);
+        let repo = &project.repos[0];
+        // Docker mappings can be configured without opening a remote connection.
+        let mapping_host = core.hosts.add_docker("mixed-copy").unwrap();
+        core.hosts
+            .update(
+                &mapping_host.id,
+                HostPatch {
+                    work_root: Some(Some("/fixture/work".into())),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let path = "/fixture/shared";
+        core.hosts
+            .set_repo_path(&repo.id, &mapping_host.id, Some(path))
+            .unwrap();
+        assert!(remote_context(&core.sessions, Some(repo), "local")
+            .unwrap()
+            .is_none());
+        assert_eq!(repo.local_path().unwrap(), local.path);
+        let (_, actual) = remote_context(&core.sessions, Some(repo), &mapping_host.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(actual, path);
+        let duplicate = core.hosts.set_repo_path(
+            &other.repos[0].id,
+            &mapping_host.id,
+            Some("/fixture//shared/"),
+        );
+        assert!(
+            duplicate.is_err(),
+            "a new host pair must not steal a used location"
+        );
+        assert_eq!(error_name(duplicate), "repository_location_taken");
+        assert_eq!(
+            core.hosts
+                .repo_path(&other.repos[0].id, &mapping_host.id)
+                .unwrap(),
+            None
+        );
+        core.hosts
+            .update(
+                &mapping_host.id,
+                HostPatch {
+                    enabled: Some(false),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        core.hosts
+            .set_repo_path(&repo.id, &mapping_host.id, None)
+            .unwrap();
+        assert_eq!(core.projects.get(&project.id).unwrap(), project);
+    }
+
+    #[test]
+    fn local_repo_probe_accepts_an_alias_of_the_root() {
+        let repo = TestRepo::new();
+        let alias = repo.dir.path().join("checkout-alias");
+        crate::testing::dir_link(&repo.path, &alias);
+        std::fs::create_dir_all(alias.join("subdir").join(".git")).unwrap();
+
+        let scanned = probe_local_repo(alias.to_str().unwrap()).unwrap();
+        assert_eq!(Path::new(&scanned.path), alias);
+        assert_eq!(
+            probe_local_repo(alias.join("subdir").to_str().unwrap())
+                .unwrap_err()
+                .code(),
+            ErrorCode::NotGitRepository
+        );
+    }
+
+    #[test]
+    fn local_copy_joins_remote_first_repo() {
+        let local = TestRepo::new();
+        let data = temp_dir();
+        let core =
+            Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
+                .unwrap();
+        let host = remote_host(&core.hosts, "local-copy");
+        let original = remote_project(&core, &host);
+        let repo_id = &original.repos[0].id;
+        let subdir = local.path.join("subdir");
+        std::fs::create_dir(&subdir).unwrap();
+        assert_eq!(
+            error_name(core.project_set_local_repo_path(&original.id, repo_id, subdir.to_str())),
+            "not_git_repository"
+        );
+        assert_eq!(core.projects.get(&original.id).unwrap(), original);
+
+        let result = core.project_set_local_repo_path(&original.id, repo_id, local.path.to_str());
+        assert!(
+            result.is_ok(),
+            "the local copy must join the existing repo id: {result:?}"
+        );
+        let mapped = result.unwrap();
+        assert_eq!(mapped.repos.len(), 1);
+        let repo = &mapped.repos[0];
+        assert_eq!(&repo.id, repo_id);
+        assert_eq!(repo.local_path().unwrap(), local.path);
+        assert_eq!(
+            remote_context(&core.sessions, Some(repo), &host.id)
+                .unwrap()
+                .unwrap()
+                .1,
+            "/fixture/one"
+        );
+        let session = core
+            .create_session(CreateSessionInput {
+                project_id: original.id.clone(),
+                repo_id: Some(repo.id.clone()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            error_name(core.project_set_local_repo_path(&original.id, repo_id, None)),
+            "repository_in_use"
+        );
+        assert_eq!(core.projects.get(&original.id).unwrap(), mapped);
+        assert!(Path::new(&session.cwd).is_dir());
+    }
+
+    #[test]
+    fn detach_races_create() {
+        let local = TestRepo::new();
+        let sibling = TestRepo::new();
+        std::fs::rename(&sibling.path, local.dir.path().join("sibling")).unwrap();
+        let data = temp_dir();
+        let core =
+            Core::open_with_runtime(data.path(), RecordingSink::new(), Arc::new(NoopRuntime))
+                .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: local.dir.path().to_str().unwrap().into(),
+                mode: AddMode::Group,
+            })
+            .unwrap()
+            .remove(0);
+        let repo = &project.repos[0];
+        let barrier = Barrier::new(2);
+        let (created, detached) = std::thread::scope(|scope| {
+            let create = scope.spawn(|| {
+                barrier.wait();
+                core.create_session(CreateSessionInput {
+                    project_id: project.id.clone(),
+                    repo_id: Some(repo.id.clone()),
+                    ..Default::default()
+                })
+            });
+            barrier.wait();
+            let detach = core.project_detach_repo(&project.id, &repo.id);
+            (create.join().unwrap(), detach)
+        });
+        if let Ok(session) = created {
+            assert_eq!(error_name(detached), "repository_in_use");
+            assert_eq!(core.projects.get(&project.id).unwrap(), project);
+            assert!(Path::new(&session.cwd).is_dir());
+            assert_eq!(
+                error_name(core.project_detach_repo(&project.id, &repo.id)),
+                "repository_in_use"
+            );
+        } else {
+            assert_eq!(error_name(created), "not_found");
+            let detached = detached.unwrap();
+            assert_eq!(detached.repos, &project.repos[1..]);
+            assert_eq!(detached.root_path, project.root_path);
+            assert!(core.sessions.list().unwrap().is_empty());
+            assert_eq!(
+                git::run_git(&local.path, &["worktree", "list", "--porcelain"])
+                    .unwrap()
+                    .matches("worktree ")
+                    .count(),
+                1
+            );
+        }
     }
 
     #[test]

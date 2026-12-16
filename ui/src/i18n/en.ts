@@ -1248,4 +1248,8 @@ export const en = {
   "team.trustOpen": "Open to confirm the folder",
   // P4-T05: remote project registration
   "error.code.repository_location_taken": "A repository is already registered at this location",
+  "error.code.repository_in_use": "A worktree or pending deletion uses this repository",
+  "error.code.last_repository": "You can only detach the last repository by removing the project",
+  "error.code.last_location": "A repository must keep at least one location",
+  "error.code.project_folder_only": "Folder projects cannot contain repositories",
 } as const;

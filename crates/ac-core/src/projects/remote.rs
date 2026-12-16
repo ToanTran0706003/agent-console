@@ -76,6 +76,7 @@ pub(crate) fn probe_remote_repo(host: &Host, path: &str) -> Result<ScannedRepo> 
 
 pub(super) fn ensure_host_unchanged(conn: &Connection, host: &Host) -> Result<()> {
     let kind = match host.kind {
+        HostKind::Local => "local",
         HostKind::Ssh => "ssh",
         HostKind::Wsl => "wsl",
         _ => return Err(unreachable_host()),
@@ -115,17 +116,52 @@ pub(super) fn ensure_host_unchanged(conn: &Connection, host: &Host) -> Result<()
     Ok(())
 }
 
-pub(super) fn ensure_location_free(conn: &Connection, host_id: &str, path: &str) -> Result<()> {
-    let mut stmt = conn.prepare("SELECT repo_path FROM repo_hosts WHERE host_id = ?1")?;
-    let paths = stmt.query_map([host_id], |row| row.get::<_, String>(0))?;
+pub(crate) fn ensure_location_free(
+    conn: &Connection,
+    host_id: &str,
+    path: &str,
+    except_repo_id: Option<&str>,
+) -> Result<()> {
+    let mut stmt =
+        conn.prepare("SELECT repo_path FROM repo_hosts WHERE host_id = ?1 AND repo_id IS NOT ?2")?;
+    let paths = stmt.query_map(params![host_id, except_repo_id], |row| {
+        row.get::<_, String>(0)
+    })?;
     for saved_path in paths {
         // Older mappings may predate POSIX normalization.
         if git::posix_path(&saved_path?).is_ok_and(|saved| saved == path) {
-            return Err(CoreError::coded(
-                ErrorCode::RepositoryLocationTaken,
-                "A repository is already registered at this location",
-            ));
+            return Err(location_taken());
         }
+    }
+    Ok(())
+}
+
+pub(super) fn location_taken() -> CoreError {
+    CoreError::coded(
+        ErrorCode::RepositoryLocationTaken,
+        "A repository is already registered at this location",
+    )
+}
+
+/// Exclude the remote host being unlinked, or exclude the Windows copy when host_id is absent.
+pub(crate) fn ensure_other_location(
+    conn: &Connection,
+    repo_id: &str,
+    host_id: Option<&str>,
+) -> Result<()> {
+    let remains: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM repo_hosts
+           WHERE repo_id = ?1 AND host_id IS NOT ?2 AND host_id != 'local')
+         OR (?2 IS NOT NULL AND EXISTS (SELECT 1 FROM repos
+           WHERE id = ?1 AND path != ''))",
+        params![repo_id, host_id],
+        |row| row.get(0),
+    )?;
+    if !remains {
+        return Err(CoreError::coded(
+            ErrorCode::LastLocation,
+            "A repository must keep at least one location",
+        ));
     }
     Ok(())
 }

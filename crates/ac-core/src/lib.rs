@@ -581,6 +581,37 @@ impl Core {
         self.projects.add_remote(&self.hosts, input)
     }
 
+    pub fn project_attach_repo(&self, input: model::AttachRepoInput) -> Result<model::Project> {
+        self.projects
+            .attach_repo(&self.hosts, &self.sessions.worktrees, input)
+    }
+
+    pub fn project_detach_repo(&self, project_id: &str, repo_id: &str) -> Result<model::Project> {
+        self.projects
+            .detach_repo(&self.sessions.worktrees, project_id, repo_id)
+    }
+
+    pub fn project_set_local_repo_path(
+        &self,
+        project_id: &str,
+        repo_id: &str,
+        path: Option<&str>,
+    ) -> Result<model::Project> {
+        self.projects
+            .set_local_repo_path(&self.sessions.worktrees, project_id, repo_id, path)
+    }
+
+    pub fn host_set_repo_path(
+        &self,
+        host_id: &str,
+        repo_id: &str,
+        path: Option<&str>,
+    ) -> Result<()> {
+        self.hosts.set_repo_path(repo_id, host_id, path)?;
+        self.projects.announce()?;
+        Ok(())
+    }
+
     /// Remove only project metadata, ending its processes and releasing session memory first.
     pub fn remove_project(&self, id: &str) -> Result<()> {
         let _reservation = self
