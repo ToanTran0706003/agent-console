@@ -425,9 +425,10 @@ impl AccountService {
                 "account config folder does not exist",
             ));
         }
-        let conn = self.db.conn();
+        let mut conn = self.db.conn();
+        let tx = conn.transaction()?;
         let provider_key = provider_name(provider);
-        let duplicate: bool = conn.query_row(
+        let duplicate: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM accounts WHERE provider = ?1 AND label = ?2)",
             params![provider_key, label],
             |r| r.get(0),
@@ -451,12 +452,13 @@ impl AccountService {
             external_id: None,
         };
         if is_default {
-            conn.execute(
+            tx.execute(
                 "UPDATE accounts SET is_default = 0 WHERE provider = ?1",
                 [provider_key],
             )?;
         }
-        conn.execute("INSERT INTO accounts(id, provider, label, config_dir, is_default) VALUES (?1, ?2, ?3, ?4, ?5)", params![account.id, provider_key, account.label, account.config_dir, is_default])?;
+        tx.execute("INSERT INTO accounts(id, provider, label, config_dir, is_default) VALUES (?1, ?2, ?3, ?4, ?5)", params![account.id, provider_key, account.label, account.config_dir, is_default])?;
+        tx.commit()?;
         drop(conn);
         // a Codex account added is the Codex choice
         self.republish_pointers();
@@ -933,7 +935,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "BUG-core-a-08: failed Codex insert clears the previous selection"]
     fn bughunt_insert_loses_selection() {
         let s = svc();
         let previous = s.add(Provider::Codex, "previous", None).unwrap();
