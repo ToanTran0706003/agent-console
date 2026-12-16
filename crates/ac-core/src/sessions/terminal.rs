@@ -9514,6 +9514,18 @@ echo "$T_ALT $T_MODE"
     }
 
     #[test]
+    #[ignore = "BUG-core-a-04: cancelling a terminal title suppresses the next real bell"]
+    fn bughunt_cancelled_title_loses_bell() {
+        let mut tracker = ActivityTracker::new(IDLE_AFTER);
+        let now = Instant::now();
+        tracker.on_bytes(now, b"\x1b]0;unfinished\x18");
+        assert!(
+            tracker.on_bytes(now, b"\x07").contains(&Activity::Ring),
+            "bell after cancelled title should ring"
+        );
+    }
+
+    #[test]
     fn tracker_bell() {
         let mut a = ActivityTracker::new(IDLE_AFTER);
         assert_eq!(
