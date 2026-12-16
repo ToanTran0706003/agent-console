@@ -224,7 +224,8 @@ test("in the app: the Workspaces button opens the dialog; a new project closes i
   const api = new FakeApi();
   oneRepoAt(api, "C:\\code\\fresh");
   const { user } = renderWithApi(<App />, api);
-  await user.click(await screen.findByRole("button", { name: "Dự án" }));
+  await user.click(await screen.findByRole("button", { name: "Mục khác" }));
+  await user.click(screen.getByRole("menuitem", { name: "Dự án" }));
   await user.click(screen.getByRole("button", { name: "Thêm dự án" }));
   expect(screen.getByRole("dialog", { name: "Thêm dự án" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));

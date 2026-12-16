@@ -8,7 +8,8 @@ import App from "./App";
 async function ready(api = new FakeApi()) {
   api.seed.settings.language = "en";
   const view = renderWithApi(<App />, api);
-  await view.user.click(await screen.findByRole("button", { name: "Settings" }));
+  await view.user.click(await screen.findByRole("button", { name: "More" }));
+  await view.user.click(screen.getByRole("menuitem", { name: "Settings" }));
   await screen.findByRole("heading", { name: "General" });
   return view;
 }
@@ -33,7 +34,7 @@ it("opens Settings from the command palette and shows one window close button", 
   expect(screen.queryByRole("button", { name: "Close settings" })).toBeNull();
   expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
   await user.click(screen.getByRole("button", { name: "Back to app" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Settings" })).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole("button", { name: "More" })).toHaveFocus());
 });
 
 it.each(["permission timeout", "Số phút agent chờ bạn cho phép"])("finds the timeout by %s in English Settings", async (query) => {

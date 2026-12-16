@@ -6,11 +6,16 @@ import { previewFake } from "../ipc/preview";
 import App from "./App";
 
 const button = (name: string) => screen.getByRole("button", { name });
+async function openMachines(user: ReturnType<typeof renderWithApi>["user"]) {
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("menuitem", { name: "Machines" }));
+}
+
 async function setup() {
   const api = previewFake("machines");
   api.seed.settings.language = "en";
   const view = renderWithApi(<App />, api);
-  await view.user.click(await screen.findByRole("button", { name: "Machines" }));
+  await openMachines(view.user);
   return view;
 }
 
@@ -181,7 +186,7 @@ it("recovers a lost save reply through Open and retains the checked machine on r
   unmount();
   const reopened = new FakeApi(api.seed);
   const view = renderWithApi(<App />, reopened);
-  await view.user.click(await screen.findByRole("button", {name:"Machines"}));
+  await openMachines(view.user);
   await view.user.click(button("dev@box.test"));
   expect(button("VS Code")).toBeDisabled();
   expect(reopened.calls.some(c => ["sshCheckStart","sshHostLoadKey","hostPreflight"].includes(c.name))).toBe(false);
@@ -200,7 +205,7 @@ it.each(["ProxyJump","ProxyCommand","HostKeyAlias","Match"])("keeps %s routes un
   await user.click(button("Add without checking using the configured SSH route"));
   unmount();
   const view = renderWithApi(<App />, new FakeApi(api.seed));
-  await view.user.click(await screen.findByRole("button", {name:"Machines"}));
+  await openMachines(view.user);
   expect(button(directive)).toHaveTextContent("Not checked");
 });
 

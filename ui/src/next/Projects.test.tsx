@@ -5,6 +5,10 @@ import { renderWithApi } from "../test/render";
 import App from "./App";
 
 const button = (name: string) => screen.getByRole("button", { name });
+async function openProjects(user: ReturnType<typeof renderWithApi>["user"]) {
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("menuitem", { name: "Projects" }));
+}
 
 async function setup(empty = false) {
   const api = previewFake("machines");
@@ -14,7 +18,7 @@ async function setup(empty = false) {
     api.seed.sessions = [];
   }
   const view = renderWithApi(<App />, api);
-  await screen.findByRole("navigation");
+  await screen.findByRole("navigation", { name: "Projects" });
   return view;
 }
 
@@ -41,7 +45,7 @@ it("shows the missing local folder while keeping the remote mapping visible", as
   for (const repo of project.repos) repo.path = null;
   await api.hostSetRepoPath("wsl:Ubuntu", "a-api", "/srv/project/api");
   const { user } = renderWithApi(<App />, api);
-  await user.click(await screen.findByRole("button", { name: "Projects" }));
+  await openProjects(user);
   const form = within(screen.getByRole("dialog"));
   expect(await form.findAllByText("No local project folder")).toHaveLength(2);
   expect(form.getByText("Repositories")).toBeVisible();
@@ -49,7 +53,7 @@ it("shows the missing local folder while keeping the remote mapping visible", as
 });
 it("edits by id through refresh and requires explicit removal with a safe cancel", async () => {
   const { api, user } = await setup();
-  await user.click(button("Projects"));
+  await openProjects(user);
   expect(within(screen.getByRole("dialog")).getByRole("button", { pressed: true })).toHaveFocus();
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Project B" }));
   act(() => api.emit("projects-changed", [...api.seed.projects].reverse()));
@@ -98,7 +102,7 @@ it("opens Projects from the palette, rejects relative paths and registers the se
 
 it("registers WSL from Add project, edits and removes only the mapping", async () => {
   const { api, user } = await setup();
-  await user.click(button("Projects"));
+  await openProjects(user);
   await user.click(button("Add project"));
   await user.click(within(screen.getByRole("dialog", { name: "Add a project" })).getByRole("button", { name: /Register on a machine/ }));
   await user.selectOptions(screen.getByLabelText("Machine"), "wsl:Ubuntu");
@@ -138,10 +142,10 @@ it("recovers a failed project list and offers an action for an empty folder", as
   api.seed.settings.language = "en";
   vi.spyOn(api, "projectsList").mockRejectedValueOnce(new Error("offline"));
   const { user } = renderWithApi(<App />, api);
-  const sidebar = within(await screen.findByRole("navigation"));
+  const sidebar = within(await screen.findByRole("navigation", { name: "Projects" }));
   expect(await sidebar.findByTitle(/load the workspace/)).toBeVisible();
   expect(sidebar.getByRole("button", { name: "Retry" })).toHaveClass("btn-ghost");
-  await user.click(await screen.findByRole("button", { name: "Projects" }));
+  await openProjects(user);
   const form = within(screen.getByRole("dialog"));
   expect(form.getByRole("button", { name: "Retry" })).toHaveFocus();
   expect(form.getByRole("alert").querySelector("details")).toHaveTextContent("offline");
@@ -153,7 +157,7 @@ it("recovers a failed project list and offers an action for an empty folder", as
 
 it("discards a late path read after changing repositories", async () => {
   const { api, user } = await setup();
-  await user.click(button("Projects"));
+  await openProjects(user);
   await screen.findByText("mobile");
   let release!: (path: string) => void;
   vi.spyOn(api, "hostRepoPath").mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
