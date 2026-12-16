@@ -1,19 +1,20 @@
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import App from "../../app/App";
-import { FakeApi } from "../../ipc/fake";
-import { useUi } from "../../state/ui";
-import { renderWithApi } from "../../test/render";
-import { AddProjectDialog } from "./AddProjectDialog";
-import css from "./addProject.css?raw";
+import App from "./App";
+import LegacyApp from "../app/App";
+import { FakeApi } from "../ipc/fake";
+import { useUi } from "../state/ui";
+import { renderWithApi } from "../test/render";
+import { AddProject } from "./AddProject";
+import css from "./Projects.css?raw";
 
 // S-AP-1, S-VI-1
 test.each([
   [/Clone từ URL/, "Chọn thư mục"],
   [/Tạo dự án mới/, "Đổi"],
 ] as const)("folder_picker_matches_field_height in %s", async (mode, button) => {
-  renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />);
+  renderWithApi(<AddProject onDone={() => {}} onClose={() => {}} />);
   await userEvent.click(screen.getByRole("button", { name: mode }));
   expect(screen.getByRole("button", { name: button })).toHaveClass("btn-sm");
 });
@@ -32,7 +33,7 @@ test("browse a multi-repo folder and import as group", async () => {
     ],
   };
   const onDone = vi.fn();
-  renderWithApi(<AddProjectDialog onDone={onDone} onClose={() => {}} />, api);
+  renderWithApi(<AddProject onDone={onDone} onClose={() => {}} />, api);
   await userEvent.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
   expect(await screen.findByText(/Tìm thấy 2 repo trong suite/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Có, nhập thành nhóm" }));
@@ -46,7 +47,7 @@ test("duplicate_name_shows_translated_title_and_detail", async () => {
   const api = new FakeApi();
   api.nextFolder = "C:\\elsewhere\\Project B";
   api.seed.scans["C:\\elsewhere\\Project B"] = { kind: "no_git", path: "C:\\elsewhere\\Project B", name: "Project B", repos: [] };
-  renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />, api);
+  renderWithApi(<AddProject onDone={() => {}} onClose={() => {}} />, api);
   await userEvent.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
   await userEvent.click(await screen.findByRole("button", { name: "Vẫn mở, không dùng Git" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Đã có dự án tên này");
@@ -59,7 +60,7 @@ test("duplicate_name_shows_translated_title_and_detail", async () => {
 test("clone needs url and destination, shows git errors", async () => {
   const api = new FakeApi();
   api.nextFolder = "C:\\code";
-  renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />, api);
+  renderWithApi(<AddProject onDone={() => {}} onClose={() => {}} />, api);
   await userEvent.click(screen.getByRole("button", { name: /Clone từ URL/ }));
   const go = screen.getByRole("button", { name: "Clone" });
   expect(go).toBeDisabled();
@@ -74,7 +75,7 @@ test("clone needs url and destination, shows git errors", async () => {
 test("create validates the name", async () => {
   const api = new FakeApi();
   api.nextFolder = "C:\\code";
-  renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />, api);
+  renderWithApi(<AddProject onDone={() => {}} onClose={() => {}} />, api);
   await userEvent.click(screen.getByRole("button", { name: /Tạo dự án mới/ }));
   await userEvent.type(screen.getByLabelText("Tên"), "bad/name");
   await userEvent.click(screen.getByRole("button", { name: "Đổi" }));
@@ -102,7 +103,7 @@ test("a folder that is one repo is added at once, by the repo's own path; a canc
   const repo = { name: "solo", path: "C:\\code\\wrapper\\solo", default_branch: "main" };
   api.seed.scans["C:\\code\\wrapper"] = { kind: "repo", path: "C:\\code\\wrapper", name: "wrapper", repos: [repo] };
   const onDone = vi.fn();
-  renderWithApi(<AddProjectDialog onDone={onDone} onClose={() => {}} />, api);
+  renderWithApi(<AddProject onDone={onDone} onClose={() => {}} />, api);
   await userEvent.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
   expect(api.calls.map(c => c.name)).toEqual(["pickFolder"]);
   expect(screen.getByRole("button", { name: /Duyệt thư mục/ })).toBeEnabled();
@@ -116,7 +117,7 @@ test("a folder that is one repo is added at once, by the repo's own path; a canc
 test("the group question can be answered No (separate) or Open as Folder; Back returns to the start", async () => {
   const api = new FakeApi();
   suite(api);
-  renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />, api);
+  renderWithApi(<AddProject onDone={() => {}} onClose={() => {}} />, api);
   await userEvent.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
   expect(await screen.findByText("api")).toBeInTheDocument();
   expect(screen.getByText("web")).toBeInTheDocument();
@@ -133,7 +134,7 @@ test("a folder without Git offers Open as Folder and another folder", async () =
   api.seed.scans["C:\\code\\notes"] = { kind: "no_git", path: "C:\\code\\notes", name: "notes", repos: [] };
   api.seed.scans["C:\\code\\other"] = { kind: "no_git", path: "C:\\code\\other", name: "other", repos: [] };
   const onDone = vi.fn();
-  renderWithApi(<AddProjectDialog onDone={onDone} onClose={() => {}} />, api);
+  renderWithApi(<AddProject onDone={onDone} onClose={() => {}} />, api);
   await userEvent.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
   expect(await screen.findByText("Thư mục này chưa có Git.")).toBeInTheDocument();
   api.nextFolder = "C:\\code\\other";
@@ -147,7 +148,7 @@ test("a folder without Git offers Open as Folder and another folder", async () =
 test("a scan that fails shows its message on the start step", async () => {
   const api = new FakeApi();
   api.nextFolder = "C:\\gone";
-  renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />, api);
+  renderWithApi(<AddProject onDone={() => {}} onClose={() => {}} />, api);
   await userEvent.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Folder does not exist: C:\\gone");
   expect(screen.getByRole("button", { name: /Clone từ URL/ })).toBeInTheDocument();
@@ -161,7 +162,7 @@ test("clone and create send what was typed, disable the form while running, and 
   const real = api.projectClone.bind(api);
   api.projectClone = (url, dest) => new Promise(resolve => (finish = () => resolve(real(url, dest))));
   const onDone = vi.fn();
-  renderWithApi(<AddProjectDialog onDone={onDone} onClose={() => {}} />, api);
+  renderWithApi(<AddProject onDone={onDone} onClose={() => {}} />, api);
   await userEvent.click(screen.getByRole("button", { name: /Clone từ URL/ }));
   await userEvent.type(screen.getByLabelText("Git URL"), "  https://host/org/shiny.git ");
   await userEvent.click(screen.getByRole("button", { name: "Chọn thư mục" }));
@@ -181,7 +182,7 @@ test("create passes the trimmed name and the chosen parent folder", async () => 
   const api = new FakeApi();
   api.nextFolder = "C:\\code";
   const onDone = vi.fn();
-  renderWithApi(<AddProjectDialog onDone={onDone} onClose={() => {}} />, api);
+  renderWithApi(<AddProject onDone={onDone} onClose={() => {}} />, api);
   await userEvent.click(screen.getByRole("button", { name: /Tạo dự án mới/ }));
   expect(screen.getByRole("button", { name: "Tạo dự án" })).toBeDisabled();
   await userEvent.type(screen.getByLabelText("Tên"), " my-project ");
@@ -199,7 +200,7 @@ test("Esc and the close button close the dialog, and a call that ends after it c
   api.projectClone = (url, dest) => new Promise(resolve => (finish = () => resolve(real(url, dest))));
   const onClose = vi.fn();
   const onDone = vi.fn();
-  const { unmount } = renderWithApi(<AddProjectDialog onDone={onDone} onClose={onClose} />, api);
+  const { unmount } = renderWithApi(<AddProject onDone={onDone} onClose={onClose} />, api);
   await userEvent.keyboard("{Escape}");
   expect(onClose).toHaveBeenCalledTimes(1);
   await userEvent.click(screen.getByRole("button", { name: "Đóng" }));
@@ -223,9 +224,11 @@ test("in the app: the Workspaces button opens the dialog; a new project closes i
   const api = new FakeApi();
   oneRepoAt(api, "C:\\code\\fresh");
   const { user } = renderWithApi(<App />, api);
-  await user.click(await screen.findByRole("button", { name: "Thêm dự án" }));
+  await user.click(await screen.findByRole("button", { name: "Dự án" }));
+  await user.click(screen.getByRole("button", { name: "Thêm dự án" }));
   expect(screen.getByRole("dialog", { name: "Thêm dự án" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
+  await user.keyboard("{Escape}");
   expect(await screen.findByRole("button", { name: /^fresh/ })).toHaveAttribute("aria-expanded", "true");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(useUi.getState().dialog).toBeNull();
@@ -235,7 +238,7 @@ test("in the app: the Workspaces button opens the dialog; a new project closes i
 test("in the app: opened from Create worktree, it hands the new project back to that dialog", async () => {
   const api = new FakeApi();
   oneRepoAt(api, "C:\\code\\fresh");
-  const { user } = renderWithApi(<App />, api);
+  const { user } = renderWithApi(<LegacyApp />, api);
   await screen.findByRole("button", { name: /^Project A/ });
   act(() => useUi.getState().openDialog({ kind: "addProject", returnTo: "createWorktree" }));
   await user.click(await screen.findByRole("button", { name: /Duyệt thư mục/ }));
@@ -247,7 +250,7 @@ test("in the app: opened from Create worktree, it hands the new project back to 
 
 // S-AP-1
 test("the start step offers three cards: Browse folder, Clone from URL, Create new project", async () => {
-  renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />);
+  renderWithApi(<AddProject onDone={() => {}} onClose={() => {}} />);
   for (const [name, help] of [
     [/Duyệt thư mục/, /repo Git, hoặc thư mục chứa nhiều repo/],
     [/Clone từ URL/, /Clone một repo Git từ xa/],
@@ -259,7 +262,7 @@ test("the start step offers three cards: Browse folder, Clone from URL, Create n
 
 // S-AP-1, S-AP-3: P7 keeps native form controls while using the shared primitives.
 test("P7 form uses a stable 480px dialog and primitive controls", async () => {
-  const { user } = renderWithApi(<AddProjectDialog onDone={() => {}} onClose={() => {}} />);
+  const { user } = renderWithApi(<AddProject onDone={() => {}} onClose={() => {}} />);
   expect(screen.getByRole("dialog")).toHaveStyle({ width: "480px" });
   await user.click(screen.getByRole("button", { name: /Clone từ URL/ }));
   expect(screen.getByLabelText("Git URL")).toHaveClass("input");

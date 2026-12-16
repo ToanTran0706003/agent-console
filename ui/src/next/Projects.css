@@ -1,0 +1,52 @@
+/* @scale-checked */
+.ap-sub, .ap-help, .ap-opt small { color: var(--soft); }
+.ap-opts, .ap-fields, .ap-field, .ap-group-footer, .ap-opt span { display: grid; gap: 8px; min-width: 0; }
+.ap-opts, .ap-fields, .ap-sub, .ap-repos { margin-top: 12px; }
+.ap-fields { gap: 16px; }
+.ap-field, .ap-opt span { gap: 4px; }
+.ap-opt b, .ap-label { font-weight: var(--medium); }
+.ap-opt small, .ap-help { font-size: var(--secondary-size); line-height: var(--secondary-line); }
+body[data-ui="next"] .btn.ap-opt {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) 16px; gap: 12px; width: 100%;
+  height: auto; padding: 12px; text-align: left; white-space: normal; background: var(--field);
+}
+body[data-ui="next"] .btn.ap-opt:hover:enabled { background: var(--selection); }
+body[data-ui="next"] .btn.ap-opt:active:enabled { background: var(--raised); }
+.ap-repos { max-block-size: 32vh; padding: 0; list-style: none; overflow: auto; }
+.ap-repos li { display: flex; gap: 8px; align-items: center; height: 32px; font-family: var(--code-family); font-variant-numeric: tabular-nums; }
+.ap-repos span, .project-path code { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+.ap-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+body[data-ui="next"] .ap-field input {
+  width: 100%; min-width: 0; padding: 0 8px; height: 36px; border-radius: var(--radius-control);
+  font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--mute);
+}
+body[data-ui="next"] .ap-opts button:focus-visible { outline-offset: -2px; }
+body[data-ui="next"] .ap-field input:hover { border-color: var(--soft); }
+body[data-ui="next"] .ap-row button { height: 36px; background: var(--selection); gap: 4px; }
+.ap-foot, .ap-group-choice { display: flex; justify-content: end; gap: 8px; flex-wrap: wrap; }
+.ap-group-footer { width: 100%; }
+.ap-link { margin-right: auto; }
+.ap-submit { min-width: 9.5rem; }
+body[data-ui="next"] :is(.ap-foot, .ap-group-choice, .modal-footer) .btn-default:enabled {
+  background: var(--primary); color: var(--on-primary); height: 32px; gap: 4px;
+}
+body[data-ui="next"] :is(.ap-foot, .ap-group-choice, .modal-footer) .btn-default:enabled:hover { background: var(--soft); }
+body[data-ui="next"] .modal:has(.ap-opts, .ap-fields, .ap-repos, .mapping-form, .ap-sub) {
+  max-block-size: 90vh; max-inline-size: calc(100% - 32px); overflow: auto; overflow-wrap: anywhere;
+}
+body[data-ui="next"] .machines.projects button, body[data-ui="next"] .machines .mapping-form button { height: 36px; }
+body[data-ui="next"] .projects .project-list > button {
+  display: grid; width: 100%; height: auto; grid-template-columns: minmax(0, 1fr);
+  padding: 12px; text-align: left; gap: 4px;
+}
+body[data-ui="next"] .projects strong { min-width: 0; overflow-x: clip; white-space: nowrap; text-overflow: ellipsis; }
+body[data-ui="next"] .project-path { white-space: nowrap; display: flex; min-width: 0; gap: 8px; color: var(--soft); align-items: baseline; }
+body[data-ui="next"] .project-path code { direction: rtl; text-align: left; color: var(--ink); }
+body[data-ui="next"] .project-path bdi { direction: ltr; }
+body[data-ui="next"] .projects .project-save { position: sticky; bottom: 0; padding: 8px 0; justify-content: end; background: var(--pop); }
+body[data-ui="next"] .project-editor .machine-danger button { align-self: start; }
+body[data-ui="next"] .projects :is(.repo-row, .repo-mapping) { gap: 4px; padding: 8px 0; border-top: 1px solid var(--rule); }
+body[data-ui="next"] .projects .repo-mapping strong { margin-right: auto; }
+body[data-ui="next"] .modal .machines.mapping-panel { padding: 12px 0 0; height: auto; block-size: auto; }
+body[data-ui="next"] :is(.projects, .mapping-panel) label { min-width: 0; }
+body[data-ui="next"]:has(.modal-backdrop .ap-opts, .modal-backdrop .ap-fields, .modal-backdrop .ap-repos, .modal-backdrop .ap-sub, .mapping-panel) .palette-backdrop { display: none; }
