@@ -41,6 +41,35 @@ async function openDialog(api: FakeApi, hostFilter?: string, baseRef = "develop"
   return result;
 }
 
+test("a repository without a local copy uses only its selected remote mapping", async () => {
+  const api = remoteApi();
+  api.seed.projects[0]!.repos[0]!.path = null;
+  await api.hostSetRepoPath(hostId, "a-api", "/srv/repos/api");
+  const { user } = await openDialog(api, "local");
+
+  expect(await screen.findByText("Không có bản sao trên máy này")).toBeVisible();
+  expect(create()).toBeDisabled();
+  expect(api.calls.some(call => call.name === "repoBranches")).toBe(false);
+  expect(document.querySelector(".cw-preview")).toBeNull();
+  await expect(api.repoBranches("a-api")).rejects.toThrow("[local_repository_missing]");
+  expect((await api.placementSuggest("claude", "a-api")).find(host => host.hostId === "local"))
+    .toMatchObject({ blocked: "no_repo_mapping", freeDiskGb: null, suggested: false });
+
+  await user.selectOptions(screen.getByLabelText(/Chạy trên/), hostId);
+  await waitFor(() => expect(create()).toBeEnabled());
+  expect(document.querySelector(".cw-preview")).toHaveTextContent("worktrees/…");
+  const branch: CreateSessionInput = {
+    project_id: "a", repo_id: "a-api", branch: "main", agent: "claude", mode: "terminal",
+    host_id: null, name: null, base_ref: null, account_id: null, parent_id: null, note: null,
+  };
+  await expect(api.sessionBranchPlan(branch)).rejects.toThrow("[local_repository_missing]");
+  await expect(api.sessionBranchPlan({ ...branch, host_id: hostId })).resolves.toMatchObject({
+    checked_out_at: "/srv/repos/api",
+  });
+  await user.click(create());
+  await waitFor(() => expect(api.sessions.at(-1)!.cwd).toMatch(/^\/srv\/worktrees\/ac-wt-/));
+});
+
 test("remote selection waits for its mapping, reads and plans on that host, and keeps two repo mappings separate", async () => {
   const api = remoteApi();
   await api.hostSetRepoPath(hostId, "a-api", "/srv/repos/api");

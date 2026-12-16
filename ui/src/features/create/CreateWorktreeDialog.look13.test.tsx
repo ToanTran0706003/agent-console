@@ -56,19 +56,20 @@ test("preview follows project root overrides, relative roots, nesting and settin
   const { api } = await open();
   const dir = () => document.querySelector(".cw-preview .prompt-dir")!.getAttribute("title");
   const project = useProjects.getState().projects[0]!;
-  const repo = project.repos[0]!;
-  const separator = repo.path.includes("\\") ? "\\" : "/";
+  const repoPath = project.repos[0]?.path;
+  if (!repoPath) throw new Error("Expected a seeded local repository");
+  const separator = repoPath.includes("\\") ? "\\" : "/";
   act(() => useProjects.setState({ projects: useProjects.getState().projects.map(p => p.id === project.id
     ? { ...p, config: { ...p.config, workflow: { ...p.config.workflow, worktree_root: "custom" } } } : p) }));
-  expect(dir()).toBe(`${repo.path}${separator}custom${separator}…`);
+  expect(dir()).toBe(`${repoPath}${separator}custom${separator}…`);
   act(() => useSettings.getState().set({ ...api.seed.settings, worktree: { ...api.seed.settings.worktree, nest_by_project: true } }));
-  const leaf = repo.path.split(/[\\/]/).at(-1);
-  expect(dir()).toBe(`${repo.path}${separator}custom${separator}${leaf}${separator}…`);
+  const leaf = repoPath.split(/[\\/]/).at(-1);
+  expect(dir()).toBe(`${repoPath}${separator}custom${separator}${leaf}${separator}…`);
   act(() => {
     useProjects.setState({ projects: api.seed.projects });
     useSettings.getState().set({ ...api.seed.settings, worktree_root: null });
   });
-  const parent = repo.path.replace(/[\\/][^\\/]+$/, "");
+  const parent = repoPath.replace(/[\\/][^\\/]+$/, "");
   expect(dir()).toBe(`${parent}${separator}.worktrees${separator}…`);
 });
 

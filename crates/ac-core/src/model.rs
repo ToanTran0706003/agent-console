@@ -107,8 +107,23 @@ pub struct Repo {
     pub id: String,
     pub project_id: String,
     pub name: String,
-    pub path: String,
+    pub path: Option<String>,
     pub default_branch: String,
+}
+
+impl Repo {
+    pub fn local_path(&self) -> crate::Result<&std::path::Path> {
+        self.path
+            .as_deref()
+            .filter(|path| !path.is_empty())
+            .map(std::path::Path::new)
+            .ok_or_else(|| {
+                crate::CoreError::coded(
+                    crate::error::ErrorCode::LocalRepositoryMissing,
+                    "This repository has no local copy",
+                )
+            })
+    }
 }
 
 /// Per-project settings, stored as JSON in `projects.config_json`. M8 adds `ledger`.

@@ -181,9 +181,10 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const [savingPath, setSavingPath] = useState(false);
   const [retry, setRetry] = useState(0);
   const currentContext = useRef({ key: "" });
-  const branchKey = JSON.stringify([repoId, hostId, remote ? mapping?.key === mappingKey ? mapping.path : null : "local"]);
+  const localRepoMissing = !invalidHost && !remote && repo !== undefined && !repo.path;
+  const branchKey = JSON.stringify([repoId, hostId, remote ? mapping?.key === mappingKey ? mapping.path : null : repo?.path ?? null]);
   if (currentContext.current.key !== branchKey) currentContext.current = { key: branchKey };
-  const remoteReady = !invalidHost && (!remote || (!!repoId && !!host?.work_root && mapping?.key === mappingKey && !!mapping.path && mapping.path === pathDraft && !savingPath && (host.kind === "wsl" || snapshot?.state !== "stopped")));
+  const remoteReady = !invalidHost && !localRepoMissing && (!remote || (!!repoId && !!host?.work_root && mapping?.key === mappingKey && !!mapping.path && mapping.path === pathDraft && !savingPath && (host.kind === "wsl" || snapshot?.state !== "stopped")));
   useEffect(() => {
     let live = true;
     setMapping(null); setPathDraft(""); setMappingError(""); setSavingPath(false);
@@ -400,17 +401,20 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   ];
 
   // Preview the known container only; the core chooses the unique leaf when creating the session.
-  const repoPath = repo?.path ?? project?.root_path ?? "";
-  const separator = repoPath.includes("\\") ? "\\" : "/";
+  const repoPath = repo?.path;
+  const separator = repoPath?.includes("\\") ? "\\" : "/";
   const join = (base: string, child: string) => base.replace(/[\\/]+$/, "") + separator + child;
   // mirrors ac-core sessions/hooks/worktree.rs root(); change both together.
   const configuredRoot = project?.config.workflow.worktree_root ?? settings?.worktree_root;
-  let previewRoot = remote ? host?.work_root ?? "" : configuredRoot != null
-    ? /^[\\/]|^[a-z]:[\\/]/i.test(configuredRoot.trim()) ? configuredRoot.trim() : join(repoPath, configuredRoot.trim())
-    : join(repoPath.replace(/[\\/][^\\/]+[\\/]*$/, ""), ".worktrees");
-  if (!remote && settings?.worktree.nest_by_project) {
-    const projectPath = project?.kind === "group" ? repoPath : project?.root_path ?? "";
-    previewRoot = join(previewRoot, projectPath.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "");
+  let previewRoot = remote ? host?.work_root : undefined;
+  if (!remote && repoPath) {
+    previewRoot = configuredRoot != null
+      ? /^[\\/]|^[a-z]:[\\/]/i.test(configuredRoot.trim()) ? configuredRoot.trim() : join(repoPath, configuredRoot.trim())
+      : join(repoPath.replace(/[\\/][^\\/]+[\\/]*$/, ""), ".worktrees");
+    const projectPath = project?.kind === "group" ? repoPath : project?.root_path;
+    if (settings?.worktree.nest_by_project && projectPath) {
+      previewRoot = join(previewRoot, projectPath.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "");
+    }
   }
   const folder = project?.kind === "folder";
   const previewDir = folder ? project.root_path : previewRoot ? previewRoot.replace(/[\\/]+$/, "") + (remote ? "/" : separator) + "…" : "";
@@ -420,7 +424,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
 
   const footer = (
     <div className="cw-foot">
-      {folder ? locationPreview : locationPreview && <Tooltip content={t("look13.whereHint", { root: previewRoot })}>{locationPreview}</Tooltip>}
+      {folder ? locationPreview : locationPreview && previewRoot && <Tooltip content={t("look13.whereHint", { root: previewRoot })}>{locationPreview}</Tooltip>}
       <div className="cw-warn" role="status">{resourceWarning ? <>
         <Icon name="alert" size={14} />
         <div>
@@ -538,6 +542,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
             </button>)}
           </div> : null}
 
+          {localRepoMissing && <p className="cw-help" role="status">{t("next.projects.noLocalCopy")}</p>}
           {remote && <div className="cw-field">
             <label htmlFor={`${uid}-remote-path`}>{t("vm22.repoPath")}</label>
             <div className="cw-agrow">

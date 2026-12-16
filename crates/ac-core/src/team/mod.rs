@@ -1427,7 +1427,7 @@ impl TeamService {
                 return Ok(MemberOutcome::Queued);
             }
             match admit::admit(
-                &self.load(&lead.id, &probe_path(&settings, &project, lead))?,
+                &self.load(&lead.id, &probe_path(&settings, &project, lead)?)?,
                 &settings.team,
                 settings.terminal.max_terminals,
                 false,
@@ -3455,7 +3455,7 @@ impl TeamService {
     fn pick_number(&self, lead: &Session, repo: Option<&Repo>) -> Result<u32> {
         let mut used = HashSet::new();
         if let Some(repo) = repo {
-            for branch in worktree::list_branches(Path::new(&repo.path))? {
+            for branch in worktree::list_branches(repo.local_path()?)? {
                 used.extend(branch_number(&branch, &lead.creature));
             }
         }
@@ -3521,7 +3521,7 @@ impl TeamService {
         self.check_not_paused(&lead.id)?;
         let settings = self.settings.get()?;
         let project = self.projects.get(&lead.project_id)?;
-        let probe = probe_path(&settings, &project, lead);
+        let probe = probe_path(&settings, &project, lead)?;
         let _gate = self.gate();
         let load = self.load(&lead.id, &probe)?;
         match admit::admit(
@@ -3708,11 +3708,11 @@ impl TeamService {
         )? != 0)
     }
 
-    /// Free GiB where the lead's workers get their worktrees; unknown when the lead or its project is gone.
+    /// Free GiB where the lead's workers get their local worktrees, when available.
     fn free_disk_of(&self, lead_id: &str, settings: &Settings) -> Option<u64> {
         let lead = self.sessions.get(lead_id).ok()?;
         let project = self.projects.get(&lead.project_id).ok()?;
-        admit::free_disk_gb(&probe_path(settings, &project, &lead))
+        admit::free_disk_gb(&probe_path(settings, &project, &lead).ok()?)
     }
 
     /// Creates the worker's session in a worktree of the lead's branch and hands it its task. The reservation ends as
@@ -4177,7 +4177,7 @@ impl TeamService {
                 tracing::warn!(%error, "team queue could not be drained");
             }
         }
-        let probe = probe_path(&settings, project, lead);
+        let probe = probe_path(&settings, project, lead)?;
         let verdict = {
             let _gate = self.gate();
             let load = self.load(&lead.id, &probe)?;
@@ -4666,12 +4666,12 @@ fn repo_of<'a>(project: &'a Project, lead: &Session) -> Option<&'a Repo> {
 }
 
 /// Where the lead's workers get their worktrees (the nearest folder of it that exists), for the free-disk probe.
-fn probe_path(settings: &Settings, project: &Project, lead: &Session) -> PathBuf {
-    let root = repo_of(project, lead)
-        .and_then(|repo| {
-            crate::sessions::hooks::worktree::root(settings, project, Path::new(&repo.path)).ok()
-        })
-        .unwrap_or_else(|| PathBuf::from(&project.root_path));
+fn probe_path(settings: &Settings, project: &Project, lead: &Session) -> Result<PathBuf> {
+    let root = match repo_of(project, lead) {
+        Some(repo) => crate::sessions::hooks::worktree::root(settings, project, repo.local_path()?)
+            .unwrap_or_else(|_| PathBuf::from(&project.root_path)),
+        None => PathBuf::from(&project.root_path),
+    };
     let mut path = root.as_path();
     while !path.exists() {
         match path.parent() {
@@ -4679,7 +4679,7 @@ fn probe_path(settings: &Settings, project: &Project, lead: &Session) -> PathBuf
             None => break,
         }
     }
-    path.to_path_buf()
+    Ok(path.to_path_buf())
 }
 
 /// The number of a worker branch `team/<creature>/<n>-<title>` of this lead.

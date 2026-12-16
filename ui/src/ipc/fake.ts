@@ -491,11 +491,13 @@ export class FakeApi implements Api {
   }
   async placementSuggest(agent: import("../bindings/AgentKind").AgentKind, repoId: string): Promise<import("../bindings/HostChoice").HostChoice[]> {
     this.log("placementSuggest", agent, repoId);
-    if (!this.seed.projects.some(p => p.repos.some(r => r.id === repoId))) throw new Error(`[not_found] not found: repo ${repoId}`);
-    if (this.seed.placement) return structuredClone(this.seed.placement);
-    return this.seed.hosts.map((host): import("../bindings/HostChoice").HostChoice => host.id === "local"
+    const repo = this.seed.projects.flatMap(p => p.repos).find(r => r.id === repoId);
+    if (!repo) throw new Error(`[not_found] not found: repo ${repoId}`);
+    const choices = this.seed.placement ?? this.seed.hosts.map((host): import("../bindings/HostChoice").HostChoice => host.id === "local"
       ? { hostId: "local", cpuPct: 18, freeRamMb: 9200, freeDiskGb: 120, blocked: null, suggested: true }
       : { hostId: host.id, cpuPct: null, freeRamMb: null, freeDiskGb: null, blocked: host.enabled ? "no_reading" : "disabled", suggested: false });
+    return structuredClone(repo.path ? choices : choices.map(choice => choice.hostId === "local"
+      ? { ...choice, freeDiskGb: null, blocked: "no_repo_mapping" as const, suggested: false } : choice));
   }
   private diskReports = new Map<string, import("../bindings/DiskReport").DiskReport>();
   async diskScan(hostId: string): Promise<import("../bindings/OpJob").OpJob> {
@@ -1077,7 +1079,9 @@ export class FakeApi implements Api {
 
   async branchNamePreview(projectId: string | null): Promise<string> {
     this.log("branchNamePreview", projectId);
-    return branchName(projectId === null ? this.seed.settings.default_branch_prefix : this.projectById(projectId).config.branch_prefix, "fix-login");
+    const project = projectId === null ? null : this.projectById(projectId);
+    const prefix = project?.config.branch_prefix ?? this.seed.settings.default_branch_prefix;
+    return prefix === "git_username" && project && !project.repos[0]?.path ? "fix-login" : branchName(prefix, "fix-login");
   }
 
   async setZoom(factor: number): Promise<void> {
@@ -1715,19 +1719,23 @@ export class FakeApi implements Api {
     for (let n = 1; !creature; n++) {
       creature = FAKE_CREATURES.map(c => (n === 1 ? c : `${c}-${n}`)).find(c => !taken.has(c)) ?? "";
     }
-    const repo = project.kind === "folder" ? undefined : (project.repos.find(r => r.id === input.repo_id) ?? project.repos[0]);
+    const repoId = worktree?.repo_id ?? input.repo_id;
+    const repo = project.kind === "folder" ? undefined : (project.repos.find(r => r.id === repoId) ?? project.repos[0]);
+    const location = repo && this.requireRepoHost(repo.id, hostId);
     // S-CW-10: a remote-only branch works on its local branch, and the folder is named after that one
     const local = !worktree && repo && input.branch != null ? this.localOfRemote(repo, input.branch) : null;
     const slug = slugify(input.name ?? "") || local || input.branch || creature;
     let cwd = worktree?.path ?? project.root_path;
-    if (!worktree && repo) {
+    if (!worktree && repo && location) {
       const base = input.base_ref ?? repo.default_branch;
       const existing = input.branch != null && this.branchExists(repo, input.branch);
       const branch = local ?? input.branch ?? branchName(project.config.branch_prefix, slug);
       if (!existing && this.branchExists(repo, branch)) throw new Error(`[branch_exists] git: fatal: a branch named '${branch}' already exists`);
-      const busy = existing ? this.checkedOutAt(repo, branch) : null;
+      const busy = existing ? this.checkedOutAt(repo, branch, hostId, location.path) : null;
       if (busy) throw new Error(`[branch_checked_out] fatal: '${branch}' is already used by worktree at '${busy}'`);
-      const folder = `${repo.path.replace(/[\\/][^\\/]*$/, "")}\\.worktrees\\${repo.name}\\${slugify(slug) || creature}`;
+      const folder = location.workRoot
+        ? `${location.workRoot.replace(/\/+$/, "")}/ac-wt-new-wt-${this.nextSessionId}`
+        : `${location.path.replace(/[\\/][^\\/]*$/, "")}\\.worktrees\\${repo.name}\\${slugify(slug) || creature}`;
       cwd = folder;
       for (let n = 2; this.seed.sessions.some(s => s.cwd === cwd); n++) cwd = `${folder}-${n}`;
       worktree = { id: `new-wt-${this.nextSessionId}`, repo_id: repo.id, path: cwd, branch, base_ref: base };
@@ -2477,10 +2485,15 @@ export class FakeApi implements Api {
     return this.branchesOf(repoId);
   }
 
-  private requireRepoHost(repoId: string, hostId = "local"): void {
+  private requireRepoHost(repoId: string, hostId = "local"): { path: string; workRoot: string | null } {
     const host = this.seed.hosts.find(h => h.id === hostId);
     if (!host) throw new Error("[remote_git_operation_refused] Remote Git operation refused");
-    if (host.kind === "local") return;
+    if (host.kind === "local") {
+      const repo = this.seed.projects.flatMap(project => project.repos).find(repo => repo.id === repoId);
+      if (!repo) throw new Error(`[not_found] not found: repository ${repoId}`);
+      if (!repo.path) throw new Error("[local_repository_missing] This repository has no local copy");
+      return { path: repo.path, workRoot: null };
+    }
     const path = this.remoteRepoPaths.get(hostId)?.get(repoId);
     const name = host.kind === "wsl" ? host.distro : host.target;
     if (!host.enabled || !host.work_root || !validWorkRoot(host.work_root)
@@ -2490,6 +2503,7 @@ export class FakeApi implements Api {
       || (host.kind === "ssh" && (path.includes("\\") || host.work_root.includes("\\")))) {
       throw new Error("[remote_git_operation_refused] Remote Git operation refused");
     }
+    return { path, workRoot: host.work_root };
   }
 
   /** The core's `branch_plan`: `<prefix>/<slug>` of the name (or the branch asked for), whether it exists, where it is checked out, the first free name. */
@@ -2512,19 +2526,21 @@ export class FakeApi implements Api {
     this.log("sessionBranchPlan", input);
     const project = this.projectById(input.project_id);
     const repo = project.kind === "folder" ? undefined : (project.repos.find(r => r.id === input.repo_id) ?? project.repos[0]);
-    if (repo) this.requireRepoHost(repo.id, input.host_id ?? "local");
+    if (!repo) return null;
+    const hostId = input.host_id ?? "local";
+    const { path } = this.requireRepoHost(repo.id, hostId);
     const slug = slugify(input.name ?? "");
     const branch = input.branch ?? (slug ? branchName(project.config.branch_prefix, slug) : null);
-    if (!repo || !branch) return null;
+    if (!branch) return null;
     const local = this.localOfRemote(repo, branch);
     if (local !== null) {
       let free = `${local}-2`;
       for (let n = 3; this.branchExists(repo, free) || this.branchExists(repo, `origin/${free}`); n++) free = `${local}-${n}`;
-      return { branch, exists: true, checked_out_at: this.checkedOutAt(repo, local), free_name: free, local_branch: local };
+      return { branch, exists: true, checked_out_at: this.checkedOutAt(repo, local, hostId, path), free_name: free, local_branch: local };
     }
     let free = branch;
     for (let n = 2; this.branchExists(repo, free); n++) free = `${branch}-${n}`;
-    return { branch, exists: this.branchExists(repo, branch), checked_out_at: this.checkedOutAt(repo, branch), free_name: free, local_branch: null };
+    return { branch, exists: this.branchExists(repo, branch), checked_out_at: this.checkedOutAt(repo, branch, hostId, path), free_name: free, local_branch: null };
   }
 
   /** Opens nothing; a test makes it fail with `failNext("openInEditor", …)`. */
@@ -3047,9 +3063,9 @@ export class FakeApi implements Api {
   }
 
   /** The folder that has the branch checked out: the repo itself for its default branch, else the session working on it. */
-  private checkedOutAt(repo: Repo, branch: string): string | null {
-    if (branch === repo.default_branch) return repo.path;
-    return this.seed.sessions.find(s => s.worktree?.repo_id === repo.id && s.worktree.branch === branch)?.cwd ?? null;
+  private checkedOutAt(repo: Repo, branch: string, hostId: string, path: string): string | null {
+    if (branch === repo.default_branch) return path;
+    return this.seed.sessions.find(s => s.host_id === hostId && s.worktree?.repo_id === repo.id && s.worktree.branch === branch)?.cwd ?? null;
   }
 
   private accountById(id: string): Account {
