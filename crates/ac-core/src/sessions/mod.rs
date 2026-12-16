@@ -2637,6 +2637,124 @@ mod shared_worktree_tests {
     }
 
     #[test]
+    fn rootless_worktree_round_trip() {
+        let f = Fixture::new();
+        let original = f.create();
+        let worktree = original.worktree.as_ref().unwrap();
+        let folder = f
+            .core
+            .projects
+            .add(AddProjectInput {
+                path: f._data.path().to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let host = f.core.hosts.add_docker("rootless-fixture").unwrap();
+        let remote_cwd = "/srv/worktrees/rootless";
+        let config = crate::model::ProjectConfig {
+            ledger: Some(crate::model::LedgerConfig {
+                path: "attempts.md".into(),
+                template: String::new(),
+            }),
+            ticket_pattern: Some("DEMO-[0-9]+".into()),
+            ..Default::default()
+        };
+        {
+            let conn = f.core.db.conn();
+            conn.execute(
+                "UPDATE projects SET config_json=?2 WHERE id=?1",
+                rusqlite::params![f.project.id, serde_json::to_string(&config).unwrap()],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO worktrees(id,repo_id,path,branch,base_ref,created_at,remote_repo_path)
+                 SELECT 'remote-wt',repo_id,?2,'remote-fixture',base_ref,created_at,'/srv/repo'
+                 FROM worktrees WHERE id=?1",
+                rusqlite::params![worktree.id, remote_cwd],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at,boot_id)
+                 SELECT 'rootless-remote',project_id,'remote-wt',?2,title,creature,agent,'terminal','disconnected',created_at,updated_at,'-/old'
+                 FROM sessions WHERE id=?1",
+                rusqlite::params![original.id, host.id],
+            )
+            .unwrap();
+            // Simulate T03's nullable column on this connection only.
+            conn.execute_batch(
+                "CREATE TEMP VIEW projects AS
+                 SELECT rowid, id, name, NULL AS root_path, kind, color, hidden, sort, config_json, created_at
+                 FROM main.projects;",
+            )
+            .unwrap();
+        }
+        let project = f.core.projects.get(&f.project.id);
+        assert!(project.is_ok(), "rootless project must load: {project:?}");
+        assert!(serde_json::to_value(project.unwrap()).unwrap()["root_path"].is_null());
+        let joined = f
+            .core
+            .create_session(Fixture::join_input(
+                CreateSessionInput {
+                    name: Some("DEMO-42".into()),
+                    ..f.input()
+                },
+                worktree,
+            ))
+            .unwrap();
+        assert_eq!(joined.cwd, original.cwd);
+        assert_eq!(joined.ticket.as_deref(), Some("DEMO-42"));
+        assert_eq!(f.core.sessions.get(&joined.id).unwrap().cwd, original.cwd);
+        assert_eq!(
+            f.core.sessions.get("rootless-remote").unwrap().cwd,
+            remote_cwd
+        );
+        let recovery = crate::recovery::RecoveryService::new(f.core.db.clone()).with_finder(
+            move |_, _, path| {
+                assert_eq!(path, remote_cwd);
+                Ok(None)
+            },
+        );
+        recovery
+            .detect_host_with(
+                &host,
+                &crate::hosts::boot::BootId::parse_stored("-/new"),
+                Some(true),
+                &mut |_, _| Some(false),
+            )
+            .unwrap();
+        assert_eq!(recovery.lost_list().unwrap()[0].conversation, Some(false));
+        assert_eq!(f.core.ledger.prior(&f.project.id, "DEMO-42").unwrap(), None);
+        assert!(f.core.ledger.badges().is_ok());
+        let check_missing = |error: CoreError| {
+            assert_eq!(
+                serde_json::to_value(error.code()).unwrap(),
+                "local_project_root_missing"
+            );
+        };
+        check_missing(f.core.projects.dir_list(&f.project.id, "").unwrap_err());
+        check_missing(
+            f.core
+                .create_session(CreateSessionInput {
+                    project_id: folder.id,
+                    ..Default::default()
+                })
+                .unwrap_err(),
+        );
+        f.core
+            .settings
+            .set(crate::model::SettingsPatch {
+                usage: Some(crate::settings_blocks::usage::UsageSettings {
+                    claude_enabled: true,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(f.core.usage_stats(None).is_ok());
+    }
+
+    #[test]
     fn remote_repo_never_probes_local() {
         let f = Fixture::new();
         let session = f.create();
