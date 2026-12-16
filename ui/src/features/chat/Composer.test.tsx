@@ -459,8 +459,8 @@ test("queue card steer now, edit, delete, clear all", async () => {
   const [one, two, three] = (await api.sessionQueueList("s-run")).map(m => m.id);
   const { user } = await renderChat("s-run", { api, wired: true });
   expect(await screen.findByText("4 tin nhắn đang chờ, gửi khi agent xong lượt")).toBeInTheDocument();
-  const cards = () => [...document.querySelectorAll(".qc .qt")].map(e => e.textContent);
-  const card = (text: string) => screen.getByText(text, { selector: ".qt" }).closest(".qc") as HTMLElement;
+  const cards = () => [...document.querySelectorAll(".queue-summary > :first-child")].map(e => e.textContent);
+  const card = (text: string) => screen.getByText(text, { selector: ".queue-summary > :first-child" }).closest("li")!;
 
   await user.click(within(card("one")).getByRole("button", { name: "Chen ngay" }));
   expect(lastCall(api)).toEqual({ name: "sessionQueueSendNow", args: ["s-run", one] });
@@ -473,10 +473,12 @@ test("queue card steer now, edit, delete, clear all", async () => {
   expect(cards()).toEqual(["three", "four"]);
 
   await user.click(within(card("three")).getByRole("button", { name: "Xoá" }));
+  await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Xoá" }));
   expect(lastCall(api)).toEqual({ name: "sessionQueueRemove", args: ["s-run", three] });
   expect(cards()).toEqual(["four"]);
 
   await user.click(screen.getByRole("button", { name: "Xoá hết" }));
+  await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Xoá hết" }));
   expect(lastCall(api)).toEqual({ name: "sessionQueueClear", args: ["s-run"] });
   expect(cards()).toEqual([]);
   expect(screen.queryByText(/tin nhắn đang chờ/)).toBeNull();

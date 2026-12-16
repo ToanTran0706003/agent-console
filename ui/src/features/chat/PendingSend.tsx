@@ -3,7 +3,8 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { useUnsent, type Sending } from "../../state/unsent";
 import { MessageBubble } from "./MessageBubble";
-import { SendAgainButton } from "./DeliveryStatus";
+import { SendAgainButton } from "../../next/Delivery";
+import { useQueue } from "../../state/queue";
 import { deliver, SENDING_LABEL_AFTER_MS } from "./send";
 
 export function PendingSend(props: { sessionId: string; placement: "transcript" | "queue" }) {
@@ -30,6 +31,7 @@ export function PendingSendStatus(props: { sessionId: string; busy?: boolean }) 
 const PendingStatus = memo(function PendingStatus({ sessionId, sending, busy }: { sessionId: string; sending: Sending; busy?: boolean }) {
   const t = useT();
   const api = useApi();
+  const recovering = useQueue(s => Boolean(s.mutating[sessionId]));
   const [shownAt, setShownAt] = useState<number | null>(null);
   useEffect(() => {
     if (sending.uncertain) return;
@@ -40,9 +42,11 @@ const PendingStatus = memo(function PendingStatus({ sessionId, sending, busy }: 
     const state = useUnsent.getState();
     const current = state.sendingBySession[sessionId];
     if (current?.clientId !== sending.clientId || !current.uncertain) return;
+    const release = useQueue.getState().beginMutation(sessionId);
+    if (!release) return;
     useUnsent.setState({ sendingBySession: { ...state.sendingBySession,
       [sessionId]: { ...current, uncertain: false, startedAt: Date.now() } } });
-    void deliver(api, sessionId);
+    void deliver(api, sessionId).finally(release);
   };
   return (
     <div className="pending-send-status">
@@ -51,8 +55,8 @@ const PendingStatus = memo(function PendingStatus({ sessionId, sending, busy }: 
             {sending.uncertain ? <span className="sr-only"> {t("m33.resendWarning")}</span> : null}
           </span>
           {sending.uncertain ? <>
-            <SendAgainButton onSend={retry} />
-            <button type="button" className="btn btn-outline btn-xs" onClick={e => {
+            <SendAgainButton sessionId={sessionId} attachments={sending.draft.attachments} disabled={recovering} onSend={retry} />
+            <button type="button" className="btn btn-outline btn-xs" disabled={recovering} onClick={e => {
               const state = useUnsent.getState();
               if (state.sendingBySession[sessionId]?.clientId !== sending.clientId) return;
               const now = state.bySession[sessionId];

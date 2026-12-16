@@ -1,6 +1,7 @@
 import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ErrorBoundary } from "../app/ErrorBoundary";
 import type { AgentEvent } from "../bindings/AgentEvent";
+import type { DeliveryRow } from "../bindings/DeliveryRow";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import { useT, type Key } from "../i18n";
 import { useApi } from "../ipc/context";
@@ -14,7 +15,7 @@ import { Icon } from "../ui/Icon";
 import { ErrorState } from "../ui/ErrorState";
 import { Tooltip } from "../ui/Tooltip";
 import { agentError, foldSubagentRuns, foldTurns, groupIncremental, noticeText, type Block, type GroupCache, type TaskBlock } from "../features/chat/group";
-import { DeliveryStatus, useDeliveries } from "../features/chat/DeliveryStatus";
+import { Delivery, DeliveryListError, useDeliveries } from "./Delivery";
 import { MessageBubble } from "../features/chat/MessageBubble";
 import { PendingSend } from "../features/chat/PendingSend";
 import { PermissionCard } from "../features/chat/PermissionCard";
@@ -431,11 +432,19 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
 
   // A bubble belongs to a run when its neighbour is a bubble from the same side; the draft is the agent's next bubble.
   const kindAt = (i: number) => (i < blocks.length ? blocks[i]?.kind : draft ? "assistant" : undefined);
+  const visibleBlocks = blocks.slice(start);
+  const deliveryAnchors = new Set(visibleBlocks.map(keyOf));
+  const renderDelivery = (row: DeliveryRow) => {
+    const event = items.find(item => item.seq === row.seq)?.event;
+    return <Delivery key={row.item.id} row={row} refresh={deliveries.refresh} stale={deliveries.loading || Boolean(deliveries.error)}
+      attachments={event?.type === "user_message" ? event.attachments : undefined} />;
+  };
   return (
     <div className="tr" data-testid="transcript">
       <div className="tr-list" ref={listRef} onScroll={onScroll} role="log" aria-label={t("chat.transcript")} tabIndex={-1} data-testid="transcript-list">
         {status?.kind === "error" && !items.length ? <ErrorState error={describeError(status.error)} retryRef={openRetryButton}
           onRetry={() => { void useTranscript.getState().fetch(api, props.sessionId).catch(() => {}); }} /> : null}
+        {deliveries.error && <DeliveryListError error={deliveries.error} refresh={deliveries.refresh} loading={deliveries.loading} />}
         {blocks.length === 0 && !draft && !sending && !hasMore && status?.kind === "loaded" ? <ChatEmptyState transcript /> : null}
         {status?.kind !== "loaded" && status?.kind !== "error" && !items.length
           ? <p className="tr-earlier" role="status">{t("transcript.loading")}</p> : null}
@@ -449,7 +458,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
                   ? t("transcript.earlier", { n: Math.min(PAGE, start) }) : t("transcript.earlierUnknown")}
               </button>
         ) : null}
-        {blocks.slice(start).map((block, index) => {
+        {visibleBlocks.map((block, index) => {
           const i = start + index;
           return (
             <Fragment key={anchorKey(block)}>
@@ -457,12 +466,13 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
               <div className="tr-anchor" data-transcript-row={anchorKey(block)} tabIndex={-1}>
                 <ErrorBoundary fallback="row">
                   <BlockView sessionId={props.sessionId} block={block} listRef={listRef} onToggleTurn={toggleTurn} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
-                  {deliveries.filter(row => row.seq === keyOf(block)).map(row => <DeliveryStatus key={row.item.id} row={row} />)}
+                  {deliveries.rows.filter(row => row.seq === keyOf(block)).map(renderDelivery)}
                 </ErrorBoundary>
               </div>
             </Fragment>
           );
         })}
+        {deliveries.rows.filter(row => !deliveryAnchors.has(row.seq)).map(renderDelivery)}
         <ErrorBoundary fallback="inline"><PendingSend sessionId={props.sessionId} placement="transcript" /></ErrorBoundary>
         {draft ? <ErrorBoundary fallback="inline" resetKey={draft.id}><MessageBubble side="other" text={draft.text} first={kindAt(blocks.length - 1) !== "assistant"} last busy /></ErrorBoundary> : null}
       </div>

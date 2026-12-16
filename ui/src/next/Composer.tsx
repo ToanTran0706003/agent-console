@@ -23,7 +23,8 @@ import { baseName } from "../features/chat/MessageBubble";
 import { ImageTile } from "../features/chat/images/ImageTile";
 import { useChatImage } from "../features/chat/images/useChatImage";
 import { useImageViewer } from "../features/chat/images/viewer";
-import { QueueCards } from "../features/chat/QueueCards";
+import { Queue } from "./Queue";
+import { useQueue } from "../state/queue";
 import { PendingSend, PendingSendStatus } from "../features/chat/PendingSend";
 import { deliver } from "../features/chat/send";
 import { filterCommands, isExact, slashQuery } from "../features/chat/slash";
@@ -65,6 +66,7 @@ export function Composer(props: { active?: boolean; sessionId: string; onSend?: 
   const enterQueues = useSettings(s => s.settings?.chat.enter_queues) ?? SETTINGS_BLOCK_DEFAULTS.chat.enter_queues;
   const { text, attachments } = useUnsent(s => s.bySession[id]) ?? NOTHING;
   const sending = useUnsent(s => !!s.sendingBySession[id]);
+  const recovering = useQueue(s => Boolean(s.mutating[id]));
   const [busyHint, setBusyHint] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const insertedCaret = useRef<number | null>(null);
@@ -173,6 +175,7 @@ export function Composer(props: { active?: boolean; sessionId: string; onSend?: 
   );
 
   const submit = (steer: boolean) => {
+    if (useQueue.getState().mutating[id]) return;
     const draft = current();
     const body = draft.text.trim();
     if (body === "" && draft.attachments.length === 0) return;
@@ -231,7 +234,7 @@ export function Composer(props: { active?: boolean; sessionId: string; onSend?: 
   return (
     <div className="composer">
       <PendingSend sessionId={id} placement="queue" />
-      <QueueCards sessionId={id} onEdit={edit} />
+      <Queue key={id} sessionId={id} onEdit={edit} />
       {sending || session?.state === "needs_permission" || session?.state === "error" || session?.state === "working" ? <div className="composer-status">{sending
           ? <PendingSendStatus sessionId={id} busy={busyHint} />
           : session?.state === "needs_permission" || session?.state === "error" ? <HintLine sessionId={id} kind="state" />
@@ -296,7 +299,7 @@ export function Composer(props: { active?: boolean; sessionId: string; onSend?: 
           </Tooltip>
         } send={
           <Tooltip content={stop ? t("composer.stop") : t("composer.send")}>
-            <button type="button" className={`btn btn-default btn-icon-sm send${stop ? " stop" : ""}`} aria-label={stop ? t("composer.stop") : t("composer.send")} disabled={!stop && empty} onClick={() => (stop ? stopAgent() : void submit(false))}>
+            <button type="button" className={`btn btn-default btn-icon-sm send${stop ? " stop" : ""}`} aria-label={stop ? t("composer.stop") : t("composer.send")} disabled={!stop && (recovering || empty)} onClick={() => (stop ? stopAgent() : void submit(false))}>
               <Icon name={stop ? "stop" : "send"} size={16} />
             </button>
           </Tooltip>
