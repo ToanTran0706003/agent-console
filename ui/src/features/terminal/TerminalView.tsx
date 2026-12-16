@@ -25,7 +25,7 @@ import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useTranscript } from "../../state/transcript";
 import { useUi } from "../../state/ui";
-import { shellRestarted, shellTyped, useShellExits } from "../tabs/terminalShells";
+import { shellGeneration, shellRestarted, shellTyped, useShellExits } from "../tabs/terminalShells";
 import { flash } from "../../ui/flash";
 import { composing, useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
@@ -144,9 +144,10 @@ const CLEAR_ARM_MS = 4000;
  */
 const ACK_UNITS = 64 * 1024;
 const ACK_IDLE_MS = 1000;
-/** M27-T02: a key that only modifies the next one is not typing into a terminal tab's shell. */
-const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock"]);
-
+const SHELL_NON_INPUT_KEYS = new Set([
+  "Alt", "AltGraph", "CapsLock", "Control", "Meta", "NumLock", "ScrollLock", "Shift",
+  "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowUp", "End", "Home", "PageDown", "PageUp", "Tab",
+]);
 /** The session's PTY runs or is starting: an open attaches to it, where in any other state it only replays the last screen. */
 function runs(state: Session["state"]) {
   return state === "starting" || state === "waiting_input" || state === "working" || state === "needs_permission";
@@ -393,8 +394,6 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
       ack: (subscription: number, units: number) => api.termAck(tabId, subscription, units),
       detach: (subscription: number) => api.termDetach(tabId, subscription),
     };
-    /** A key or a paste reached a terminal tab's shell: its end now closes the tab (M27-T02). */
-    const typed = () => { if (tabId !== undefined) shellTyped(tabId); };
     /** A terminal tab's shell ended untouched and the tab stays, with "Terminal exited". */
     const ended = () => tabId !== undefined && Object.hasOwn(useShellExits.getState(), tabId);
     /** The distro of a terminal tab of a WSL session (M27-T08b), whose refused open means the distro is not running. */
@@ -518,33 +517,58 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
     // wheel goes to the program. ponytail: learnt from the scroll reply only; a key resets it, so the next wheel asks again.
     let inCopy = false;
     let alternate = false;
+    // onData also carries xterm's replies and focus reports. Capture intent only for the current input event.
+    let pendingIntent: { generation: symbol | undefined; pasteEvent?: ClipboardEvent } | undefined;
+    const noteShellIntent = (pasteEvent?: ClipboardEvent) => {
+      if (tabId === undefined || !live || ended() || isHidden.current || acceptsInput.current === false) return;
+      const intent = { generation: shellGeneration(tabId), pasteEvent };
+      pendingIntent = intent;
+      const expire = () => { if (pendingIntent === intent) pendingIntent = undefined; };
+      // Native paste crosses DOM listeners before xterm emits onData.
+      if (pasteEvent) window.setTimeout(expire, 0);
+      else queueMicrotask(expire);
+    };
     // S-RS-3: one ptyWrite at a time. Keys typed while one is in flight wait, and go together and in order when it
     // settles; leaving copy mode goes first in the same chain. A failed write is said in place until one succeeds, except
     // a write to a PTY that has exited: the banner already says so.
     let writing = false;
-    let waiting = "";
-    const send = (data: string) => {
+    type Input = { data: string; generation: symbol | undefined; userInput: boolean };
+    let waiting: Input | undefined;
+    const send = ({ data, generation, userInput }: Input) => {
+      const sameShell = () => tabId === undefined || (!ended() && shellGeneration(tabId) === generation);
+      if (!live || !sameShell()) return;
       writing = true;
       const leave = inCopy ? api.sessionScroll(id, "exit", 1).catch(() => {}) : null;
       inCopy = false;
       void (leave ? leave.then(() => pty.write(data)) : pty.write(data))
         .then(
-          () => { if (live) setInputError(null); },
-          error => { if (live && describeError(error).code !== "pty_exited") setInputError({ error }); },
+          () => {
+            if (!sameShell()) return;
+            if (tabId !== undefined && userInput) shellTyped(tabId);
+            if (live) setInputError(null);
+          },
+          error => { if (live && sameShell() && describeError(error).code !== "pty_exited") setInputError({ error }); },
         )
         .finally(() => {
           writing = false;
-          if (!live || !waiting) return;
           const next = waiting;
-          waiting = "";
-          send(next);
+          waiting = undefined;
+          if (next) send(next);
         });
     };
     const write = (data: string) => {
-      if (!live || acceptsInput.current === false || terminalInputBlocked(session.host_id)) return;
+      const intent = pendingIntent;
+      pendingIntent = undefined;
+      if (!data || !live || ended() || acceptsInput.current === false || terminalInputBlocked(session.host_id)) return;
       alternate = false;
-      if (writing) waiting += data;
-      else send(data);
+      const generation = tabId === undefined ? undefined : shellGeneration(tabId);
+      const userInput = intent !== undefined && intent.generation === generation
+        && (intent.pasteEvent === undefined || intent.pasteEvent.eventPhase !== Event.NONE);
+      if (!writing) send({ data, generation, userInput });
+      else if (waiting && waiting.generation === generation) {
+        waiting.data += data;
+        waiting.userInput ||= userInput;
+      } else waiting = { data, generation, userInput };
     };
     const open = (restart = false) => {
       const generation = attachGeneration.current;
@@ -765,6 +789,11 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
       else lostBefore.add(lost);
     });
     const offResync = api.on("window-resync", reopenRunning);
+    const pasteText = (text: string) => {
+      if (text) noteShellIntent();
+      term.paste(text);
+      term.focus();
+    };
     const paste = (e: MouseEvent) => {
       if (isHidden.current) return;
       if (e.type === "contextmenu" && e.ctrlKey) return;
@@ -773,11 +802,15 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.type === "auxclick") {
-        if (selectionBuffer) { typed(); term.paste(selectionBuffer); term.focus(); }
+        if (selectionBuffer) pasteText(selectionBuffer);
       } else {
-        void navigator.clipboard?.readText().then(text => { if (live && !isHidden.current && acceptsInput.current !== false) { typed(); term.paste(text); term.focus(); } }).catch(() => {});
+        void navigator.clipboard?.readText().then(text => { if (live && !isHidden.current && acceptsInput.current !== false) pasteText(text); }).catch(() => {});
       }
     };
+    const noteNativePaste = (e: ClipboardEvent) => {
+      if (e.clipboardData?.getData("text/plain")) noteShellIntent(e);
+    };
+    el.addEventListener("paste", noteNativePaste, true);
     el.addEventListener("contextmenu", paste, true);
     el.addEventListener("auxclick", paste, true);
     // S-UB-12: with "Chọn chữ không cần Shift" a remote tmux terminal never turns mouse reporting on, so a drag selects.
@@ -839,10 +872,9 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
         }
         return false;
       }
-      // M27-T02: a key the shell gets is typing; xterm's own replies to the shell's queries (ConPTY asks for the cursor at
-      // start) come through `onData` too, so `onData` cannot tell (reference: terminal-input-activity.ts:34)
-      if (e.type === "keydown" && !MODIFIER_KEYS.has(e.key)) typed();
-      return !(e.type === "keydown" && e.ctrlKey && e.key.toLowerCase() === "v");
+      if (e.type === "keydown" && e.ctrlKey && e.key.toLowerCase() === "v") return false;
+      if ((e.type === "keydown" || e.type === "keypress") && !SHELL_NON_INPUT_KEYS.has(e.key)) noteShellIntent();
+      return true;
     });
 
     // The fit follows the container at once; the PTY hears about the final size once.
@@ -879,6 +911,7 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
       el.removeEventListener("mousedown", startSelection, true);
       window.removeEventListener("mouseup", finishSelection, true);
       el.removeEventListener("copy", copy, true);
+      el.removeEventListener("paste", noteNativePaste, true);
       el.removeEventListener("contextmenu", paste, true);
       el.removeEventListener("auxclick", paste, true);
       el.removeEventListener("wheel", wheel, true);

@@ -15,16 +15,24 @@ import { useUi } from "../../state/ui";
 export const useShellExits = create<Record<string, number | null>>()(() => ({}));
 /** The terminal tabs whose shell got a key or a paste since it started (this run: no shell outlives it). */
 const typed = new Set<string>();
+/** Exiting or restarting invalidates input queued for the previous shell. */
+const generations = new Map<string, symbol>();
 resetters.push(() => {
   useShellExits.setState({}, true);
   typed.clear();
+  generations.clear();
 });
 
-/** A key or a paste went to the tab's shell. */
-export const shellTyped = (tabId: string) => void typed.add(tabId);
+export const shellGeneration = (tabId: string) => generations.get(tabId);
+
+/** The writer confirmed input for the shell that received it. */
+export function shellTyped(tabId: string): void {
+  if (tabById(tabId)) typed.add(tabId);
+}
 
 /** Restart: a fresh shell in the same tab, untouched and running. */
 export function shellRestarted(tabId: string): void {
+  generations.set(tabId, Symbol());
   typed.delete(tabId);
   const { [tabId]: _ended, ...running } = useShellExits.getState();
   useShellExits.setState(running, true);
@@ -33,6 +41,7 @@ export function shellRestarted(tabId: string): void {
 /** `term-ended`: the tab closes, unless nobody typed into its shell. The end of a tab this window no longer has changes nothing. */
 export function shellEnded({ tab_id, code }: { tab_id: string; code: number | null }): void {
   if (!tabById(tab_id)) return;
+  generations.set(tab_id, Symbol());
   if (typed.delete(tab_id)) useUi.getState().closeFileTabs([tab_id]);
   else useShellExits.setState({ [tab_id]: code });
 }

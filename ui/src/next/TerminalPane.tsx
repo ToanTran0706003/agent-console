@@ -45,7 +45,8 @@ function Controls({ session, tab, controls: c }: { session: Session; tab?: TabRe
     try { await api[action](session.id); }
     catch (e) {
       const reason = describeError(e);
-      fail(reason.code === "remote_tmux_terminal_missing" ? t("next.terminal.lost") : reason.title);
+      fail(reason.code === "remote_tmux_terminal_missing" ? t("next.terminal.lost") :
+        reason.code === "host_unreachable" ? t("next.projects.hostUnavailable") : reason.title);
     } finally { lock(false); }
   }
   const location = [host?.name, session.worktree?.branch].filter(Boolean).join(" · ");
@@ -59,7 +60,8 @@ function Controls({ session, tab, controls: c }: { session: Session; tab?: TabRe
           <button onClick={() => useUi.getState().closeFileTabs([tab.id])}>{t("term.close")}</button>
           <button onClick={c.restartShell}>{t("term.restart")}</button></> :
         n?.kind === "reconnect" ? <>
-          <span>{plan ? left ? t("ub24.reconnectIn", { n: left }) : t("ub24.reconnecting") : t("state.disconnected")}</span>
+          <span>{!host?.enabled ? t("next.projects.hostUnavailable") :
+            plan ? left ? t("ub24.reconnectIn", { n: left }) : t("ub24.reconnecting") : t("state.disconnected")}</span>
           <button disabled={pending || !host?.enabled} aria-busy={pending} onClick={() => void perform("sessionReconnect")}>{t("next.terminal.retry")}</button>
           {plan && <button disabled={pending} onClick={() => void perform("sessionReconnectStop")}>{t("next.terminal.stopRetry")}</button>}
         </> : n?.kind === "exit" ? <>

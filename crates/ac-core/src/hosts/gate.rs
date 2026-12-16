@@ -10,6 +10,40 @@ thread_local! {
     static DEADLINE: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
 }
 
+#[cfg(test)]
+pub(crate) mod scripted {
+    use super::*;
+    use std::cell::RefCell;
+
+    type Capture = dyn Fn(&str, &Command) -> Option<(Captured, i32)>;
+
+    thread_local! {
+        static CAPTURE: RefCell<Option<Box<Capture>>> = RefCell::new(None);
+    }
+
+    pub(crate) fn with_transport<T>(
+        capture: impl Fn(&str, &Command) -> Option<(Captured, i32)> + 'static,
+        test: impl FnOnce() -> T,
+    ) -> T {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                CAPTURE.with(|slot| *slot.borrow_mut() = None);
+            }
+        }
+        CAPTURE.with(|slot| {
+            assert!(slot.borrow().is_none());
+            *slot.borrow_mut() = Some(Box::new(capture));
+        });
+        let _reset = Reset;
+        test()
+    }
+
+    pub(super) fn capture(host: &str, command: &Command) -> Option<Option<(Captured, i32)>> {
+        CAPTURE.with(|slot| slot.borrow().as_ref().map(|capture| capture(host, command)))
+    }
+}
+
 /// A restore's commands share one monotonic budget, including gate admission.
 pub(crate) struct CommandDeadline(Option<Instant>);
 impl CommandDeadline {
@@ -120,6 +154,10 @@ impl HostGate {
         command: Command,
         timeout: Duration,
     ) -> Result<Option<(Captured, Option<i32>)>> {
+        #[cfg(test)]
+        if let Some(captured) = scripted::capture(host_id, &command) {
+            return Ok(captured.map(|(output, code)| (output, Some(code))));
+        }
         let _deadline = CommandDeadline::new(timeout);
         let result = self
             .run_with(host_id, priority, period, || {
@@ -185,6 +223,10 @@ impl HostGate {
         command: Command,
         timeout: Duration,
     ) -> Result<Option<Captured>> {
+        #[cfg(test)]
+        if let Some(captured) = scripted::capture(host_id, &command) {
+            return Ok(captured.map(|(output, _)| output));
+        }
         let _deadline = CommandDeadline::new(timeout);
         let result = self
             .run_with(host_id, priority, period, || {

@@ -34,13 +34,19 @@ it("preserves drafts by tab and sends once after composition", async () => {
 it("offers chat only to local providers and opens the created conversation", async () => {
   const api = previewFake("machines");
   api.seed.settings.language = "en";
+  await api.hostSetRepoPath("ssh:build-box", "a-api", "/srv/api");
+  await api.hostSetRepoPath("wsl:Ubuntu", "a-api", "/work/api");
   const { user } = renderWithApi(<App />, api);
   await user.click(await screen.findByRole("button", { name: "New session" }));
   const form = within(screen.getByRole("dialog"));
+  const machine = form.getByLabelText("Machine");
   const chat = () => form.queryByRole("radio", { name: "Chat" });
+  await waitFor(() => expect(machine).toBeEnabled());
+  await user.selectOptions(machine, "local");
   expect(chat()).toBeEnabled();
   for (const id of ["ssh:build-box", "wsl:Ubuntu", "local"]) {
-    await user.selectOptions(form.getByLabelText("Machine"), id);
+    await user.selectOptions(machine, id);
+    expect(machine).toHaveValue(id);
     if (id !== "local") expect(chat()).toBeNull();
   }
   await user.click(form.getByRole("radio", { name: "Plain terminal" }));

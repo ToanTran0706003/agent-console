@@ -1868,6 +1868,8 @@ export class FakeApi implements Api {
    * (or the one asked for: an existing one is checked out), state `starting`. A branch that is taken fails like git. With a
    * name and a branch the folder is named after the name.
    */
+  private readonly sessionWorktreeRepos = new Map<string, string>();
+
   async sessionCreate(input: CreateSessionInput): Promise<Session> {
     this.log("sessionCreate", input);
     if (input.team && input.agent === "blank") throw new Error("[blank_terminal_cannot_lead] a blank terminal cannot lead a team");
@@ -1891,10 +1893,16 @@ export class FakeApi implements Api {
       creature = FAKE_CREATURES.map(c => (n === 1 ? c : `${c}-${n}`)).find(c => !taken.has(c)) ?? "";
     }
     const repoId = worktree?.repo_id ?? input.repo_id;
-    const repo = project.kind === "folder" ? undefined : (project.repos.find(r => r.id === repoId) ?? project.repos[0]);
+    const repo = project.kind === "folder" ? undefined : repoId == null ? project.repos[0] : project.repos.find(r => r.id === repoId);
     if (!repo && project.kind !== "folder") throw new Error("[not_found] not found: repository in project");
     if (!repo && hostId !== "local") throw new Error("[remote_repository_required] Remote sessions require a repository");
     const location = repo && this.requireRepoHost(repo.id, hostId);
+    if (location?.workRoot && ((input.mode ?? "chat") !== "terminal" || input.team)) {
+      throw new Error("[local_host_required] This session requires a local host");
+    }
+    if (worktree && this.sessionWorktreeRepos.get(worktree.id) !== (location?.workRoot ? location.path : undefined)) {
+      throw new Error("[remote_git_operation_refused] Remote Git operation refused");
+    }
     // S-CW-10: a remote-only branch works on its local branch, and the folder is named after that one
     const local = !worktree && repo && input.branch != null ? this.localOfRemote(repo, input.branch) : null;
     const slug = slugify(input.name ?? "") || local || input.branch || creature;
@@ -1947,6 +1955,7 @@ export class FakeApi implements Api {
     };
     session.ticket = this.ledgerTicket(project, session.title) ?? this.ledgerTicket(project, worktree?.branch ?? "");
     if (this.isRemoteTerminal(session)) this.startRemotePty(session);
+    if (worktree && location?.workRoot) this.sessionWorktreeRepos.set(worktree.id, location.path);
     this.seed.sessions.push(session);
     this.sessionsCreated++;
     this.emit("session-changed", structuredClone(session));
@@ -2669,11 +2678,12 @@ export class FakeApi implements Api {
       return { path: repo.path, workRoot: null };
     }
     const path = this.remoteRepoPaths.get(hostId)?.get(repoId);
+    if (!path) throw new Error("[remote_repository_path_missing] Remote repository path is missing");
     const name = host.kind === "wsl" ? host.distro : host.target;
+    const direct = host.kind === "ssh" && host.target === null && host.ssh_checked;
     if (!host.enabled || !host.work_root || !validWorkRoot(host.work_root)
-      || !path || !validWorkRoot(path)
-      || name == null || !validTarget(name) || name.includes("@-")
-      || (host.kind === "docker" && name.includes("@"))
+      || !validWorkRoot(path)
+      || (!direct && (name == null || !validTarget(name) || name.includes("@-") || (host.kind === "docker" && name.includes("@"))))
       || (host.kind === "ssh" && (path.includes("\\") || host.work_root.includes("\\")))) {
       throw new Error("[remote_git_operation_refused] Remote Git operation refused");
     }
@@ -2699,9 +2709,13 @@ export class FakeApi implements Api {
   async sessionBranchPlan(input: CreateSessionInput): Promise<BranchPlan | null> {
     this.log("sessionBranchPlan", input);
     const project = this.projectById(input.project_id);
-    const repo = project.kind === "folder" ? undefined : (project.repos.find(r => r.id === input.repo_id) ?? project.repos[0]);
-    if (!repo) return null;
     const hostId = input.host_id ?? "local";
+    if (project.kind === "folder") {
+      if (hostId !== "local") throw new Error("[remote_repository_required] Remote sessions require a repository");
+      return null;
+    }
+    const repo = input.repo_id == null ? project.repos[0] : project.repos.find(r => r.id === input.repo_id);
+    if (!repo) throw new Error("[not_found] not found: repository in project");
     const { path } = this.requireRepoHost(repo.id, hostId);
     const slug = slugify(input.name ?? "");
     const branch = input.branch ?? (slug ? branchName(project.config.branch_prefix, slug) : null);

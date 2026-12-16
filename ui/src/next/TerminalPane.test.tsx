@@ -5,6 +5,18 @@ import { previewFake } from "../ipc/preview";
 import { renderWithApi } from "../test/render";
 import App from "./App";
 
+it("shows an unavailable saved host and keeps reconnect disabled", async () => {
+  const api = previewFake("three-terminals");
+  api.seed.settings.language = "en";
+  const shell = api.seed.sessions.find(s => s.title === "Shell")!;
+  api.seed.hosts.find(h => h.id === shell.host_id)!.enabled = false;
+  shell.state = "disconnected";
+  renderWithApi(<App />, api);
+  expect(await screen.findByText("Machine unavailable.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Reconnect" })).toBeDisabled();
+  expect(api.calls.some(c => c.name === "sessionReconnect")).toBe(false);
+});
+
 it("never restarts a missing target and starts fresh only after explicit exit confirmation", async () => {
   const api = previewFake("three-terminals");
   api.seed.settings.language = "en";
