@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { BranchPlan } from "../bindings/BranchPlan";
 import { expect, it, vi } from "vitest";
 import { previewFake } from "../ipc/preview";
 import { renderWithApi } from "../test/render";
@@ -11,6 +12,7 @@ async function setup() {
   const view = renderWithApi(<App />, api);
   await view.user.click(await screen.findByRole("button", { name: "New session" }));
   const form = within(screen.getByRole("dialog"));
+  await waitFor(() => expect(form.getByRole("option", { name: "build-box" })).toBeEnabled());
   await view.user.selectOptions(form.getByLabelText("Machine"), "ssh:build-box");
   return Object.assign(view, { form });
 }
@@ -78,6 +80,43 @@ it("disables a stopped WSL location and lets the user select it once running", a
   await user.click(form.getByRole("radio", { name: "Plain terminal" }));
   await user.click(await form.findByRole("button", { name: "Create session" }));
   await waitFor(() => expect(api.calls.find(call => call.name === "sessionCreate")?.args[0]).toMatchObject({ host_id: host.id }));
+});
+
+it("requires a location for a mixed repo and drops a delayed preview after switching machines", async () => {
+  const api = previewFake("machines");
+  api.seed.settings.language = "en";
+  await api.hostSetRepoPath("ssh:build-box", "a-api", "/srv/api");
+  let finishPreview!: (plan: BranchPlan) => void;
+  const preview = vi.spyOn(api, "sessionBranchPlan").mockImplementationOnce(() =>
+    new Promise(resolve => { finishPreview = resolve; }));
+  const { user } = renderWithApi(<App />, api);
+  await user.click(await screen.findByRole("button", { name: "New session" }));
+  const form = within(screen.getByRole("dialog"));
+  await waitFor(() => expect(form.getByRole("option", { name: "build-box" })).toBeEnabled());
+  expect(form.getByLabelText("Machine")).toHaveValue("");
+  expect(form.getByRole("button", { name: "Create session" })).toBeDisabled();
+  await user.selectOptions(form.getByLabelText("Machine"), "local");
+  await user.type(form.getByLabelText("Branch"), "local-release");
+  await waitFor(() => expect(preview).toHaveBeenCalledWith(expect.objectContaining({ host_id: "local", branch: "local-release" })));
+  await user.selectOptions(form.getByLabelText("Machine"), "ssh:build-box");
+  await act(async () => finishPreview({ branch: "local-release", exists: true, checked_out_at: "C:/old", free_name: "local-release-2", local_branch: null }));
+  expect(form.getByLabelText("Branch")).toHaveValue("");
+  expect(form.queryByText(/C:\/old/)).toBeNull();
+  expect(form.getByRole("button", { name: "Create session" })).toBeEnabled();
+});
+
+it("keeps a folder project on this computer", async () => {
+  const api = previewFake("projects-folder");
+  api.seed.settings.language = "en";
+  const { user } = renderWithApi(<App />, api);
+  await user.click(await screen.findByRole("button", { name: "New session" }));
+  const form = within(screen.getByRole("dialog"));
+  expect(form.getByLabelText("Machine")).toHaveValue("local");
+  await user.click(form.getByRole("radio", { name: "Plain terminal" }));
+  await user.click(form.getByRole("button", { name: "Create session" }));
+  await waitFor(() => expect(api.calls.find(call => call.name === "sessionCreate")?.args[0]).toMatchObject({ host_id: "local", repo_id: null }));
+  expect(api.seed.sessions.at(-1)?.cwd).toBe(api.seed.projects[0]?.root_path);
+  expect(api.calls.some(call => call.name === "hostPreflight")).toBe(false);
 });
 
 it("labels the generated branch preview", async () => {
