@@ -281,6 +281,7 @@ export function ContextRing({ usage }: { usage: Session["context_usage"] }) {
     }>
       <button type="button" className={`btn btn-ghost btn-xs composer-context-ring${warning}`}
         aria-label={t("controls.context.percent", { percent: Math.round(percent) })}>
+        <span className="context-percent" aria-hidden="true">{Math.round(percent)}%</span>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" strokeWidth="2" aria-hidden="true">
           <circle className="composer-context-track" cx="8" cy="8" r="7" />
           {fill > 0 ? <circle cx="8" cy="8" r="7" stroke="currentColor" pathLength="100"

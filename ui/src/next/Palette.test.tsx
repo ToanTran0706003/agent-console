@@ -46,7 +46,7 @@ it("filters translated action names without accents and explains unavailable act
   await user.clear(screen.getByRole("combobox"));
   await user.type(screen.getByRole("combobox"), "zzzzzz");
   expect(screen.queryAllByRole("option")).toHaveLength(0);
-  expect(screen.getByRole("status")).toHaveTextContent("Không tìm thấy");
+  expect(within(screen.getByRole("dialog")).getByRole("status")).toHaveTextContent("Không tìm thấy");
 });
 
 it("scopes file search to files and drops a late answer after the session changes", async () => {
@@ -78,7 +78,7 @@ it("retries failed file lookup and reports truncation without leaving file mode"
   await user.click(screen.getByRole("button", { name: "Retry" }));
   await screen.findByText("index.ts");
   expect(find).toHaveBeenCalledTimes(2);
-  expect(screen.getByRole("status")).toHaveTextContent("Showing the first 1 files");
+  expect(within(screen.getByRole("dialog")).getByRole("status")).toHaveTextContent("Showing the first 1 files");
 });
 
 it("invalidates in-flight conversation search on query and scope changes", async () => {
@@ -101,7 +101,7 @@ it("invalidates in-flight conversation search on query and scope changes", async
   expect(status).toHaveBeenCalled();
   act(() => useUi.getState().setPaletteMode("files"));
   expect(screen.queryByText("result unique")).toBeNull();
-  expect(screen.getByRole("status")).toHaveTextContent("Open a session");
+  expect(within(screen.getByRole("dialog")).getByRole("status")).toHaveTextContent("Open a session");
 });
 
 it("does not query conversation contents when the user disabled indexing", async () => {
@@ -109,7 +109,7 @@ it("does not query conversation contents when the user disabled indexing", async
   const search = vi.spyOn(api, "sessionSearch");
   const status = vi.spyOn(api, "sessionSearchStatus");
   await user.keyboard("{Control>}k{/Control}neverfind");
-  expect(screen.getByRole("status")).toHaveTextContent("No matches");
+  expect(within(screen.getByRole("dialog")).getByRole("status")).toHaveTextContent("No matches");
   expect(search).not.toHaveBeenCalled();
   expect(status).not.toHaveBeenCalled();
 });

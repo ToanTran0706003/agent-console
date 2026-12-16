@@ -1,34 +1,34 @@
-import { ErrorMessage } from "../../ui/ErrorState";
+import { ErrorMessage } from "../ui/ErrorState";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
-import type { AgentCommand } from "../../bindings/AgentCommand";
-import { useT } from "../../i18n";
-import { useApi } from "../../ipc/context";
-import { describeError, type DescribedError } from "../../ipc/errorText";
-import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
-import { useCommands } from "../../state/commands";
-import { useTranscript } from "../../state/transcript";
-import { useSessions } from "../../state/sessions";
-import { useSettings } from "../../state/settings";
-import { useUi } from "../../state/ui";
-import { useUnsent, type Unsent } from "../../state/unsent";
-import { flash } from "../../ui/flash";
-import { composing, useHotkey } from "../../ui/hotkeys";
-import { Icon } from "../../ui/Icon";
-import { Tooltip } from "../../ui/Tooltip";
-import { PromptLine, usePromptLocation } from "../../ui/PromptLine";
-import { dismissDetailsOnEscape } from "../details/DetailsPane";
-import { ComposerToolbar } from "./ComposerToolbar";
-import { HintLine, LiveActivity } from "./HintLine";
-import { baseName } from "./MessageBubble";
-import { ImageTile } from "./images/ImageTile";
-import { useChatImage } from "./images/useChatImage";
-import { useImageViewer } from "./images/viewer";
-import { QueueCards } from "./QueueCards";
-import { PendingSend, PendingSendStatus } from "./PendingSend";
-import { deliver } from "./send";
-import { filterCommands, isExact, slashQuery } from "./slash";
-import { commandRow, ComposerMenu, fileRow } from "./SlashMenu";
-import "./composer.css";
+import type { AgentCommand } from "../bindings/AgentCommand";
+import { useT } from "../i18n";
+import { useApi } from "../ipc/context";
+import { describeError, type DescribedError } from "../ipc/errorText";
+import { SETTINGS_BLOCK_DEFAULTS } from "../ipc/seed";
+import { useCommands } from "../state/commands";
+import { useTranscript } from "../state/transcript";
+import { useSessions } from "../state/sessions";
+import { useSettings } from "../state/settings";
+import { useUi } from "../state/ui";
+import { useUnsent, type Unsent } from "../state/unsent";
+import { flash } from "../ui/flash";
+import { composing, useHotkey } from "../ui/hotkeys";
+import { Icon } from "../ui/Icon";
+import { Tooltip } from "../ui/Tooltip";
+import { PromptLine, usePromptLocation } from "../ui/PromptLine";
+import { dismissDetailsOnEscape } from "../features/details/DetailsPane";
+import { ComposerToolbar } from "../features/chat/ComposerToolbar";
+import { HintLine, LiveActivity } from "../features/chat/HintLine";
+import { baseName } from "../features/chat/MessageBubble";
+import { ImageTile } from "../features/chat/images/ImageTile";
+import { useChatImage } from "../features/chat/images/useChatImage";
+import { useImageViewer } from "../features/chat/images/viewer";
+import { QueueCards } from "../features/chat/QueueCards";
+import { PendingSend, PendingSendStatus } from "../features/chat/PendingSend";
+import { deliver } from "../features/chat/send";
+import { filterCommands, isExact, slashQuery } from "../features/chat/slash";
+import { commandRow, ComposerMenu, fileRow } from "../features/chat/SlashMenu";
+import "../features/chat/composer.css";
 
 const NOTHING: Unsent = { text: "", attachments: [] };
 const NO_COMMANDS: AgentCommand[] = [];
@@ -56,7 +56,7 @@ const withFiles = (have: string[], files: string[]) => [...have, ...files.filter
  * A message that is one slash word (`/com`) opens the list of the agent's commands above the box (S-CH-10): ↑ ↓ move, Tab
  * (or Enter, unless the word is a whole command) completes, Esc closes the list and nothing else. The text is sent as typed.
  */
-export function Composer(props: { sessionId: string; onSend?: () => void; label?: string }) {
+export function Composer(props: { active?: boolean; sessionId: string; onSend?: () => void; label?: string }) {
   const { sessionId: id } = props;
   const t = useT();
   const api = useApi();
@@ -134,7 +134,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
 
   const attach = useCallback((files: string[]) => useUnsent.getState().set(id, { attachments: withFiles((useUnsent.getState().bySession[id] ?? NOTHING).attachments, files) }), [id]);
   // files dropped on the window join the message of the session on screen
-  useEffect(() => api.onFileDrop(attach), [api, attach]);
+  useEffect(() => props.active === false ? undefined : api.onFileDrop(attach), [api, attach, props.active]);
 
   const onPaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
     if (imeActive.current) return;
@@ -169,7 +169,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
       if (e.repeat) return; // a held Esc that closed something else (the budget editor) is not a stop
       stopAgent();
     },
-    { allowInInput: true, enabled: stop },
+    { allowInInput: true, enabled: props.active !== false && stop },
   );
 
   const submit = (steer: boolean) => {
@@ -302,7 +302,7 @@ export function Composer(props: { sessionId: string; onSend?: () => void; label?
           </Tooltip>
         } />
       </div>
-      <div className="composer-location"><PromptLine {...location} /></div>
+      <div className="composer-location"><PromptLine host={location.host} dir={location.dir} branch={location.branch} remote={location.remote} /></div>
       {text.trim() && running ? <HintLine sessionId={id} kind="keys" /> : null}
     </div>
   );

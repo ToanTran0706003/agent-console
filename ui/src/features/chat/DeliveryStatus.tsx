@@ -1,3 +1,4 @@
+import { onWindowResync } from "../../state/wire";
 import { useEffect, useRef, useState } from "react";
 import type { DeliveryRow } from "../../bindings/DeliveryRow";
 import { useT } from "../../i18n";
@@ -21,7 +22,7 @@ export function useDeliveries(sessionId?: string) {
       });
     };
     const off = api.on("delivery-changed", e => { if (e.session_id === sessionId) refresh(); });
-    const resync = api.on("window-resync", refresh);
+    const resync = onWindowResync(api, refresh);
     refresh();
     return () => { revision++; off(); resync(); };
   }, [api, sessionId]);

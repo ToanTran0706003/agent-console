@@ -10,7 +10,7 @@ import { useSessions } from "../../state/sessions";
 import { useTranscript } from "../../state/transcript";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
-import { ChatView } from "./ChatView";
+import { ChatView } from "../../next/ChatView";
 
 afterEach(() => {
   vi.useRealTimers();

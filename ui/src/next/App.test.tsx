@@ -12,6 +12,7 @@ it("restores the active session and disposes each StrictMode subscription", asyn
   api.seed.appInfo.unclean_exit = { version: "0.2.9", started_at: "2026-12-09T08:00:00Z" };
   const first = api.seed.sessions[0]!;
   await api.tabsOpen({ kind: "session", session_id: first.id, target: null });
+  const deliveryList = vi.spyOn(api, "deliveryList");
   const live = new Map<string, number>();
   const on = api.on.bind(api);
   vi.spyOn(api, "on").mockImplementation(<E extends EventName>(event: E, handler: (data: EventPayload[E]) => void) => {
@@ -29,7 +30,10 @@ it("restores the active session and disposes each StrictMode subscription", asyn
   expect(document.body.dataset.ui).toBe("next");
   expect(document.querySelector("footer")).not.toHaveTextContent(/Giao diện cũ|Old UI/);
   const reads = api.calls.filter(c => c.name === "sessionsList").length;
+  const deliveries = deliveryList.mock.calls.length;
   act(() => api.emit("window-resync", null));
+  await waitFor(() => expect(deliveryList).toHaveBeenCalledTimes(deliveries + 1));
+  expect(api.calls.some(c => c.name === "deliveryRetry" || c.name === "sessionSend")).toBe(false);
   await waitFor(() => expect(api.calls.filter(c => c.name === "sessionsList")).toHaveLength(reads + 1));
   const other = api.seed.sessions[1]!;
   act(() => api.emit("open-session", { id: other.id }));

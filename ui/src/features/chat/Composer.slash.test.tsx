@@ -13,7 +13,7 @@ import { useUnsent } from "../../state/unsent";
 import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
 import { noticeText } from "./group";
-import { ChatView } from "./ChatView";
+import { ChatView } from "../../next/ChatView";
 import { t } from "../../i18n";
 
 let off: (() => void) | undefined;

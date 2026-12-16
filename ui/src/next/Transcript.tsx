@@ -1,32 +1,32 @@
 import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { ErrorBoundary } from "../../app/ErrorBoundary";
-import type { AgentEvent } from "../../bindings/AgentEvent";
-import type { TranscriptItem } from "../../bindings/TranscriptItem";
-import { useT, type Key } from "../../i18n";
-import { useApi } from "../../ipc/context";
-import { describeError } from "../../ipc/errorText";
-import { useTranscript } from "../../state/transcript";
-import { useUi } from "../../state/ui";
-import { useSettings } from "../../state/settings";
-import { useUnsent } from "../../state/unsent";
-import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
-import { Icon } from "../../ui/Icon";
-import { ErrorState } from "../../ui/ErrorState";
-import { Tooltip } from "../../ui/Tooltip";
-import { agentError, foldSubagentRuns, foldTurns, groupIncremental, noticeText, type Block, type GroupCache, type TaskBlock } from "./group";
-import { DeliveryStatus, useDeliveries } from "./DeliveryStatus";
-import { MessageBubble } from "./MessageBubble";
-import { PendingSend } from "./PendingSend";
-import { PermissionCard } from "./PermissionCard";
-import { QuestionCard } from "./QuestionCard";
-import { TaskCard } from "./TaskCard";
-import { TaskGroup } from "./TaskGroup";
-import { Diff, ToolRunGroup } from "./ToolRunGroup";
-import { TurnFold, TurnReceipt } from "./TurnReceipt";
-import { UnknownRow } from "./UnknownRow";
-import { TeamEventRow } from "../team/TeamEventRow";
-import { resetOf } from "../statusbar/chips";
-import "./chat.css";
+import { ErrorBoundary } from "../app/ErrorBoundary";
+import type { AgentEvent } from "../bindings/AgentEvent";
+import type { TranscriptItem } from "../bindings/TranscriptItem";
+import { useT, type Key } from "../i18n";
+import { useApi } from "../ipc/context";
+import { describeError } from "../ipc/errorText";
+import { useTranscript } from "../state/transcript";
+import { useUi } from "../state/ui";
+import { useSettings } from "../state/settings";
+import { useUnsent } from "../state/unsent";
+import { SETTINGS_BLOCK_DEFAULTS } from "../ipc/seed";
+import { Icon } from "../ui/Icon";
+import { ErrorState } from "../ui/ErrorState";
+import { Tooltip } from "../ui/Tooltip";
+import { agentError, foldSubagentRuns, foldTurns, groupIncremental, noticeText, type Block, type GroupCache, type TaskBlock } from "../features/chat/group";
+import { DeliveryStatus, useDeliveries } from "../features/chat/DeliveryStatus";
+import { MessageBubble } from "../features/chat/MessageBubble";
+import { PendingSend } from "../features/chat/PendingSend";
+import { PermissionCard } from "../features/chat/PermissionCard";
+import { QuestionCard } from "../features/chat/QuestionCard";
+import { TaskCard } from "../features/chat/TaskCard";
+import { TaskGroup } from "../features/chat/TaskGroup";
+import { Diff, ToolRunGroup } from "../features/chat/ToolRunGroup";
+import { TurnFold, TurnReceipt } from "../features/chat/TurnReceipt";
+import { UnknownRow } from "../features/chat/UnknownRow";
+import { TeamEventRow } from "../features/team/TeamEventRow";
+import { resetOf } from "../features/statusbar/chips";
+import "../features/chat/chat.css";
 
 const NONE: TranscriptItem[] = [];
 const NO_TURNS: ReadonlySet<number> = new Set();
@@ -101,6 +101,7 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
       return block.item.event.type === "thinking" ? <Thinking summary={block.item.event.summary} /> : null;
     case "notice": {
       const e = block.item.event;
+      if (e.type === "agent_switched") return <Line text={t("next.chat.switched", { from: t("agent." + e.from), to: t("agent." + e.to) })} />;
       if (e.type === "notice") return <Line text={noticeText(e.text, t)} />;
       if (e.type !== "exited") return null;
       // S-CH-8: a failed exit with the agent's last stderr lines reads as an error, its words under it
@@ -430,7 +431,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
   const kindAt = (i: number) => (i < blocks.length ? blocks[i]?.kind : draft ? "assistant" : undefined);
   return (
     <div className="tr" data-testid="transcript">
-      <div className="tr-list" ref={listRef} onScroll={onScroll} style={{ overflowAnchor: "none" }} role="log" aria-label={t("chat.transcript")} tabIndex={-1} data-testid="transcript-list">
+      <div className="tr-list" ref={listRef} onScroll={onScroll} role="log" aria-label={t("chat.transcript")} tabIndex={-1} data-testid="transcript-list">
         {status?.kind === "error" && !items.length ? <ErrorState error={describeError(status.error)} retryRef={openRetryButton}
           onRetry={() => { void useTranscript.getState().fetch(api, props.sessionId).catch(() => {}); }} /> : null}
         {blocks.length === 0 && !draft && !sending && !hasMore && status?.kind === "loaded" ? <ChatEmptyState transcript /> : null}

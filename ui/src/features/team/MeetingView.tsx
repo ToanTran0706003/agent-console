@@ -8,7 +8,7 @@ import { useUi } from "../../state/ui";
 import { flash } from "../../ui/flash";
 import { useHotkey } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
-import { ChatView } from "../chat/ChatView";
+import { ChatView } from "../../next/ChatView";
 import { dismissDetailsOnEscape } from "../details/DetailsPane";
 import { usePeeks } from "../grid/SplitView";
 import { buildMembers } from "./members";

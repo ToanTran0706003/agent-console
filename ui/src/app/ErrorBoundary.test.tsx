@@ -4,13 +4,13 @@ import { setLanguage } from "../i18n";
 import { FakeApi } from "../ipc/fake";
 import { useUi } from "../state/ui";
 import { useTranscript } from "../state/transcript";
-import { Transcript } from "../features/chat/Transcript";
+import { Transcript } from "../next/Transcript";
 import { renderWithApi } from "../test/render";
 import App from "./App";
 import { ErrorBoundary } from "./ErrorBoundary";
 
 let chatFails: boolean;
-vi.mock("../features/chat/ChatView", () => ({ ChatView: () => {
+vi.mock("../next/ChatView", () => ({ ChatView: () => {
   if (chatFails) throw new Error("Chat render failed");
   return <div>Chat recovered</div>;
 } }));

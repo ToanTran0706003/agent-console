@@ -286,4 +286,5 @@ test("noticeText translates keys and leaves any other text alone", () => {
   expect(noticeText("Renamed branch a → b", t)).toBe("Renamed branch a → b");
   setLanguage("vi");
   expect(noticeText("notice.stopped", t)).toBe("Đã dừng lượt đang chạy");
+  expect(noticeText("Renamed branch a → b", t)).toBe("Đã đổi tên nhánh a → b");
 });

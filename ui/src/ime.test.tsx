@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import App from "./app/App";
 import type { GitFileStatus } from "./bindings/GitFileStatus";
 import { ChangesView } from "./features/changes/ChangesView";
-import { ChatView } from "./features/chat/ChatView";
+import { ChatView } from "./next/ChatView";
 import { CreateWorktreeDialog } from "./features/create/CreateWorktreeDialog";
 import { SplitView } from "./features/grid/SplitView";
 import { ColorField } from "./features/settings/primitives/ColorField";

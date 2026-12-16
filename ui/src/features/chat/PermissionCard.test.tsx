@@ -14,7 +14,7 @@ import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
 import { Flash, useFlash } from "../../ui/flash";
 import { useOverlayStore } from "../../ui/overlay";
-import { ChatView } from "./ChatView";
+import { ChatView } from "../../next/ChatView";
 import { formatCountdown, PermissionCard } from "./PermissionCard";
 
 let off: (() => void) | undefined;

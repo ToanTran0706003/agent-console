@@ -8,7 +8,7 @@ import { useSessions } from "../../../state/sessions";
 import { useSettings } from "../../../state/settings";
 import { useUnsent } from "../../../state/unsent";
 import { renderWithApi } from "../../../test/render";
-import { ChatView } from "../ChatView";
+import { ChatView } from "../../../next/ChatView";
 import { ImageCache } from "./useChatImage";
 import { useImageViewer } from "./viewer";
 

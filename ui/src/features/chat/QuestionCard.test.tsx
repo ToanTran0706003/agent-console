@@ -13,7 +13,7 @@ import { useTranscript } from "../../state/transcript";
 import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
 import { Flash, useFlash } from "../../ui/flash";
-import { ChatView } from "./ChatView";
+import { ChatView } from "../../next/ChatView";
 import { QuestionCard } from "./QuestionCard";
 
 let off: (() => void) | undefined;

@@ -7,7 +7,7 @@ import { FakeApi } from "../../ipc/fake";
 import { useTranscript } from "../../state/transcript";
 import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
-import { Transcript } from "./Transcript";
+import { Transcript } from "../../next/Transcript";
 import { MessageBubble } from "./MessageBubble";
 
 const markdown = vi.hoisted(() => ({ renders: 0, texts: [] as string[] }));

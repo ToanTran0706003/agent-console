@@ -14,8 +14,8 @@ import { wireStores } from "../../state/wire";
 import { SettingsEffects } from "../settings/SettingsEffects";
 import chatCss from "./chat.css?raw";
 import composerCss from "./composer.css?raw";
-import { ChatView } from "./ChatView";
-import { Transcript } from "./Transcript";
+import { ChatView } from "../../next/ChatView";
+import { Transcript } from "../../next/Transcript";
 
 async function show(patch: Partial<ChatSettings> = {}) {
   setLanguage("en");

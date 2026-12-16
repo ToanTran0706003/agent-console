@@ -11,7 +11,7 @@ import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
 import * as ModeControls from "./ModeChip";
 import toolbarCss from "./toolbar.css?raw";
-import { ChatView } from "./ChatView";
+import { ChatView } from "../../next/ChatView";
 
 let off: (() => void) | undefined;
 afterEach(() => {

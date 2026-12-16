@@ -11,7 +11,7 @@ import chatCss from "./chat.css?raw";
 import { groupTranscript, type ToolsBlock } from "./group";
 import { LiveActivity } from "./HintLine";
 import { ToolRunGroup } from "./ToolRunGroup";
-import { Transcript } from "./Transcript";
+import { Transcript } from "../../next/Transcript";
 
 beforeEach(() => setLanguage("en"));
 afterEach(() => setLanguage("en"));

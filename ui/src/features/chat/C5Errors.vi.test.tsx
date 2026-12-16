@@ -8,7 +8,7 @@ import { useTranscript } from "../../state/transcript";
 import { renderWithApi } from "../../test/render";
 import { GridPane } from "../grid/GridPane";
 import { HintLine } from "./HintLine";
-import { Transcript } from "./Transcript";
+import { Transcript } from "../../next/Transcript";
 
 const ENGLISH = /\b(the|is|was|its|it's|could|not|has|have|been|this|that|with|from|your|you|please|failed|stopped|lost|reported|reached|usage|limit|connection|error)\b/i;
 const CLI_MISSING = "Không tìm thấy CLI của agent. Hãy cài, hoặc chọn đường dẫn trong Cài đặt > Agent.";

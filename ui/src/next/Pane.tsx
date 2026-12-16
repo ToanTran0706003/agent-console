@@ -1,3 +1,4 @@
+import { Chat } from "./Chat";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { TabRef } from "../bindings/TabRef";
 import { useT } from "../i18n";
@@ -15,7 +16,7 @@ import { ProviderMark } from "./ProviderMark";
 
 const empty = reconcile(undefined, [], null);
 
-export function Pane({ frame }: { frame: Action[] }) {
+export function Pane({ frame, finding, closeFind }: { frame: Action[]; finding?: string; closeFind: () => void }) {
   const t = useT();
   const workspace = useTabs(s => s.workspaces.find(w => w.key === s.current));
   const sessions = useSessions(s => s.byId);
@@ -204,7 +205,9 @@ export function Pane({ frame }: { frame: Action[] }) {
       </div>
       <div className="pane-body" data-terminal={terminal ? active.id : undefined} role="tabpanel" aria-label={t("next.pane.activate")} tabIndex={0}
         onPointerDown={() => activate(node)} onFocus={() => activate(node)}>
-        {terminal ? null : !active ? t(Object.keys(sessions).length ? "next.frame.empty" : "sidebar.noSessions") : active.kind !== "session" ? t("next.frame.unavailable") : session ? <>
+        {terminal ? null : !active ? t(Object.keys(sessions).length ? "next.frame.empty" : "sidebar.noSessions") : active.kind !== "session" ? t("next.frame.unavailable") : session?.mode === "chat" && session.host_id === "local" ? (
+          <Chat key={session.id} session={session} active={node === focused} finding={finding === session.id} closeFind={closeFind} />
+        ) : session ? <>
           <div className="summary"><ProviderMark agent={session.agent} /><span title={session.title}>{session.title}</span></div>
           <span>{t("state." + session.state)}</span>
           {session.worktree && <code title={session.worktree.branch}>{session.worktree.branch}</code>}

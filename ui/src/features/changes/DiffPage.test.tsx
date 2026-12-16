@@ -11,7 +11,7 @@ import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
-import { ChatView } from "../chat/ChatView";
+import { ChatView } from "../../next/ChatView";
 import { DetailsPane } from "../details/DetailsPane";
 import { DIFF_RENDER_LIMIT } from "./diff";
 

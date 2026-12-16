@@ -4,7 +4,7 @@ import type { AgentEvent } from "../../bindings/AgentEvent";
 import { setLanguage } from "../../i18n";
 import { useTranscript } from "../../state/transcript";
 import { renderWithApi } from "../../test/render";
-import { Transcript } from "./Transcript";
+import { Transcript } from "../../next/Transcript";
 
 beforeEach(() => setLanguage("en"));
 

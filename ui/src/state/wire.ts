@@ -14,6 +14,24 @@ import { useLedgerEdits } from "./ledgerEdits";
 import { useCommands } from "./commands";
 import { subscribeNav } from "./nav";
 
+// Delivery views and the stores recover from the same window notification.
+const resyncs = new WeakMap<Api, { listeners: Set<() => void>; off: () => void }>();
+export function onWindowResync(api: Api, listener: () => void) {
+  let entry = resyncs.get(api);
+  if (!entry) {
+    const listeners = new Set<() => void>();
+    entry = { listeners, off: api.on("window-resync", () => listeners.forEach(run => run())) };
+    resyncs.set(api, entry);
+  }
+  entry.listeners.add(listener);
+  return () => {
+    if (entry.listeners.delete(listener) && !entry.listeners.size) {
+      entry.off();
+      resyncs.delete(api);
+    }
+  };
+}
+
 /**
  * The one place where stores subscribe to core events (ARCHITECTURE §9). `App` calls it once in an effect and
  * runs the returned function on unmount; every later milestone adds its listeners here, never in `App`.
@@ -82,7 +100,7 @@ export function wireStores(api: Api): () => void {
   const offs = [
     subscribeNav(),
     api.on("ui-ping", seq => void api.uiPong(seq).catch(() => {})),
-    api.on("window-resync", () => void resync()),
+    onWindowResync(api, () => void resync()),
     api.on("session-removed", ({ id }) => {
       deltas.delete(id);
       useTranscript.getState().forget(id);

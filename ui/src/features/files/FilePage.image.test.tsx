@@ -11,7 +11,7 @@ import { useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { useHotkey } from "../../ui/hotkeys";
-import { ChatView } from "../chat/ChatView";
+import { ChatView } from "../../next/ChatView";
 import filesCss from "./files.css?raw";
 import tokensCss from "../../styles/tokens.css?raw";
 

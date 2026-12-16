@@ -660,7 +660,7 @@ export function defaultSeed(): Seed {
       ],
       "s-wait": [
         item(1, 0, { type: "session_started", agent_ref: "ref-wait", model: "claude-opus" }),
-        item(2, 1, { type: "notice", text: "Renamed branch demo/dolphin → demo/uat-95-lam-tron-tien" }),
+        item(2, 1, { type: "notice", text: "notice.branchRenamed|demo/dolphin → demo/uat-95-lam-tron-tien" }),
         item(3, 1, { type: "user_message", text: "UAT-95: tổng tiền trên app là 197.458,56 đ nhưng API trả 197.458 đ. Xem giúp mình.", attachments: ["C:\\code\\project-b\\request.md"], steered: false }),
         item(4, 2, { type: "thinking", id: "waitm1:0", summary: null }),
         item(5, 2, {

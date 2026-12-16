@@ -8,7 +8,7 @@ import { withDeadlines } from "../../ipc/deadline";
 import { useTranscript } from "../../state/transcript";
 import { wireStores } from "../../state/wire";
 import { renderWithApi } from "../../test/render";
-import { Transcript } from "./Transcript";
+import { Transcript } from "../../next/Transcript";
 
 let off: (() => void) | undefined;
 beforeEach(() => setLanguage("en"));

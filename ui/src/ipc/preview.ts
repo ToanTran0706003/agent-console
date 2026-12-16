@@ -121,8 +121,19 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     seed.sessions.push({ ...run, id: "s-run-codex", title: "Rà soát truy vấn", agent: "codex", state: "waiting_input",
       created_at: later(run.created_at, 30), updated_at: later(run.updated_at, -5) });
   }
-  if (scenario === "composer-menu" || scenario === "composer-menu-codex") {
+  if (scenario === "composer-menu" || scenario === "composer-menu-codex" || scenario === "chat-loss" || scenario === "chat-long") {
     const session = seed.sessions.find(session => session.id === "s-wait")!;
+    session.host_id = "local";
+    if (scenario === "chat-loss") fake.failNext("sessionOpen", "[io] Could not read the saved transcript");
+    if (scenario === "chat-long") {
+      const long = "uat-95-feature-".repeat(10);
+      session.title += " · " + long;
+      session.cwd = "C:/project/" + long + "/orders";
+      if (session.worktree) Object.assign(session.worktree, { path: session.cwd, branch: long + "orders" });
+      const rows = seed.transcripts[session.id]!;
+      const last = rows.at(-1)!;
+      rows.push({ ...last, seq: last.seq + 1, event: { type: "assistant_text", id: "long", text: session.cwd.repeat(4) } });
+    }
     session.context_usage = { used_tokens: 108700, max_tokens: 400000, percent: 27.175 };
     // S-MD-1: the catalogs the core makes of the recorded CLI replies.
     const codex = scenario === "composer-menu-codex";
