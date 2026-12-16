@@ -1,4 +1,5 @@
 pub mod account_history;
+mod account_scan;
 mod account_switch;
 pub mod accounts;
 pub mod admit;

@@ -10,6 +10,7 @@ pub mod ports;
 pub mod preflight;
 pub mod reboot;
 pub(crate) mod ssh_check;
+mod ssh_config_hosts;
 pub(crate) mod ssh_identity;
 mod ssh_trust;
 pub mod sshkey;

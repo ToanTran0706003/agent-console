@@ -109,3 +109,27 @@ pub async fn account_remove(app: AppHandle, id: String) -> Result<Vec<Account>, 
     let core = state::core(&app)?;
     blocking(move || core.remove_account(&id)).await
 }
+
+#[tauri::command]
+pub async fn accounts_scan(
+    app: AppHandle,
+    on_row: tauri::ipc::Channel<ac_core::model::ScannedSignIn>,
+) -> Result<Vec<ac_core::model::ScannedSignIn>, String> {
+    let core = state::core(&app)?;
+    blocking(move || {
+        core.accounts_scan(|row| {
+            let _ = on_row.send(row);
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn account_use_scanned(
+    app: AppHandle,
+    provider: Provider,
+    external_id: String,
+) -> Result<Vec<Account>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.account_use_scanned(provider, &external_id)).await
+}

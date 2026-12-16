@@ -486,3 +486,44 @@ fn import_skips_a_profile_on_a_primary_folder() {
         assert!(dir.is_dir());
     }
 }
+
+#[test]
+fn account_scan_uses_only_the_chosen_profile_in_place() {
+    use ac_core::model::ScanSource;
+    let f = Fixture::new();
+    f.legacy("local-default", &f.settings());
+    let login = f.root.join("codex/auth.json");
+    fs::write(&login, "fixture").unwrap();
+    let scan = || {
+        f.core
+            .accounts_scan(|_| {})
+            .unwrap()
+            .into_iter()
+            .filter(|row| row.source == ScanSource::Orca)
+            .collect::<Vec<_>>()
+    };
+    let rows = scan();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| !r.added));
+    assert!(f.core.accounts.list().unwrap().is_empty());
+    assert!(f.core.account_use_scanned(Provider::Codex, "c").is_err());
+    let accounts = f.core.account_use_scanned(Provider::Codex, "x").unwrap();
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(
+        accounts[0].config_dir.as_deref(),
+        login.parent().unwrap().to_str()
+    );
+    assert!(accounts[0].is_default);
+    assert_eq!(fs::read_to_string(login).unwrap(), "fixture");
+    assert_eq!(scan().iter().filter(|r| r.added).count(), 1);
+    f.core.accounts.remove(&accounts[0].id).unwrap();
+    assert!(f.core.account_use_scanned(Provider::Codex, "x").is_err());
+    f.core
+        .settings
+        .set(SettingsPatch {
+            orca_import_enabled: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(scan().is_empty());
+}

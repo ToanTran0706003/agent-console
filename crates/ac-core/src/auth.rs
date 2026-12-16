@@ -58,7 +58,7 @@ pub struct AuthStatus {
 }
 
 impl AuthStatus {
-    fn of(state: AuthState) -> Self {
+    pub(crate) fn of(state: AuthState) -> Self {
         Self {
             state,
             method: None,
@@ -183,7 +183,7 @@ pub fn check(provider: Provider, config_dir: Option<&str>, program: Option<&str>
 
 /// The question `args` to the CLI at `program` under `env`. Nothing starts here. A CLI shim runs `node` through cmd.exe,
 /// which looks in the current folder first: the variable (set after `env`, which does not take it back) stops that.
-fn status_command(
+pub(crate) fn status_command(
     program: &Path,
     args: [&str; 2],
     env: &[(String, String)],

@@ -1752,3 +1752,65 @@ pub enum SshAction {
     SaveRoute,
     Save,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ScanSource {
+    SystemDefault,
+    Orca,
+    Environment,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ScanProblem {
+    MissingCli,
+    Timeout,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ScannedSignIn {
+    pub provider: Provider,
+    pub source: ScanSource,
+    pub reference: Option<String>,
+    pub folder: Option<String>,
+    pub status: crate::auth::AuthStatus,
+    pub problem: Option<ScanProblem>,
+    pub added: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct HostSignIn {
+    pub provider: Provider,
+    pub status: crate::auth::AuthStatus,
+    pub problem: Option<ScanProblem>,
+    pub checked_at: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SshConfigRoute {
+    Direct,
+    Configured,
+    IncludedProxy,
+    Exec,
+    Unresolved,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SshConfigHost {
+    pub alias: String,
+    pub address: Option<String>,
+    pub port: Option<u16>,
+    pub user: Option<String>,
+    pub key_path: Option<String>,
+    pub added: bool,
+    pub route: SshConfigRoute,
+}

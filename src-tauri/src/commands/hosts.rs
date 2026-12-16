@@ -173,3 +173,20 @@ pub async fn host_open_vscode(app: AppHandle, id: String, path: String) -> Resul
 pub async fn ssh_aliases() -> Result<Vec<String>, String> {
     super::blocking(|| Ok(ac_core::hosts::ssh_aliases())).await
 }
+
+#[tauri::command]
+pub async fn host_sign_ins(
+    app: tauri::AppHandle,
+    host_id: String,
+) -> Result<Vec<ac_core::model::HostSignIn>, String> {
+    let core = crate::state::core(&app)?;
+    super::blocking(move || core.host_sign_ins(&host_id)).await
+}
+
+#[tauri::command]
+pub async fn ssh_config_hosts(
+    app: tauri::AppHandle,
+) -> Result<Vec<ac_core::model::SshConfigHost>, String> {
+    let core = crate::state::core(&app)?;
+    super::blocking(move || core.ssh_config_hosts()).await
+}
