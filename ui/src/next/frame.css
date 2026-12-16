@@ -189,6 +189,7 @@ body[data-ui="next"] .project-row svg { color: var(--mute); transition: transfor
 body[data-ui="next"] .project-row[aria-expanded="false"] svg { transform: rotate(-90deg); }
 body[data-ui="next"] .workspace-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   margin-bottom: 4px;
   padding: 4px;
