@@ -2897,8 +2897,18 @@ mod shared_worktree_tests {
             .unwrap();
         // With no branch or name, preview checks the mapping without starting Git.
         assert_eq!(f.core.sessions.branch_plan(&remote_preview).unwrap(), None);
-        f.core.hosts.set_repo_path(repo_id, &host.id, None).unwrap();
-        f.core.hosts.remove(&host.id).unwrap();
+        assert_eq!(
+            f.core
+                .hosts
+                .set_repo_path(repo_id, &host.id, None)
+                .unwrap_err()
+                .code(),
+            ErrorCode::LastLocation
+        );
+        assert_eq!(
+            f.core.hosts.remove(&host.id).unwrap_err().code(),
+            ErrorCode::HostInUse
+        );
 
         let choices = f.core.placement_suggest(AgentKind::Codex, repo_id).unwrap();
         let local = choices

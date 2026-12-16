@@ -24,6 +24,7 @@ import type { PtyInfo } from "../bindings/PtyInfo";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AddRemoteProjectInput } from "../bindings/AddRemoteProjectInput";
+import type { AttachRepoInput } from "../bindings/AttachRepoInput";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { RunningWork } from "../bindings/RunningWork";
 import type { BranchPlan } from "../bindings/BranchPlan";
@@ -217,6 +218,9 @@ export interface Api {
   /** Creates the project(s) `input.mode` asks for; resolves with the new ones. */
   projectAdd(input: AddProjectInput): Promise<Project[]>;
   projectAddRemote(input: AddRemoteProjectInput): Promise<Project>;
+  projectAttachRepo(input: AttachRepoInput): Promise<Project>;
+  projectDetachRepo(projectId: string, repoId: string): Promise<Project>;
+  projectSetLocalRepoPath(projectId: string, repoId: string, path: string | null): Promise<Project>;
   /** `git clone`s `url` into `destDir/<repo name>` and adds it. Rejects with git's message when the clone fails. */
   projectClone(url: string, destDir: string): Promise<Project>;
   /** Makes `parentDir/<name>` a Git repository (branch main, one empty commit) and adds it. */

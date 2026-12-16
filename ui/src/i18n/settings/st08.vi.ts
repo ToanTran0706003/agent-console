@@ -172,4 +172,8 @@ export default {
   "error.code.image_refused": "Không thể hiển thị ảnh này.",
   "error.code.image_missing": "Ảnh không còn.",
   "error.code.repository_location_taken": vi["error.code.repository_location_taken"],
+  "error.code.repository_in_use": vi["error.code.repository_in_use"],
+  "error.code.last_repository": vi["error.code.last_repository"],
+  "error.code.last_location": vi["error.code.last_location"],
+  "error.code.project_folder_only": vi["error.code.project_folder_only"],
 } satisfies Record<`error.code.${ErrorCode}` | "error.details" | `error.background.${"io" | "save" | "unknown"}`, string>;

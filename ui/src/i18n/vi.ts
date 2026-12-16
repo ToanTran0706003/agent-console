@@ -1211,4 +1211,8 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "team.trustOpen": "Mở để xác nhận thư mục",
   // P4-T05: remote project registration
   "error.code.repository_location_taken": "Đã có repo đăng ký ở vị trí này",
+  "error.code.repository_in_use": "Repo đang được worktree hoặc tác vụ xoá sử dụng",
+  "error.code.last_repository": "Không thể tháo repo cuối cùng khỏi dự án",
+  "error.code.last_location": "Repo phải còn ít nhất một vị trí",
+  "error.code.project_folder_only": "Dự án thư mục không thể chứa repo",
 };

@@ -108,6 +108,58 @@ test("projectAddRemote validates the name, host and POSIX checkout before writin
   await expect(api.projectAddRemote(input)).rejects.toThrow("[host_unreachable]");
   expect(await api.projectsList()).toHaveLength(3);
 });
+test("attaching creates a member and detaching preserves siblings, their mappings and local checkouts", async () => {
+  const api = new FakeApi();
+  const { id: host_id } = await api.hostsAddSsh("membership");
+  await api.hostUpdate(host_id, { work_root: "/fixture/work" });
+  const original = await api.projectCreate("membership-fixture", "C:\\fixture");
+  const member = original.repos[0]!;
+  await expect(api.projectDetachRepo(original.id, member.id)).rejects.toThrow("[last_repository]");
+  const input = { project_id: original.id, host_id, path: "/fixture/sibling" };
+  const config = { ...original.config, ledger: { path: "ledger.md", template: "Ledger" } };
+  await api.projectUpdate(original.id, { config });
+  await expect(api.projectAttachRepo(input)).rejects.toThrow("[conflict]");
+  await api.projectUpdate(original.id, { config: original.config });
+  const group = await api.projectAttachRepo(input);
+  const sibling = group.repos[1]!;
+  expect(group).toMatchObject({ kind: "group", root_path: null, repos: [member, { path: null }] });
+  await expect(api.projectAttachRepo({ ...input, project_id: "a" })).rejects.toThrow("[repository_location_taken]");
+  await expect(api.projectDetachRepo("a", sibling.id)).rejects.toThrow("[not_found]");
+  const detached = await api.projectDetachRepo(group.id, member.id);
+  expect(detached.repos).toEqual([sibling]);
+  expect(await api.hostRepoPath(host_id, sibling.id)).toBe(input.path);
+  const reattached = await api.projectAttachRepo({ project_id: group.id, host_id: "local", path: member.path! });
+  expect(reattached.repos[1]).toMatchObject({ path: member.path });
+  expect(reattached.repos[1]?.id).not.toBe(member.id);
+  await api.projectDetachRepo(group.id, sibling.id);
+  expect(await api.hostRepoPath(host_id, sibling.id)).toBeNull();
+  await expect(api.projectDetachRepo("a", "a-api")).rejects.toThrow("[repository_in_use]");
+});
+test("a Windows copy joins a remote-first repo and permits unlinking its offline remote copy", async () => {
+  const api = new FakeApi();
+  const { id: host_id } = await api.hostsAddSsh("mixed");
+  await api.hostUpdate(host_id, { work_root: "/fixture/work" });
+  const project = await api.projectAddRemote({ name: "Mixed", host_id, path: "/fixture/remote" });
+  const repoId = project.repos[0]!.id;
+  const path = "C:\\fixture\\local";
+  api.seed.scans[path] = {
+    kind: "repo", name: "local", path, repos: [{ name: "local", path, default_branch: "main" }],
+  };
+  const changed = vi.fn();
+  api.on("projects-changed", changed);
+  await api.hostUpdate(host_id, { enabled: false });
+  await expect(api.hostSetRepoPath(host_id, repoId, null)).rejects.toThrow("[last_location]");
+  await expect(api.projectSetLocalRepoPath(project.id, repoId, path + "\\child")).rejects.toThrow("[not_git_repository]");
+  await expect(api.hostSetRepoPath(host_id, "a-api", "/fixture//remote/")).rejects.toThrow("[repository_location_taken]");
+  expect(changed).not.toHaveBeenCalled();
+  const mixed = await api.projectSetLocalRepoPath(project.id, repoId, path);
+  expect(mixed.repos).toMatchObject([{ id: repoId, path }]);
+  expect(await api.hostRepoPath(host_id, repoId)).toBe("/fixture/remote");
+  await api.hostSetRepoPath(host_id, repoId, null);
+  await expect(api.projectSetLocalRepoPath(project.id, repoId, null)).rejects.toThrow("[last_location]");
+  expect(await api.hostRepoPath(host_id, repoId)).toBeNull();
+  expect(changed).toHaveBeenCalledTimes(2);
+});
 
 test("projectClone adds a Repo project named after the URL; a URL with 'missing' fails like git", async () => {
   const api = new FakeApi();

@@ -118,7 +118,7 @@ pub async fn host_set_repo_path(
     path: Option<String>,
 ) -> Result<(), String> {
     let core = state::core(&app)?;
-    super::blocking(move || core.hosts.set_repo_path(&repo_id, &id, path.as_deref())).await
+    super::blocking(move || core.host_set_repo_path(&id, &repo_id, path.as_deref())).await
 }
 
 /// What a host has to offer a session (S-VM-9). It runs a process on the host (up to 20 s; `wsl.exe -d` boots a stopped
