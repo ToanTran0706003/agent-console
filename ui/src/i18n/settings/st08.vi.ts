@@ -82,6 +82,7 @@ export default {
   "error.code.local_host_has_no_work_folder": "Máy này không có thư mục làm việc riêng",
   "error.code.local_host_required": "Chỉ thực hiện được thao tác này trên máy hiện tại",
   "error.code.local_host_uses_local_repo": "Hãy chọn repo trên máy này",
+  "error.code.local_project_root_missing": "Dự án không có thư mục trên máy này",
   "error.code.local_repository_missing": "Repo này không có bản sao trên máy",
   "error.code.local_worktree_required": "Thao tác này cần một worktree trên máy này",
   "error.code.model_controls_unavailable": "Không đổi được model",

@@ -43,6 +43,7 @@ async function openDialog(api: FakeApi, hostFilter?: string, baseRef = "develop"
 
 test("a repository without a local copy uses only its selected remote mapping", async () => {
   const api = remoteApi();
+  api.seed.projects[0]!.root_path = null;
   api.seed.projects[0]!.repos[0]!.path = null;
   await api.hostSetRepoPath(hostId, "a-api", "/srv/repos/api");
   const { user } = await openDialog(api, "local");

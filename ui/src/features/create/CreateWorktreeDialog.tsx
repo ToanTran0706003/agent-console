@@ -182,9 +182,10 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
   const [retry, setRetry] = useState(0);
   const currentContext = useRef({ key: "" });
   const localRepoMissing = !invalidHost && !remote && repo !== undefined && !repo.path;
+  const localFolderMissing = !invalidHost && !remote && project?.kind === "folder" && !project.root_path;
   const branchKey = JSON.stringify([repoId, hostId, remote ? mapping?.key === mappingKey ? mapping.path : null : repo?.path ?? null]);
   if (currentContext.current.key !== branchKey) currentContext.current = { key: branchKey };
-  const remoteReady = !invalidHost && !localRepoMissing && (!remote || (!!repoId && !!host?.work_root && mapping?.key === mappingKey && !!mapping.path && mapping.path === pathDraft && !savingPath && (host.kind === "wsl" || snapshot?.state !== "stopped")));
+  const remoteReady = !invalidHost && !localRepoMissing && !localFolderMissing && (!remote || (!!repoId && !!host?.work_root && mapping?.key === mappingKey && !!mapping.path && mapping.path === pathDraft && !savingPath && (host.kind === "wsl" || snapshot?.state !== "stopped")));
   useEffect(() => {
     let live = true;
     setMapping(null); setPathDraft(""); setMappingError(""); setSavingPath(false);
@@ -411,7 +412,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
     previewRoot = configuredRoot != null
       ? /^[\\/]|^[a-z]:[\\/]/i.test(configuredRoot.trim()) ? configuredRoot.trim() : join(repoPath, configuredRoot.trim())
       : join(repoPath.replace(/[\\/][^\\/]+[\\/]*$/, ""), ".worktrees");
-    const projectPath = project?.kind === "group" ? repoPath : project?.root_path;
+    const projectPath = project?.kind === "group" ? repoPath : project?.root_path || repoPath;
     if (settings?.worktree.nest_by_project && projectPath) {
       previewRoot = join(previewRoot, projectPath.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "");
     }
@@ -543,6 +544,7 @@ function CreateForm({ prefill }: { prefill: CreateDialog }) {
           </div> : null}
 
           {localRepoMissing && <p className="cw-help" role="status">{t("next.projects.noLocalCopy")}</p>}
+          {localFolderMissing && <p className="cw-help" role="status">{t("error.code.local_project_root_missing")}</p>}
           {remote && <div className="cw-field">
             <label htmlFor={`${uid}-remote-path`}>{t("vm22.repoPath")}</label>
             <div className="cw-agrow">

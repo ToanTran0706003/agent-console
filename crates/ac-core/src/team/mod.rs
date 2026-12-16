@@ -4668,9 +4668,12 @@ fn repo_of<'a>(project: &'a Project, lead: &Session) -> Option<&'a Repo> {
 /// Where the lead's workers get their worktrees (the nearest folder of it that exists), for the free-disk probe.
 fn probe_path(settings: &Settings, project: &Project, lead: &Session) -> Result<PathBuf> {
     let root = match repo_of(project, lead) {
-        Some(repo) => crate::sessions::hooks::worktree::root(settings, project, repo.local_path()?)
-            .unwrap_or_else(|_| PathBuf::from(&project.root_path)),
-        None => PathBuf::from(&project.root_path),
+        Some(repo) => {
+            let repo_path = repo.local_path()?;
+            crate::sessions::hooks::worktree::root(settings, project, repo_path)
+                .unwrap_or_else(|_| project.local_root().unwrap_or(repo_path).to_path_buf())
+        }
+        None => project.local_root()?.to_path_buf(),
     };
     let mut path = root.as_path();
     while !path.exists() {

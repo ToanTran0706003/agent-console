@@ -14,7 +14,7 @@ static SELECT: LazyLock<String> = LazyLock::new(|| {
         "SELECT s.id, s.project_id, s.host_id, s.account_id, s.parent_id, \
     s.title, s.creature, s.auto_named, s.agent, s.mode, s.state, s.work_status, \
     s.note, s.pinned, s.ticket, s.last_seq > s.seen_seq, s.created_at, s.updated_at, \
-    w.id, w.repo_id, w.path, w.branch, w.base_ref, COALESCE(w.path, p.root_path), \
+    w.id, w.repo_id, w.path, w.branch, w.base_ref, NULLIF(COALESCE(w.path, p.root_path), '') AS cwd, \
     s.permission_mode, s.model, s.effort, s.context_usage, s.cost_usd, s.last_seen_seq, s.team_role, s.team_lead_id, \
     s.ram_limit_mb, s.cpu_limit_pct, s.team_ram_limit_mb, s.team_cpu_limit_pct, {} \
     FROM sessions s JOIN projects p ON p.id = s.project_id \

@@ -52,7 +52,7 @@ pub(crate) fn root(settings: &Settings, project: &Project, repo_path: &Path) -> 
         let project_path = if project.kind == crate::model::ProjectKind::Group {
             repo_path
         } else {
-            Path::new(&project.root_path)
+            project.local_root().unwrap_or(repo_path)
         };
         root.join(project_path.file_name().unwrap_or(project_path.as_os_str()))
     } else {
@@ -391,7 +391,7 @@ mod tests {
         let project = Project {
             id: "p".into(),
             name: "Group".into(),
-            root_path: "C:/code/group".into(),
+            root_path: Some("C:/code/group".into()),
             kind: ProjectKind::Group,
             color: "blue".into(),
             hidden: false,
