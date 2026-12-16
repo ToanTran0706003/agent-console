@@ -535,15 +535,16 @@ fn session_waiting_for_permission_is_never_stalled() {
     );
     t.core
         .chat
-        .set_stall_timing(Duration::from_millis(300), Duration::from_millis(50));
-    t.core
-        .chat
         .send(&t.session.id, "hello", vec![], false)
         .unwrap();
     wait_for("the agent asks", Duration::from_secs(10), || {
         state(&t) == SessionState::NeedsPermission
     });
-    std::thread::sleep(Duration::from_secs(1));
+    // Make silence immediately eligible only after the agent asks, then run the check synchronously.
+    t.core
+        .chat
+        .set_stall_timing(Duration::ZERO, Duration::from_secs(60));
+    t.core.chat.check_stalls_for_test();
     assert_eq!(state(&t), SessionState::NeedsPermission);
     assert_eq!(stalled(&t), None);
     assert!(stall_marks(&t).iter().all(Option::is_none));

@@ -502,7 +502,7 @@ impl Matrix {
                         .send(&session.id, "again", vec![], false)
                         .map(|_| ())
                 };
-                let launch = self.wait_unless(overridden);
+                let launch = self.wait_for_switch(overridden);
                 eprintln!("{name}: {again:?}");
                 self.outcome.replace(format!("{again:?}"));
                 self.stop(&session.id);
@@ -551,7 +551,7 @@ impl Matrix {
                 );
                 self.choose(column, overridden);
                 let again = self.core.wake_session(&session.id);
-                let launch = self.wait_unless(overridden);
+                let launch = self.wait_for_switch(overridden);
                 let again = again.map(|s| s.state);
                 eprintln!("{name}: {again:?}");
                 self.outcome.replace(format!("{again:?}"));
@@ -666,6 +666,13 @@ impl Matrix {
     /// The last item of a session's transcript, as text: where a start that failed says why.
     fn last_item(&self, id: &str) -> String {
         format!("{:?}", self.core.sessions.transcript_tail(id, 1))
+    }
+
+    fn wait_for_switch(&self, overridden: bool) -> Option<Value> {
+        let launch = self.wait_unless(overridden)?;
+        // The fake publishes its environment first. Stopping it now can lose the resume arguments.
+        wait_for(|| self.args_json.exists(), "the fake agent's arguments");
+        Some(launch)
     }
 
     /// The report of the launch the row just made; when the launch settings override a managed account, a short wait
