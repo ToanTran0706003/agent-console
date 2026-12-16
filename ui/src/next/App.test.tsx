@@ -49,6 +49,9 @@ it("shows pending startup, retries settings without reloading and confirms quit"
   act(() => reject(new Error("offline")));
   const failure = await screen.findByRole("alert");
   expect(failure).toHaveTextContent(/offline/i);
+  expect(screen.getByRole("heading", { level: 1 })).toBeVisible();
+  expect(failure.querySelector("details")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Copy details|Sao chép chi tiết/ })).toHaveClass("btn-ghost");
   await user.click(screen.getByRole("button", { name: /Khởi động lại ứng dụng|Restart the app/ }));
   await user.click(screen.getByRole("button", { name: /Đóng|Close/ }));
   expect(api.calls.map(c => c.name)).toEqual(expect.arrayContaining(["appRestart", "windowClose"]));

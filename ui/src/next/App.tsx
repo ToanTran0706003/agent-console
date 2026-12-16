@@ -89,13 +89,15 @@ function Startup() {
 
   if (phase === "loading") return <div className="startup" role="status" aria-busy="true">{t("next.frame.loading")}</div>;
   if (phase !== "ready") return <div className="startup" role="alert" data-tauri-drag-region>
-    <strong>{t("next.frame.failed")}</strong>
-    <ErrorMessage error={describeError(phase.error)} />
-    <div className="modal-footer">
-      <button disabled={!!pending} aria-busy={pending === "appRestart"} onClick={() => void recover("appRestart")}>{t("app.restart")}</button>
-      <button disabled={!!pending} aria-busy={pending === "windowClose"} onClick={() => void recover("windowClose")}>{t("common.close")}</button>
-      <button className="btn-default" disabled={!!pending} onClick={() => { setPhase("loading"); retry(attempt + 1); }}>{t("next.frame.retry")}</button>
-    </div>
+    <section className="startup-error">
+      <h1>{t("next.frame.failed")}</h1>
+      <ErrorMessage error={describeError(phase.error)} />
+      <div className="modal-footer">
+        <button disabled={!!pending} aria-busy={pending === "appRestart"} onClick={() => void recover("appRestart")}>{t("app.restart")}</button>
+        <button disabled={!!pending} aria-busy={pending === "windowClose"} onClick={() => void recover("windowClose")}>{t("common.close")}</button>
+        <button className="btn-default" disabled={!!pending} onClick={() => { setPhase("loading"); retry(attempt + 1); }}>{t("next.frame.retry")}</button>
+      </div>
+    </section>
   </div>;
   return <Frame />;
 }
