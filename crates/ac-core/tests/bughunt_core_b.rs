@@ -52,7 +52,6 @@ fn health_rejects_repeated_complete_sections() {
 
 #[cfg(feature = "testing")]
 #[test]
-#[ignore = "BUG-core-b-07: migration deletes a manually named database copy"]
 fn migration_preserves_manual_database_copies() {
     use ac_core::db::Db;
     use std::fs;
