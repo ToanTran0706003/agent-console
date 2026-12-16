@@ -45,7 +45,7 @@ pub struct PlacementInput {
     pub free_disk_gb: Option<f32>,
     /// The host passed its last preflight and the selected agent is ready (always true for this computer).
     pub preflight_ok: bool,
-    /// The repository has a path on this host (S-VM-10; always true for this computer).
+    /// The repository has a path on this host (S-VM-10).
     pub repo_mapped: bool,
     pub held: bool,
     pub alert: bool,
@@ -127,6 +127,7 @@ impl crate::Core {
             .flat_map(|project| project.repos)
             .find(|repo| repo.id == repo_id)
             .ok_or_else(|| crate::error::CoreError::NotFound(format!("repo {repo_id}")))?;
+        let local_path = repo.local_path().ok();
         let snapshots = self.monitor()?.snapshot();
         let mut inputs = Vec::new();
         for host in self.hosts.list()? {
@@ -137,7 +138,8 @@ impl crate::Core {
                     p.ok && crate::hosts::preflight::agent_ready(&p, agent).is_ok()
                 });
             let free_disk_gb = if local {
-                crate::admit::free_disk_bytes(std::path::Path::new(&repo.path))
+                local_path
+                    .and_then(crate::admit::free_disk_bytes)
                     .map(|bytes| bytes as f32 / (1024.0 * 1024.0 * 1024.0))
             } else {
                 // ponytail: the root mount stands for the work folder's disk; read the work root's mount if they differ.
@@ -155,7 +157,11 @@ impl crate::Core {
                 sample: snapshot.and_then(|s| s.sample.clone()),
                 free_disk_gb,
                 preflight_ok,
-                repo_mapped: local || self.hosts.repo_path(repo_id, &host.id)?.is_some(),
+                repo_mapped: if local {
+                    local_path.is_some()
+                } else {
+                    self.hosts.repo_path(repo_id, &host.id)?.is_some()
+                },
                 held: crate::hosts::maintenance::held(&host.id),
                 alert: snapshot.is_some_and(|s| !s.alerts.is_empty()),
                 host_id: host.id,

@@ -662,6 +662,11 @@ impl SessionService {
                 .or(input.repo_id.as_deref()),
         )?;
         let remote = hooks::worktree::remote_context(self, repo, &host_id)?;
+        let local_repo_path = if remote.is_none() {
+            repo.map(Repo::local_path).transpose()?
+        } else {
+            None
+        };
         if let Some((git::Runner::Host(host), _)) = &remote {
             if input.mode != SessionMode::Terminal || team.is_some() {
                 return Err(CoreError::coded(
@@ -745,8 +750,7 @@ impl SessionService {
                 return Err(git::remote_refusal().into());
             }
             Some((base, commit.to_owned()))
-        } else if let Some(repo) = repo {
-            let repo_path = Path::new(&repo.path);
+        } else if let Some(repo_path) = local_repo_path {
             let base_ref = match input.base_ref.as_ref().or(project
                 .config
                 .workflow
@@ -808,10 +812,12 @@ impl SessionService {
             .as_nanos() as u64;
         let mut creature = pick_creature(&taken, seed);
         // A deleted session leaves its branch behind: an auto name must not reuse a branch that exists.
-        if let (false, None, Some(repo), None, None) =
-            (joining_worktree, &remote, repo, &input.name, &input.branch)
-        {
-            let repo_path = Path::new(&repo.path);
+        if let (false, Some(repo_path), None, None) = (
+            joining_worktree,
+            local_repo_path,
+            &input.name,
+            &input.branch,
+        ) {
             let branches = worktree::list_branches(repo_path)?;
             let user = git::user_name(repo_path);
             while branches.contains(&branch_name(
@@ -825,13 +831,11 @@ impl SessionService {
         }
         // S-CW-10: what the asked branch stands for, read from refs (on the host for a remote one) before the folder is
         // named after it. A remote-only `origin/x` works on the local branch `x`.
-        let picked = match (&existing, repo, &input.branch) {
-            (None, Some(repo), Some(branch)) => Some(match &remote {
-                Some((runner, remote_repo)) => {
-                    worktree::pick_branch_with_runner(runner, Path::new(remote_repo), branch)?
-                }
-                None => worktree::pick_branch(Path::new(&repo.path), branch)?,
-            }),
+        let picked = match (&existing, &remote, local_repo_path, &input.branch) {
+            (None, Some((runner, path)), _, Some(branch)) => Some(
+                worktree::pick_branch_with_runner(runner, Path::new(path), branch)?,
+            ),
+            (None, None, Some(path), Some(branch)) => Some(worktree::pick_branch(path, branch)?),
             _ => None,
         };
         let picked_local = match &picked {
@@ -905,8 +909,7 @@ impl SessionService {
                 branch,
                 base_ref,
             })
-        } else if let Some(repo) = repo {
-            let repo_path = Path::new(&repo.path);
+        } else if let (Some(repo), Some(repo_path)) = (repo, local_repo_path) {
             let (base_ref, commit) =
                 prepared_base.expect("repository base was resolved before locking");
             let picked = picked.unwrap_or(PickedBranch::New);
@@ -1084,14 +1087,10 @@ impl SessionService {
         if let Some(text) = refresh_warning {
             self.append_event(&session.id, AgentEvent::Notice { text })?;
         }
-        if let (false, None, Some(repo)) = (joining_worktree, &remote, repo) {
-            if let Err(error) = hooks::worktree::after_create(
-                self,
-                &project,
-                Path::new(&repo.path),
-                &session,
-                input.run_setup,
-            ) {
+        if let (false, Some(repo_path)) = (joining_worktree, local_repo_path) {
+            if let Err(error) =
+                hooks::worktree::after_create(self, &project, repo_path, &session, input.run_setup)
+            {
                 self.append_event(
                     &session.id,
                     AgentEvent::Error {
@@ -1152,11 +1151,10 @@ impl SessionService {
             Some(repo),
             input.host_id.as_deref().unwrap_or("local"),
         )?;
-        let (runner, path) = remote
-            .as_ref()
-            .map(|(runner, path)| (runner, path.as_str()))
-            .unwrap_or((&git::Runner::Local, &repo.path));
-        let repo_path = Path::new(path);
+        let (runner, repo_path) = match &remote {
+            Some((runner, path)) => (runner, Path::new(path)),
+            None => (&git::Runner::Local, repo.local_path()?),
+        };
         let branch = match (&input.branch, input.name.as_deref().map(slugify)) {
             (Some(branch), _) => branch.clone(),
             (None, Some(slug)) if !slug.is_empty() => branch_name(
@@ -1883,7 +1881,8 @@ impl SessionService {
         }
         let path = Path::new(&w.path);
         let repo = self.worktree_repo(&session, w)?;
-        if worktree::is_broken(Path::new(&repo.path), path)? {
+        let repo_path = repo.local_path()?;
+        if worktree::is_broken(repo_path, path)? {
             return Ok(DeletePreview {
                 broken: true,
                 ..DeletePreview::default()
@@ -1895,7 +1894,7 @@ impl SessionService {
         // the same `git status` the delete's dirty check reads, in Git's order
         let files = crate::git::status::status(path)?.files;
         Ok(DeletePreview {
-            local_files: git::local_files::local_only_files(path, Path::new(&repo.path))?,
+            local_files: git::local_files::local_only_files(path, repo_path)?,
             broken: false,
             uncommitted: files
                 .iter()
@@ -2698,8 +2697,8 @@ mod shared_worktree_tests {
         check_missing(f.core.projects.repo_branches(repo_id).unwrap_err());
         check_missing(f.core.sessions.branch_plan(&explicit_local).unwrap_err());
         let join = Fixture::join_input(explicit_local.clone(), session.worktree.as_ref().unwrap());
-        check_missing(f.core.sessions.create(explicit_local).unwrap_err());
-        check_missing(f.core.sessions.create(join).unwrap_err());
+        check_missing(f.core.create_session(explicit_local).unwrap_err());
+        check_missing(f.core.create_session(join).unwrap_err());
         check_missing(f.core.sessions.delete_preview(&session.id).unwrap_err());
         check_missing(
             f.core
@@ -2707,6 +2706,38 @@ mod shared_worktree_tests {
                 .preflight_delete(&session.id, true)
                 .unwrap_err(),
         );
+
+        let host = f.core.hosts.add_docker("repo-fixture").unwrap();
+        f.core
+            .hosts
+            .update(
+                &host.id,
+                crate::model::HostPatch {
+                    enabled: None,
+                    work_root: Some(Some("/work/worktrees".into())),
+                },
+            )
+            .unwrap();
+        let remote_preview = CreateSessionInput {
+            host_id: Some(host.id.clone()),
+            ..f.input()
+        };
+        assert_eq!(
+            f.core
+                .sessions
+                .branch_plan(&remote_preview)
+                .unwrap_err()
+                .code(),
+            ErrorCode::RemoteRepositoryPathMissing,
+        );
+        f.core
+            .hosts
+            .set_repo_path(repo_id, &host.id, Some("/work/repos/example"))
+            .unwrap();
+        // With no branch or name, preview checks the mapping without starting Git.
+        assert_eq!(f.core.sessions.branch_plan(&remote_preview).unwrap(), None);
+        f.core.hosts.set_repo_path(repo_id, &host.id, None).unwrap();
+        f.core.hosts.remove(&host.id).unwrap();
 
         let choices = f.core.placement_suggest(AgentKind::Codex, repo_id).unwrap();
         let local = choices

@@ -87,6 +87,7 @@ pub enum ErrorCode {
     LocalHostHasNoWorkFolder,
     LocalHostRequired,
     LocalHostUsesLocalRepo,
+    LocalRepositoryMissing,
     LocalWorktreeRequired,
     ModelControlsUnavailable,
     NotGitRepository,
