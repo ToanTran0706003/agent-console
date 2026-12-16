@@ -75,22 +75,17 @@ pub fn parse_health(text: &str) -> Option<HostHealth> {
     ];
     let mut blocks: [Vec<&str>; 6] = Default::default();
     let mut next = 0;
-    let mut complete = false;
     for line in text.lines().map(str::trim).filter(|s| !s.is_empty()) {
         if SECTIONS.contains(&line) {
             if SECTIONS.get(next) != Some(&line) {
                 return None;
             }
             next += 1;
-            if next == SECTIONS.len() {
-                complete = true;
-                break;
-            }
-        } else if next > 0 {
+        } else if next > 0 && next < SECTIONS.len() {
             blocks[next - 1].push(line);
         }
     }
-    if !complete {
+    if next != SECTIONS.len() {
         return None;
     }
     let first = |i: usize| {
