@@ -660,6 +660,10 @@ export class TauriApi implements Api {
     return invoke<string[]>("accounts_env_warning");
   }
 
+  accountSwitchConfirm(askId: string, approve: boolean): Promise<import("../bindings/SwitchAsk").SwitchAsk | null> {
+    return invoke("account_switch_confirm", { askId, approve });
+  }
+
   accountSwitchAnswer(askId: string, restart: string[], alwaysRestart: boolean): Promise<void> {
     return invoke<void>("account_switch_answer", { askId, restart, alwaysRestart });
   }

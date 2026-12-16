@@ -962,7 +962,10 @@ export class FakeApi implements Api {
   private removedWorkerTokens = new Map<string, number>();
   private nextAccountId = 1;
   /** The open "Switched to <account>" question: its id and the sessions it listed (S-AC-16). */
-  private switchAsk: { id: string; listed: string[] } | null = null;
+  private switchAsk: { phase: "review" | "resume"; value: import("../bindings/SwitchReview").SwitchReview } | null = null;
+  /** Sessions with verified shared history in this fixture. */
+  readonly resumableAccounts = new Set<string>();
+  readonly accountStopFailures = new Set<string>();
   dbFailNext: DbError | null = null;
   dbLatencyMs = 0;
   dbHuge = false;
@@ -2723,8 +2726,7 @@ export class FakeApi implements Api {
       const state = this.seed.auth[statusKey(provider, account.config_dir)]?.state;
       if (provider === "claude" ? state !== "logged_in" : state === "logged_out") throw new Error("[account_signed_out] Sign in to this account again before selecting it.");
     }
-    for (const account of this.seed.accounts) if (account.provider === provider) account.is_default = account.id === id;
-    if (provider === "claude") this.followClaudeSwitch(id);
+    this.requestAccountSwitch(provider, id);
     return structuredClone(this.seed.accounts);
   }
 
@@ -2733,46 +2735,72 @@ export class FakeApi implements Api {
     return [...this.envWarning];
   }
 
-  /**
-   * As the core (S-AC-16): the running local Claude terminals whose last launch was not on the new choice, team members
-   * left out, are asked about (replacing an unanswered question), restarted or kept, as Settings › Accounts says. The fake
-   * knows no transcripts, so each one resumes.
-   */
-  private followClaudeSwitch(current: string | null): void {
-    this.switchAsk = null;
-    const running = this.seed.sessions.filter(s => s.agent === "claude" && s.mode === "terminal" && !this.isRemoteTerminal(s)
-      && !s.team && s.account_id !== current && this.teamRunning(s));
-    if (!running.length) return;
-    const policy = this.seed.settings.accounts.running_claude;
-    if (policy === "restart") this.restartInPlace(running.map(s => s.id));
-    if (policy !== "ask") return;
-    const id = `ask-${crypto.randomUUID()}`;
-    this.switchAsk = { id, listed: running.map(s => s.id) };
-    const label = current === null ? null : this.accountById(current).label;
-    this.emit("account-switch-ask", { id, account_label: label, sessions: running.map(s => ({ session_id: s.id, title: s.title, resumes: true })) });
+  private accountRuns(provider: Provider, id: string | null): Session[] {
+    return this.seed.sessions.filter(s => s.host_id === "local" && s.agent === provider && s.account_id !== id && this.teamRunning(s));
   }
 
-  /** Restart in place: each listed terminal that still runs starts again on the current Claude choice. */
-  private restartInPlace(ids: string[]): void {
-    const current = this.seed.accounts.find(a => a.provider === "claude" && a.is_default)?.id ?? null;
-    for (const id of ids) {
-      const session = this.sessionById(id);
-      if (!this.teamRunning(session)) continue;
-      session.account_id = current;
-      this.moveTo(id, "waiting_input");
+  private requestAccountSwitch(provider: Provider, id: string | null): void {
+    this.switchAsk = null;
+    const previous = this.seed.accounts.find(a => a.provider === provider && a.is_default)?.id ?? null;
+    if (previous === id) return;
+    const running = this.accountRuns(provider, id);
+    if (running.some(s => s.team)) throw new Error("[conflict] Stop the affected team before switching accounts.");
+    if (!running.length) {
+      for (const a of this.seed.accounts) if (a.provider === provider) a.is_default = a.id === id;
+      return;
     }
+    const review = {
+      id: crypto.randomUUID(), account_label: id === null ? null : this.accountById(id).label,
+      sessions: running.map(s => ({ session_id: s.id, title: s.title, resumes: false })),
+    };
+    const value = { provider, previous_id: previous, target_id: id, review };
+    this.switchAsk = { phase: "review", value };
+    this.emit("account-switch-review", structuredClone(value));
+  }
+
+  async accountSwitchConfirm(askId: string, approve: boolean): Promise<import("../bindings/SwitchAsk").SwitchAsk | null> {
+    this.log("accountSwitchConfirm", askId, approve);
+    const pending = this.switchAsk;
+    if (pending?.phase !== "review" || pending.value.review.id !== askId) throw new Error("[not_found] account switch review");
+    this.switchAsk = null;
+    if (!approve) return null;
+    const { provider, previous_id, target_id, review } = pending.value;
+    const current = this.seed.accounts.find(a => a.provider === provider && a.is_default)?.id ?? null;
+    const running = this.accountRuns(provider, target_id);
+    if (current !== previous_id || running.length !== review.sessions.length ||
+      running.some(s => s.team || s.account_id !== previous_id || !review.sessions.some(x => x.session_id === s.id))) {
+      throw new Error("[conflict] Account or session changed. Review the switch again.");
+    }
+    if (target_id !== null) {
+      const target = this.accountById(target_id);
+      const state = this.seed.auth[statusKey(provider, target.config_dir)]?.state;
+      if (target.provider !== provider || (provider === "claude" ? state !== "logged_in" : state === "logged_out")) throw new Error("[account_signed_out] Sign in again.");
+    }
+    for (const s of running) {
+      if (this.accountStopFailures.has(s.id)) throw new Error("[conflict] Session exit unverified.");
+      this.moveTo(s.id, "sleeping");
+    }
+    for (const a of this.seed.accounts) if (a.provider === provider) a.is_default = a.id === target_id;
+    review.id = crypto.randomUUID();
+    for (const s of review.sessions) s.resumes = this.resumableAccounts.has(s.session_id);
+    this.switchAsk = { phase: "resume", value: pending.value };
+    return structuredClone(review);
   }
 
   async accountSwitchAnswer(askId: string, restart: string[], alwaysRestart: boolean): Promise<void> {
     this.log("accountSwitchAnswer", askId, restart, alwaysRestart);
-    const ask = this.switchAsk;
-    if (ask?.id !== askId) throw new Error(`[not_found] not found: account switch question ${askId}`);
+    const pending = this.switchAsk;
+    if (pending?.phase !== "resume" || pending.value.review.id !== askId) throw new Error("[not_found] account switch offer");
     this.switchAsk = null;
-    if (alwaysRestart) {
-      this.seed.settings.accounts = { running_claude: "restart" };
-      this.emit("settings-changed", structuredClone(this.seed.settings));
+    const { provider, previous_id, target_id, review } = pending.value;
+    if ((this.seed.accounts.find(a => a.provider === provider && a.is_default)?.id ?? null) !== target_id) throw new Error("[conflict] Account changed.");
+    for (const item of review.sessions) {
+      if (!restart.includes(item.session_id)) continue;
+      const s = this.sessionById(item.session_id);
+      if (s.state !== "sleeping" || s.account_id !== previous_id || s.host_id !== "local" || s.team || s.agent !== provider) throw new Error("[conflict] Session changed.");
+      s.account_id = target_id;
+      this.moveTo(s.id, "waiting_input");
     }
-    this.restartInPlace(restart.filter(id => ask.listed.includes(id)));
   }
 
   /** Like the core: a running local Codex terminal (no team member) restarts on the Codex choice. The fake has no rollouts, so it keeps its thread. */
@@ -2826,6 +2854,9 @@ export class FakeApi implements Api {
   /** On a folder the app made: `C:\fake\accounts\<provider>-<n>`. */
   async accountAddIsolated(provider: Provider, label: string): Promise<Account[]> {
     this.log("accountAddIsolated", provider, label);
+    if (provider === "codex" && this.seed.sessions.some(s => s.host_id === "local" && s.agent === provider && this.teamRunning(s))) {
+      throw new Error("[conflict] Sign in before switching a running Codex session.");
+    }
     return this.addAccount(provider, label, `C:\\fake\\accounts\\${provider}-${this.nextAccountId}`);
   }
 
@@ -2871,15 +2902,16 @@ export class FakeApi implements Api {
         delete saved.external_id;
       }
     }
-    const account: Account = saved ?? { id: `new-acc-${this.nextAccountId++}`, provider: pending.provider, config_dir: pending.configDir, label: identity.email, is_default: pending.provider === "codex" };
+    const account: Account = saved ?? { id: `new-acc-${this.nextAccountId++}`, provider: pending.provider, config_dir: pending.configDir, label: identity.email, is_default: false };
     account.label = identity.email;
     account.organization = identity.organization;
     account.last_authenticated_at = new Date().toISOString();
-    if (!saved) {
-      if (pending.provider === "codex") for (const a of this.seed.accounts) if (a.provider === "codex") a.is_default = false;
-      this.seed.accounts.push(account);
-    }
+    if (!saved) this.seed.accounts.push(account);
     this.seed.auth[statusKey(pending.provider, account.config_dir)] = identity;
+    if (!saved && pending.provider === "codex") {
+      try { this.requestAccountSwitch("codex", account.id); }
+      catch (error) { pending.reject(error instanceof Error ? error : new Error("Switch failed")); return; }
+    }
     pending.resolve(structuredClone(this.seed.accounts));
   }
 

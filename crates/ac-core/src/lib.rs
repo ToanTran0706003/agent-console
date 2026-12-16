@@ -1,4 +1,5 @@
 pub mod account_history;
+mod account_switch;
 pub mod accounts;
 pub mod admit;
 pub mod agent_switch;
@@ -119,8 +120,7 @@ pub struct Core {
     pub(crate) cleanup: cleanup::Scheduler,
     health_cache: health::HealthCache,
     sink: Arc<dyn EventSink>,
-    /// The open "Switched to <account>" question: its id and the sessions it listed (S-AC-16).
-    switch_ask: Mutex<Option<(String, Vec<String>)>>,
+    switch_ask: Mutex<Option<account_switch::PendingSwitch>>,
 }
 
 impl Core {
@@ -656,128 +656,10 @@ impl Core {
         self.accounts.list()
     }
 
-    /// The one way the window changes the selection (status bar, palette, Settings). It updates the rows and then writes
-    /// the pointer files that `claude` / `codex` typed in a terminal read (S-AC-2). The other changes of `is_default` (a
-    /// Codex account added, an import adopted, a removal) write them too, in `AccountService`.
-    ///
-    /// Then every chat of the provider, team leads and workers too, moves to it (S-AC-16): an idle one ends its agent, and
-    /// its next message starts it on the new account, resuming the conversation; one in a turn ends after that turn. A
-    /// chat that cannot be released is logged: the selection stands.
-    ///
-    /// A signed-out Claude or Codex account is refused, and the selection stays (S-AC-17).
-    pub fn select_account(
-        &self,
-        provider: model::Provider,
-        id: Option<&str>,
-    ) -> Result<Vec<model::Account>> {
-        if let Some(id) = id {
-            let account = self.accounts.get(id)?;
-            // another provider's account is refused by `select`
-            if account.provider == provider
-                && accounts::ensure_signed_in(&account, &self.settings.get()?).is_err()
-            {
-                return Err(CoreError::coded(
-                    error::ErrorCode::AccountSignedOut,
-                    "Sign in to this account again before selecting it.",
-                ));
-            }
-        }
-        let accounts = self.accounts.select(provider, id)?;
-        for session in self.sessions.list()? {
-            let of_provider = match session.agent {
-                model::AgentKind::Claude => provider == model::Provider::Claude,
-                model::AgentKind::Codex => provider == model::Provider::Codex,
-                model::AgentKind::Blank => false,
-            };
-            if session.mode == SessionMode::Chat && of_provider {
-                if let Err(error) = self.chat.release_off_account(&session.id, id) {
-                    tracing::warn!(id = %session.id, %error, "chat not moved to the new account");
-                }
-            }
-        }
-        if provider == model::Provider::Claude {
-            if let Err(error) = self.follow_claude_switch(id) {
-                tracing::warn!(%error, "running Claude terminals not moved to the new account");
-            }
-        }
-        Ok(accounts)
-    }
-
     /// S-AC-17: the Claude auth variables Termplex's own environment has, by name (never a value). Settings › Accounts ›
     /// Claude warns about each: it overrides System default's login, and managed accounts do not use it.
     pub fn accounts_env_warning(&self) -> Vec<String> {
         accounts::inherited_auth_vars()
-    }
-
-    /// S-AC-16: the running local Claude terminal sessions whose last launch was not on `current`, team members left out
-    /// (they follow their team), as Settings › Accounts says: asked about in one question (which replaces an unanswered
-    /// one), restarted, or kept.
-    fn follow_claude_switch(&self, current: Option<&str>) -> Result<()> {
-        let mut ask = self
-            .switch_ask
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        *ask = None;
-        let running: Vec<Session> = self
-            .sessions
-            .list()?
-            .into_iter()
-            .filter(|s| {
-                s.agent == model::AgentKind::Claude
-                    && s.mode == SessionMode::Terminal
-                    && s.host_id == "local"
-                    && s.team.is_none()
-                    && s.account_id.as_deref() != current
-                    && self.terminal.is_running(&s.id)
-            })
-            .collect();
-        if running.is_empty() {
-            return Ok(());
-        }
-        match self.settings.get()?.accounts.running_claude {
-            settings_blocks::RunningSwitch::Keep => Ok(()),
-            settings_blocks::RunningSwitch::Restart => {
-                drop(ask);
-                self.restart_in_place(running.iter().map(|s| s.id.as_str()))
-            }
-            settings_blocks::RunningSwitch::Ask => {
-                let account = self.accounts.current(model::Provider::Claude)?;
-                // where the restart's launch looks for the conversation, as the terminal's start does (T04a); a launch
-                // the account refuses finds none, and the question is still asked
-                let folder = self.launch_folder(
-                    &self.settings.get()?,
-                    model::Provider::Claude,
-                    account.as_ref(),
-                );
-                let mut sessions = Vec::new();
-                for session in &running {
-                    let resumes = match (self.sessions.agent_ref(&session.id)?, &folder) {
-                        (Some(conversation), Some(folder)) => {
-                            account_history::claude_transcript_exists(folder, &conversation)
-                        }
-                        _ => false,
-                    };
-                    sessions.push(events::SwitchAskSession {
-                        session_id: session.id.clone(),
-                        title: session.title.clone(),
-                        resumes,
-                    });
-                }
-                let question = events::SwitchAsk {
-                    id: ids::new_id(),
-                    account_label: account.map(|a| a.label),
-                    sessions,
-                };
-                *ask = Some((
-                    question.id.clone(),
-                    running.into_iter().map(|s| s.id).collect(),
-                ));
-                drop(ask);
-                self.sink
-                    .emit(events::CoreEvent::AccountSwitchAsk(question));
-                Ok(())
-            }
-        }
     }
 
     /// Restart in place (S-AC-16): each terminal that still runs sleeps, not as a stop by the user, then starts again; the
@@ -804,46 +686,6 @@ impl Core {
             }
         }
         first.map_or(Ok(()), Err)
-    }
-
-    /// The answer to "Switched to <account>" (S-AC-16): the sessions of `restart` it listed restart in place (none: Keep as
-    /// is), and `always_restart` ("Don't ask again") saves Restart. A question a newer switch replaced, or one answered
-    /// already, is `NotFound` and changes nothing.
-    pub fn account_switch_answer(
-        &self,
-        ask_id: &str,
-        restart: Vec<String>,
-        always_restart: bool,
-    ) -> Result<()> {
-        let listed = {
-            let mut ask = self
-                .switch_ask
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            match ask.take() {
-                Some((id, listed)) if id == ask_id => listed,
-                open => {
-                    *ask = open;
-                    return Err(CoreError::NotFound(format!(
-                        "account switch question {ask_id}"
-                    )));
-                }
-            }
-        };
-        if always_restart {
-            self.settings.set(model::SettingsPatch {
-                accounts: Some(settings_blocks::AccountsSettings {
-                    running_claude: settings_blocks::RunningSwitch::Restart,
-                }),
-                ..Default::default()
-            })?;
-        }
-        self.restart_in_place(
-            restart
-                .iter()
-                .filter(|id| listed.contains(id))
-                .map(String::as_str),
-        )
     }
 
     /// The folder a launch of `provider` on `account` runs in: the CLAUDE_CONFIG_DIR / CODEX_HOME of its environment (the
@@ -885,6 +727,14 @@ impl Core {
                 "only a local Codex terminal session restarts on the Codex choice".into(),
             ));
         }
+        if !self.save_codex_thread(&session, true)? {
+            return Ok(session);
+        }
+        self.restart_in_place([session_id])?;
+        self.sessions.get(session_id)
+    }
+
+    fn save_codex_thread(&self, session: &Session, notify: bool) -> Result<bool> {
         let Some(since) = self
             .pty
             .list()
@@ -893,7 +743,7 @@ impl Core {
             .and_then(|pty| chrono::DateTime::parse_from_rfc3339(&pty.started_at).ok())
             .map(std::time::SystemTime::from)
         else {
-            return Ok(session);
+            return Ok(false);
         };
         {
             // two restarts never claim the same thread
@@ -927,7 +777,7 @@ impl Core {
                 });
             match thread {
                 Some(thread) => self.sessions.set_agent_ref(&session.id, &thread)?,
-                None if self.sessions.agent_ref(&session.id)?.is_none() => {
+                None if notify && self.sessions.agent_ref(&session.id)?.is_none() => {
                     let text = match &account {
                         Some(account) => format!("notice.codex_fresh|{}", account.label),
                         None => "notice.codex_fresh_system".into(),
@@ -938,8 +788,7 @@ impl Core {
                 None => {}
             }
         }
-        self.restart_in_place([session_id])?;
-        self.sessions.get(session_id)
+        Ok(true)
     }
 
     /// Links the history of every account folder Termplex made into System default's folder (S-AC-15). Imported folders
@@ -958,11 +807,14 @@ impl Core {
         request_id: &str,
         on_url: impl Fn(String) + Send + Sync + 'static,
     ) -> Result<Vec<model::Account>> {
-        let accounts =
+        let (accounts, added) =
             self.login
-                .account_login(&self.accounts, provider, account_id, request_id, on_url)?;
+                .login_staged(&self.accounts, provider, account_id, request_id, on_url)?;
         if let Err(error) = self.share_account_history() {
             tracing::warn!("could not share account history after a sign-in: {error}");
+        }
+        if let (model::Provider::Codex, Some(id)) = (provider, added) {
+            return self.select_account(provider, Some(&id));
         }
         Ok(accounts)
     }

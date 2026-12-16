@@ -729,10 +729,7 @@ impl LoginService {
         }
     }
 
-    /// A hidden, cancellable login, always inside a new folder Termplex makes. A new account is registered on it only
-    /// after the CLI returns a real identity. "Sign in again" commits only when the CLI reports the account's own person
-    /// (S-AC-4): an account on a folder Termplex made gets the new login file by rename, and an imported account moves
-    /// into the new folder (S-AC-13). Anything else deletes the new folder and leaves the account as it was.
+    #[cfg(any(test, feature = "testing"))]
     pub fn account_login(
         &self,
         accounts: &AccountService,
@@ -741,7 +738,24 @@ impl LoginService {
         request_id: &str,
         on_url: impl Fn(String) + Send + Sync + 'static,
     ) -> Result<Vec<crate::model::Account>> {
+        self.login_staged(accounts, provider, account_id, request_id, on_url)
+            .map(|(accounts, _)| accounts)
+    }
+
+    /// A hidden, cancellable login, always inside a new folder Termplex makes. A new account is registered on it only
+    /// after the CLI returns a real identity. "Sign in again" commits only when the CLI reports the account's own person
+    /// (S-AC-4): an account on a folder Termplex made gets the new login file by rename, and an imported account moves
+    /// into the new folder (S-AC-13). Anything else deletes the new folder and leaves the account as it was.
+    pub(crate) fn login_staged(
+        &self,
+        accounts: &AccountService,
+        provider: Provider,
+        account_id: Option<&str>,
+        request_id: &str,
+        on_url: impl Fn(String) + Send + Sync + 'static,
+    ) -> Result<(Vec<crate::model::Account>, Option<String>)> {
         use std::sync::atomic::Ordering;
+        let mut added = None;
         let mut running = self
             .running
             .lock()
@@ -826,7 +840,11 @@ impl LoginService {
                 // a saved account always has its folder (checked above)
                 match saved.as_ref().zip(folder.as_deref()) {
                     None => {
-                        accounts.add_authenticated(provider, email, &dir, organization)?;
+                        added = Some(
+                            accounts
+                                .add_authenticated(provider, email, &dir, organization)?
+                                .id,
+                        );
                     }
                     Some((account, _)) if !same_person(account, email, organization) => {
                         return Err(other_person(account, email, organization));
@@ -869,7 +887,7 @@ impl LoginService {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) -= 1;
         self.finished.notify_all();
-        result
+        result.map(|list| (list, added))
     }
 
     /// Cancel hidden CLIs and give their owning calls at most three seconds to reap them.

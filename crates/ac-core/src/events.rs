@@ -69,6 +69,17 @@ pub enum CoreEvent {
     TeamChanged(crate::team::TeamView),
     /// After a Claude switch, the running Claude terminals still on the old account, to ask about (S-AC-16).
     AccountSwitchAsk(SwitchAsk),
+    AccountSwitchReview(SwitchReview),
+}
+
+/// Selection is unchanged until this single-use review is confirmed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct SwitchReview {
+    pub provider: crate::model::Provider,
+    pub previous_id: Option<String>,
+    pub target_id: Option<String>,
+    pub review: SwitchAsk,
 }
 
 /// "Switched to <account>" (S-AC-16): one question per switch; a newer switch replaces it.
@@ -111,6 +122,7 @@ impl CoreEvent {
             CoreEvent::TermEnded { .. } => "term-ended",
             CoreEvent::ModelsChanged { .. } => "models-changed",
             CoreEvent::TeamChanged(_) => "team-changed",
+            CoreEvent::AccountSwitchReview(_) => "account-switch-review",
             CoreEvent::AccountSwitchAsk(_) => "account-switch-ask",
         }
     }
@@ -156,6 +168,7 @@ impl CoreEvent {
                 serde_json::json!({ "session_id": session_id, "models": models })
             }
             CoreEvent::TeamChanged(view) => to_json(view),
+            CoreEvent::AccountSwitchReview(review) => to_json(review),
             CoreEvent::AccountSwitchAsk(ask) => to_json(ask),
         }
     }

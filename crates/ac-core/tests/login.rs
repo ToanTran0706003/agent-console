@@ -461,8 +461,7 @@ fn signed_in(provider: Provider) -> SignedIn {
     use_cli(&core, provider, reauth_cli(dir.path(), provider));
     sign_in_as(dir.path(), provider, "a@example.com", Some("Work"), "first");
     let account = core
-        .login
-        .account_login(&core.accounts, provider, None, "add", |_| {})
+        .account_login(provider, None, "add", |_| {})
         .unwrap()
         .remove(0);
     let folder = std::path::PathBuf::from(account.config_dir.clone().unwrap());
@@ -891,8 +890,7 @@ fn orca_hidden_codex_login_captures_url_selects_add_and_keeps_selection_on_reaut
     let urls = Arc::new(Mutex::new(Vec::new()));
     let captured = urls.clone();
     let first = core
-        .login
-        .account_login(&core.accounts, Provider::Codex, None, "first", move |url| {
+        .account_login(Provider::Codex, None, "first", move |url| {
             captured.lock().unwrap().push(url)
         })
         .unwrap()
@@ -906,8 +904,7 @@ fn orca_hidden_codex_login_captures_url_selects_add_and_keeps_selection_on_reaut
     );
     sign_in_to("Personal");
     let list = core
-        .login
-        .account_login(&core.accounts, Provider::Codex, None, "second", |_| {})
+        .account_login(Provider::Codex, None, "second", |_| {})
         .unwrap();
     assert_eq!(
         list.len(),
@@ -1072,8 +1069,7 @@ fn the_same_codex_email_in_another_workspace_is_added() {
     );
     let list = s
         .core
-        .login
-        .account_login(&s.core.accounts, Provider::Codex, None, "second", |_| {})
+        .account_login(Provider::Codex, None, "second", |_| {})
         .unwrap();
     assert_eq!(list.len(), 2, "{list:?}");
     let added = list.iter().find(|a| a.id != s.account.id).unwrap();
@@ -1119,4 +1115,89 @@ fn cancelled_login_discards_a_late_successful_identity_reply() {
             .contains("cancelled"));
     });
     s.unchanged(&before, folder_time, &primary, "late identity");
+}
+
+// DC-68: even a successful Codex add must wait for permission to stop existing work.
+#[test]
+fn codex_login_reviews_an_active_system_default_session_before_selecting() {
+    use ac_core::model::{
+        AddMode, AddProjectInput, AgentKind, CreateSessionInput, SessionMode, SettingsPatch,
+    };
+    let dir = temp_dir();
+    let data = dir.path().join("data");
+    let sink = RecordingSink::new();
+    let primary = dir.path().join("default-codex");
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&primary).unwrap();
+    std::fs::create_dir_all(&project).unwrap();
+    let core =
+        Core::open_with_primaries(&data, sink.clone(), &[(Provider::Codex, primary)]).unwrap();
+    let project = core
+        .projects
+        .add(AddProjectInput {
+            path: project.to_string_lossy().into_owned(),
+            mode: AddMode::Folder,
+        })
+        .unwrap()
+        .remove(0);
+    let gate = dir.path().join("gate.jsonl");
+    std::fs::write(&gate,r#"{"_dir":"host->cli","msg":{"type":"control_request","request":{"subtype":"interrupt"}}}"#).unwrap();
+    let mut launch = core.settings.get().unwrap().agents_launch;
+    launch.codex.env = vec![(
+        "AC_FAKE_FIXTURE".into(),
+        gate.to_string_lossy().into_owned(),
+    )];
+    core.settings
+        .set(SettingsPatch {
+            agents_launch: Some(launch),
+            codex_path: Some(Some(env!("CARGO_BIN_EXE_fake-agent").into())),
+            ..Default::default()
+        })
+        .unwrap();
+    let session = core
+        .create_session(CreateSessionInput {
+            project_id: project.id,
+            agent: AgentKind::Codex,
+            mode: SessionMode::Terminal,
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(core.pty.is_alive(&session.id));
+    use_cli(
+        &core,
+        Provider::Codex,
+        reauth_cli(dir.path(), Provider::Codex),
+    );
+    sign_in_as(
+        dir.path(),
+        Provider::Codex,
+        "new@example.com",
+        Some("Work"),
+        "new",
+    );
+    let added = core
+        .account_login(Provider::Codex, None, "auto", |_| {})
+        .unwrap()
+        .remove(0);
+    assert!(!added.is_default && core.pty.is_alive(&session.id));
+    let review = sink
+        .events()
+        .into_iter()
+        .find_map(|e| match e {
+            ac_core::events::CoreEvent::AccountSwitchReview(r) => Some(r),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(review.target_id.as_deref(), Some(added.id.as_str()));
+    let offer = core
+        .account_switch_confirm(&review.review.id, true)
+        .unwrap()
+        .unwrap();
+    assert!(!offer.sessions[0].resumes);
+    assert!(!core.pty.is_alive(&session.id));
+    assert_eq!(
+        core.accounts.current(Provider::Codex).unwrap().unwrap().id,
+        added.id
+    );
+    core.shutdown();
 }

@@ -113,3 +113,10 @@ P4 passed locally on Windows with 26 script tests, 2,853 Rust tests (36 ignored)
 
 - [x] Prove inherited provider variables reach the old child with synthetic flags. Clear the child environment, allow only Windows runtime essentials, and use a disposable home and temp folder.
 - [x] Keep the two shells active without a separate chat agent. Verify direct Cargo and isolated runner results before handoff.
+
+## P1-T09 — Review and stop local sessions before switching (DC-68)
+
+- [x] Test explicit selection and new Codex login with live local fake sessions. Review runs before changing a choice. Include hidden and busy sessions, preserve other providers and remote sessions, and refuse stale reviews or uncertain stops. Avoid implicit team reassignment.
+- [x] Under the existing launch gate, snapshot ownership and validate it again before publishing the selection. Save conversation references and state, verify chat and terminal exits, block the switch if any stop fails, and retain the old selection on cancellation or failure.
+- [x] Expose a separate account-switch-review event and confirmation through core, IPC and FakeApi. On success return individual resume choices with fresh starts clearly identified. Resume only approved, still-stopped sessions, once. Existing React screens are outside this task pending the UI rewrite.
+- [x] Run targeted Rust and FakeApi tests, regenerate bindings and run full repository checks. No live credentials or remote interaction.

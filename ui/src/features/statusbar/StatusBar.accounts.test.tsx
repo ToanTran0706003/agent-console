@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import { setLanguage } from "../../i18n";
+import type { SwitchReview } from "../../bindings/SwitchReview";
 import { FakeApi } from "../../ipc/fake";
 import { useUi } from "../../state/ui";
 import { useAccounts } from "../../state/accounts";
@@ -19,14 +20,24 @@ function profiles() {
 }
 
 // S-AC-11
-test("chip switches immediately, including System default, without a picker", async () => {
+test("chip keeps System default until the switch review is confirmed", async () => {
   const { api, user } = renderWithApi(<StatusBar />, profiles());
+  const reviews: SwitchReview[] = [];
+  api.on("account-switch-review", review => reviews.push(review));
   await user.click(await screen.findByRole("button", { name: /Open Claude details/ }));
   const menu = await screen.findByRole("menu");
   expect(await within(menu).findByRole("menuitemradio", { name: /System default/ })).toHaveAttribute("aria-checked", "true");
   await user.click(await within(menu).findByRole("menuitemradio", { name: "work@example.com" }));
   await waitFor(() => expect(api.calls).toContainEqual({ name: "accountSelect", args: ["claude", "work"] }));
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(reviews).toHaveLength(1);
+  expect(reviews[0]).toMatchObject({ provider: "claude", previous_id: null, target_id: "work" });
+  expect(within(menu).getByRole("menuitemradio", { name: /System default/ })).toHaveAttribute("aria-checked", "true");
+  expect(api.seed.accounts[0]!.is_default).toBe(false);
+  await act(async () => {
+    await api.accountSwitchConfirm(reviews[0]!.review.id, true);
+    useAccounts.getState().set(await api.accountsList());
+  });
   await waitFor(() => expect(within(menu).getByRole("menuitemradio", { name: /work@example.com/ })).toHaveAttribute("aria-checked", "true"));
   await user.click(within(menu).getByRole("menuitemradio", { name: "System default" }));
   await waitFor(() => expect(api.seed.accounts.every(a => !a.is_default)).toBe(true));
