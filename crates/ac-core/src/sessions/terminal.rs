@@ -4668,11 +4668,39 @@ pub(crate) use tests::{
     assert_no_conversation_needs_explicit_fresh_agent,
     assert_restore_checks_preflight_and_ownership, assert_restore_reattaches_when_tmux_still_there,
     assert_restore_respects_max_terminals, assert_stopped_distro_started_only_by_restore,
-    assert_sub_step_deadline_is_restore_timed_out,
+    assert_sub_step_deadline_is_restore_timed_out, enrollment_requests,
 };
 
 #[cfg(test)]
 mod tests {
+    pub(crate) fn enrollment_requests(host: &Host, id: &str) -> Vec<Vec<OsString>> {
+        let mut session = mk_session(id, SessionMode::Terminal);
+        session.host_id = host.id.clone();
+        session.cwd = format!("/srv/work/ac-wt-{id}");
+        session.worktree = Some(crate::model::Worktree {
+            id: id.into(),
+            repo_id: "repo".into(),
+            path: session.cwd.clone(),
+            branch: "fixture".into(),
+            base_ref: "main".into(),
+        });
+        let context = RemoteTerminalContext {
+            host: host.clone(),
+            repo: "/srv/repo".into(),
+        };
+        [
+            RemoteTerminalAction::New,
+            RemoteTerminalAction::Has,
+            RemoteTerminalAction::Attach,
+        ]
+        .map(|action| {
+            let (_, args) = guarded_remote_argv(&context, &session, action).unwrap();
+            assert!(args.iter().any(|arg| arg.to_string_lossy().contains(id)));
+            args
+        })
+        .into()
+    }
+
     #[derive(Default)]
     struct CommandRetryIo {
         commands: Mutex<Vec<Vec<String>>>,
