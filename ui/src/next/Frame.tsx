@@ -1,5 +1,9 @@
+import { ChangesView } from "./ChangesView";
+import { FilesView } from "./FilesView";
+import "./Changes.css";
+import { ProviderMark } from "./ProviderMark";
 import { Accounts, accountsAction } from "./accounts/Accounts";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
 import { describeError } from "../ipc/errorText";
@@ -16,8 +20,10 @@ import type { AgentKind } from "../bindings/AgentKind";
 import { AddProject } from "./AddProject";
 import { Projects } from "./Projects";
 import { Machines } from "./Machines";
+import { Handoff } from "./Handoff";
+import { useHotkey } from "../ui/hotkeys";
 import { Pane } from "./Pane";
-import { ProviderMark } from "./ProviderMark";
+import { SessionDetails } from "./SessionDetails";
 
 const overlay = () => window.matchMedia("(max-width: 44em)").matches;
 
@@ -31,8 +37,32 @@ export function Frame() {
   const sessions = useSessions(s => s.byId);
   const selected = current ? sessions[current] : undefined;
   const host = useHosts(s => s.hosts.find(h => h.id === selected?.host_id));
-  const project = useProjects(s => s.projects.find(p => p.id === selected?.project_id));
   const rows = Object.values(sessions);
+  const viewer = useUi(s => s.viewer);
+  const [section, select] = useState<"details" | "changes" | "files">("details");
+  const panel = selected?.worktree ? section : "details";
+  const [finding, find] = useState<string>();
+  const [handoff, switchTo] = useState<string>();
+  const [compacting, compact] = useState<string>();
+  const chat = !viewer && selected?.mode === "chat" && selected.host_id === "local" && selected.agent !== "blank" ? selected : undefined;
+  useEffect(() => { find(undefined); switchTo(undefined); }, [chat?.id, chat?.agent]);
+  const chatActions: Action[] = [];
+  const searchChat = () => {
+    find(chat?.id);
+    document.querySelector<HTMLInputElement>(".chat-find input")?.select();
+  };
+  useHotkey("mod+f", searchChat, { enabled: !!chat, allowInInput: true, outsideTerminal: true });
+  if (chat) {
+    chatActions.push({ id: "chat-find", icon: "search", label: t("next.chat.find"), run: searchChat });
+    if (chat.state === "waiting_input") chatActions.push({
+      id: "chat-compact", icon: "layers", label: t("titlebar.compactContext"), reason: compacting ? t("next.frame.loading") : undefined,
+      run: () => {
+        compact(chat.id);
+        void api.sessionCompact(chat.id).catch(e => flash(describeError(e))).finally(() => compact(undefined));
+      },
+    });
+    if (!chat.team) chatActions.push({ id: "chat-switch", icon: "bot", label: t("next.chat.switch"), run: () => switchTo(chat.id) });
+  }
   const go = (id: string | null) => { if (id) useUi.getState().openSession(id); };
   const accounts = accountsAction();
   const [projectDialog, showProjects] = useState<"add" | "manage">();
@@ -67,7 +97,7 @@ export function Frame() {
     finally { setPending(null); }
   }
 
-  return <div className="desktop" data-left={left} data-right={right}>
+  return <div className="desktop" data-left={left} data-right={right} data-panel={panel}>
     <header className="tools left-tools" data-tauri-drag-region>
       <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
         <rect width="9" height="20" rx="3" /><rect x="11" width="9" height="9" rx="3" /><rect x="11" y="11" width="9" height="9" rx="3" />
@@ -77,7 +107,7 @@ export function Frame() {
       <button title={forward.label} disabled={!!forward.reason} onClick={forward.run}><Icon name={forward.icon!} /></button>
     </header>
     {left && <ProjectList manage={manage} start={start} machines={machines} search={search} onSelect={id => { go(id); if (overlay()) setLeft(false); }} />}
-    <main><Pane frame={[manage, add, machines, search, back, forward, sidebar, details, ...launch]} /></main>
+    <main><Pane finding={finding} closeFind={() => find(undefined)} frame={[...chatActions, manage, add, machines, search, back, forward, sidebar, details, ...launch]} /></main>
     <div className="tools right-tools" data-tauri-drag-region>
       <button title={details.label} aria-pressed={right} onClick={details.run}><Icon name={details.icon!} /></button>
       <button title={t("titlebar.minimize")} disabled={!!pending} aria-busy={pending === "windowMinimize"} onClick={() => void invoke("windowMinimize")}>
@@ -89,20 +119,15 @@ export function Frame() {
       <button title={t("titlebar.close")} disabled={!!pending} aria-busy={pending === "windowClose"} onClick={() => void invoke("windowClose")}><Icon name="x" size={14} /></button>
     </div>
     {right && <aside className="details" aria-label={t("details.title")}>
-      <h2>{t("details.title")}</h2>
-      {selected ? <>
-        <div className="summary"><ProviderMark agent={selected.agent} /><span title={selected.title}>{selected.title}</span></div>
-        <dl>
-          <dt>{t("details.project")}</dt><dd title={project?.name}>{project?.name}</dd>
-          <dt>{t("details.host")}</dt><dd title={host?.name}>{host?.name}</dd>
-          {selected.worktree && <><dt>{t("details.branch")}</dt><dd title={selected.worktree.branch}>{selected.worktree.branch}</dd></>}
-        </dl>
-        <span className="session-state">
-          <span className="indicator" data-state={selected.state} aria-hidden="true" />
-          {t("state." + selected.state)}
-        </span>
-      </> : t(rows.length ? "next.frame.empty" : "sidebar.noSessions")}
+      {selected?.worktree ? <div className="worktree-sections" role="group" aria-label={t("details.tabs")}>
+        {(["details", "changes", "files"] as const).map(id => <button key={id} aria-pressed={panel === id}
+          onClick={() => select(id)}>{t("details.tab." + id)}</button>)}
+      </div> : <h2>{t("details.title")}</h2>}
+      {selected && panel === "changes" ? <ChangesView stagedFirst key={selected.id} sessionId={selected.id} />
+        : selected && panel === "files" ? <FilesView key={selected.id} sessionId={selected.id} />
+        : selected ? <SessionDetails key={selected.id} session={selected} actions={chatActions} /> : t(rows.length ? "next.frame.empty" : "sidebar.noSessions")}
     </aside>}
+    {chat && handoff === chat.id && <Handoff key={chat.id} session={chat} close={() => switchTo(undefined)} />}
     <Accounts />
     {projectDialog === "add" && <AddProject onDone={() => showProjects(undefined)} onClose={() => showProjects(undefined)} />}
     {projectDialog === "manage" && <Projects initial={selected?.project_id} close={() => showProjects(undefined)} />}

@@ -1,9 +1,14 @@
+import { useChanges } from "../state/changes";
+import { reconcile as reconcileDiff } from "../features/changes/diff";
+import { DiffPage } from "./DiffPage";
+import { FilePage } from "../features/files/FilePage";
+import { Chat } from "./Chat";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { TabRef } from "../bindings/TabRef";
 import { useT } from "../i18n";
 import { useSessions } from "../state/sessions";
 import { useTabs, type Workspace } from "../state/tabs";
-import { useUi } from "../state/ui";
+import { tabPath, useUi, viewerOf } from "../state/ui";
 import { composing } from "../ui/hotkeys";
 import { Icon } from "../ui/Icon";
 import { leaves, move, reconcile, resize, split, type Branch, type Layout, type Leaf, type Node } from "./panes";
@@ -15,9 +20,10 @@ import { ProviderMark } from "./ProviderMark";
 
 const empty = reconcile(undefined, [], null);
 
-export function Pane({ frame }: { frame: Action[] }) {
+export function Pane({ frame, finding, closeFind }: { frame: Action[]; finding?: string; closeFind: () => void }) {
   const t = useT();
   const workspace = useTabs(s => s.workspaces.find(w => w.key === s.current));
+  const changes = useChanges(s => s.bySession);
   const sessions = useSessions(s => s.byId);
   const [saved, setSaved] = useState<{ workspace?: Workspace; layouts: Map<string, Layout> }>({ layouts: new Map() });
   const drag = useRef<{ id: string; workspace: string } | null>(null);
@@ -54,6 +60,13 @@ export function Pane({ frame }: { frame: Action[] }) {
     setOver(null);
   }, [workspace?.key]);
 
+  function diffTitle(tab: TabRef) {
+    const item = viewerOf(tab);
+    if (item.kind !== "diff") return "";
+    const status = changes[tab.session_id]?.status;
+    const side = status ? reconcileDiff(item, status)?.group ?? item.group : item.group;
+    return t("changes.group." + side) + " · " + item.path.split("/").pop();
+  }
   function activate(item: Leaf, id = item.active) {
     const tab = tabs.find(tab => tab.id === id);
     if (tab && (workspace?.active !== id || layout.focus !== item.key)) useUi.getState().openTab(tab);
@@ -134,6 +147,7 @@ export function Pane({ frame }: { frame: Action[] }) {
       </div>;
     }
     const active = tabs.find(tab => tab.id === node.active);
+    const preview = active && active.kind !== "session" ? viewerOf(active) : null;
     const session = active && sessions[active.session_id];
     const next = nextPane(node);
     const terminal = active && (active.kind === "terminal" || (active.kind === "session" && session?.mode === "terminal"));
@@ -159,10 +173,10 @@ export function Pane({ frame }: { frame: Action[] }) {
             if (!tab) return null;
             const owner = sessions[tab.session_id];
             const title = tab.kind === "session" ? owner?.title ?? t("next.frame.loading")
-              : tab.kind === "terminal" ? t("create.modeTerminal") + " " + tab.target : tab.target ?? t("next.frame.unavailable");
+              : tab.kind === "terminal" ? t("create.modeTerminal") + " " + tab.target : tab.kind === "diff" ? diffTitle(tab) : tab.target ?? t("next.frame.unavailable");
             const pin = t(tab.pinned ? "session.unpin" : "session.pin") + " " + title;
             return <div key={id} className="tab" data-tab={id} data-active={id === node.active}>
-              <button role="tab" aria-selected={id === node.active} aria-label={title} title={title}
+              <button role="tab" aria-selected={id === node.active} aria-label={title} title={tab.kind === "diff" ? title + "\n" + tabPath(tab) : title}
                 tabIndex={id === node.active ? 0 : -1} draggable aria-keyshortcuts="Control+Shift+ArrowLeft Control+Shift+ArrowRight Delete"
                 onDragStart={() => { if (workspace) drag.current = { id, workspace: workspace.key }; }}
                 onDragEnd={() => { drag.current = null; setOver(null); }}
@@ -204,7 +218,11 @@ export function Pane({ frame }: { frame: Action[] }) {
       </div>
       <div className="pane-body" data-terminal={terminal ? active.id : undefined} role="tabpanel" aria-label={t("next.pane.activate")} tabIndex={0}
         onPointerDown={() => activate(node)} onFocus={() => activate(node)}>
-        {terminal ? null : !active ? t(Object.keys(sessions).length ? "next.frame.empty" : "sidebar.noSessions") : active.kind !== "session" ? t("next.frame.unavailable") : session ? <>
+        {terminal ? null : !active ? t(Object.keys(sessions).length ? "next.frame.empty" : "sidebar.noSessions") : preview?.kind === "diff" && session ? <DiffPage tabId={active.id} key={active.id} session={session} viewer={preview} />
+          : preview?.kind === "file" && session ? <FilePage key={active.id} session={session} viewer={preview} />
+          : active.kind !== "session" ? t("next.frame.unavailable") : session?.mode === "chat" && session.host_id === "local" ? (
+          <Chat key={session.id} session={session} active={node === focused} finding={finding === session.id} closeFind={closeFind} />
+        ) : session ? <>
           <div className="summary"><ProviderMark agent={session.agent} /><span title={session.title}>{session.title}</span></div>
           <span>{t("state." + session.state)}</span>
           {session.worktree && <code title={session.worktree.branch}>{session.worktree.branch}</code>}

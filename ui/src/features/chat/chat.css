@@ -66,6 +66,7 @@
   min-height: 0;
 }
 .tr-list {
+  overflow-anchor: none;
   display: flex;
   flex: 1;
   flex-direction: column;

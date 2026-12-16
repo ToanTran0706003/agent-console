@@ -7,7 +7,7 @@ import { useSettings } from "../../state/settings";
 import { useUnsent } from "../../state/unsent";
 import { useTranscript } from "../../state/transcript";
 import { renderWithApi } from "../../test/render";
-import { Composer } from "./Composer";
+import { Composer } from "../../next/Composer";
 import composerCss from "./composer.css?raw";
 import toolbarCss from "./toolbar.css?raw";
 

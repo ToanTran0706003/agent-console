@@ -11,8 +11,8 @@ import { renderWithApi } from "../../test/render";
 
 const ids = ["term-a", "term-b", "term-c", "term-d"];
 const failure = vi.hoisted(() => ({ id: "", chat: false }));
-vi.mock("../chat/ChatView", async importOriginal => {
-  const actual = await importOriginal<typeof import("../chat/ChatView")>();
+vi.mock("../../next/ChatView", async importOriginal => {
+  const actual = await importOriginal<typeof import("../../next/ChatView")>();
   return { ...actual, ChatView: (props: Parameters<typeof actual.ChatView>[0]) => {
     if (failure.chat && useUi.getState().currentSessionId === "s-run") throw new Error("Chat column failed");
     return <actual.ChatView {...props} />;

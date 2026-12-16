@@ -18,8 +18,8 @@ import { composing, isLocalEscape } from "../../ui/hotkeys";
 import { Icon } from "../../ui/Icon";
 import { anyOpen } from "../../ui/overlay";
 import { Tooltip } from "../../ui/Tooltip";
-import { ChangesView } from "../changes/ChangesView";
-import { FilesView } from "../files/FilesView";
+import { ChangesView } from "../../next/ChangesView";
+import { FilesView } from "../../next/FilesView";
 import { LimitsEditor } from "../hosts/Watchdog";
 import { detailsOverlays } from "./overlay";
 import "./details.css";
@@ -70,7 +70,7 @@ type NoteDraft = {
 // Pending saves and failures survive closing and reopening the pane during this app session.
 const pendingNotes = new WeakMap<Api, Map<string, NoteDraft>>();
 
-function SessionNote({ sessionId, note }: { sessionId: string; note: string }) {
+export function SessionNote({ sessionId, note }: { sessionId: string; note: string }) {
   const t = useT();
   const api = useApi();
   const errorId = useId();

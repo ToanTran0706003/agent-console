@@ -14,7 +14,7 @@ import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
 import { DetailsToggle } from "../bar/DetailsToggle";
-import { ChatView } from "./ChatView";
+import { ChatView } from "../../next/ChatView";
 import chatCss from "./chat.css?raw";
 import composerCss from "./composer.css?raw";
 import permissionCss from "./permission.css?raw";

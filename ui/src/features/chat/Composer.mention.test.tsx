@@ -4,7 +4,7 @@ import { setLanguage } from "../../i18n";
 import { FakeApi } from "../../ipc/fake";
 import { defaultSeed } from "../../ipc/seed";
 import { renderWithApi } from "../../test/render";
-import { Composer } from "./Composer";
+import { Composer } from "../../next/Composer";
 
 afterEach(() => vi.useRealTimers());
 

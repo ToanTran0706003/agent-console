@@ -7,7 +7,7 @@ import { FakeApi } from "../../../ipc/fake";
 import { useSessions } from "../../../state/sessions";
 import { useTranscript } from "../../../state/transcript";
 import { renderWithApi } from "../../../test/render";
-import { Transcript } from "../Transcript";
+import { Transcript } from "../../../next/Transcript";
 import { ImageViewerDialog, picturesOf } from "./ImageViewerDialog";
 import { useImageViewer } from "./viewer";
 

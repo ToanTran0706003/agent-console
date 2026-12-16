@@ -7,7 +7,7 @@ import { FakeApi } from "../../ipc/fake";
 import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { renderWithApi } from "../../test/render";
-import { FilesView } from "./FilesView";
+import { FilesView } from "../../next/FilesView";
 
 const SID = "s-run";
 

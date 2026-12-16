@@ -38,7 +38,7 @@ it("invokes split once from the palette and renames the selected session once th
   expect(screen.getAllByRole("tablist")).toHaveLength(2);
   await user.click(screen.getByRole("tab"));
   await user.keyboard("{F2}");
-  const input = screen.getByRole("textbox");
+  const input = screen.getByRole("textbox", { name: "Rename session" });
   await user.clear(input);
   await user.type(input, "Renamed{Enter}");
   await waitFor(() => expect(update).toHaveBeenCalledTimes(1));

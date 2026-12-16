@@ -6,7 +6,7 @@ import { useSessions } from "../../state/sessions";
 import { useUnsent } from "../../state/unsent";
 import { renderWithApi } from "../../test/render";
 import { Menu } from "../../ui/Menu";
-import { Composer } from "./Composer";
+import { Composer } from "../../next/Composer";
 
 test("radio icons retain the check slot without moving check-only or icon-only rows", () => {
   renderWithApi(<Menu label="Options" onClose={() => {}} items={[

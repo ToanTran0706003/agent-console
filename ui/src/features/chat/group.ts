@@ -366,6 +366,7 @@ function groupItems(items: TranscriptItem[], turnDiffs: boolean, lastSeen: numbe
         }
         // fall through to show the process exit as a notice
       }
+      case "agent_switched":
       case "notice":
         push({ kind: "notice", item });
         break;
@@ -560,6 +561,7 @@ export function pendingRequestId(items: TranscriptItem[] | undefined): string | 
 
 /** A notice that starts with `notice.` is an i18n key; any other notice text is shown as it is. */
 export function noticeText(text: string, t: Translate): string {
+  if (text.startsWith("Renamed branch ")) return t("notice.branchRenamed", { handle: text.slice("Renamed branch ".length) });
   if (!text.startsWith("notice.")) return text;
   const separator = text.indexOf("|");
   if (separator === -1) return t(text as Key);

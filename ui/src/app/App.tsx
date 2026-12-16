@@ -4,7 +4,7 @@ import type { Project } from "../bindings/Project";
 import { AccountDialogs } from "../features/accounts/AccountDialogs";
 import { BackgroundLayer } from "../features/background/BackgroundLayer";
 import { toggleSidebar } from "../features/bar/SidebarToggle";
-import { ChatView } from "../features/chat/ChatView";
+import { ChatView } from "../next/ChatView";
 import { TerminalStackScope } from "../features/terminal/TerminalStack";
 import { MeetingView } from "../features/team/MeetingView";
 import { CreateWorktreeDialog } from "../features/create/CreateWorktreeDialog";

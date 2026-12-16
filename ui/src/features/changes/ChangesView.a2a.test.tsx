@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
-import { ChangesView } from "./ChangesView";
+import { ChangesView } from "../../next/ChangesView";
 import css from "./changes.css?raw";
 
 // S-CG-1, S-CG-4, S-GL-12

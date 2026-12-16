@@ -5,7 +5,7 @@ import { setLanguage } from "../../i18n";
 import { useTranscript } from "../../state/transcript";
 import { renderWithApi } from "../../test/render";
 import { groupTranscript, pendingRequestId } from "./group";
-import { Transcript } from "./Transcript";
+import { Transcript } from "../../next/Transcript";
 
 const raw = '{"type":"future_event","text":"<b>literal</b>"}';
 const at = "2026-11-24T00:00:00Z";

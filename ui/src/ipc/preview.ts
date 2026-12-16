@@ -121,6 +121,24 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
       for (const repo of project.repos) repo.path = project.root_path + "/" + repo.name;
     }
   }
+  if (scenario === "changes" || scenario === "changes-error" || scenario === "changes-long") {
+    if (scenario === "changes-error") {
+      const diff = fake.gitDiff.bind(fake);
+      // The development preview mounts effects twice under StrictMode.
+      let reads = 0;
+      fake.gitDiff = async (...args) => {
+        if (++reads <= 2) throw new Error("[git] fatal: bad revision HEAD");
+        return diff(...args);
+      };
+    }
+    if (scenario === "changes-long") {
+      const status = seed.gitStatusBySession["s-run"]!;
+      status.branch = "feature/reporting/order-delivery-time-by-region-and-customer-sales-channel";
+      status.files[0]!.path = "src/queries/warehouse/analytics/delivery/sales-by-distribution-channel-and-order-date.sql";
+    }
+    seed.settings.source_control.recipes.commit_message.agent = "claude";
+    seed.gitStatusBySession["s-run"]!.files[0]!.worktree = "M";
+  }
   if (scenario === "workspaces") {
     const share = (owner: string, ...ids: string[]) => {
       const worktree = seed.sessions.find(session => session.id === owner)!.worktree;
@@ -135,8 +153,19 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     seed.sessions.push({ ...run, id: "s-run-codex", title: "Rà soát truy vấn", agent: "codex", state: "waiting_input",
       created_at: later(run.created_at, 30), updated_at: later(run.updated_at, -5) });
   }
-  if (scenario === "composer-menu" || scenario === "composer-menu-codex") {
+  if (scenario === "composer-menu" || scenario === "composer-menu-codex" || scenario === "chat-loss" || scenario === "chat-long") {
     const session = seed.sessions.find(session => session.id === "s-wait")!;
+    session.host_id = "local";
+    if (scenario === "chat-loss") fake.failNext("sessionOpen", "[io] Could not read the saved transcript");
+    if (scenario === "chat-long") {
+      const long = "uat-95-feature-".repeat(10);
+      session.title += " · " + long;
+      session.cwd = "C:/project/" + long + "/orders";
+      if (session.worktree) Object.assign(session.worktree, { path: session.cwd, branch: long + "orders" });
+      const rows = seed.transcripts[session.id]!;
+      const last = rows.at(-1)!;
+      rows.push({ ...last, seq: last.seq + 1, event: { type: "assistant_text", id: "long", text: session.cwd.repeat(4) } });
+    }
     session.context_usage = { used_tokens: 108700, max_tokens: 400000, percent: 27.175 };
     // S-MD-1: the catalogs the core makes of the recorded CLI replies.
     const codex = scenario === "composer-menu-codex";

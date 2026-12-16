@@ -98,7 +98,7 @@ it("keeps a 12 px plate inset around message text and aligns the composer inset"
 
 // S-BG-4: the real component gates the column marker on the transcript branch.
 it("marks only the chat transcript branch for gutter reveal", async () => {
-  const { ChatView } = await import("../chat/ChatView");
+  const { ChatView } = await import("../../next/ChatView");
   const { useSessions } = await import("../../state/sessions");
   const { useUi } = await import("../../state/ui");
   const { mkSession } = await import("../../test/factories");

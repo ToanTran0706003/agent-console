@@ -12,7 +12,7 @@ import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
 import { useOverlayStore } from "../../ui/overlay";
 import { useUi } from "../../state/ui";
-import { ChatView } from "./ChatView";
+import { ChatView } from "../../next/ChatView";
 
 let off: (() => void) | undefined;
 afterEach(() => {

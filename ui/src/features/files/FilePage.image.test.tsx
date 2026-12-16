@@ -11,7 +11,7 @@ import { useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { useHotkey } from "../../ui/hotkeys";
-import { ChatView } from "../chat/ChatView";
+import { ChatView } from "../../next/ChatView";
 import filesCss from "./files.css?raw";
 import tokensCss from "../../styles/tokens.css?raw";
 
@@ -263,7 +263,7 @@ test("a picture the browser cannot decode says so and offers VS Code, and no lon
   expect(scale).toHaveBeenCalledTimes(1);
   await user.click(screen.getByRole("button", { name: "Mở trong VS Code" }));
   const root = api.sessions.find(s => s.id === SID)!.cwd;
-  expect(api.calls.filter(c => c.name === "openInEditor").map(c => c.args)).toEqual([[`${root}\\assets\\logo.png`]]);
+  expect(api.calls.filter(c => c.name === "openInEditorAt").map(c => c.args)).toEqual([["local", `${root}\\assets\\logo.png`, 1, undefined]]);
 });
 
 // S-DT-9

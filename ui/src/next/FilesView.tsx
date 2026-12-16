@@ -1,22 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useT } from "../../i18n";
-import type { Api } from "../../ipc/api";
-import { useApi } from "../../ipc/context";
-import { describeError, type DescribedError } from "../../ipc/errorText";
-import { useChanges } from "../../state/changes";
-import { EMPTY_FILES, useFiles } from "../../state/files";
-import { useSessions } from "../../state/sessions";
-import { useSettings } from "../../state/settings";
-import { useUi } from "../../state/ui";
-import { flash } from "../../ui/flash";
-import { ErrorState } from "../../ui/ErrorState";
-import { Icon } from "../../ui/Icon";
-import { Menu, type MenuItem } from "../../ui/Menu";
-import { Tooltip } from "../../ui/Tooltip";
-import { useSessionChanges } from "../changes/useSessionChanges";
-import { FileTree } from "./FileTree";
-import { absolutePath, FOLDER_PAGE, marksOf, rowsOf, rowsOfPaths, type EntryRow } from "./tree";
-import "./files.css";
+import { useT } from "../i18n";
+import type { Api } from "../ipc/api";
+import { useApi } from "../ipc/context";
+import { describeError, type DescribedError } from "../ipc/errorText";
+import { useChanges } from "../state/changes";
+import { EMPTY_FILES, useFiles } from "../state/files";
+import { useSessions } from "../state/sessions";
+import { useSettings } from "../state/settings";
+import { useUi } from "../state/ui";
+import { flash } from "../ui/flash";
+import { ErrorState } from "../ui/ErrorState";
+import { Icon } from "../ui/Icon";
+import { Menu, type MenuItem } from "../ui/Menu";
+import { Tooltip } from "../ui/Tooltip";
+import { useSessionChanges } from "../features/changes/useSessionChanges";
+import { FileTree } from "../features/files/FileTree";
+import { absolutePath, FOLDER_PAGE, marksOf, rowsOf, rowsOfPaths, type EntryRow } from "../features/files/tree";
+import "../features/files/files.css";
 
 /** How long the filter box waits for the typing to pause before it asks the core (ms). */
 const FIND_AFTER_MS = 200;
@@ -100,7 +100,10 @@ export function FilesView(props: { sessionId: string }) {
         icon: "copy",
         onSelect: () => void navigator.clipboard.writeText(full).then(() => flash(t("details.copied")), fail),
       },
-      { kind: "item", label: t("details.openCode"), icon: "file", onSelect: () => void api.openInEditor(full).catch(fail) },
+      ...(session && (row.kind === "file" || session.host_id === "local") ? [{
+        kind: "item" as const, label: t("details.openCode"), icon: "file" as const,
+        onSelect: () => void (row.kind === "file" ? api.openInEditorAt(session.host_id, full, 1) : api.openInEditor(full)).catch(fail),
+      }] : []),
     ];
   };
 

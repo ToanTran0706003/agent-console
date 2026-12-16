@@ -1,18 +1,19 @@
-import type { GitStatus } from "../../bindings/GitStatus";
-import { useT } from "../../i18n";
-import { useApi } from "../../ipc/context";
-import { describeError } from "../../ipc/errorText";
-import { useChanges } from "../../state/changes";
-import { useSettingsBlock } from "../settings/useSettingsBlock";
-import { useUi } from "../../state/ui";
-import { Icon } from "../../ui/Icon";
-import { ErrorState } from "../../ui/ErrorState";
-import { Tooltip } from "../../ui/Tooltip";
+import type { GitStatus } from "../bindings/GitStatus";
+import { useT } from "../i18n";
+import { useApi } from "../ipc/context";
+import { describeError } from "../ipc/errorText";
+import { useChanges } from "../state/changes";
+import { useSettingsBlock } from "../features/settings/useSettingsBlock";
+import { flash } from "../ui/flash";
+import { useUi } from "../state/ui";
+import { Icon } from "../ui/Icon";
+import { ErrorState } from "../ui/ErrorState";
+import { Tooltip } from "../ui/Tooltip";
 import { CommitBox } from "./CommitBox";
-import { FileList } from "./FileList";
-import { groupFiles, reconcile } from "./diff";
-import { useSessionChanges } from "./useSessionChanges";
-import "./changes.css";
+import { FileList } from "../features/changes/FileList";
+import { groupFiles, reconcile } from "../features/changes/diff";
+import { useSessionChanges } from "../features/changes/useSessionChanges";
+import "../features/changes/changes.css";
 
 /**
  * The Details pane's Changes tab (S-CG-1..4): the worktree's `git status` as Staged / Changes / Untracked, and a commit box
@@ -20,7 +21,7 @@ import "./changes.css";
  * the session's shared one (state/changes.ts): it loads when the pane opens, on Refresh, and one second after the last
  * `file_changed` event of this session. Every git failure is shown in the view (never a dialog) and leaves the list as it was.
  */
-export function ChangesView(props: { sessionId: string }) {
+export function ChangesView(props: { sessionId: string; stagedFirst?: boolean }) {
   const { sessionId } = props;
   const t = useT();
   const api = useApi();
@@ -32,9 +33,23 @@ export function ChangesView(props: { sessionId: string }) {
   const selected = open && status ? reconcile(open, status) : open;
 
   /** Runs one git command and shows the status it answers with. Rejects with git's message; callers decide where it is shown. */
-  const mutate = (command: () => Promise<GitStatus>) => useChanges.getState().run(sessionId, command);
+  const mutate = (command: () => Promise<GitStatus>) => useChanges.getState().run(sessionId, command)
+    .finally(() => useChanges.getState().load(api, sessionId));
   const change = (command: () => Promise<GitStatus>) => mutate(command).catch(e => useChanges.getState().fail(sessionId, describeError(e)));
 
+  async function review(path: string) {
+    await useChanges.getState().load(api, sessionId);
+    const fresh = useChanges.getState().bySession[sessionId];
+    if (!fresh?.status || fresh.error || fresh.loading || fresh.busy || !status) return null;
+    const file = (s: GitStatus) => s.files.find(f => f.path === path);
+    if (fresh.status.branch !== status.branch || JSON.stringify(file(fresh.status)) !== JSON.stringify(file(status))) {
+      flash(t("next.changes.changed"), { kind: "warning" });
+      return null;
+    }
+    return fresh.status;
+  }
+
+  const branch = status?.branch === "(detached)" ? t("next.changes.detached") : status?.branch;
   const groups = status ? groupFiles(status) : { staged: [], changes: [], untracked: [] };
   const clean = status !== null && status.files.length === 0;
 
@@ -43,10 +58,10 @@ export function ChangesView(props: { sessionId: string }) {
       <header className="chg-head">
         {status ? (
           <>
-            <Tooltip content={status.upstream ? `${status.branch} → ${status.upstream}` : status.branch}>
-            <span className="chg-branch" tabIndex={0} aria-label={status.branch}>
+            <Tooltip content={status.upstream ? `${branch} → ${status.upstream}` : branch}>
+            <span className="chg-branch" tabIndex={0} aria-label={branch}>
               <Icon name="branch" size={12} />
-              <span className="bn">{status.branch}</span>
+              <span className="bn">{branch}</span>
             </span>
             </Tooltip>
             {status.ahead > 0 || status.behind > 0 ? (
@@ -85,7 +100,9 @@ export function ChangesView(props: { sessionId: string }) {
         </div> : null}
         <FileList
           groups={groups}
-          groupOrder={sourceControl.group_order}
+          groupOrder={props.stagedFirst ? "staged_first" : sourceControl.group_order}
+          status={status}
+          review={review}
           selected={selected}
           busy={busy}
           onSelect={selection => useUi.getState().openViewer({ kind: "diff", sessionId, ...selection })}
@@ -94,7 +111,7 @@ export function ChangesView(props: { sessionId: string }) {
           onDiscard={path => void change(() => api.gitDiscard(sessionId, [path]))}
         />
       </div>
-      {status && status.files.length > 0 ? <CommitBox key={sessionId} hasStaged={groups.staged.length > 0} busy={busy} onCommit={message => mutate(() => api.gitCommit(sessionId, message))}
+      {status && status.files.length > 0 ? <CommitBox key={sessionId + ":" + status.branch} hasStaged={groups.staged.length > 0} busy={busy} onCommit={message => mutate(() => api.gitCommit(sessionId, message))}
         onSuggest={sourceControl.ai_enabled && sourceControl.recipes.commit_message.agent !== "none" ? () => api.commitMessageSuggest(sessionId) : undefined} /> : null}
     </section>
   );

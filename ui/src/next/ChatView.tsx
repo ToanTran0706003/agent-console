@@ -1,21 +1,21 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ErrorBoundary } from "../../app/ErrorBoundary";
-import type { PermissionDecision } from "../../bindings/PermissionDecision";
-import { useSessions } from "../../state/sessions";
-import { useTranscript } from "../../state/transcript";
-import { useUi } from "../../state/ui";
-import { useUnsent } from "../../state/unsent";
-import { DiffPage } from "../changes/DiffPage";
-import { FilePage } from "../files/FilePage";
-import { useHotkey } from "../../ui/hotkeys";
-import { TerminalSlot } from "../terminal/TerminalStack";
-import useChatAppearance from "../settings/panes/chat/effects";
+import { ErrorBoundary } from "../app/ErrorBoundary";
+import type { PermissionDecision } from "../bindings/PermissionDecision";
+import { useSessions } from "../state/sessions";
+import { useTranscript } from "../state/transcript";
+import { useUi } from "../state/ui";
+import { useUnsent } from "../state/unsent";
+import { DiffPage } from "./DiffPage";
+import { FilePage } from "../features/files/FilePage";
+import { useHotkey } from "../ui/hotkeys";
+import { TerminalSlot } from "../features/terminal/TerminalStack";
+import useChatAppearance from "../features/settings/panes/chat/effects";
 import { Composer } from "./Composer";
-import { pendingRequestId } from "./group";
-import { StallNotice } from "./StallNotice";
+import { pendingRequestId } from "../features/chat/group";
+import { StallNotice } from "../features/chat/StallNotice";
 import { ChatEmptyState, Transcript } from "./Transcript";
-import "./chat.css";
-import { ImageViewerDialog } from "./images/ImageViewerDialog";
+import "../features/chat/chat.css";
+import { ImageViewerDialog } from "../features/chat/images/ImageViewerDialog";
 
 /** After the card takes the cursor, how long an A or D is still taken for a letter of the message the user was about to type (ms). */
 const GRACE_MS = 600;
@@ -30,7 +30,7 @@ const IDLE_MS = 1_500;
  * message box instead of the agent (the meeting view's worker: "Nhắn riêng cho Worker 2…"). `dock` floats at the end of the
  * transcript, above the message box (the team's worker pill); a terminal session has it under its terminal.
  */
-export function ChatView(props: { sessionId?: string; composerLabel?: string; dock?: ReactNode }) {
+export function ChatView(props: { active?: boolean; sessionId?: string; composerLabel?: string; dock?: ReactNode }) {
   const open = useUi(s => s.currentSessionId);
   const viewer = useUi(s => s.viewer);
   const id = props.sessionId ?? open;
@@ -83,14 +83,14 @@ export function ChatView(props: { sessionId?: string; composerLabel?: string; do
 
   // A allows and D denies the newest request nobody has answered. The keys are idle while typing (a reason, a message), with a
   // dialog open, and while the chat is not on screen (a terminal session's keys are the shell's; a diff has hidden the card).
-  const shownViewer = viewer !== null && viewer.sessionId === id ? viewer : null;
+  const shownViewer = props.active === undefined && viewer !== null && viewer.sessionId === id ? viewer : null;
   const answer = (decision: PermissionDecision) => {
     if (!id || !pending || Date.now() < armedAt.current) return;
     // Keys and clicks use the same card handler and its request-local confirmation state.
     const card = [...(root.current?.querySelectorAll<HTMLElement>(".permcard:not(.askcard)[data-request-id]") ?? [])].find(e => e.dataset.requestId === pending);
     card?.querySelector<HTMLButtonElement>(`[data-permission-action="${decision.type}"]`)?.click();
   };
-  const keys = { enabled: pending !== undefined && focusType === "permission_requested" && pending === focusId && session?.mode === "chat" && shownViewer === null };
+  const keys = { enabled: props.active !== false && pending !== undefined && focusType === "permission_requested" && pending === focusId && session?.mode === "chat" && shownViewer === null };
   useHotkey("a", e => { if (!e.repeat) answer({ type: "allow" }); }, keys);
   useHotkey("d", e => { if (!e.repeat) answer({ type: "deny", reason: null }); }, keys);
 
@@ -108,7 +108,7 @@ export function ChatView(props: { sessionId?: string; composerLabel?: string; do
       onCompositionEndCapture={event => { if (composingBox.current === event.target) composingBox.current = null; }}>
       <div className="chat-panel">
         {/* M27-T02: a terminal tab of the workspace shows its own shell, over a chat or a terminal session alike */}
-        <TerminalSlot id={shownViewer?.kind === "terminal" ? `tab:${shownViewer.tabId}` : session.mode === "terminal" && !shownViewer ? `session:${session.id}` : undefined} />
+        {props.active === undefined && <TerminalSlot id={shownViewer?.kind === "terminal" ? `tab:${shownViewer.tabId}` : session.mode === "terminal" && !shownViewer ? `session:${session.id}` : undefined} />}
         {shownViewer?.kind === "diff" ? (
           <DiffPage key={`diff-${session.id}`} session={session} viewer={shownViewer} />
         ) : shownViewer?.kind === "file" ? (
@@ -119,7 +119,7 @@ export function ChatView(props: { sessionId?: string; composerLabel?: string; do
             {props.dock}
             <StallNotice session={session} />
             {/* a blank session has no agent: there is nobody to message */}
-            {session.agent !== "blank" ? <ErrorBoundary key={`composer-${session.id}`} fallback="inline"><Composer sessionId={session.id} label={props.composerLabel} onSend={() => setSendCount(n => n + 1)} /></ErrorBoundary> : null}
+            {session.agent !== "blank" ? <ErrorBoundary key={`composer-${session.id}`} fallback="inline"><Composer active={props.active} sessionId={session.id} label={props.composerLabel} onSend={() => setSendCount(n => n + 1)} /></ErrorBoundary> : null}
           </div>
         ) : null}
         {session.mode !== "chat" && !shownViewer ? props.dock : null}

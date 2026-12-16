@@ -9,7 +9,7 @@ import { useProjects } from "../../state/projects";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { renderWithApi } from "../../test/render";
-import { ChatView } from "./ChatView";
+import { ChatView } from "../../next/ChatView";
 
 const ID = "s-stalled";
 // 14:21 on the clock of the machine the tests run on, whatever its time zone

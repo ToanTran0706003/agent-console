@@ -5,7 +5,7 @@ import { FakeApi } from "../../ipc/fake";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { useFlash } from "../../ui/flash";
-import { ChangesView } from "./ChangesView";
+import { ChangesView } from "../../next/ChangesView";
 
 const SID = "s-run";
 
@@ -66,7 +66,7 @@ test("the row shows the index letter in Staged and the worktree letter elsewhere
   expect(within(staged).getByText("old name.md")).toBeInTheDocument();
   expect(within(staged).getByText("new name.md")).toBeInTheDocument();
   expect(within(screen.getByRole("group", { name: /^thay đổi/i })).getByText("M")).toBeInTheDocument();
-  expect(within(screen.getByRole("group", { name: /chưa theo dõi/i })).getByText("?")).toBeInTheDocument();
+  expect(within(screen.getByRole("group", { name: /chưa theo dõi/i })).getByText("U")).toBeInTheDocument();
 });
 
 // S-CG-4
@@ -136,13 +136,13 @@ test("stage, unstage and discard take the path of their row and show the status 
   const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
   await screen.findByRole("group", { name: /staged|đã stage/i });
   await user.click(screen.getByRole("button", { name: "Stage b.txt" }));
-  expect(api.calls.at(-1)).toEqual({ name: "gitStage", args: [SID, ["b.txt"]] });
+  expect(calls(api, "gitStage").at(-1)).toEqual({ name: "gitStage", args: [SID, ["b.txt"]] });
   await waitFor(() => expect(within(screen.getByRole("group", { name: /staged|đã stage/i })).getByText("b.txt")).toBeInTheDocument());
   await user.click(screen.getByRole("button", { name: "Stage n.txt" }));
-  expect(api.calls.at(-1)).toEqual({ name: "gitStage", args: [SID, ["n.txt"]] });
+  expect(calls(api, "gitStage").at(-1)).toEqual({ name: "gitStage", args: [SID, ["n.txt"]] });
   await waitFor(() => expect(screen.queryByRole("group", { name: /chưa theo dõi/i })).toBeNull());
   await user.click(within(screen.getByRole("group", { name: /staged|đã stage/i })).getByRole("button", { name: "Unstage n.txt" }));
-  expect(api.calls.at(-1)).toEqual({ name: "gitUnstage", args: [SID, ["n.txt"]] });
+  expect(calls(api, "gitUnstage").at(-1)).toEqual({ name: "gitUnstage", args: [SID, ["n.txt"]] });
   expect(await screen.findByRole("group", { name: /chưa theo dõi/i })).toBeInTheDocument();
 });
 
@@ -152,7 +152,7 @@ test("a row in Staged has no Discard; Changes and Untracked rows do", async () =
   expect(within(staged).queryByRole("button", { name: /^bỏ/i })).toBeNull();
   expect(within(staged).getByRole("button", { name: "Unstage a.txt" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Bỏ thay đổi ở b.txt" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Bỏ thay đổi ở n.txt" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Xoá tệp chưa theo dõi n.txt" })).toBeInTheDocument();
 });
 
 // S-GL-5
@@ -174,17 +174,17 @@ test("the discard confirmation goes back after 3 seconds, and only one row asks 
     await vi.advanceTimersByTimeAsync(0);
   });
   const b = screen.getByRole("button", { name: "Bỏ thay đổi ở b.txt" });
-  const n = screen.getByRole("button", { name: "Bỏ thay đổi ở n.txt" });
-  fireEvent.click(b);
+  const n = screen.getByRole("button", { name: "Xoá tệp chưa theo dõi n.txt" });
+  await act(async () => { fireEvent.click(b); });
   expect(b).toHaveTextContent("Bấm lần nữa để bỏ");
-  fireEvent.click(n);
+  await act(async () => { fireEvent.click(n); });
   expect(b).not.toHaveTextContent("Bấm lần nữa để bỏ");
-  expect(n).toHaveTextContent("Bấm lần nữa để bỏ");
+  expect(n).toHaveTextContent("Bấm lần nữa để xoá tệp");
   act(() => {
     vi.advanceTimersByTime(3000);
   });
-  expect(n).not.toHaveTextContent("Bấm lần nữa để bỏ");
-  fireEvent.click(n); // asks again instead of discarding
+  expect(n).not.toHaveTextContent("Bấm lần nữa để xoá tệp");
+  await act(async () => { fireEvent.click(n); }); // asks again instead of discarding
   expect(api.calls.some(c => c.name === "gitDiscard")).toBe(false);
 });
 
@@ -205,7 +205,7 @@ test("commit_disabled_until_staged_and_message", async () => {
   await user.type(box, "msg");
   expect(commit).toBeEnabled();
   await user.click(commit);
-  expect(api.calls.at(-1)).toEqual({ name: "gitCommit", args: [SID, "msg"] });
+  expect(calls(api, "gitCommit").at(-1)).toEqual({ name: "gitCommit", args: [SID, "msg"] });
   await waitFor(() => expect(screen.queryByRole("textbox", { name: "Nội dung commit" })).toBeNull()); // clean worktree hides the box
   expect(useFlash.getState().text).toBe("Đã commit");
   expect(screen.queryByRole("group", { name: /staged|đã stage/i })).toBeNull(); // the commit took what was staged
@@ -216,7 +216,7 @@ test("Ctrl+Enter in the message box commits", async () => {
   const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
   const box = await screen.findByRole("textbox", { name: "Nội dung commit" });
   await user.type(box, "feat: x{Control>}{Enter}{/Control}");
-  expect(api.calls.at(-1)).toEqual({ name: "gitCommit", args: [SID, "feat: x"] });
+  expect(calls(api, "gitCommit").at(-1)).toEqual({ name: "gitCommit", args: [SID, "feat: x"] });
 });
 
 // S-CG-3, S-GL-5

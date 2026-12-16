@@ -104,6 +104,8 @@ function Draft({ project, host, repo, refresh, agent, busy, lock, creating, setC
   const sessions = useSessions(s => s.byId);
   const trees = new Map(Object.values(sessions).filter(s => s.host_id === host.id && s.project_id === project.id &&
     s.worktree && s.worktree.repo_id === repo?.id && s.team?.role !== "worker").map(s => [s.worktree!.id, s.worktree!]));
+  const [chat, setChat] = useState(false);
+  const canChat = !remote && agent !== "blank";
   const [tree, join] = useState("");
   const [path, map] = useState<string | null>();
   const [draft, edit] = useState("");
@@ -122,7 +124,7 @@ function Draft({ project, host, repo, refresh, agent, busy, lock, creating, setC
   const ready = !remote || !!path;
   const ask = !remote && !tree && !!project.config.workflow.setup_script.trim() && project.config.workflow.setup_policy === "ask";
   const input: CreateSessionInput = { project_id: project.id, repo_id: repo?.id ?? null, host_id: host.id,
-    agent, mode: "terminal", name: name.trim() || null, branch: !tree && branch.trim() || null, base_ref: !tree && base || null,
+    agent, mode: canChat && chat ? "chat" : "terminal", name: name.trim() || null, branch: !tree && branch.trim() || null, base_ref: !tree && base || null,
     account_id: null, note: null, parent_id: null };
   if (tree) input.worktree_id = tree;
   if (ask) input.run_setup = setup;
@@ -213,6 +215,9 @@ function Draft({ project, host, repo, refresh, agent, busy, lock, creating, setC
     {remote && path === undefined && !error && <span role="status">{t("next.frame.loading")}</span>}
     {remote && path === null && <label>{t("next.create.path")}<input value={draft} disabled={busy} onChange={e => edit(e.target.value)} /></label>}
     {ready && <>
+      {canChat && <div className="create-agents">{[false, true].map(value =>
+        <label key={String(value)}><input type="radio" name="mode" checked={chat === value} disabled={busy}
+          onChange={() => setChat(value)} />{t(value ? "create.modeMessages" : "create.modeTerminal")}</label>)}</div>}
       {trees.size > 0 && <label>{t("next.create.worktree")}<select disabled={busy} value={tree} onChange={e => join(e.target.value)}>
         <option value="">{t("next.create.newTree")}</option>
         {Array.from(trees.values(), w => <option key={w.id} value={w.id}>{w.branch}</option>)}
