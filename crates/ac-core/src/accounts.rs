@@ -527,7 +527,9 @@ impl AccountService {
         let provider_key = provider_name(provider);
         // S-AC-3: the same e-mail (any case) in the same organization or workspace is an account already added; the
         // caller deletes the new folder, and a refused Codex add leaves the selection as it was
-        let duplicate: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE provider = ?1 AND lower(label) = lower(?2) AND organization IS ?3)", params![provider_key, email, organization], |r| r.get(0))?;
+        let duplicate = Self::list_on(&tx)?.iter().any(|account| {
+            account.provider == provider && crate::login::same_person(account, email, organization)
+        });
         if duplicate {
             return Err(match provider {
                 Provider::Claude => CoreError::coded(
@@ -905,7 +907,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "BUG-core-a-01: Unicode case changes bypass duplicate account detection"]
     fn bughunt_unicode_duplicate() {
         let s = svc();
         let first = tempfile::tempdir().unwrap();

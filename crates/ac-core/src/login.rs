@@ -33,7 +33,7 @@ fn organization_of(value: Option<&str>) -> Option<&str> {
 }
 
 /// The account's own person: the same e-mail, in any case, and the same organization or workspace (S-AC-4).
-fn same_person(account: &Account, email: &str, organization: Option<&str>) -> bool {
+pub(crate) fn same_person(account: &Account, email: &str, organization: Option<&str>) -> bool {
     same_email(account, email)
         && organization_of(account.organization.as_deref()) == organization_of(organization)
 }
