@@ -3526,6 +3526,53 @@ export class FakeApi implements Api {
   // ---- M4 chat: send, queue, stop, permission ----
   /** The messages waiting for each session's turn to end. */
   private queues = new Map<string, QueuedMessage[]>();
+
+  seedQueuePreview(id: string, scenario: string): void {
+    const session = this.sessionById(id);
+    const hold = scenario === "queue-quota" || scenario === "queue-error" ? "limit"
+      : scenario === "queue-stopped" ? "stopped" : scenario === "queue-failed" ? "failed" : undefined;
+    const long = scenario === "queue-long";
+    if (hold) {
+      session.queue_hold = hold;
+      session.state = "waiting_input";
+    }
+    if (long) session.title += " · Kiểm tra đối soát doanh thu theo kênh bán hàng và khu vực giao hàng";
+    if (!["queue-empty", "queue-loading", "queue-read-error", "queue-offline"].includes(scenario)) {
+      const messages = [
+        { text: "Kiểm tra cách làm tròn tổng tiền trong các đơn hàng đã hoàn tất.", attachments: ["D:/demo/orders/reconciliation.csv"] },
+        { text: "Chạy lại test cho các đơn có mã giảm giá.", attachments: [] },
+      ];
+      if (long) messages.push({
+        text: "Đối chiếu báo cáo theo từng kênh bán hàng và kiểm tra các giao dịch hoàn tiền sau khi chốt kỳ. ".repeat(5),
+        attachments: ["D:/demo/orders/regional-reconciliation-for-refunded-orders-and-discounted-items.csv"],
+      });
+      this.queues.set(id, messages.map((message, position) => ({
+        ...message, id: `preview-queue-${position}`, position, session_id: id,
+      })));
+    }
+    if (scenario === "queue-loading") this.sessionQueueList = () => new Promise(() => {});
+    if (scenario === "queue-offline") this.sessionQueueList = async () => { throw new Error("[io] Queue connection lost"); };
+    if (scenario === "queue-read-error") {
+      const list = this.sessionQueueList.bind(this);
+      let reads = 0;
+      this.sessionQueueList = async (sessionId) => {
+        if (++reads <= 2) throw new Error("[io] Could not read the saved queue");
+        return list(sessionId);
+      };
+    }
+    if (scenario === "queue-error" || scenario === "queue-uncertain" || scenario === "queue-rejected") {
+      const states = scenario === "queue-error" ? ["failed", "attempted"] as const
+        : scenario === "queue-rejected" ? ["failed"] as const : ["attempted"] as const;
+      for (const state of states) {
+        const text = state === "failed" ? "Đối chiếu khoản hoàn tiền trong báo cáo tuần." : "So sánh dữ liệu trước và sau khi làm tròn.";
+        this.appendItem(id, { type: "user_message", text, attachments: ["D:/demo/orders/order-totals.csv"], steered: true });
+        this.deliveries.push({
+          item: { id: `preview-delivery-${state}`, session_id: id, state, error: null, request_id: null },
+          seq: this.seed.transcripts[id]!.at(-1)!.seq, retry: "retry",
+        });
+      }
+    }
+  }
   /** The "agent finishes its turn" timer of each session whose turn `sessionSend` started; a seeded working session has none. */
   private turns = new Map<string, ReturnType<typeof setTimeout>>();
   /** The demo tools and their latest events, so an interruption closes every started card. */

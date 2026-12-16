@@ -1,9 +1,9 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { renderWithApi } from "../../test/render";
-import { useUnsent } from "../../state/unsent";
-import { DeliveryStatus } from "./DeliveryStatus";
-import { FakeApi } from "../../ipc/fake";
+import { renderWithApi } from "../test/render";
+import { useUnsent } from "../state/unsent";
+import { Delivery } from "./Delivery";
+import { FakeApi } from "../ipc/fake";
 import { PendingSendStatus } from "./PendingSend";
 
 test("an unconfirmed send explains uncertainty", () => {
@@ -17,12 +17,13 @@ test("an unconfirmed send explains uncertainty", () => {
 });
 
 const item = { id: "attempt-1", session_id: "s", state: "attempted" as const, error: null, request_id: null };
+const refresh = async () => {};
 
 test("warn before retry, cancel safely, and send once on double click", () => {
   const api = new FakeApi();
   const row = { item, seq: 1, retry: "retry" as const };
   api.deliveries = [row];
-  renderWithApi(<DeliveryStatus row={row} />, api);
+  renderWithApi(<Delivery row={row} refresh={refresh} />, api);
   const button = screen.getByRole("button", { name: "Gửi lại" });
   fireEvent.click(button);
   const dialog = screen.getByRole("alertdialog");
@@ -38,13 +39,14 @@ test("warn before retry, cancel safely, and send once on double click", () => {
 
 test("secret and ended requests never offer retry", async () => {
   const row = { item: { ...item, request_id: "ask-1", state: "failed" as const }, seq: 2, retry: "reenter" as const };
-  const { api, user, rerender } = renderWithApi(<DeliveryStatus row={row} />);
+  const { api, user, rerender } = renderWithApi(<Delivery row={row} refresh={refresh} />);
   api.deliveries = [row];
   expect(screen.getByText("Hãy trả lời lại câu hỏi này")).toBeVisible();
-  rerender(<DeliveryStatus row={{ ...row, retry: "ended" }} />);
+  rerender(<Delivery row={{ ...row, retry: "ended" }} refresh={refresh} />);
   expect(screen.getByText("Yêu cầu này đã kết thúc")).toBeVisible();
   expect(screen.queryByText("Gửi lại")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Bỏ" }));
+  await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Bỏ" }));
   expect(api.deliveries).toHaveLength(0);
 });
 

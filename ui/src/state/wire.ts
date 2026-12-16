@@ -140,7 +140,9 @@ export function wireStores(api: Api): () => void {
       if (useUnsent.getState().sendingBySession[session_id]) {
         const previous = useQueue.getState().bySession[session_id] ?? [];
         const ids = new Set(previous.map(item => item.id));
-        for (const item of items) if (!ids.has(item.id) && useUnsent.getState().settleFrom(session_id, item.text, null)) break;
+        for (const item of items) {
+          if (!ids.has(item.id) && useUnsent.getState().settleFromQueue(session_id, item.text, item.attachments)) break;
+        }
       }
       useQueue.getState().set(session_id, items);
     }),

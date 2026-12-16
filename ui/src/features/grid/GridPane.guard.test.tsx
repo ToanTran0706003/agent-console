@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
@@ -42,6 +42,7 @@ test("unhosted terminal recovery allows discard but cannot send again", async ()
   api.emit("delivery-changed", { session_id: "s-sleep" });
   expect(await screen.findByRole("button", { name: "Gửi lại" })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "Bỏ" }));
+  await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Bỏ" }));
   await waitFor(() => expect(screen.queryByText("Không gửi được")).toBeNull());
   expect(api.calls.some(c => c.name === "deliveryRetry")).toBe(false);
 });

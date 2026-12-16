@@ -1,10 +1,12 @@
-import { memo, useEffect, useState, type CSSProperties } from "react";
-import { useT } from "../../i18n";
-import { useApi } from "../../ipc/context";
-import { useUnsent, type Sending } from "../../state/unsent";
-import { MessageBubble } from "./MessageBubble";
-import { SendAgainButton } from "./DeliveryStatus";
-import { deliver, SENDING_LABEL_AFTER_MS } from "./send";
+import { memo, useEffect, useState } from "react";
+import { MessageBubble } from "../features/chat/MessageBubble";
+import { useT } from "../i18n";
+import { useApi } from "../ipc/context";
+import { useQueue } from "../state/queue";
+import { deliver, SENDING_LABEL_AFTER_MS } from "../state/send";
+import { useUnsent, type Sending } from "../state/unsent";
+import { Icon } from "../ui/Icon";
+import { SendAgainButton } from "./Delivery";
 
 export function PendingSend(props: { sessionId: string; placement: "transcript" | "queue" }) {
   const sending = useUnsent(s => s.sendingBySession[props.sessionId]);
@@ -14,8 +16,8 @@ export function PendingSend(props: { sessionId: string; placement: "transcript" 
 
 // Typing the next draft and streamed agent text leave this message alone.
 const PendingRow = memo(function PendingRow({ sessionId, sending }: { sessionId: string; sending: Sending }) {
-  return <div className="pending-send" data-pending-send={sending.expect} style={sending.expect === "queue" ? { paddingBottom: 8 } : undefined}>
-    <div style={{ "--foreground": "var(--muted-foreground)" } as CSSProperties}>
+  return <div className="pending-send" data-pending-send={sending.expect}>
+    <div className="pending-send-preview">
       <MessageBubble sessionId={sessionId} side="mine" text={sending.draft.text.trim()} attachments={sending.draft.attachments} first last />
     </div>
   </div>;
@@ -30,6 +32,7 @@ export function PendingSendStatus(props: { sessionId: string; busy?: boolean }) 
 const PendingStatus = memo(function PendingStatus({ sessionId, sending, busy }: { sessionId: string; sending: Sending; busy?: boolean }) {
   const t = useT();
   const api = useApi();
+  const recovering = useQueue(s => Boolean(s.mutating[sessionId]));
   const [shownAt, setShownAt] = useState<number | null>(null);
   useEffect(() => {
     if (sending.uncertain) return;
@@ -40,19 +43,22 @@ const PendingStatus = memo(function PendingStatus({ sessionId, sending, busy }: 
     const state = useUnsent.getState();
     const current = state.sendingBySession[sessionId];
     if (current?.clientId !== sending.clientId || !current.uncertain) return;
+    const release = useQueue.getState().beginMutation(sessionId);
+    if (!release) return;
     useUnsent.setState({ sendingBySession: { ...state.sendingBySession,
       [sessionId]: { ...current, uncertain: false, startedAt: Date.now() } } });
-    void deliver(api, sessionId);
+    void deliver(api, sessionId).finally(release);
   };
   return (
-    <div className="pending-send-status">
+    <div className={sending.uncertain ? "delivery-status" : "pending-send-status"}>
           <span role="status" aria-live="polite" title={sending.uncertain ? t("m33.resendWarning") : undefined}>
-            {sending.uncertain ? t("m33.deliveryAttempted") : busy ? t("rs.send.busy") : shownAt === sending.startedAt ? t("rs.send.sending") : null}
+            {sending.uncertain && <Icon name="alert" size={14} />}
+            {sending.uncertain ? t("next.queue.uncertain") : busy ? t("rs.send.busy") : shownAt === sending.startedAt ? t("rs.send.sending") : null}
             {sending.uncertain ? <span className="sr-only"> {t("m33.resendWarning")}</span> : null}
           </span>
           {sending.uncertain ? <>
-            <SendAgainButton onSend={retry} />
-            <button type="button" className="btn btn-outline btn-xs" onClick={e => {
+            <SendAgainButton sessionId={sessionId} attachments={sending.draft.attachments} disabled={recovering} onSend={retry} />
+            <button type="button" className="btn btn-outline btn-xs" disabled={recovering} onClick={e => {
               const state = useUnsent.getState();
               if (state.sendingBySession[sessionId]?.clientId !== sending.clientId) return;
               const now = state.bySession[sessionId];

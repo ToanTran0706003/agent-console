@@ -16,7 +16,7 @@ type UnsentState = {
   set(sessionId: string, patch: Partial<Unsent>): void;
   beginSend(sessionId: string, draft: Unsent, steer: boolean, afterSeq: number | null, expect: Sending["expect"]): boolean;
   markUncertain(sessionId: string, draft: Unsent): void;
-  settleFrom(sessionId: string, text: string, seq: number | null): boolean;
+  settleFromQueue(sessionId: string, text: string, attachments: string[]): boolean;
   finishSend(sessionId: string, draft: Unsent, restore?: Unsent): boolean;
   remove(sessionId: string): void;
   prune(keep: (sessionId: string) => boolean): void;
@@ -156,10 +156,11 @@ export const useUnsent = create<UnsentState>()(persist((set, get) => ({
     if (sending?.draft !== draft || sending.uncertain) return;
     set({ sendingBySession: { ...sendingBySession, [sessionId]: { ...sending, uncertain: true } } });
   },
-  settleFrom(sessionId, text, seq) {
+  settleFromQueue(sessionId, text, attachments) {
     const sending = get().sendingBySession[sessionId];
-    if (!sending || text !== sending.draft.text.trim()) return false;
-    if (seq !== null) return false;
+    if (sending?.expect !== "queue" || text !== sending.draft.text.trim()) return false;
+    const files = sending.draft.attachments;
+    if (files.length !== attachments.length || files.some((file, index) => file !== attachments[index])) return false;
     return get().finishSend(sessionId, sending.draft);
   },
   finishSend(sessionId, draft, restore) {

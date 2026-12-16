@@ -1,4 +1,4 @@
-import { DeliveryStatus, useDeliveries } from "../chat/DeliveryStatus";
+import { Delivery, DeliveryListError, useDeliveries } from "../../next/Delivery";
 import { useRef, useState, type KeyboardEvent, type Ref } from "react";
 import type { PermissionDecision } from "../../bindings/PermissionDecision";
 import type { Session } from "../../bindings/Session";
@@ -173,7 +173,9 @@ export function GridPane(props: {
           </button>
         ) : null}
       </div>
-      {deliveries.map(row => <DeliveryStatus key={row.item.id} row={row} blocked={!terminal || blocked} />)}
+      {deliveries.error && <DeliveryListError error={deliveries.error} refresh={deliveries.refresh} loading={deliveries.loading} />}
+      {deliveries.rows.map(row => <Delivery key={row.item.id} row={row} blocked={!terminal || blocked} refresh={deliveries.refresh}
+        stale={deliveries.loading || Boolean(deliveries.error)} />)}
       {blocked && <div className="gp-need">{t("m33.unhostedReply")}</div>}
     </div>
   );
