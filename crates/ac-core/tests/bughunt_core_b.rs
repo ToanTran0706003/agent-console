@@ -8,7 +8,6 @@ fn remote_overcommitted_disk_stays_visible() {
 
 #[cfg(feature = "testing")]
 #[test]
-#[ignore = "BUG-core-b-02: a tag sharing a branch name makes the picker offer a new branch"]
 fn branch_picker_round_trips_a_branch_with_a_tag() {
     use ac_core::git::worktree::{list_branches, pick_branch, PickedBranch};
 
