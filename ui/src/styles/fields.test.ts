@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 import tokens from "./tokens.css?raw";
 import primitives from "../ui/primitives.css?raw";
-import settings from "../features/settings/settings.css?raw";
-import terminal from "../features/settings/panes/terminal/terminal-settings.css?raw";
+import settings from "../ui/settings.css?raw";
+import terminal from "../next/settings/panes/terminal/terminal-settings.css?raw";
 
 function declarations(css: string, selector: string) {
   const blocks = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)];
@@ -59,7 +59,7 @@ test("segmented_is_a_track_with_a_tile", () => {
 // S-VI-1: the PowerShell options wrap inside their track at the fixed control width.
 test("powershell_wrapped_options_stay_inside_the_track", () => {
   expect(declarations(terminal, ".terminal-powershell .settings-segmented")).toMatchObject({
-    height: "auto", "min-height": "var(--h-field)", "flex-wrap": "wrap", width: "100%",
+    height: "auto", "min-block-size": "var(--h-field)", "flex-wrap": "wrap", width: "100%",
   });
 });
 

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// Action ids: the suffixes of the label keys of every row in ui/src/features/settings/shortcuts.ts, so every row of
+/// Action ids: the suffixes of the label keys of every row in ui/src/next/settings/shortcuts.ts, so every row of
 /// Settings › Shortcuts can be rebound; `se_shortcut_actions_match_every_ui_shortcut_row` keeps the two lists equal. A binding is
 /// a list of combos; for the slot actions the position is the slot: `session-cycle` [previous, next] (Ctrl+Shift+ArrowUp /
 /// ArrowDown), `session-number` [1..9] (Ctrl+1..Ctrl+9), `tab-cycle` [next, previous] (Ctrl+Shift+] / [), `tab-recent`
@@ -186,7 +186,7 @@ mod tests {
     fn se_shortcut_actions_match_every_ui_shortcut_row() {
         let table = std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../ui/src/features/settings/shortcuts.ts"),
+                .join("../../ui/src/next/settings/shortcuts.ts"),
         )
         .unwrap();
         let mut ui: Vec<&str> = table

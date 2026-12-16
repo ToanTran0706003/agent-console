@@ -6,7 +6,7 @@ import { DetailsToggle } from "../features/bar/DetailsToggle";
 import { NavButtons } from "../features/bar/NavButtons";
 import { NewTabMenu } from "../features/tabs/NewTabMenu";
 import { SessionTabs } from "../features/tabs/SessionTabs";
-import { displayCombo } from "../features/settings/panes/shortcuts/actions";
+import { displayCombo } from "../next/settings/panes/shortcuts/actions";
 import { useSettings } from "../state/settings";
 import { sidebarIsCollapsed, useUi } from "../state/ui";
 import { Icon } from "../ui/Icon";

@@ -6,8 +6,8 @@ import type { Workspace } from "../../state/tabs";
 import { tabPath, useUi } from "../../state/ui";
 import type { IconName } from "../../ui/Icon";
 import { stateKey, statusVisual, type StatusVisual } from "../sidebar/status";
-import { buildSettingsIndex, searchSettings, settingsIndexFor, settingsPanesFor } from "../settings/filter";
-import { settingsRegistry } from "../settings/registry";
+import { buildSettingsIndex, searchSettings, settingsIndexFor, settingsPanesFor } from "../../next/settings/filter";
+import { settingsRegistry } from "../../next/settingsSections";
 
 type TFn = typeof translate;
 export type PaletteItem = {

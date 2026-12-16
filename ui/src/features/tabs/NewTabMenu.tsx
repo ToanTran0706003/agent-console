@@ -24,7 +24,7 @@ import { EffortRow, ModelPicker } from "../chat/AgentControls";
 import "../chat/toolbar.css";
 import { useFileSearch } from "../palette/Palette";
 import { fold, tabTitle } from "../palette/search";
-import { displayCombo } from "../settings/panes/shortcuts/actions";
+import { displayCombo } from "../../next/settings/panes/shortcuts/actions";
 import { newTerminalHere } from "./tabKeys";
 import "./newTabMenu.css";
 

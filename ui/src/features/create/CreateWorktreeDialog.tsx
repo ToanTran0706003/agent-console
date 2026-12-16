@@ -20,7 +20,7 @@ import { useUi, type CreateDialog } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
 import { Tabs } from "../../ui/Tabs";
-import { Segmented } from "../settings/primitives/Segmented";
+import { Segmented } from "../../next/settings/primitives/Segmented";
 import { Tooltip } from "../../ui/Tooltip";
 import { PromptLine } from "../../ui/PromptLine";
 import { PriorAttemptsPanel } from "../ledger/PriorAttemptsPanel";

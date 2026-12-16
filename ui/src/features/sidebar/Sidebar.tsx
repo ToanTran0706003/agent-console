@@ -21,7 +21,7 @@ import { Icon, type IconName } from "../../ui/Icon";
 import { anyOpen } from "../../ui/overlay";
 import { Tooltip } from "../../ui/Tooltip";
 import { StateGlyph } from "../../ui/StateGlyph";
-import { fold } from "../settings/filter";
+import { fold } from "../../next/settings/filter";
 import { BulkDeleteSessionDialog, DeleteSessionDialog } from "./DeleteSessionDialog";
 import { EditDetails } from "./EditDetails";
 import { HostsSection } from "./HostsSection";

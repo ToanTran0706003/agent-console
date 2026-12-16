@@ -7,8 +7,8 @@ import type { Busy } from "../../bindings/Busy";
 import { t, useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError, withErrorTitle, type DescribedError } from "../../ipc/errorText";
-import { SettingsGroup } from "../settings/primitives/SettingsGroup";
-import { SettingsRow } from "../settings/primitives/SettingsRow";
+import { SettingsGroup } from "../../next/settings/primitives/SettingsGroup";
+import { SettingsRow } from "../../next/settings/primitives/SettingsRow";
 import { formatSize } from "../files/tree";
 import { useUi } from "../../state/ui";
 

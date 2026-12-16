@@ -71,8 +71,14 @@ export function projectDisplayColor(stored: string): string {
   return (PROJECT_SWATCHES as readonly string[]).includes(hex) ? hex : LEGACY_SWATCH[hex] ?? nearestSwatch(rgb);
 }
 
+const PROJECT_SWATCH_NAMES = ["sage", "slate", "blue", "indigo", "orchid", "mauve"] as const;
+
+export function projectSwatchName(swatch: string): typeof PROJECT_SWATCH_NAMES[number] | undefined {
+  return PROJECT_SWATCH_NAMES[PROJECT_SWATCHES.findIndex(color => color === swatch)];
+}
+
 /** Theme ink for a display swatch; stored identities remain unchanged. */
-const PROJECT_INKS = ["var(--project-sage)", "var(--project-slate)", "var(--project-blue)", "var(--project-indigo)", "var(--project-orchid)", "var(--project-mauve)"] as const;
 export function projectInk(swatch: string): string {
-  return PROJECT_INKS[PROJECT_SWATCHES.findIndex(color => color === swatch)] ?? "";
+  const name = projectSwatchName(swatch);
+  return name ? `var(--project-${name})` : "";
 }

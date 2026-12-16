@@ -9,7 +9,7 @@ import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { resolveCombo, useHotkey } from "../../ui/hotkeys";
 import { anyOpen } from "../../ui/overlay";
-import { displayCombo } from "../settings/panes/shortcuts/actions";
+import { displayCombo } from "../../next/settings/panes/shortcuts/actions";
 
 function navigate(direction: "back" | "forward") {
   const ui = useUi.getState();

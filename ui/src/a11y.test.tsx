@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { computeAccessibleName } from "dom-accessibility-api";
 import { describe, expect, it } from "vitest";
 import App from "./app/App";
-import settingsCss from "./features/settings/settings.css?raw";
+import settingsCss from "./ui/settings.css?raw";
 import base from "./styles/base.css?raw";
 import { contrast, themeTokens } from "./test/colour";
 import { FakeApi } from "./ipc/fake";
@@ -355,8 +355,8 @@ describe("colour contrast, computed from tokens.css", () => {
     [drawnToken("./features/sidebar/cards.css", ".wfrozen", "color"), ["--sidebar", "--sidebar-accent"], 4.5],
     [drawnToken("./features/hosts/host-panel.css", ".host-panel svg", "color"), ["--popover"], 3],
     [drawnToken("./features/hosts/host-panel.css", ".host-core-bar > span", "background"), ["--popover", "--hover-fill"], 3],
-    [drawnToken("./features/settings/panes/setup-guide/setup-guide.css", ".setup-progress-value", "stroke"), ["--sidebar", "--background"], 3],
-    [drawnToken("./features/settings/panes/setup-guide/setup-guide.css", '.setup-guide-agents .setup-guide-agent-option .setup-guide-agent-tile[aria-checked="true"]', "border-color"), ["--background", "--card"], 3],
+    [drawnToken("./next/settings/panes/setup-guide/setup-guide.css", ".setup-progress-value", "stroke"), ["--sidebar", "--background"], 3],
+    [drawnToken("./next/settings/panes/setup-guide/setup-guide.css", '.setup-guide-agents .setup-guide-agent-option .setup-guide-agent-tile[aria-checked="true"]', "border-color"), ["--background", "--card"], 3],
     ["--foreground", SURFACES, 4.5],
     ["--muted-foreground", SURFACES, 4.5],
     ["--meta-foreground", SURFACES, 4.5],
@@ -431,7 +431,7 @@ describe("colour contrast, computed from tokens.css", () => {
     ["./features/sidebar/cards.css", ".ns.on", ".ns.on .wdev", ".wdev"],
     ["./features/palette/palette.css", '.palette-row[aria-selected="true"]', '.palette-row[aria-selected="true"] .palette-text small', ".palette-text small"],
     ["./features/palette/palette.css", ".palette-row:hover", ".palette-row:hover .palette-text small", ".palette-text small"],
-    ["./features/settings/settings.css", '.settings-search-result[aria-selected="true"]', '.settings-search-result[aria-selected="true"] small', ".settings-search-result small"],
+    ["./ui/settings.css", '.settings-search-result[aria-selected="true"]', '.settings-search-result[aria-selected="true"] small', ".settings-search-result small"],
     ["./features/needs/needs.css", '.needs-row[aria-current="true"]', '.needs-row[aria-current="true"] .needs-detail', ".needs-detail", "--popover"],
   ];
   it.each(["light", "dark"] as const)("text inside a selected row is drawn in an ink that holds 4.5:1 on the row's fill: %s", theme => {

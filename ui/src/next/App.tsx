@@ -1,7 +1,11 @@
 import { useEffect, useLayoutEffect, useState } from "react";
+import { applyTheme } from "../app/theme";
+import { BackgroundLayer } from "../features/background/BackgroundLayer";
+import useAppearanceEffects from "./settings/panes/appearance/effects";
+import "../styles/tokens.css";
 import { ErrorBoundary } from "../app/ErrorBoundary";
 import { QuitConfirm } from "../app/QuitConfirm";
-import { setLanguage, useT } from "../i18n";
+import { setLanguage, t as translate, useT } from "../i18n";
 import { useApi } from "../ipc/context";
 import { describeError } from "../ipc/errorText";
 import { useAccounts } from "../state/accounts";
@@ -42,6 +46,11 @@ function Startup() {
   }
   const language = useUi(s => s.language);
   const session = useUi(s => s.currentSessionId);
+  const theme = useSettings(s => s.settings?.theme);
+  const languageSetting = useSettings(s => s.settings?.language);
+  useAppearanceEffects();
+  useEffect(() => { if (theme) return applyTheme(theme); }, [theme]);
+  useEffect(() => { if (languageSetting) setLanguage(languageSetting); }, [languageSetting]);
   const scale = useSettings(s => s.settings?.ui_scale);
 
   useEffect(() => { document.documentElement.lang = language; }, [language]);
@@ -70,7 +79,7 @@ function Startup() {
     const info = api.appInfo();
     void info.then(appInfo => { if (live) useAccounts.setState({ appInfo }); }, () => undefined);
     void Promise.all([info, settings]).then(([appInfo]) => {
-      if (live && appInfo.unclean_exit) flash(t("m31t12.unclean"), { kind: "warning" });
+      if (live && appInfo.unclean_exit) flash(translate("m31t12.unclean"), { kind: "warning" });
     }, () => undefined);
     // Each list retains its own error for retry.
     for (const store of [useProjects, useHosts, useSessions])
@@ -79,7 +88,7 @@ function Startup() {
       if (live && tab && useUi.getState().currentSessionId === null) useUi.getState().openTab(tab);
     });
     return () => { live = false; };
-  }, [api, attempt, t]);
+  }, [api, attempt]);
 
   useEffect(() => wireStores(api), [api]);
   useEffect(() => api.on("open-session", ({ id }) => useUi.getState().openSession(id)), [api]);
@@ -99,5 +108,5 @@ function Startup() {
       </div>
     </section>
   </div>;
-  return <Frame />;
+  return <><BackgroundLayer /><Frame /></>;
 }

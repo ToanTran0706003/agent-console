@@ -9,7 +9,7 @@ import { DiffPage } from "./DiffPage";
 import { FilePage } from "../features/files/FilePage";
 import { useHotkey } from "../ui/hotkeys";
 import { TerminalSlot } from "../features/terminal/TerminalStack";
-import useChatAppearance from "../features/settings/panes/chat/effects";
+import useChatAppearance from "./settings/panes/chat/effects";
 import { Composer } from "./Composer";
 import { pendingRequestId } from "../features/chat/group";
 import { StallNotice } from "../features/chat/StallNotice";

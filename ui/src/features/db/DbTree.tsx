@@ -8,7 +8,7 @@ import { composing } from "../../ui/hotkeys";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { Menu } from "../../ui/Menu";
-import { fold } from "../settings/filter";
+import { fold } from "../../next/settings/filter";
 import { catalogFilter, groupIcons, groupObjects, objectKey, objectLabel, type DbCatalogHit, type GroupKind, type ObjectLocation } from "./catalog";
 import { DbFailure, DbLoading, useDbRequest, type Load } from "./requests";
 import "../files/files.css";

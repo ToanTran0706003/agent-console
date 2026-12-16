@@ -3,7 +3,7 @@ import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
 import { describeError } from "../ipc/errorText";
 import { useChanges } from "../state/changes";
-import { useSettingsBlock } from "../features/settings/useSettingsBlock";
+import { useSettingsBlock } from "./settings/useSettingsBlock";
 import { flash } from "../ui/flash";
 import { useUi } from "../state/ui";
 import { Icon } from "../ui/Icon";

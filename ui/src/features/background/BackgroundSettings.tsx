@@ -1,20 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { BackgroundFit } from "../../bindings/BackgroundFit";
 import type { BackgroundSettings as BackgroundBlock } from "../../bindings/BackgroundSettings";
 import { t as translate, useT } from "../../i18n";
+import { requireSettingsOnline, SettingsWriteMode, useSettingsWriteError } from "../../next/settings/saveSettings";
 import { backgroundErrorTitleKey, isBackgroundError } from "../../ipc/backgroundError";
 import { useApi } from "../../ipc/context";
 import { describeError, type DescribedError } from "../../ipc/errorText";
 import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
+import { composing } from "../../ui/hotkeys";
 import { Switch } from "../../ui/Switch";
 import { flash } from "../../ui/flash";
 import { formatSize } from "../files/tree";
-import type { PreferenceProps } from "../settings/controls";
-import { Segmented } from "../settings/primitives/Segmented";
-import { SettingsRow } from "../settings/primitives/SettingsRow";
-import { useSettingsBlock } from "../settings/useSettingsBlock";
+import type { PreferenceProps } from "../../next/SettingsFields";
+import { Segmented } from "../../next/settings/primitives/Segmented";
+import { SettingsRow } from "../../next/settings/primitives/SettingsRow";
+import { useSettingsBlock } from "../../next/settings/useSettingsBlock";
 import "./background-settings.css";
 import { dropFirstFrame, firstFrame } from "./firstFrame";
 import { needsReadabilityHint, plateAlpha } from "./transparency";
@@ -82,6 +84,8 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
   const t = useT();
   const api = useApi();
   const language = useUi(s => s.language);
+  const nextUi = useContext(SettingsWriteMode);
+  const writeError = useSettingsWriteError();
   const [block, setBlock] = useSettingsBlock("background");
   const [rowErrors, setRowErrors] = useState<Record<string, DescribedError | string>>({});
   const [failure, setFailure] = useState<{ error: unknown; retry: boolean } | null>(null);
@@ -116,8 +120,9 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
   // Show what is stored once nothing newer is on its way. A drag that is not saved yet, or a save that is not answered yet, is the
   // user's last word: the reply to an older save, or a change made elsewhere, must not undo it (it is taken when they settle).
   const settle = () => {
-    if (saving.current > 0 || draft.current !== committed.current) return;
+    if (saving.current > 0) return;
     const stored = useSettings.getState().settings?.background.dim ?? committed.current;
+    if (draft.current !== committed.current && (!nextUi || draft.current !== stored)) return;
     committed.current = stored;
     if (stored !== draft.current) { draft.current = stored; setDim(stored); }
     if (mounted.current) useBackgroundPreview.setState({ dim: null });
@@ -130,8 +135,9 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
     if (mounted.current) useBackgroundPreview.setState({ panel: points });
   };
   const settlePanel = () => {
-    if (panelSaving.current > 0 || panelDraft.current !== panelCommitted.current) return;
+    if (panelSaving.current > 0) return;
     const stored = useSettings.getState().settings?.background.panel_transparency ?? panelCommitted.current;
+    if (panelDraft.current !== panelCommitted.current && (!nextUi || panelDraft.current !== stored)) return;
     panelCommitted.current = stored;
     if (stored !== panelDraft.current) { panelDraft.current = stored; setPanel(stored); }
     if (mounted.current) useBackgroundPreview.setState({ panel: null });
@@ -163,7 +169,7 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
         setRowErrors(previous => ({ ...previous, [id]: "" }));
         return true;
       } catch (e) {
-        setRowErrors(previous => ({ ...previous, [id]: describeError(e) }));
+        setRowErrors(previous => ({ ...previous, [id]: writeError(e) }));
         return false;
       }
     });
@@ -177,10 +183,12 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
     picking.current = true;
     refocus.current = !!imageRef.current?.contains(document.activeElement);
     try {
+      if (nextUi) requireSettingsOnline();
       const path = await api.pickImage();
       if (path === null) { refocus.current = false; return; } // a cancelled dialog changes nothing and says nothing
       setFailure(null);
       setBusy("import");
+      if (nextUi) requireSettingsOnline();
       useSettings.getState().set(await api.backgroundImport(path));
       flash(t("settings.bg.set"), { kind: "success" });
     } catch (e) {
@@ -197,6 +205,7 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
     setFailure(null);
     setBusy("remove");
     try {
+      if (nextUi) requireSettingsOnline();
       useSettings.getState().set(await api.backgroundClear());
       dropFirstFrame();
       flash(t("settings.bg.removed"), { kind: "success" });
@@ -207,7 +216,12 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
     }
   }
 
+  const changedElsewhere = (stored: number, base: number, edited: number, saves: number) =>
+    nextUi && saves === 0 && edited !== base && stored !== base && stored !== edited;
+  const dimConflict = changedElsewhere(block.dim, committed.current, dim, saving.current);
+  const panelConflict = changedElsewhere(block.panel_transparency, panelCommitted.current, panel, panelSaving.current);
   const commitDim = () => {
+    if (dimConflict) return;
     const value = draft.current;
     if (value === committed.current) return;
     const previous = committed.current;
@@ -216,16 +230,16 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
     void write("background.dim", { dim: value }).then(ok => {
       saving.current--;
       if (!ok && saving.current === 0) {
-        // The newest save was refused, so the stored value is the truth again: a slider that still shows the refused value goes
-        // back to it, a drag that came after it goes on.
+        // Keep the saved baseline so the rejected value can be retried.
         committed.current = useSettings.getState().settings?.background.dim ?? previous;
-        if (draft.current === value) preview(committed.current);
+        if (!nextUi && draft.current === value) preview(committed.current);
       }
       settle();
     });
   };
 
   const commitPanel = () => {
+    if (panelConflict) return;
     const value = panelDraft.current;
     if (value === panelCommitted.current) return;
     const previous = panelCommitted.current;
@@ -235,13 +249,31 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
       panelSaving.current--;
       if (!ok && panelSaving.current === 0) {
         panelCommitted.current = useSettings.getState().settings?.background.panel_transparency ?? previous;
-        if (panelDraft.current === value) previewPanel(panelCommitted.current);
+        if (!nextUi && panelDraft.current === value) previewPanel(panelCommitted.current);
       }
       settlePanel();
     });
   };
 
-  const imageError = (failure ? failureText(failure.error) : "") || (decodeFailed ? t("settings.bg.error.decode") : "") || rowError("background.image");
+  const resetRange = (event: React.KeyboardEvent, field: "dim" | "panel_transparency") => {
+    if (!nextUi || event.key !== "Escape" || composing(event)) return;
+    const stored = useSettings.getState().settings?.background ?? block;
+    if (field === "dim") {
+      if (draft.current === stored.dim || saving.current > 0) return;
+      committed.current = stored.dim;
+      preview(stored.dim);
+      settle();
+    } else {
+      if (panelDraft.current === stored.panel_transparency || panelSaving.current > 0) return;
+      panelCommitted.current = stored.panel_transparency;
+      previewPanel(stored.panel_transparency);
+      settlePanel();
+    }
+    event.preventDefault();
+    setRowErrors(previous => ({ ...previous, [field === "dim" ? "background.dim" : "background.panel"]: "" }));
+  };
+  const importError = failure && (nextUi && !isBackgroundError(failure.error) ? writeError(failure.error) : failureText(failure.error));
+  const imageError = importError || (decodeFailed ? t("settings.bg.error.decode") : "") || rowError("background.image");
   const retry = !!failure?.retry || decodeFailed;
   const importing = busy === "import";
   const hints = [!has && t("settings.bg.limits"), has && block.animated && t("settings.bg.flash"), highContrast && t("settings.bg.highContrast")].filter((line): line is string => !!line);
@@ -270,14 +302,16 @@ export function BackgroundSettings({ visible, errors }: PreferenceProps) {
     {has && visible("background.fit") && <SettingsRow id="background.fit" label={t("settings.bg.fit")} description={t("settings.bg.fitDescription")} error={rowError("background.fit")}>
       <Segmented label={t("settings.bg.fit")} value={block.fit} options={FITS.map(value => ({ value, label: t(`settings.bg.fit.${value}`) }))} onChange={fit => void write("background.fit", { fit })} />
     </SettingsRow>}
-    {has && visible("background.dim") && <SettingsRow id="background.dim" label={t("settings.bg.dim")} description={t("settings.bg.dimDescription")} error={rowError("background.dim")}>
+    {has && visible("background.dim") && <SettingsRow id="background.dim" label={t("settings.bg.dim")} description={t("settings.bg.dimDescription")} error={dimConflict ? t("next.settings.conflict") : rowError("background.dim")}>
       <input id="background.dim" className="bg-slider" type="range" min={0} max={80} step={1} value={dim} aria-valuetext={`${dim}%`}
+        data-local-escape={nextUi && dim !== block.dim ? "" : undefined} onKeyDown={e => resetRange(e, "dim")}
         onChange={e => preview(Number(e.target.value))} onPointerUp={commitDim} onKeyUp={commitDim} onBlur={commitDim} />
       <output className="bg-slider-value" htmlFor="background.dim">{dim}%</output>
     </SettingsRow>}
-    {has && visible("background.panel") && <SettingsRow id="background.panel" label={t("settings.bg.panel")} description={t("settings.bg.panelDescription")} error={rowError("background.panel")}
+    {has && visible("background.panel") && <SettingsRow id="background.panel" label={t("settings.bg.panel")} description={t("settings.bg.panelDescription")} error={panelConflict ? t("next.settings.conflict") : rowError("background.panel")}
       hint={needsReadabilityHint(panel) ? <span role="status" className="bg-warning"><Icon name="alert" size={12} />{t("settings.bg.panelWarning")}</span> : undefined}>
       <input id="background.panel" className="bg-slider" type="range" min={0} max={30} step={1} value={panel} aria-valuetext={`${panel}%`}
+        data-local-escape={nextUi && panel !== block.panel_transparency ? "" : undefined} onKeyDown={e => resetRange(e, "panel_transparency")}
         onChange={e => previewPanel(Number(e.target.value))} onPointerUp={commitPanel} onKeyUp={commitPanel} onBlur={commitPanel} />
       <output className="bg-slider-value" htmlFor="background.panel" aria-hidden="true">{panel}%</output>
     </SettingsRow>}

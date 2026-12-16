@@ -17,7 +17,7 @@ import type { Api } from "../../ipc/api";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { SETTINGS_BLOCK_DEFAULTS } from "../../ipc/seed";
-import { useSettingsBlock } from "../settings/useSettingsBlock";
+import { useSettingsBlock } from "../../next/settings/useSettingsBlock";
 import { resetters } from "../../state/registry";
 import { accountDisplayLabel, signInAgainFor, useAccounts } from "../../state/accounts";
 import { useHosts } from "../../state/hosts";

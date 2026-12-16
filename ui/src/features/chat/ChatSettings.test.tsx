@@ -11,7 +11,7 @@ import { useTranscript } from "../../state/transcript";
 import { useUi } from "../../state/ui";
 import { renderWithApi } from "../../test/render";
 import { wireStores } from "../../state/wire";
-import { SettingsEffects } from "../settings/SettingsEffects";
+import { SettingsEffects } from "../../next/settings/SettingsEffects";
 import chatCss from "./chat.css?raw";
 import composerCss from "./composer.css?raw";
 import { ChatView } from "../../next/ChatView";

@@ -42,8 +42,8 @@ import { useSessionKeys } from "./sessionKeys";
 import { applyTheme } from "./theme";
 import { useWheelZoom } from "./wheelZoom";
 import "./layout.css";
-import { SettingsPage } from "../features/settings/SettingsPage";
-import { SettingsEffects } from "../features/settings/SettingsEffects";
+import { SettingsPage } from "../next/Settings";
+import { SettingsEffects } from "../next/settings/SettingsEffects";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { QuitConfirm } from "./QuitConfirm";
 

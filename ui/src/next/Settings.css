@@ -1,0 +1,162 @@
+/* @scale-checked */
+html[data-theme="light"] [data-ui="next"] {
+  color-scheme: light;
+  --frame: var(--background);
+  --panel: var(--card);
+  --bar: var(--sidebar);
+  --pop: var(--popover);
+  --raised: var(--muted);
+  --ink: var(--foreground);
+  --soft: var(--muted-foreground);
+  --mute: var(--meta-foreground);
+  --rule: var(--border);
+  --attention: var(--status-warning-text);
+  --running: var(--status-success);
+  --added: var(--status-success);
+  --removed: var(--destructive-text);
+  --claude: var(--agent-question-text);
+  --codex: var(--foreground);
+}
+
+body[data-ui="next"] #root { isolation: isolate; }
+body[data-ui="next"] .desktop { position: relative; }
+
+body[data-ui="next"] .next-settings {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-floating);
+  background: var(--frame);
+  color: var(--ink);
+  --background: var(--frame);
+  --foreground: var(--ink);
+  --muted-foreground: var(--mute);
+  --card: var(--panel);
+  --sidebar: var(--panel);
+  --sidebar-foreground: var(--ink);
+  --sidebar-border: var(--rule);
+  --border: var(--rule);
+  --ring: var(--ink);
+  --hover-fill: var(--surface-hover);
+  --selection-fill: var(--selection);
+  --destructive-text: var(--removed);
+}
+body[data-ui="next"] .next-settings .settings-sidebar { flex-basis: min(264px, 38%); width: min(264px, 38%); }
+body[data-ui="next"] .next-settings :is(.settings-back, .settings-header) {
+  flex: 0 0 36px;
+  background: var(--bar);
+}
+body[data-ui="next"] .next-settings .settings-back { padding: 0 var(--space-2); }
+body[data-ui="next"] .next-settings .settings-back button { gap: var(--space-2); }
+body[data-ui="next"] .next-settings .settings-header { padding: 0 0 0 var(--space-4); }
+body[data-ui="next"] .next-settings .settings-header nav {
+  padding: 0;
+  background: transparent;
+  font-size: var(--body-size);
+}
+body[data-ui="next"] .next-settings .settings-header .winbtn {
+  width: 40px;
+  height: 36px;
+  border-radius: 0;
+}
+body[data-ui="next"] .next-settings .settings-header .winbtn.close:hover { color: var(--frame); background: var(--removed); }
+body[data-ui="next"] .next-settings .settings-search { padding: var(--space-2) var(--space-4); }
+body[data-ui="next"] .next-settings .settings-search > .i { left: 24px; color: var(--mute); }
+body[data-ui="next"] .next-settings .settings-search > input {
+  min-width: 0;
+  width: 100%;
+  padding-inline: calc(var(--space-4) + var(--space-3));
+}
+body[data-ui="next"] .next-settings .settings-search > input:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+body[data-ui="next"] .next-settings .settings-search > .kbd { display: none; }
+body[data-ui="next"] .next-settings .settings-search > .tooltip-trigger { right: var(--space-4); }
+body[data-ui="next"] .next-settings :is(.settings-nav, .settings-search-results) {
+  padding: var(--space-2) var(--space-4);
+  gap: var(--space-3);
+}
+body[data-ui="next"] .next-settings :is(.settings-nav-item, .settings-search-result) {
+  height: 32px;
+  border-radius: var(--radius-control);
+  justify-content: flex-start;
+  gap: var(--space-2);
+}
+body[data-ui="next"] .next-settings :is(.settings-nav-item[aria-current], .settings-search-result[aria-selected="true"]) {
+  background: var(--selection);
+  color: var(--ink);
+}
+body[data-ui="next"] .next-settings .settings-nav-heading {
+  font-size: var(--secondary-size);
+  line-height: var(--secondary-line);
+  color: var(--mute);
+  padding: 0 var(--space-2);
+}
+body[data-ui="next"] .next-settings .settings-column { padding: var(--space-4); }
+body[data-ui="next"] .next-settings .settings-pane-heading {
+  padding-bottom: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+body[data-ui="next"] .next-settings .settings-pane-heading h2 {
+  font-size: var(--heading-size);
+  line-height: var(--heading-line);
+  font-weight: var(--medium);
+  height: auto;
+  color: var(--ink);
+  margin: 0 0 var(--space-1);
+}
+body[data-ui="next"] .next-settings :is(.settings-pane-heading > .settings-description, .settings-description, .settings-error) {
+  font-size: var(--secondary-size);
+  line-height: var(--secondary-line);
+}
+body[data-ui="next"] .next-settings .settings-group { margin-bottom: var(--space-4); }
+body[data-ui="next"] .next-settings .settings-group-card {
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-container);
+}
+body[data-ui="next"] .next-settings .settings-group-heading { margin-bottom: var(--space-2); }
+body[data-ui="next"] .next-settings :is(.settings-group-heading h3, .settings-label > label) {
+  font-size: var(--body-size);
+  line-height: var(--body-line);
+  font-weight: var(--medium);
+}
+body[data-ui="next"] .next-settings .settings-field { padding-block: var(--space-2); }
+body[data-ui="next"] .next-settings .settings-control { width: min(256px, 54%); }
+body[data-ui="next"] .next-settings :is(.input, .select, .textarea, .font-picker-input, .settings-number) {
+  font: inherit;
+  color: var(--ink);
+  background-color: var(--field);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+}
+body[data-ui="next"] .next-settings :is(.input, .select, .font-picker-input, .settings-number):not([type="range"], [type="checkbox"]) {
+  height: 36px;
+}
+body[data-ui="next"] .next-settings .settings-control > .settings-error { color: var(--removed); }
+body[data-ui="next"] .next-settings .switch {
+  height: 20px;
+  background: var(--raised);
+  padding: 0 var(--space-1);
+  justify-content: flex-start;
+}
+body[data-ui="next"] .next-settings .switch[aria-checked="true"] {
+  background: var(--primary);
+  border-color: transparent;
+}
+body[data-ui="next"] .next-settings .switch-thumb { background: var(--ink); }
+body[data-ui="next"] .next-settings .switch[aria-checked="true"] .switch-thumb { background: var(--on-primary); }
+body[data-ui="next"] .next-settings .open-in-add .btn { height: 28px; border: 0; gap: var(--space-1); }
+body[data-ui="next"] .next-settings .open-in-row-actions .btn { width: 28px; padding: 0; }
+body[data-ui="next"] .next-settings .settings-destination {
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  background: var(--field);
+}
+html[data-bg="on"] body[data-ui="next"] .next-settings { background: transparent; }
+html[data-bg="on"] body[data-ui="next"] .next-settings .settings-sidebar {
+  background: color-mix(in srgb, var(--panel) calc(97% - var(--bg-panel-less)), transparent);
+}
+html[data-bg="on"] body[data-ui="next"] .next-settings .settings-main {
+  background: color-mix(in srgb, var(--frame) calc(97% - var(--bg-panel-less)), transparent);
+}

@@ -1,4 +1,4 @@
-import { conflictingActions, effectiveBindings, shortcutActions } from "../features/settings/panes/shortcuts/actions";
+import { conflictingActions, effectiveBindings, shortcutActions } from "./settings/panes/shortcuts/actions";
 import type { IconName } from "../ui/Icon";
 
 export type Action = {

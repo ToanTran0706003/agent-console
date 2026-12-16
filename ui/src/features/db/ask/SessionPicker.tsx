@@ -5,7 +5,7 @@ import { useProjects } from "../../../state/projects";
 import { useUi } from "../../../state/ui";
 import { Modal } from "../../../ui/Modal";
 import { Tooltip } from "../../../ui/Tooltip";
-import { fold } from "../../settings/filter";
+import { fold } from "../../../next/settings/filter";
 
 export function SessionPicker({ onClose, onPick, disabled, children, title }: { onClose(): void; onPick(id: string, name: string): void; disabled?: boolean; children?: ReactNode; title?: string }) {
   const t = useT(); const id = useId(); const [filter, setFilter] = useState("");

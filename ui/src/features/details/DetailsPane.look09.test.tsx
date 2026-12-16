@@ -10,7 +10,7 @@ import layout from "../../app/layout.css?raw";
 import changes from "../changes/changes.css?raw";
 import files from "../files/files.css?raw";
 import hosts from "../hosts/host-panel.css?raw";
-import shortcuts from "../settings/panes/shortcuts/shortcuts.css?raw";
+import shortcuts from "../../next/settings/panes/shortcuts/shortcuts.css?raw";
 import projects from "../../next/Projects.css?raw";
 
 // S-VI-10, S-DT-2: Details opens on Changes.

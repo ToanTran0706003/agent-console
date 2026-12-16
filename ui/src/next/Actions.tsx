@@ -13,7 +13,7 @@ import { useUi } from "../state/ui";
 import { flash } from "../ui/flash";
 import { composing, useHotkey } from "../ui/hotkeys";
 import { Menu } from "../ui/Menu";
-import { displayCombo } from "../features/settings/panes/shortcuts/actions";
+import { displayCombo } from "./settings/panes/shortcuts/actions";
 import { Modal } from "../ui/Modal";
 import { Palette } from "./Palette";
 import { binding, defaultCombo, type Action } from "./shortcuts";

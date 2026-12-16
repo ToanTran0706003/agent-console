@@ -2,7 +2,7 @@ import { act, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import * as i18n from "./index";
 import { ContextRing } from "../features/chat/AgentControls";
-import { SettingsPage } from "../features/settings/SettingsPage";
+import { SettingsPage } from "../next/Settings";
 import { FakeApi } from "../ipc/fake";
 import { renderWithApi } from "../test/render";
 import { useUi } from "../state/ui";

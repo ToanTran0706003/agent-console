@@ -5,7 +5,7 @@ import { sidebarIsCollapsed, useUi } from "../../state/ui";
 import { Icon } from "../../ui/Icon";
 import { Tooltip } from "../../ui/Tooltip";
 import { resolveCombo } from "../../ui/hotkeys";
-import { displayCombo } from "../settings/panes/shortcuts/actions";
+import { displayCombo } from "../../next/settings/panes/shortcuts/actions";
 
 /** The toggle moves between the sidebar and the title bar when pressed (M22-T01o); the keyboard focus moves with it. */
 let focusNext = false;

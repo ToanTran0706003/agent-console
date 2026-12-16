@@ -20,8 +20,8 @@ import { resetters } from "../../state/registry";
 import { useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { ErrorMessage } from "../../ui/ErrorState";
-import { SettingsGroup } from "../settings/primitives/SettingsGroup";
-import { SettingsRow } from "../settings/primitives/SettingsRow";
+import { SettingsGroup } from "../../next/settings/primitives/SettingsGroup";
+import { SettingsRow } from "../../next/settings/primitives/SettingsRow";
 import "./host-panel.css";
 
 const SCAN_MS = 20_000;

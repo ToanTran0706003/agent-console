@@ -3,8 +3,8 @@ import { setLanguage, t } from "../../i18n";
 import { defaultSeed } from "../../ipc/seed";
 import { useUi } from "../../state/ui";
 import { buildResults, fold, registerPaletteSource, type PaletteData } from "./search";
-import { buildSettingsIndex, searchSettings } from "../settings/filter";
-import { settingsPanes, settingsRegistry } from "../settings/registry";
+import { buildSettingsIndex, searchSettings } from "../../next/settings/filter";
+import { settingsPanes, settingsRegistry } from "../../next/settingsSections";
 
 beforeEach(() => setLanguage("en"));
 

@@ -19,7 +19,7 @@ import "./Accounts.css";
 const providers = ["claude", "codex"] as const;
 
 export function accountsAction(): Action {
-  return { id: "accounts", label: t("settings.section.accounts"), icon: "users", run: () => useUi.getState().openSettings("accounts") };
+  return { id: "accounts", label: t("settings.section.accounts"), icon: "users", run: () => useUi.getState().openSettingsTarget({ pane: "accounts", intent: "manage" }) };
 }
 
 export function accountCommands(): Action[] {
@@ -30,20 +30,21 @@ export function accountCommands(): Action[] {
     }))];
 }
 
-export function Accounts() {
+export function Accounts({ manage = false, closeManage }: { manage?: boolean; closeManage?: () => void } = {}) {
   const t = useT();
   const api = useApi();
   useEffect(() => () => {
     for (const login of Object.values(useAccounts.getState().pending))
       void api.accountLoginCancel(login.requestId).catch(() => undefined);
   }, [api]);
-  const open = useUi(s => s.view === "settings" && s.settingsSection === "accounts");
+  const target = useUi(s => s.settingsTarget);
+  const open = manage || target?.pane === "accounts" && (target.intent === "manage" || target.intent === "add");
   const first = useSettings(s => s.settings?.onboarding_done === false);
   const setup = useAccounts(s => s.setupOpen);
   const pending = useAccounts(s => s.pending);
   const provider = providers.find(p => pending[p]);
   return <>
-    {open && !setup && <Modal title={t("accounts.pageTitle")} size="list" autoFocusClose closeLabel={t("common.close")} onClose={useUi.getState().closeSettings}>
+    {open && !setup && <Modal title={t("accounts.pageTitle")} size="list" autoFocusClose closeLabel={t("common.close")} onClose={manage ? closeManage! : useUi.getState().closeSettings}>
       <AccountList showSetup />
     </Modal>}
     {(first || setup) && <Welcome><AccountList /></Welcome>}
@@ -98,7 +99,7 @@ function AccountList({ showSetup = false }: { showSetup?: boolean }) {
     const target = useUi.getState().settingsTarget;
     const provider = providers.find(p => p === target?.sectionId);
     if (phase !== "ready" || error || !provider || target?.intent !== "add" || store.appInfo?.[`${provider}_version`] === null) return;
-    useUi.setState({ settingsTarget: null });
+    useUi.setState({ settingsTarget: { pane: "accounts", intent: "manage" } });
     signIn(provider);
   }, [phase, error]);
 

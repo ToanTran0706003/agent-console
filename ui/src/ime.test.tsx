@@ -6,8 +6,8 @@ import { ChangesView } from "./next/ChangesView";
 import { ChatView } from "./next/ChatView";
 import { CreateWorktreeDialog } from "./features/create/CreateWorktreeDialog";
 import { SplitView } from "./features/grid/SplitView";
-import { ColorField } from "./features/settings/primitives/ColorField";
-import { SettingsPage } from "./features/settings/SettingsPage";
+import { ColorField } from "./next/settings/primitives/ColorField";
+import { SettingsPage } from "./next/Settings";
 import { EditDetails } from "./features/sidebar/EditDetails";
 import { setLanguage, t } from "./i18n";
 import { FakeApi } from "./ipc/fake";
@@ -179,7 +179,7 @@ test("no handler reads isComposing itself: every one asks composing()", () => {
   expect(Object.keys(sources).length).toBeGreaterThan(100);
   expect(Object.entries(sources).filter(([path, text]) => path !== "./ui/hotkeys.ts" && /isComposing/.test(text)).map(([path]) => path)).toEqual([]);
   // a keydown handler that acts on Enter or Esc asks it too; a tree row, a tab and the shortcut validator take no text
-  const notText = new Set(["./features/files/FileTree.tsx", "./features/settings/panes/shortcuts/actions.ts"]);
+  const notText = new Set(["./features/files/FileTree.tsx", "./next/settings/panes/shortcuts/actions.ts"]);
   const handlers = Object.entries(sources).filter(([path, text]) => !notText.has(path) && /(key\s*[!=]==\s*"(Enter|Escape)"|case "(Enter|Escape)")/.test(text) && /onKeyDown|"keydown"/.test(text));
   expect(handlers.length).toBeGreaterThan(15);
   expect(handlers.filter(([, text]) => !/\bcomposing\(/.test(text)).map(([path]) => path)).toEqual([]);

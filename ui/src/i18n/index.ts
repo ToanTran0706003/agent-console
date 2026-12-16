@@ -28,7 +28,10 @@ const formatters: Record<UiLanguage, ReturnType<typeof formatter>> = {
 
 /** Translate `key` into the current language; `{name}` in the text is replaced from `vars`. Falls back to English, then to the key. */
 export function t(key: Key, vars?: Record<string, string | number>): string {
-  const language = useUi.getState().language;
+  return translateFor(useUi.getState().language, key, vars);
+}
+
+export function translateFor(language: UiLanguage, key: Key, vars?: Record<string, string | number>): string {
   const dictionary: Partial<Record<Key, string>> = language === "vi" ? vi : en;
   const formatter = formatters[language];
   const count = typeof vars?.n === "number" ? vars.n : vars?.count;

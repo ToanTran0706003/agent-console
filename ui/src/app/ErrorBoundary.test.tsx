@@ -15,7 +15,7 @@ vi.mock("../next/ChatView", () => ({ ChatView: () => {
   return <div>Chat recovered</div>;
 } }));
 vi.mock("../features/grid/SplitView", () => ({ SplitView: () => { throw new Error("Split render failed"); } }));
-vi.mock("../features/settings/SettingsPage", () => ({ SettingsPage: () => { throw new Error("Settings render failed"); } }));
+vi.mock("../next/Settings", () => ({ SettingsPage: () => { throw new Error("Settings render failed"); } }));
 vi.mock("../features/chat/MessageBubble", async importOriginal => {
   const actual = await importOriginal<typeof import("../features/chat/MessageBubble")>();
   return { ...actual, MessageBubble: (props: Parameters<typeof actual.MessageBubble>[0]) => {

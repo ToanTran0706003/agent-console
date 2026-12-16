@@ -22,7 +22,7 @@
   --primary: var(--ink);
   --on-primary: var(--frame);
 
-  --sans: "Hanken Grotesk", "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --sans: var(--user-font-sans, "Hanken Grotesk", "Segoe UI Variable Text", "Segoe UI", sans-serif);
   --code-family: "Cascadia Mono", Consolas, monospace;
   --regular: 400;
   --medium: 500;

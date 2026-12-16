@@ -9,8 +9,8 @@ import css from "./primitives.css?raw";
 import { Switch } from "./Switch";
 import { Tabs } from "./Tabs";
 import { contrast, themeTokens } from "../test/colour";
-import { Segmented } from "../features/settings/primitives/Segmented";
-import settingsCss from "../features/settings/settings.css?raw";
+import { Segmented } from "../next/settings/primitives/Segmented";
+import settingsCss from "./settings.css?raw";
 import addProjectCss from "../next/Projects.css?raw";
 
 let stylesheet: HTMLStyleElement;
