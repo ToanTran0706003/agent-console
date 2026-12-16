@@ -120,6 +120,7 @@ export default {
   "error.code.recipe_agent_timed_out": "Agent mất quá nhiều thời gian để chạy mẫu lệnh",
   "error.code.remote_git_operation_refused": "Thao tác Git trên máy bị từ chối",
   "error.code.remote_host_preflight_failed": "Không xác nhận được máy đã sẵn sàng",
+  "error.code.remote_repository_invalid": "Chọn thư mục gốc của repo Git có commit và nhánh mặc định hợp lệ",
   "error.code.remote_repository_path_missing": "Không tìm thấy repo trên máy",
   "error.code.remote_repository_required": "Hãy chọn repo trên máy",
   "error.code.remote_terminal_refused": "Yêu cầu mở terminal trên máy bị từ chối",
