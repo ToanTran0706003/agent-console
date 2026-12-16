@@ -217,11 +217,11 @@ fn df_row(line: &str) -> Option<DiskUsage> {
     let total_kib: u64 = words[cap - 3].parse().ok()?;
     let free_kib = words[cap - 1].parse::<i64>().ok()?.max(0) as u64;
     let filesystem = words[..cap - 3].join(" ");
-    let mount: String = words[cap + 1..]
-        .join(" ")
-        .chars()
-        .take(MAX_MOUNT_CHARS)
-        .collect();
+    let mut suffix = line;
+    for word in &words[..=cap] {
+        suffix = suffix.trim_start().strip_prefix(*word)?;
+    }
+    let mount: String = suffix.trim().chars().take(MAX_MOUNT_CHARS).collect();
     // an empty disk has nothing to show (and a percentage of it would divide by zero)
     if total_kib == 0 || mount.is_empty() || !real_disk(&filesystem, &mount) {
         return None;
