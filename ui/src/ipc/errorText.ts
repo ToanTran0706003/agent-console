@@ -82,6 +82,7 @@ const TITLES: Record<ErrorCode, Key> = {
   local_host_has_no_work_folder: "error.code.local_host_has_no_work_folder",
   local_host_required: "error.code.local_host_required",
   local_host_uses_local_repo: "error.code.local_host_uses_local_repo",
+  local_project_root_missing: "error.code.local_project_root_missing",
   local_repository_missing: "error.code.local_repository_missing",
   local_worktree_required: "error.code.local_worktree_required",
   model_controls_unavailable: "error.code.model_controls_unavailable",

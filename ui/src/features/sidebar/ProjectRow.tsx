@@ -35,7 +35,7 @@ export function ProjectRow(props: { project: Project; needsYou?: number; session
   const color = projectDisplayColor(project.color);
   const count = props.sessionCount ?? needsYou;
   const countLabel = t("shell.sessionCount", { n: count });
-  const label = [project.name, project.root_path, ...(sessionsReady ? [countLabel] : []),
+  const label = [project.name, project.root_path || t("next.projects.remoteOnly"), ...(sessionsReady ? [countLabel] : []),
     ...(sessionsReady && needsYou > 0 ? [t("sidebar.needsYou", { n: needsYou })] : [])].join(" · ");
 
   return (

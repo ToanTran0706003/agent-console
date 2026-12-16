@@ -158,6 +158,27 @@ test("create in a folder project: no worktree, cwd is the project root", async (
   expect(s.cwd).toBe("C:\\notes");
 });
 
+test("rootless worktree sessions use their worktree cwd and a rootless folder fails", async () => {
+  const api = new FakeApi();
+  const project = api.seed.projects[0]!;
+  project.root_path = null;
+  const original = api.sessions.find(session => session.id === "s-run")!;
+  const input: CreateSessionInput = {
+    project_id: project.id, agent: "claude", mode: "chat", repo_id: null, host_id: null,
+    name: null, branch: null, base_ref: null, account_id: null, parent_id: null, note: null,
+  };
+  const joined = await api.sessionCreate({ ...input, worktree_id: original.worktree!.id });
+  expect(joined.cwd).toBe(original.cwd);
+  const created = await api.sessionCreate({ ...input, name: "Rootless" });
+  expect(created.cwd).toBe(created.worktree!.path);
+
+  const folder = api.seed.projects[1]!;
+  folder.kind = "folder";
+  folder.root_path = null;
+  const count = api.sessions.length;
+  await expect(api.sessionCreate({ ...input, project_id: folder.id })).rejects.toThrow("[local_project_root_missing]");
+  expect(api.sessions).toHaveLength(count);
+});
 test("update patches the fields, a title clears auto_named, and the change is announced", async () => {
   const api = new FakeApi();
   const seen = vi.fn();

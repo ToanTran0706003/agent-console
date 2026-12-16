@@ -446,7 +446,7 @@ impl RecoveryService {
     /// One Background read of the S-UB-4 finder per new entry; a failed read leaves the answer unknown.
     fn note_conversation(&self, host: &Host, id: &str, boot: &str) {
         let Some(find) = &self.finder else { return };
-        let row = self.db.conn().query_row("SELECT s.agent,COALESCE(w.path,p.root_path) FROM sessions s JOIN projects p ON p.id=s.project_id LEFT JOIN worktrees w ON w.id=s.worktree_id WHERE s.id=?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)));
+        let row = self.db.conn().query_row("SELECT s.agent,NULLIF(COALESCE(w.path,p.root_path),'') FROM sessions s JOIN projects p ON p.id=s.project_id LEFT JOIN worktrees w ON w.id=s.worktree_id WHERE s.id=?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)));
         let Ok((agent, path)) = row else { return };
         let Ok(agent) = serde_json::from_value(serde_json::Value::String(agent)) else {
             return;

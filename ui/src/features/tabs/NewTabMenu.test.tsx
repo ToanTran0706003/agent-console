@@ -707,7 +707,7 @@ test("a_folder_project_creates_without_a_worktree_id", async () => {
     api.seed.projects.find(project => project.id === "c")!.kind = "folder";
     const start = api.sessions.find(session => session.id === "s-start")!;
     start.worktree = null;
-    start.cwd = api.seed.projects.find(project => project.id === "c")!.root_path;
+    start.cwd = api.seed.projects.find(project => project.id === "c")!.root_path!;
   }, "s-start");
   expect(useTabs.getState().current).toBe("dir:c@local");
   const { menu } = await open(plus);

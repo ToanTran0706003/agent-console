@@ -134,10 +134,7 @@ impl ProjectService {
     }
 
     pub fn get(&self, id: &str) -> Result<Project> {
-        self.list()?
-            .into_iter()
-            .find(|p| p.id == id)
-            .ok_or_else(|| CoreError::NotFound(format!("project {id}")))
+        load_project(&self.db.conn(), id)
     }
 
     pub fn branch_name_preview(&self, project_id: Option<&str>) -> Result<String> {
@@ -185,7 +182,7 @@ impl ProjectService {
         rel_dir: &str,
     ) -> Result<Vec<crate::model::FileEntry>> {
         let project = self.get(project_id)?;
-        crate::files::list_dir(Path::new(&project.root_path), rel_dir)
+        crate::files::list_dir(project.local_root()?, rel_dir)
     }
 
     /// Scans the folder and creates the projects `mode` asks for (see [`AddMode`]); returns them.
@@ -272,11 +269,11 @@ impl ProjectService {
                     crate::ledger::ticket::validate_ticket_pattern(pattern)?;
                 }
                 if let Some(ledger) = &config.ledger {
-                    let root: String =
-                        tx.query_row("SELECT root_path FROM projects WHERE id = ?1", [id], |r| {
-                            r.get(0)
-                        })?;
-                    crate::ledger::ticket::validate_ledger_path(Path::new(&root), &ledger.path)?;
+                    let project = load_project(&tx, id)?;
+                    crate::ledger::ticket::validate_ledger_path(
+                        project.local_root()?,
+                        &ledger.path,
+                    )?;
                 }
                 let json = serde_json::to_string(&config).map_err(|e| {
                     CoreError::coded(
@@ -631,6 +628,12 @@ fn kind_from_db(kind: &str) -> Result<ProjectKind> {
     }
 }
 
+fn load_project(conn: &Connection, id: &str) -> Result<Project> {
+    load_all(conn)?
+        .into_iter()
+        .find(|p| p.id == id)
+        .ok_or_else(|| CoreError::NotFound(format!("project {id}")))
+}
 fn load_all(conn: &Connection) -> Result<Vec<Project>> {
     let mut repos: HashMap<String, Vec<Repo>> = HashMap::new();
     let mut stmt = conn
@@ -656,7 +659,7 @@ fn load_all(conn: &Connection) -> Result<Vec<Project>> {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, String>(1)?,
-            r.get::<_, String>(2)?,
+            r.get::<_, Option<String>>(2)?,
             r.get::<_, String>(3)?,
             r.get::<_, String>(4)?,
             r.get::<_, bool>(5)?,

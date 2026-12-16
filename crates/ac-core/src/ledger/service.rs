@@ -83,10 +83,10 @@ fn draft_row(row: &Row<'_>) -> rusqlite::Result<LedgerDraft> {
 impl LedgerService {
     pub fn prior(&self, project_id: &str, ticket: &str) -> Result<Option<LedgerSection>> {
         let project = self.projects.get(project_id)?;
-        let Some(config) = project.config.ledger else {
+        let (Ok(root), Some(config)) = (project.local_root(), &project.config.ledger) else {
             return Ok(None);
         };
-        let path = validate_ledger_path(Path::new(&project.root_path), &config.path)?;
+        let path = validate_ledger_path(root, &config.path)?;
         let md = match std::fs::read_to_string(path) {
             Ok(md) => md,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -159,13 +159,13 @@ impl LedgerService {
         let _guard = self.writes.lock().unwrap_or_else(PoisonError::into_inner);
         let mut draft = self.saved_draft(draft_id)?;
         let project = self.projects.get(&draft.project_id)?;
-        let config = project.config.ledger.ok_or_else(|| {
+        let config = project.config.ledger.as_ref().ok_or_else(|| {
             CoreError::coded(
                 ErrorCode::LedgerNotConfigured,
                 "Ledger is not configured for this project",
             )
         })?;
-        let path = validate_ledger_path(Path::new(&project.root_path), &config.path)?;
+        let path = validate_ledger_path(project.local_root()?, &config.path)?;
         let md = match std::fs::read_to_string(&path) {
             Ok(md) => md,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -217,8 +217,8 @@ impl LedgerService {
         let mut sections = HashMap::new();
         let mut projects = HashMap::new();
         for project in self.projects.list()? {
-            if let Some(config) = &project.config.ledger {
-                let path = validate_ledger_path(Path::new(&project.root_path), &config.path)?;
+            if let (Ok(root), Some(config)) = (project.local_root(), &project.config.ledger) {
+                let path = validate_ledger_path(root, &config.path)?;
                 if !sections.contains_key(&path) {
                     let md = match std::fs::read_to_string(&path) {
                         Ok(md) => md,
@@ -322,6 +322,7 @@ impl LedgerService {
                         "Ledger is not configured for this project",
                     )
                 })?;
+                project.local_root()?;
                 let cwd = Path::new(&session.cwd);
                 if let Some(w) = &session.worktree {
                     crate::git::validate_ref_argument(&w.base_ref)
