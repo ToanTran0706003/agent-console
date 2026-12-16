@@ -602,6 +602,10 @@ mod tests {
             ]
         );
         assert!(matches!(events[2], CoreEvent::SessionRemoved { .. }));
+        assert!(!window
+            .calls()
+            .iter()
+            .any(|call| matches!(call, Call::Resync(_))));
     }
 
     #[test]
@@ -676,6 +680,27 @@ mod tests {
         );
     }
 
+    #[test]
+    fn consecutive_overflows_can_resync_without_an_intervening_send() {
+        let window = TestWindow::new();
+        // Hold ordinary sends until each burst overflows. Resyncs use their own retry schedule.
+        let sink = Coalescing::with_timing(window.clone(), FLUSH, Duration::from_secs(60));
+        sink.emit(row("a", 0));
+        for burst in 0..2 {
+            for seq in 1..=MAX_PENDING + 1 {
+                sink.emit(row("a", (burst * (MAX_PENDING + 1) + seq) as i64));
+            }
+            window.wait_for("overflow recovery", |w| {
+                sink.shared.lock().broken.is_none() && w.calls().len() == burst + 2
+            });
+        }
+        // Drops are invisible to the window. Each separate overflow needs its own resync.
+        assert_eq!(
+            &window.calls()[1..],
+            &[Call::Resync(true), Call::Resync(true)]
+        );
+    }
+
     // S-RS-1
     #[test]
     fn slow_window_never_holds_more_than_max_pending() {
@@ -693,14 +718,18 @@ mod tests {
             );
         }
         assert!(most <= MAX_PENDING, "{most} events waited for the window");
-        window.wait_for("a resync", |w| w.calls().contains(&Call::Resync(true)));
-        let calls = window.calls();
-        assert!(
-            !calls
-                .windows(2)
-                .any(|pair| pair == [Call::Resync(true), Call::Resync(true)]),
-            "a resync without a drop before it"
-        );
+        window.wait_for("overflow recovery", |w| {
+            let queue = sink.shared.lock();
+            queue.broken.is_none()
+                && !queue.busy
+                && queue.items.is_empty()
+                && w.calls().contains(&Call::Resync(true))
+        });
+        sink.emit(row("b", 1));
+        sink.emit(row("b", 2));
+        window.wait_for("ordered delivery after recovery", |w| {
+            w.sends().ends_with(&["row b#1".into(), "row b#2".into()])
+        });
     }
 
     // S-RS-1: an isolated event is not held back.

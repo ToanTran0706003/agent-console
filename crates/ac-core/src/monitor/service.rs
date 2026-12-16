@@ -2409,8 +2409,12 @@ mod tests {
     #[test]
     fn service_runs_probes_on_its_tick() {
         let fake = Fake::new(&["Ubuntu"]);
+        let (tick, ticks) = mpsc::channel();
         let service = MonitorService::start_with(
-            || (team(), None),
+            move || {
+                let _ = tick.send(());
+                (team(), None)
+            },
             || vec![rows::wsl("Ubuntu")],
             fake_env(&fake),
             Duration::from_millis(30),
@@ -2418,15 +2422,28 @@ mod tests {
         .unwrap();
         assert!(service.snapshot().iter().all(|s| s.host_id == "local"));
         service.watch("wsl:Ubuntu");
-        wait_for("the probe", || (!fake.spawned().is_empty()).then_some(()));
+        // Local sampler startup can be slow. Observe actual ticks before checking probe progress.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let next_tick = || {
+            ticks
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .expect("monitor tick");
+        };
+        while fake.spawned().is_empty() {
+            next_tick();
+        }
         fake.print(0, &block(1));
         fake.print(0, &block(2));
-        let found = wait_for("numbers of the remote host", || {
-            service
+        let found = loop {
+            next_tick();
+            if let Some(sample) = service
                 .snapshot()
                 .into_iter()
                 .find(|s| s.host_id == "wsl:Ubuntu" && s.sample.is_some())
-        });
+            {
+                break sample;
+            }
+        };
         assert_eq!(found.state, HostState::Running);
         assert_eq!(service.history("wsl:Ubuntu").len(), 1);
         assert_eq!(service.snapshot()[0].host_id, "local");
