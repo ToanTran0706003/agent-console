@@ -271,6 +271,7 @@ export function ContextRing({ usage }: { usage: Session["context_usage"] }) {
   if (!usage || usage.max_tokens <= 0) return null;
   const percent = usage.used_tokens / usage.max_tokens * 100;
   const fill = Math.min(100, Math.max(0, percent));
+  const label = t("controls.context.percent", { percent: Math.round(percent) });
   const warning = percent >= 80 ? " context-warning" : "";
   return (
     <Tooltip content={
@@ -280,8 +281,8 @@ export function ContextRing({ usage }: { usage: Session["context_usage"] }) {
       </div>
     }>
       <button type="button" className={`btn btn-ghost btn-xs composer-context-ring${warning}`}
-        aria-label={t("controls.context.percent", { percent: Math.round(percent) })}>
-        <span className="context-percent" aria-hidden="true">{Math.round(percent)}%</span>
+        aria-label={label}>
+        <span className="context-percent" aria-hidden="true">{label}</span>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" strokeWidth="2" aria-hidden="true">
           <circle className="composer-context-track" cx="8" cy="8" r="7" />
           {fill > 0 ? <circle cx="8" cy="8" r="7" stroke="currentColor" pathLength="100"

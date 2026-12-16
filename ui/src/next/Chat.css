@@ -25,6 +25,8 @@ body[data-ui="next"] .chat :is(.turn-receipt, .turn-fold, .turn-fold-toggle, .tu
   font-family: var(--sans); font-weight: var(--regular); font-size: var(--secondary-size); line-height: var(--secondary-line);
   font-variant-numeric: tabular-nums; color: var(--soft);
 }
+body[data-ui="next"] .chat .turn-fold:has(span.turn-fold-toggle) { display: block; }
+body[data-ui="next"] .chat span.turn-fold-toggle { display: inline; padding: 0; }
 body[data-ui="next"] .chat .prompt-location { gap: 12px; }
 body[data-ui="next"] :is(.chat-path, .chat .prompt-dir > span) { direction: rtl; text-align: left; font-family: var(--code-family); }
 body[data-ui="next"] .chat-path bdi { direction: ltr; }
@@ -38,8 +40,9 @@ body[data-ui="next"] .details .dt-note textarea, body[data-ui="next"] .handoff t
   width: 100%; min-width: 0; background: var(--field); color: var(--ink); border: 1px solid var(--rule);
   font: inherit; border-radius: var(--radius-control); padding: 8px; resize: vertical;
 }
-body[data-ui="next"] .chat-actions { display: flex; flex-direction: column; align-items: start; margin: 12px 0 0 -8px; }
-body[data-ui="next"] .chat-actions button { height: 32px; }
+body[data-ui="next"] .chat-actions { display: flex; flex-direction: column; margin: 12px -8px 0; }
+body[data-ui="next"] .chat-actions button { height: 32px; justify-content: flex-start; gap: 8px; }
+body[data-ui="next"] .chat-actions button:focus-visible { background: var(--surface-hover); }
 
 body[data-ui="next"] .chat-find { display: flex; align-items: center; gap: 4px; padding: 4px 16px; background: var(--panel); }
 body[data-ui="next"] .chat-find input { height: 32px; }

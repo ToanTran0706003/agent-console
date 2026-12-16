@@ -49,7 +49,9 @@ export function SessionDetails({ session, actions }: { session: Session; actions
       {t("state." + session.state)}
     </span>
     {actions.length > 0 && <div className="chat-actions">
-      {actions.map(action => <button key={action.id} disabled={!!action.reason} title={action.reason} onClick={action.run}>{action.label}</button>)}
+      {actions.map(action => <button key={action.id} disabled={!!action.reason} title={action.reason} onClick={action.run}>
+        {action.icon && <Icon name={action.icon} size={16} />}{action.label}
+      </button>)}
     </div>}
     <SessionNote sessionId={session.id} note={session.note} />
   </>;

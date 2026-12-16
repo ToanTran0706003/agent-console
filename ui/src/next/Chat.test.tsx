@@ -56,9 +56,20 @@ it("offers chat only to local providers and opens the created conversation", asy
   expect(api.calls.some(c => c.name === "ptyOpen")).toBe(false);
 });
 
+it("labels the visible context percentage beside the model", async () => {
+  const api = previewFake("composer-menu");
+  api.seed.settings.language = "vi";
+  await api.tabsOpen({ kind: "session", session_id: "s-wait", target: null });
+  renderWithApi(<App />, api);
+  expect(await screen.findByRole("button", { name: "Ngữ cảnh: 27%" })).toHaveTextContent("Ngữ cảnh: 27%");
+});
+
 it("shows local agent and worktree details", async () => {
   const { api } = await openChat();
   const details = within(screen.getByRole("complementary"));
+  for (const name of ["Find in chat", "Compact context", "Switch agent"]) {
+    expect(details.getByRole("button", { name }).querySelector("svg")).toBeInTheDocument();
+  }
   expect(details.getByText("Agent")).toBeVisible();
   expect(details.getByTitle(api.seed.sessions.find(s => s.id === "s-wait")!.worktree!.path)).toBeVisible();
   expect(details.getByText("Account")).toBeVisible();
@@ -118,7 +129,9 @@ it("retries a failed local transcript without sending anything", async () => {
   await api.tabsOpen({ kind: "session", session_id: "s-wait", target: null });
   const { user } = renderWithApi(<App />, api);
   const transcript = within(await screen.findByRole("log", { name: "Chat" }));
-  await user.click(await transcript.findByRole("button", { name: "Try again" }));
+  const retry = await transcript.findByRole("button", { name: "Try again" });
+  expect(retry).not.toHaveFocus();
+  await user.click(retry);
   await transcript.findByText(/KM-1108/);
   expect(api.calls.some(c => c.name === "sessionSend")).toBe(false);
 });

@@ -223,6 +223,8 @@ export function Transcript(props: { sessionId: string; sendCount?: number }) {
     const button = openRetryButton.current, list = listRef.current;
     if (!button || !list) return;
     const active = list.ownerDocument.activeElement;
+    // On initial pane load leave focus alone. Keyboard users can still tab to Retry.
+    if (active === list.ownerDocument.body && list.closest(".pane-body")) return;
     if (active === list.ownerDocument.body || (active && list.contains(active))) button.focus({ preventScroll: true });
   }, [openFailed, props.sessionId]);
   const following = useRef(true);

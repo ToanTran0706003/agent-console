@@ -48,15 +48,15 @@ export function Frame() {
   };
   useHotkey("mod+f", searchChat, { enabled: !!chat, allowInInput: true, outsideTerminal: true });
   if (chat) {
-    chatActions.push({ id: "chat-find", label: t("next.chat.find"), run: searchChat });
+    chatActions.push({ id: "chat-find", icon: "search", label: t("next.chat.find"), run: searchChat });
     if (chat.state === "waiting_input") chatActions.push({
-      id: "chat-compact", label: t("titlebar.compactContext"), reason: compacting ? t("next.frame.loading") : undefined,
+      id: "chat-compact", icon: "layers", label: t("titlebar.compactContext"), reason: compacting ? t("next.frame.loading") : undefined,
       run: () => {
         compact(chat.id);
         void api.sessionCompact(chat.id).catch(e => flash(describeError(e))).finally(() => compact(undefined));
       },
     });
-    if (!chat.team) chatActions.push({ id: "chat-switch", label: t("next.chat.switch"), run: () => switchTo(chat.id) });
+    if (!chat.team) chatActions.push({ id: "chat-switch", icon: "bot", label: t("next.chat.switch"), run: () => switchTo(chat.id) });
   }
   const go = (id: string | null) => { if (id) useUi.getState().openSession(id); };
   const accounts = accountsAction();
