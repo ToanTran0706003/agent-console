@@ -21,6 +21,17 @@ const tabs = () => screen.getAllByRole("tablist");
 const button = (name: string) => screen.getByRole("button", { name });
 const names = () => tabs().map(list => within(list).queryAllByRole("tab").map(tab => tab.getAttribute("aria-label")));
 
+it("rail_survives_list_toggle", async () => {
+  const { user } = await setup();
+  expect(screen.getByRole("navigation", { name: "Projects" })).toBeVisible();
+  await user.click(button("Toggle projects"));
+  expect(screen.queryByRole("navigation", { name: "Projects" })).not.toBeInTheDocument();
+
+  const rail = within(screen.getByRole("navigation", { name: "Destinations" }));
+  for (const name of ["Toggle projects", "Activity", "More", "Accounts"])
+    expect(rail.getByRole("button", { name })).toBeVisible();
+});
+
 it("keeps selection and focus independent, switches workspaces and closes only a tab", async () => {
   const { user, api } = await setup();
   expect(within(document.querySelector("footer")!).getByTitle("Báo cáo doanh thu")).toBeVisible();
