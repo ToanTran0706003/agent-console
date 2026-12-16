@@ -188,7 +188,9 @@ it("reports store failure once and retries the failed store, with no scan badges
   const api = previewFake("workspaces");
   api.seed.settings.language = "en";
   api.seed.projects[0]!.repos[0]!.path = null;
-  const hosts = vi.spyOn(api, "hostsList").mockRejectedValueOnce(new Error("offline"));
+  let finishRetry!: () => void;
+  const hosts = vi.spyOn(api, "hostsList").mockRejectedValueOnce(new Error("offline"))
+    .mockImplementationOnce(() => new Promise(resolve => { finishRetry = () => resolve(api.seed.hosts); }));
   const projects = vi.spyOn(api, "projectsList");
   const { user } = renderWithApi(<App />, api);
   const list = within(await screen.findByRole("navigation", { name: "Projects" }));
@@ -199,7 +201,12 @@ it("reports store failure once and retries the failed store, with no scan badges
   expect(card.getByRole("button", { name: "Sửa lỗi đơn hàng" })).toBeVisible();
   expect(card.queryByRole("alert")).not.toBeInTheDocument();
   expect(card.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
-  await user.click(within(alert).getByRole("button", { name: "Retry" }));
+  const retry = within(alert).getByRole("button", { name: "Retry" });
+  await user.click(retry);
+  expect(retry).toBeDisabled();
+  expect(retry).toHaveAttribute("aria-busy", "true");
+  await user.click(retry);
+  act(() => finishRetry());
   await waitFor(() => expect(list.queryByRole("alert")).not.toBeInTheDocument());
   expect(hosts).toHaveBeenCalledTimes(2);
   expect(projects).toHaveBeenCalledTimes(1);

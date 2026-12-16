@@ -3,7 +3,7 @@ import { FilesView } from "./FilesView";
 import "./Changes.css";
 import { ProviderMark } from "./ProviderMark";
 import { Accounts, accountsAction } from "./accounts/Accounts";
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
 import { describeError } from "../ipc/errorText";
@@ -27,10 +27,14 @@ import { composing, useHotkey } from "../ui/hotkeys";
 import { Pane } from "./Pane";
 import { SettingsPage } from "./Settings";
 import { SessionDetails } from "./SessionDetails";
+import { workspaceKey } from "../features/sidebar/worktreeGroups";
+import type { Project } from "../bindings/Project";
 
 const overlay = () => window.matchMedia("(max-width: 44em)").matches;
 const needsAttention = ({ state }: Session) => state === "needs_permission" || state === "waiting_input";
 const listId = "workspace-list";
+const workspaceGroups = ["none", "project"] as const;
+type SidebarView = "projects" | "activity" | null;
 type RailEntry = {
   action: Action;
   expanded?: boolean;
@@ -54,7 +58,7 @@ function moveRailFocus(event: KeyboardEvent<HTMLDivElement>) {
 export function Frame() {
   const api = useApi();
   const t = useT();
-  const [list, setList] = useState<"projects" | "activity" | null>(() => useUi.getState().sidebarCollapsed ? null : "projects");
+  const [list, setList] = useState<SidebarView>(() => useUi.getState().sidebarCollapsed ? null : "projects");
   const [right, setRight] = useState(() => !overlay() && window.innerWidth >= 900);
   const [railTabStop, setRailTabStop] = useState("sidebar");
   const [railMenu, setRailMenu] = useState<"more" | "accounts">();
@@ -199,7 +203,7 @@ export function Frame() {
       returnFocusOnTab onClose={() => setRailMenu(undefined)}
       items={menuActions.map(action => ({ kind: "item", id: action.id, label: action.label,
         icon: action.icon, onSelect: action.run }))} />}
-    {list && <ProjectList activity={list === "activity"} start={start} search={search} onSelect={id => { go(id); if (overlay()) setList(null); }} />}
+    <ProjectList view={list} start={start} search={search} onSelect={id => { go(id); if (overlay()) setList(null); }} />
     <main><Pane finding={finding} closeFind={() => find(undefined)} frame={[...chatActions, manage, add, machines, settings, search, back, forward, sidebar, details, ...launch]} /></main>
     <div className="tools right-tools" data-tauri-drag-region>
       <button title={details.label} aria-pressed={right} onClick={details.run}><Icon name={details.icon!} /></button>
@@ -238,7 +242,7 @@ export function Frame() {
   </>;
 }
 
-function ProjectList({ activity, start, search, onSelect }: { activity: boolean; start: Action; search: Action; onSelect: (id: string) => void }) {
+function ProjectList({ view, start, search, onSelect }: { view: SidebarView; start: Action; search: Action; onSelect: (id: string) => void }) {
   const api = useApi();
   const t = useT();
   const projects = useProjects();
@@ -246,38 +250,118 @@ function ProjectList({ activity, start, search, onSelect }: { activity: boolean;
   const hosts = useHosts();
   const current = useUi(s => s.currentSessionId);
   const [collapsed, setCollapsed] = useState<string[]>([]);
+  const [groupBy, setGroupBy] = useState<typeof workspaceGroups[number]>("project");
+  const [showHidden, setShowHidden] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const optionsButton = useRef<HTMLButtonElement>(null);
+  const hiddenListId = useId();
+  if (!view) return null;
+
+  const activity = view === "activity";
   const stores = [projects, sessions, hosts];
-  const failed = stores.filter(s => s.error);
+  const failed = stores.filter(store => store.error);
+  const retryable = failed.filter(store => !store.loading);
+  const loading = stores.some(store => store.loading);
   const rows = Object.values(sessions.byId);
   const visibleProjects = projects.projects.filter(p => !p.hidden);
-  const attentionRows = activity ? rows.filter(s => needsAttention(s) && visibleProjects.some(p => p.id === s.project_id)) : [];
-  const label = t(activity ? "next.frame.activity" : "next.frame.projects");
-  const sessionRow = (s: Session) => <button key={s.id} data-session={s.id} className="session-row"
+  const hiddenProjects = projects.projects.filter(p => p.hidden);
+  const visibleIds = new Set(visibleProjects.map(p => p.id));
+  const attentionRows = activity ? rows.filter(s => visibleIds.has(s.project_id) && needsAttention(s)) : [];
+  const grouped = groupBy === "project";
+  const label = t(activity ? "next.frame.activity" : grouped ? "next.frame.projects" : "next.frame.workspaces");
+  const folderIds = new Set(projects.projects.filter(p => p.kind === "folder").map(p => p.id));
+  const cardsByProject = new Map(projects.projects.map(project => [project.id, new Map<string, Session[]>()]));
+  if (!activity) for (const session of rows) {
+    const cards = cardsByProject.get(session.project_id);
+    if (!cards) continue;
+    const key = workspaceKey(session, folderIds);
+    const members = cards.get(key);
+    if (members) members.push(session);
+    else cards.set(key, [session]);
+  }
+  const empty = activity ? !attentionRows.length : !visibleProjects.some(p => cardsByProject.get(p.id)!.size);
+
+  const sessionRow = (s: Session) => <button type="button" key={s.id} data-session={s.id} className="session-row"
     aria-label={s.title} aria-current={s.id === current} title={s.title + " · " + t("state." + s.state)}
     onClick={() => onSelect(s.id)}>
     <span className="indicator" data-state={s.state} role="img" aria-label={t("state." + s.state)} />
     <span>{s.title}</span><ProviderMark agent={s.agent} />
   </button>;
+
+  const workspaceCards = (project: Project) => Array.from(cardsByProject.get(project.id)!, ([key, members]) => {
+    const first = members[0]!;
+    const worktree = first.worktree;
+    const title = worktree?.branch ?? (project.kind === "folder" ? project.name : undefined);
+    const showHost = !worktree || first.host_id !== "local";
+    const hostName = showHost ? hosts.hosts.find(host => host.id === first.host_id)?.name ?? first.host_id : undefined;
+    return <div key={key} className="workspace-card" role="group" aria-label={title ?? first.title}
+      data-current={members.some(session => session.id === current)}>
+      {title && <div className="workspace-card-heading">
+        <Icon name={worktree ? "branch" : "folder"} size={14} />
+        <span title={title}>{title}</span>
+        {hostName && <small title={hostName}>{hostName}</small>}
+      </div>}
+      {members.map(sessionRow)}
+    </div>;
+  });
+  const projectSection = (project: Project) => {
+    const hasCards = cardsByProject.get(project.id)!.size > 0;
+    const open = !collapsed.includes(project.id);
+    return <section key={project.id} aria-label={project.name}>
+      {hasCards ? <button type="button" className="project-row" aria-expanded={open} title={project.name}
+        onClick={() => setCollapsed(ids => ids.includes(project.id) ? ids.filter(id => id !== project.id) : [...ids, project.id])}>
+        <span>{project.name}</span><Icon name="chevd" size={14} />
+      </button> : <h2 className="project-row" title={project.name}><span>{project.name}</span></h2>}
+      {open && workspaceCards(project)}
+    </section>;
+  };
+
   return <nav id={listId} className="project-list" aria-label={label}>
-    <h2>{label}{!activity && <button title={search.label} onClick={search.run}><Icon name={search.icon!} /></button>}</h2>
-    {!activity && <button className="project-row" onClick={start.run}><Icon name={start.icon!} />{start.label}</button>}
-    {stores.some(s => s.loading) ? <div role="status" aria-busy="true">{t("next.frame.loading")}</div>
-      : failed.length ? <div className="workspace-error" role="alert">
-        <span title={t("next.frame.failed")}>{t("next.frame.failed")}</span>
-        <button className="btn btn-ghost" onClick={() => failed.forEach(s => void s.load(api).catch(() => undefined))}>{t("next.frame.retry")}</button>
-      </div> : !(activity ? attentionRows : rows).length ? <div className="empty-list">{t(activity ? "next.frame.activityEmpty" : "sidebar.noSessions")}
-        <button onClick={() => [projects, sessions].forEach(s => void s.load(api).catch(() => undefined))}>{t("changes.refresh")}</button>
-      </div> : null}
-    {activity ? attentionRows.map(sessionRow) : visibleProjects.map(project => {
-      const items = rows.filter(s => s.project_id === project.id);
-      const open = !collapsed.includes(project.id);
-      return <section key={project.id}>
-        <button className="project-row" aria-expanded={open} title={project.name}
-          onClick={() => setCollapsed(open ? [...collapsed, project.id] : collapsed.filter(id => id !== project.id))}>
-          <Icon name="chevd" size={14} /><span>{project.name}</span><small>{items.length}</small>
-        </button>
-        {open && items.map(sessionRow)}
-      </section>;
-    })}
+    <div className="workspace-controls">
+      {!activity && <button type="button" className="workspace-search" onClick={search.run}>
+        <Icon name={search.icon!} size={14} />{search.label}
+      </button>}
+      <div className="workspace-header">
+        <h2>{label}</h2>
+        {!activity && <>
+          <button type="button" className="workspace-options-trigger" ref={optionsButton} title={t("sidebar.options")}
+            aria-label={t("sidebar.options")} aria-haspopup="menu" aria-expanded={optionsOpen}
+            onClick={() => setOptionsOpen(!optionsOpen)}><Icon name="sliders" size={14} /></button>
+          <button type="button" title={start.label} aria-label={start.label} onClick={start.run}><Icon name={start.icon!} /></button>
+          {optionsOpen && optionsButton.current && <Menu anchor={optionsButton.current} align="end"
+            label={t("sidebar.options")} className="workspace-options" returnFocusOnTab onClose={() => setOptionsOpen(false)}
+            items={[
+              { kind: "head", label: t("sidebar.groupBy") },
+              ...workspaceGroups.map(value => ({
+                kind: "item" as const, id: value, label: t(value === "project" ? "sidebar.groupProject" : "sidebar.groupNone"),
+                checked: value === groupBy, onSelect: () => setGroupBy(value),
+              })),
+            ]} />}
+        </>}
+      </div>
+    </div>
+    {failed.length ? <div className="workspace-error" role="alert">
+        <span>{t("next.frame.failed")}</span>
+        <button type="button" className="btn btn-ghost" disabled={!retryable.length} aria-busy={!retryable.length}
+          onClick={() => retryable.forEach(store => void store.load(api).catch(() => undefined))}>{t("next.frame.retry")}</button>
+      </div> : loading ? <div className="workspace-status" role="status" aria-busy="true">{t("next.frame.loading")}</div> : null}
+    <div className="sidebar-scroll">
+      {!loading && !failed.length && empty && <div className="empty-list">{t(activity ? "next.frame.activityEmpty" : "sidebar.noSessions")}
+        <button type="button" onClick={() => [projects, sessions].forEach(store => void store.load(api).catch(() => undefined))}>{t("changes.refresh")}</button>
+      </div>}
+      {activity ? attentionRows.map(sessionRow) : grouped ? visibleProjects.map(projectSection) : visibleProjects.flatMap(workspaceCards)}
+    </div>
+    {!activity && hiddenProjects.length > 0 && <div className="hidden-workspaces">
+      <button type="button" className="project-row" aria-expanded={showHidden} aria-controls={hiddenListId}
+        onClick={() => setShowHidden(!showHidden)}>
+        <span>{t("next.frame.hiddenProjects", { n: hiddenProjects.length })}</span><Icon name="chevd" size={14} />
+      </button>
+      <div id={hiddenListId} hidden={!showHidden}>
+        {showHidden && hiddenProjects.map(project => <section key={project.id} aria-label={project.name}>
+          <h2 className="project-row" title={project.name}><span>{project.name}</span></h2>
+          {workspaceCards(project)}
+        </section>)}
+      </div>
+    </div>}
   </nav>;
 }
