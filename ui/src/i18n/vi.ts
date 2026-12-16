@@ -175,6 +175,9 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "next.projects.discardLocalOnly": "Chỉ có thể bỏ thay đổi trong worktree trên máy này.",
   "next.projects.refreshBeforeRetry": "Làm mới danh sách thay đổi trước khi thử lại.",
   "next.projects.commitOutcomeUnknown": "Chưa rõ kết quả commit",
+  "next.projects.selectLocation": "Chọn nơi chạy",
+  "next.projects.repairMapping": "Sửa đường dẫn repo",
+  "next.projects.hostUnavailable": "Máy hiện không dùng được.",
   "next.frame.projects": "Dự án",
 
   "next.frame.workspaces": "Không gian làm việc",

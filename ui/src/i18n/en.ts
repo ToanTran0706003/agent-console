@@ -175,6 +175,9 @@ export const en = {
   "next.projects.discardLocalOnly": "Discard is available only in local worktrees.",
   "next.projects.refreshBeforeRetry": "Refresh Changes before trying again.",
   "next.projects.commitOutcomeUnknown": "Commit outcome unknown",
+  "next.projects.selectLocation": "Select a location",
+  "next.projects.repairMapping": "Repair repository path",
+  "next.projects.hostUnavailable": "Machine unavailable.",
   "next.frame.projects": "Projects",
 
   "next.frame.workspaces": "Workspaces",
