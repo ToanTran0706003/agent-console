@@ -153,15 +153,20 @@ async function openedShell(ShellApp = LegacyApp) {
   const id = tabs.at(-1)!.id;
   const open = vi.spyOn(api, "termOpen");
   const write = vi.spyOn(api, "termWrite");
-  renderWithApi(<ShellApp />, api);
+  const { container } = renderWithApi(<ShellApp />, api);
   const tab = await screen.findByRole("tab", { name: "Terminal 1" });
   await waitFor(() => expect(open).toHaveBeenCalledWith(id, expect.any(Number), expect.any(Number), expect.any(Function)));
   const key = (key: string, init?: KeyboardEventInit) => term.attachCustomKeyEventHandler.mock.calls.at(-1)![0](
     new KeyboardEvent("keydown", { ...init, key }),
   );
   const input = (data: string) => term.onData.mock.calls.at(-1)![0](data);
+  const paste = (text: string, data: string) => {
+    const host = container.querySelector(".term-host")!;
+    host.addEventListener("paste", () => input(data), { once: true });
+    fireEvent.paste(host, { clipboardData: { getData: () => text } });
+  };
   const end = (code: number) => act(async () => api.emit("term-ended", { tab_id: id, code }));
-  return { tab, id, open, write, key, input, end };
+  return { tab, id, open, write, key, input, paste, end };
 }
 
 test("m33_rejected_input_keeps_exit_tab", async () => {
@@ -174,18 +179,44 @@ test("m33_rejected_input_keeps_exit_tab", async () => {
   expect(screen.getByText("The shell ended with exit code 7. Its output is kept.")).toBeVisible();
 });
 
+test("m33_acknowledged_cursor_reply_keeps_exit_tab", async () => {
+  const { tab, id, write, key, input, end } = await openedShell();
+  const reply = "\x1b[1;1R";
+  await act(async () => input(reply));
+  expect(write).toHaveBeenCalledExactlyOnceWith(id, reply);
+  await act(async () => {
+    key("x");
+    await Promise.resolve();
+    input("\x1b[I");
+  });
+  expect(write.mock.calls).toEqual([[id, reply], [id, "\x1b[I"]]);
+  await end(7);
+  expect(tab).toBeInTheDocument();
+  expect(screen.getByText("The shell ended with exit code 7. Its output is kept.")).toBeVisible();
+});
+
 test("m33_acknowledged_paste_closes_exit_tab", async () => {
-  const { tab, id, write, key, input, end } = await openedShell(App);
-  const paste = "\x1b[200~printf hello\x1b[201~";
-  expect(key("v", { ctrlKey: true })).toBe(false);
-  await act(async () => input(paste));
-  expect(write).toHaveBeenCalledExactlyOnceWith(id, paste);
+  const { tab, id, write, key, input, paste, end } = await openedShell(App);
+  let acknowledge!: () => void;
+  write.mockImplementationOnce(() => new Promise<void>(resolve => { acknowledge = resolve; }));
+  const reply = "\x1b[1;1R";
+  const bracketed = "\x1b[200~printf hello\x1b[201~";
+  act(() => {
+    input(reply);
+    input("\x1b[I");
+    expect(key("v", { ctrlKey: true })).toBe(false);
+    paste("printf hello", bracketed);
+    input("\x1b[O");
+  });
+  expect(write).toHaveBeenCalledExactlyOnceWith(id, reply);
+  await act(async () => acknowledge());
+  expect(write.mock.calls).toEqual([[id, reply], [id, "\x1b[I" + bracketed + "\x1b[O"]]);
   await end(0);
   await waitFor(() => expect(tab).not.toBeInTheDocument());
 });
 
 test("m33_navigation_modifiers_and_empty_data_keep_exit_tab", async () => {
-  const { tab, write, key, input, end } = await openedShell();
+  const { tab, id, write, key, input, paste, end } = await openedShell();
   await act(async () => {
     key("Shift");
     key("ArrowLeft");
@@ -193,17 +224,20 @@ test("m33_navigation_modifiers_and_empty_data_keep_exit_tab", async () => {
     input("");
   });
   expect(write).not.toHaveBeenCalled();
+  await act(async () => { if (key("ArrowLeft")) input("\x1b[D"); });
+  await act(async () => paste("", "\x1b[200~\x1b[201~"));
+  expect(write.mock.calls).toEqual([[id, "\x1b[D"], [id, "\x1b[200~\x1b[201~"]]);
   await end(7);
   expect(tab).toBeInTheDocument();
   expect(screen.getByText("The shell ended with exit code 7. Its output is kept.")).toBeVisible();
 });
 
 test("m33_late_ack_keeps_exit_tab_and_does_not_mark_restarted_shell", async () => {
-  const { tab, id, open, write, input, end } = await openedShell();
+  const { tab, id, open, write, key, input, end } = await openedShell();
   let acknowledge!: () => void;
   write.mockImplementationOnce(() => new Promise<void>(resolve => { acknowledge = resolve; }));
-  act(() => { input("old"); input("queued for old"); });
-  expect(write).toHaveBeenCalledExactlyOnceWith(id, "old");
+  act(() => { if (key("o")) input("o"); if (key("q")) input("q"); });
+  expect(write).toHaveBeenCalledExactlyOnceWith(id, "o");
 
   await end(7);
   expect(tab).toBeInTheDocument();
@@ -211,7 +245,7 @@ test("m33_late_ack_keeps_exit_tab_and_does_not_mark_restarted_shell", async () =
   fireEvent.click(screen.getByRole("button", { name: "Restart" }));
   await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
   await act(async () => acknowledge());
-  expect(write).toHaveBeenCalledExactlyOnceWith(id, "old");
+  expect(write).toHaveBeenCalledExactlyOnceWith(id, "o");
 
   await end(8);
   expect(tab).toBeInTheDocument();
