@@ -237,6 +237,16 @@ pub fn parse_login_url(output: &str) -> Option<String> {
         })
 }
 
+fn gateway_error(line: &str) -> bool {
+    static GATEWAY: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?i)\b(bad gateway|(?:http(?:/[0-9.]+)?|status(?: code)?)[: ]+\s*502)\b",
+        )
+        .unwrap()
+    });
+    GATEWAY.is_match(line)
+}
+
 /// The Claude sign-in's input while its CLI runs, where a pasted code goes (S-AC-7). A writer clones the `Arc` out, so
 /// the sign-in's end never waits for a write.
 type Input = std::sync::Mutex<Option<Arc<std::process::ChildStdin>>>;
@@ -335,11 +345,11 @@ fn run_hidden(
                     break;
                 }
                 pending.push_str(&String::from_utf8_lossy(&bytes[..count]));
-                if pending.contains("502") || pending.to_lowercase().contains("bad gateway") {
-                    gateway.store(true, Ordering::SeqCst);
-                }
                 // A link can arrive across reads; wait for its line delimiter or EOF.
                 while let Some(end) = pending.find(['\r', '\n']) {
+                    if gateway_error(&pending[..end]) {
+                        gateway.store(true, Ordering::SeqCst);
+                    }
                     if let Some(url) = parse_login_url(&pending[..end]) {
                         callback(url);
                     }
@@ -348,6 +358,9 @@ fn run_hidden(
                 if pending.len() > 65536 {
                     pending.clear();
                 }
+            }
+            if gateway_error(&pending) {
+                gateway.store(true, Ordering::SeqCst);
             }
             if let Some(url) = parse_login_url(&pending) {
                 callback(url);
@@ -432,8 +445,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "BUG-core-a-03: an unrelated number triggers a gateway outage message"]
     fn bughunt_login_unrelated_number() {
+        assert!(super::gateway_error("HTTP/1.1 502"));
+        assert!(super::gateway_error("status code: 502"));
+        assert!(!super::gateway_error("HTTP 5020"));
+        assert!(!super::gateway_error("port 502"));
         let mut command = crate::proc::cmd("cmd.exe");
         command.args(["/D", "/C", "echo invalid input on port 15020 & exit /b 1"]);
         let error = run_hidden(
