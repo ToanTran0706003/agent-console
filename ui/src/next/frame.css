@@ -104,6 +104,7 @@ body[data-ui="next"] dl { display: grid; grid-template-columns: auto minmax(0,1f
 body[data-ui="next"] dt { color: var(--mute); }
 body[data-ui="next"] footer { grid-column: 1/-1; grid-row: 3; background: var(--bar); border-top: 1px solid var(--rule); padding: 0 16px; display: flex; align-items: center; gap: 16px; }
 body[data-ui="next"] footer span:last-child { margin-left: auto; }
+body[data-ui="next"] footer span[title] { max-width: 40%; }
 
 body[data-ui="next"] main { grid-area: 1/2/3/3; border-inline: 1px solid var(--rule); }
 body[data-ui="next"] :is(main, .tree, .split, .split > div, .pane) { min-width: 0; min-height: 0; overflow: hidden; }

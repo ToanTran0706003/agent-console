@@ -1,0 +1,57 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Terminal } from "@xterm/xterm";
+import { expect, it, vi } from "vitest";
+import { previewFake } from "../ipc/preview";
+import { renderWithApi } from "../test/render";
+import App from "./App";
+
+it("keeps three independent SSH owners through splits, moves and transport loss without replay", async () => {
+  const api = previewFake("three-terminals");
+  api.seed.settings.language = "en";
+  const inputs = vi.spyOn(Terminal.prototype, "onData");
+  const open = vi.spyOn(api, "ptyOpen");
+  const write = vi.spyOn(api, "ptyWrite");
+  const { user, unmount } = renderWithApi(<App />, api);
+  await screen.findByRole("tab", { name: "Shell" });
+  await user.click(screen.getByTitle("Split right"));
+  await user.click(screen.getAllByTitle("Split down")[0]!);
+  await waitFor(() => expect(open).toHaveBeenCalledTimes(3));
+  const ids = open.mock.calls.map(call => call[0]);
+  expect(new Set(ids).size).toBe(3);
+  const sessions = ids.map(id => api.seed.sessions.find(s => s.id === id)!);
+  expect(sessions.map(s => s.agent).sort()).toEqual(["blank", "claude", "codex"]);
+  expect(new Set(sessions.map(s => s.host_id))).toEqual(new Set(["ssh:build-box"]));
+  for (const [i, s] of sessions.entries()) {
+    const pane = screen.getByRole("tab", { name: s.title }).closest("section")!;
+    fireEvent.pointerDown(within(pane).getByRole("tabpanel"));
+    act(() => inputs.mock.calls[(i + 1) % sessions.length]![0]("background"));
+    expect(write).not.toHaveBeenCalledWith(expect.anything(), "background");
+    act(() => inputs.mock.calls[i]![0]("key-" + i));
+    await waitFor(() => expect(write).toHaveBeenCalledWith(s.id, "key-" + i));
+  }
+  fireEvent.keyDown(screen.getAllByRole("separator")[0]!, { key: "ArrowRight" });
+  expect(open).toHaveBeenCalledTimes(3);
+  const created = api.calls.filter(c => c.name === "sessionCreate").length;
+  expect(created).toBe(3);
+  act(() => sessions.forEach((s, i) => {
+    api.ptyExit(s.id, 255);
+    s.state = "disconnected";
+    s.reconnect = i ? null : { attempt: 1, next_in_s: 30 };
+    api.emit("session-changed", structuredClone(s));
+  }));
+  await user.click(await screen.findByRole("button", { name: "Stop retrying" }));
+  await waitFor(() => expect(api.calls.some(c => c.name === "sessionReconnectStop")).toBe(true));
+  for (const s of sessions) {
+    const pane = screen.getByRole("tab", { name: s.title }).closest("section")!;
+    await user.click(within(pane).getByRole("button", { name: "Reconnect" }));
+  }
+  await waitFor(() => expect(open).toHaveBeenCalledTimes(6));
+  expect(open.mock.calls.slice(3).map(c => c[0]).sort()).toEqual(ids.sort());
+  expect(open.mock.calls.every(c => !c[4])).toBe(true);
+  expect(write).toHaveBeenCalledTimes(3);
+  expect(api.calls.filter(c => c.name === "sessionCreate")).toHaveLength(created);
+  await user.click(screen.getByTitle("Move Shell to next pane"));
+  expect(open).toHaveBeenCalledTimes(6);
+  unmount();
+  await waitFor(() => expect(api.calls.filter(c => c.name === "ptyDetach").length).toBeGreaterThanOrEqual(3));
+});

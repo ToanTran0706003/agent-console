@@ -11,6 +11,8 @@ import { useUi } from "../state/ui";
 import { flash } from "../ui/flash";
 import { Icon } from "../ui/Icon";
 import type { Action } from "./shortcuts";
+import { NewSession, ShellPicker } from "./NewSession";
+import type { AgentKind } from "../bindings/AgentKind";
 import { Machines } from "./Machines";
 import { Pane } from "./Pane";
 import { ProviderMark } from "./ProviderMark";
@@ -32,6 +34,15 @@ export function Frame() {
   const go = (id: string | null) => { if (id) useUi.getState().openSession(id); };
   const accounts = accountsAction();
   const [showMachines, setMachines] = useState(false);
+  const [creating, create] = useState<AgentKind>();
+  const [shell, pickShell] = useState<string>();
+  const start: Action = { id: "create", label: t("next.create.title"), icon: "plus", run: () => create("claude") };
+  const extra: Action = { id: "new-terminal", label: t("settings.shortcut.new-terminal"), icon: "terminal",
+    reason: host?.kind === "local" || host?.kind === "wsl" ? undefined : t("next.terminal.local"),
+    run: () => selected && pickShell(selected.id) };
+  const launch: Action[] = [start, extra, { id: "new-tab", label: t("settings.shortcut.new-tab"), run: start.run },
+    { id: "new-claude-session", label: t("settings.shortcut.new-claude-session"), run: () => create("claude") },
+    { id: "new-codex-session", label: t("settings.shortcut.new-codex-session"), run: () => create("codex") }];
   const machines: Action = { id: "machines", label: t("next.machine.title"), run: () => setMachines(true) };
   const search: Action = { id: "palette", label: t("next.actions.search"), icon: "search", run: () => useUi.getState().setPaletteOpen(true) };
   const sidebar: Action = { id: "sidebar", label: t("next.frame.left"), icon: "sidebar",
@@ -60,8 +71,8 @@ export function Frame() {
       <button title={back.label} disabled={!!back.reason} onClick={back.run}><Icon name={back.icon!} /></button>
       <button title={forward.label} disabled={!!forward.reason} onClick={forward.run}><Icon name={forward.icon!} /></button>
     </header>
-    {left && <Projects machines={machines} search={search} onSelect={id => { go(id); if (overlay()) setLeft(false); }} />}
-    <main><Pane frame={[machines, search, back, forward, sidebar, details]} /></main>
+    {left && <Projects start={start} machines={machines} search={search} onSelect={id => { go(id); if (overlay()) setLeft(false); }} />}
+    <main><Pane frame={[machines, search, back, forward, sidebar, details, ...launch]} /></main>
     <div className="tools right-tools" data-tauri-drag-region>
       <button title={details.label} aria-pressed={right} onClick={details.run}><Icon name={details.icon!} /></button>
       <button title={t("titlebar.minimize")} disabled={!!pending} aria-busy={pending === "windowMinimize"} onClick={() => void invoke("windowMinimize")}>
@@ -88,6 +99,8 @@ export function Frame() {
       </> : t(rows.length ? "next.frame.empty" : "sidebar.noSessions")}
     </aside>}
     <Accounts />
+    {creating && <NewSession initial={creating} selected={selected} close={() => create(undefined)} />}
+    {shell && <ShellPicker id={shell} close={() => pickShell(undefined)} />}
     {showMachines && <Machines close={() => setMachines(false)} />}
     <footer>
       <button onClick={accounts.run}>{accounts.label}</button>
@@ -99,7 +112,7 @@ export function Frame() {
   </div>;
 }
 
-function Projects({ machines, search, onSelect }: { machines: Action; search: Action; onSelect: (id: string) => void }) {
+function Projects({ machines, start, search, onSelect }: { start: Action; machines: Action; search: Action; onSelect: (id: string) => void }) {
   const api = useApi();
   const t = useT();
   const projects = useProjects();
@@ -112,6 +125,7 @@ function Projects({ machines, search, onSelect }: { machines: Action; search: Ac
   const rows = Object.values(sessions.byId);
   return <nav aria-label={t("next.frame.projects")}>
     <h2>{t("next.frame.projects")}<button title={search.label} onClick={search.run}><Icon name={search.icon!} /></button></h2>
+    <button className="project-row" onClick={start.run}><Icon name={start.icon!} />{start.label}</button>
     <button className="project-row" onClick={machines.run}>{machines.label}</button>
     {stores.some(s => s.loading) ? <div role="status" aria-busy="true">{t("next.frame.loading")}</div>
       : failed.length ? <div role="alert">{t("next.frame.failed")}
