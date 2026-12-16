@@ -1463,4 +1463,107 @@ mod tests {
             Existing { .. }
         ));
     }
+
+    #[test]
+    fn enrollment_reopens_two_users_with_one_pin_and_independent_transports() {
+        use crate::hosts::exec::{host_argv, ssh_forward_argv};
+        use crate::sessions::terminal::enrollment_requests;
+
+        let (dir, core, runner) = setup();
+        let trust = dir.path().join("ssh").join("known_hosts");
+        let enroll = |user: &str, first: bool| {
+            let key = dir.path().join(format!("fixture-{user}"));
+            std::fs::File::create_new(&key).unwrap();
+            let draft = || SshDraft::Direct {
+                address: "box.test".into(),
+                port: 2222,
+                user: user.into(),
+                name: user.into(),
+                key_path: key.to_str().unwrap().into(),
+            };
+            let Next { id, .. } = core.ssh_check_start("win", draft()) else {
+                panic!("direct draft rejected")
+            };
+            let step = |action| core.ssh_check_step("win", &id, action, false);
+            step(Advance);
+            let scan = step(Advance);
+            if first {
+                assert!(matches!(scan, Trust { .. }));
+                step(Confirm);
+            } else {
+                assert!(matches!(
+                    scan,
+                    Next {
+                        step: SshStep::Login,
+                        ..
+                    }
+                ));
+            }
+            step(Advance);
+            step(Advance);
+            assert!(matches!(step(Advance), Ready { .. }));
+            let Saved { host } = step(Save) else {
+                panic!("not saved")
+            };
+            assert!(matches!(step(Save), Failed { problem: Stale, .. }));
+            assert!(
+                matches!(core.ssh_check_start("win", draft()), Existing { host: h } if h.id == host.id)
+            );
+            host.id
+        };
+        let first = enroll("first", true);
+        let pin = std::fs::read(&trust).unwrap();
+        let second = enroll("second", false);
+        assert_eq!(std::fs::read(&trust).unwrap(), pin);
+        assert_eq!(runner.logins.load(SeqCst), 2);
+        assert!(core.ssh_checks.entries.lock().unwrap().is_empty());
+        drop(core);
+        let reopened =
+            crate::Core::open_with_primaries(dir.path(), Arc::new(crate::events::NullSink), &[])
+                .unwrap();
+        assert_eq!(reopened.hosts.list().unwrap().len(), 3);
+        let verify = |id: &str, user: &str, session: &str| {
+            let mut host = reopened.hosts.get(id).unwrap();
+            assert_eq!(host.id, id);
+            let ep = host.ssh_endpoint.as_ref().unwrap();
+            assert_eq!(ep.known_hosts, trust);
+            assert_eq!(
+                ep.key_path.as_ref().unwrap(),
+                &dir.path().join(format!("fixture-{user}"))
+            );
+            host.work_root = Some("/srv/work".into());
+            let mut requests = enrollment_requests(&host, session);
+            requests.push(crate::monitor::remote::probe_argv(&host).unwrap().1);
+            requests.push(ssh_forward_argv(&host, 8000, 80).unwrap().1);
+            requests.push(
+                host_argv(&host, Some("/srv/repo"), "git", &["status"])
+                    .unwrap()
+                    .1,
+            );
+            for args in requests {
+                for word in [
+                    "box.test",
+                    "2222",
+                    user,
+                    "StrictHostKeyChecking=yes",
+                    "HostKeyAlgorithms=ssh-ed25519",
+                ] {
+                    assert!(args.iter().any(|arg| arg == word));
+                }
+                assert!(args.windows(2).any(|pair| {
+                    pair[0] == "-i"
+                        && pair[1]
+                            .to_string_lossy()
+                            .ends_with(&format!("fixture-{user}"))
+                }));
+            }
+        };
+        std::thread::scope(|scope| {
+            scope.spawn(|| verify(&first, "first", "019a9c20-1234-7000-8000-12345678abcd"));
+            scope.spawn(|| verify(&second, "second", "019a9c20-1234-7000-8000-12345678dcba"));
+        });
+        assert_eq!(std::fs::read(&trust).unwrap(), pin);
+        assert!(reopened.ssh_checks.entries.lock().unwrap().is_empty());
+        drop(reopened);
+    }
 }

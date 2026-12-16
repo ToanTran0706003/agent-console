@@ -1,3 +1,4 @@
+import { accountCommands } from "./accounts/Accounts";
 import { useEffect, useState } from "react";
 import { switchInternalUi } from "../app/reload";
 import type { Session } from "../bindings/Session";
@@ -74,6 +75,7 @@ export function Actions({ items, active, workspace, anchor, closeMenu }: {
 
   const actions: Action[] = [
     ...items,
+    ...accountCommands(),
     { id: "go-to-file", label: t("next.actions.files"), icon: "file", run: () => useUi.getState().setPaletteOpen(true, "files") },
     { id: "view", label: t("create.mode") + " · " + t(session?.mode === "terminal" ? "create.modeMessages" : "create.modeTerminal"),
       reason: t("next.frame.unavailable"), run: () => {} },

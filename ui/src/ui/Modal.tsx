@@ -32,6 +32,7 @@ export function Modal(props: {
   footer?: ReactNode;
   headerStart?: ReactNode;
   closeLabel?: string;
+  autoFocusClose?: boolean;
   closeDisabled?: boolean;
   /** Where to restore focus when the opener is removed with the dialog. */
   fallbackFocus?: RefObject<HTMLElement | null>;
@@ -130,7 +131,7 @@ export function Modal(props: {
             {heading}
             {closeLabel ? (
               <Tooltip content={closeLabel}>
-                <button type="button" className="btn btn-ghost btn-icon-xs modal-x" aria-label={closeLabel} disabled={props.closeDisabled} onClick={() => requestClose.current()}>
+                <button type="button" autoFocus={props.autoFocusClose} className="btn btn-ghost btn-icon-xs modal-x" aria-label={closeLabel} disabled={props.closeDisabled} onClick={() => requestClose.current()}>
                   <Icon name="x" size={16} />
                 </button>
               </Tooltip>

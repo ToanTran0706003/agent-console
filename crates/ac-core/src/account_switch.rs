@@ -111,7 +111,7 @@ impl Core {
         let previous_id = self.accounts.current(provider)?.map(|a| a.id);
         *pending = None;
         if previous_id.as_deref() == id {
-            return self.accounts.list();
+            return self.accounts.select(provider, id);
         }
         let affected = self.switch_runs(provider, id)?;
         if affected.is_empty() {
