@@ -9,6 +9,7 @@ export const en = {
   "next.scan.empty": "No sign-ins found. Sign in to get started.",
   "next.scan.folder": "Default folder",
   "next.scan.env": "Environment variable set",
+  "next.scan.loginPath": "CLI not found on the login shell PATH",
   "next.scan.missing_cli": "CLI not installed",
   "next.scan.timeout": "The check timed out. Try again.",
   "next.scan.failed": "Could not check sign-in. Try again.",

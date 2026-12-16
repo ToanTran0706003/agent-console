@@ -185,16 +185,27 @@ fn resolve(home: &Path, root: bool, row: &mut SshConfigHost, text: &str, hosts: 
 fn discover(
     home: &Path,
     hosts: &[Host],
-    mut query: impl FnMut(&Path, &str) -> Option<String>,
+    query: impl FnMut(&Path, &str) -> Option<String>,
 ) -> Vec<SshConfigHost> {
     let path = ssh_config_path(home);
     let mut config = Config::default();
     if config.visit(home, &home.join(".ssh"), &path, 0).is_none() {
         config.blocked.get_or_insert(SshConfigRoute::Unresolved);
     }
+    resolve_hosts(home, hosts, config, query)
+}
+
+fn resolve_hosts(
+    home: &Path,
+    hosts: &[Host],
+    config: Config,
+    mut query: impl FnMut(&Path, &str) -> Option<String>,
+) -> Vec<SshConfigHost> {
+    let path = ssh_config_path(home);
     config
         .aliases
         .into_iter()
+        .filter(|alias| super::valid_target(alias))
         .map(|alias| {
             let mut row = SshConfigHost {
                 alias,
@@ -253,6 +264,30 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn account_scan_rejects_unsafe_aliases_before_resolution() {
+        let config = Config {
+            aliases: [
+                "-V",
+                "-oProxyCommand=bad",
+                "a b",
+                "a\tb",
+                "a\u{7}b",
+                "ok-box",
+            ]
+            .map(String::from)
+            .to_vec(),
+            ..Default::default()
+        };
+        let mut queried = Vec::new();
+        let rows = resolve_hosts(Path::new("."), &[], config, |_, alias| {
+            queried.push(alias.to_owned());
+            None
+        });
+        assert_eq!(queried, ["ok-box"]);
+        assert_eq!(rows.len(), 1);
+    }
+
     #[test]
     fn account_scan_reads_includes_once_and_skips_patterns() {
         let dir = crate::testing::temp_dir();

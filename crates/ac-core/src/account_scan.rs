@@ -2,7 +2,7 @@ use crate::{
     accounts::{folder_variable, CLAUDE_AUTH_VARS},
     auth::{self, AuthMethod, AuthState, AuthStatus},
     hosts::{
-        exec::host_argv,
+        exec::{host_argv, LOGIN_SHELL},
         gate::{HostGate, Priority},
         ports::require_enabled,
     },
@@ -24,6 +24,10 @@ fn cli(provider: Provider) -> (&'static str, [&'static str; 2]) {
         Provider::Claude => ("claude", ["auth", "status"]),
         Provider::Codex => ("codex", ["login", "status"]),
     }
+}
+
+fn remote_probe() -> String {
+    format!(r#"{LOGIN_SHELL} -c 'command -v "$1" >/dev/null || exit 127; exec "$@"' sh "$@""#)
 }
 
 fn check(provider: Provider, host: &str, cmd: Command, timeout: Duration) -> Check {
@@ -167,14 +171,7 @@ impl Core {
                     &host,
                     None,
                     "sh",
-                    &[
-                        "-c",
-                        r#"command -v "$1" >/dev/null || exit 127; exec "$@""#,
-                        "sh",
-                        name,
-                        args[0],
-                        args[1],
-                    ],
+                    &["-c", &remote_probe(), "sh", name, args[0], args[1]],
                 )?;
                 let mut cmd = proc::cmd(exe);
                 cmd.args(argv);
@@ -195,6 +192,46 @@ mod tests {
     use super::*;
     use crate::{events::NullSink, hosts::gate::log_capture, testing::temp_dir};
     use std::{fs, sync::Arc};
+
+    #[test]
+    fn account_scan_finds_cli_only_on_login_path() {
+        let home = temp_dir();
+        let bin = home.path().join("bin");
+        let login = home.path().join("login");
+        fs::create_dir(&bin).unwrap();
+        fs::create_dir(&login).unwrap();
+        fs::write(
+            bin.join("getent"),
+            "#!/bin/sh\nprintf 'fixture:x:1:1:fixture:/:%s\\n' \"$PWD/bin/login-shell\"\n",
+        )
+        .unwrap();
+        fs::write(
+            bin.join("login-shell"),
+            r#"#!/bin/sh
+[ "$1" = -l ] || exit 91
+shift
+export PATH="$PWD/login:$PATH"
+exec sh "$@"
+"#,
+        )
+        .unwrap();
+        fs::write(
+            login.join("fixture-cli"),
+            "#!/bin/sh\nprintf '%s %s' \"$1\" \"$2\"\n",
+        )
+        .unwrap();
+        let output = crate::hosts::conversation::tests::run_sh(
+            home.path(),
+            r#"
+export PATH="$PWD/bin:/usr/bin:/bin"
+chmod +x bin/* login/*
+command -v fixture-cli >/dev/null && exit 92
+sh -c "$T_PROBE" sh fixture-cli auth status"#,
+            &[("T_PROBE", &remote_probe())],
+        );
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(output.stdout, b"auth status");
+    }
 
     #[test]
     fn account_scan_distinguishes_missing_cli_from_failed_check() {

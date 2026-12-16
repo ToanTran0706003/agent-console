@@ -6,7 +6,9 @@ import { useApi } from "../../ipc/context";
 import { statusKey, useAccounts } from "../../state/accounts";
 import { useSettings } from "../../state/settings";
 
-export function signInText({ problem, status }: ScannedSignIn | HostSignIn) {
+export function signInText(row: ScannedSignIn | HostSignIn) {
+  const { problem, status } = row;
+  if (problem === "missing_cli" && "checked_at" in row) return t("next.scan.loginPath");
   if (problem) return t("next.scan." + problem);
   if (status.state !== "logged_in") return t(status.state === "logged_out" ? "accounts.signedOut" : "next.scan.failed");
   return [status.email || t("accounts.status.loggedIn"), status.organization].filter(Boolean).join(" · ");

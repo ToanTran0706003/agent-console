@@ -10,6 +10,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "next.scan.empty": "Chưa tìm thấy tài khoản. Hãy đăng nhập để bắt đầu.",
   "next.scan.folder": "Thư mục mặc định của máy",
   "next.scan.env": "Đã đặt biến môi trường",
+  "next.scan.loginPath": "Không tìm thấy CLI trong PATH của shell đăng nhập",
   "next.scan.missing_cli": "Chưa cài CLI",
   "next.scan.timeout": "Kiểm tra quá thời gian. Hãy thử lại.",
   "next.scan.failed": "Không kiểm tra được đăng nhập. Hãy thử lại.",

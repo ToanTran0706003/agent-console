@@ -84,7 +84,7 @@ it("checks SSH only on request and clears identities when switching machines", a
   await user.click(button("Check sign-in"));
   expect(api.calls.find(c => c.name === "hostSignIns")?.args).toEqual(["ssh:build-box"]);
   expect(screen.getByText("Remote demo · Team")).toBeVisible();
-  expect(screen.getByText("CLI not installed")).toBeVisible();
+  expect(screen.getByText("CLI not found on the login shell PATH")).toBeVisible();
   expect(screen.getAllByRole("time").map(n => n.getAttribute("datetime"))).toEqual(api.machineLogins.map(r => r.checked_at));
   await user.click(button("Ubuntu"));
   expect(screen.queryByText(/Remote demo/)).toBeNull();
