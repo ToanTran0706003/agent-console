@@ -672,7 +672,6 @@ mod tests {
         }
     }
     #[test]
-    #[ignore = "BUG-core-b-14: removing a saved host leaves its temporary SSH identity loaded"]
     fn bughunt_removing_host_releases_unused_temporary_identity() {
         let dir = crate::testing::temp_dir();
         let agent = FakeSshAgent::new(AgentStatus::Running, false);
@@ -700,6 +699,14 @@ mod tests {
             !agent.loaded.load(SeqCst),
             "temporary identity still loaded"
         );
+
+        hosts.insert_checked(&host).unwrap();
+        hosts.identities.acquire("retry", &key, false).unwrap();
+        hosts.identities.transfer("retry", &host.id).unwrap();
+        agent.fail_remove.store(true, SeqCst);
+        assert!(hosts.remove(&host.id).is_err());
+        assert!(hosts.get(&host.id).is_err());
+        assert!(agent.loaded.load(SeqCst));
     }
 
     #[test]
