@@ -10,6 +10,7 @@ import { useUi } from "../state/ui";
 import { flash } from "../ui/flash";
 import { Icon } from "../ui/Icon";
 import type { Action } from "./shortcuts";
+import { Machines } from "./Machines";
 import { Pane } from "./Pane";
 import { ProviderMark } from "./ProviderMark";
 
@@ -28,6 +29,8 @@ export function Frame() {
   const project = useProjects(s => s.projects.find(p => p.id === selected?.project_id));
   const rows = Object.values(sessions);
   const go = (id: string | null) => { if (id) useUi.getState().openSession(id); };
+  const [showMachines, setMachines] = useState(false);
+  const machines: Action = { id: "machines", label: t("next.machine.title"), run: () => setMachines(true) };
   const search: Action = { id: "palette", label: t("next.actions.search"), icon: "search", run: () => useUi.getState().setPaletteOpen(true) };
   const sidebar: Action = { id: "sidebar", label: t("next.frame.left"), icon: "sidebar",
     run: () => { setLeft(!left); if (overlay()) setRight(false); } };
@@ -55,8 +58,8 @@ export function Frame() {
       <button title={back.label} disabled={!!back.reason} onClick={back.run}><Icon name={back.icon!} /></button>
       <button title={forward.label} disabled={!!forward.reason} onClick={forward.run}><Icon name={forward.icon!} /></button>
     </header>
-    {left && <Projects search={search} onSelect={id => { go(id); if (overlay()) setLeft(false); }} />}
-    <main><Pane frame={[search, back, forward, sidebar, details]} /></main>
+    {left && <Projects machines={machines} search={search} onSelect={id => { go(id); if (overlay()) setLeft(false); }} />}
+    <main><Pane frame={[machines, search, back, forward, sidebar, details]} /></main>
     <div className="tools right-tools" data-tauri-drag-region>
       <button title={details.label} aria-pressed={right} onClick={details.run}><Icon name={details.icon!} /></button>
       <button title={t("titlebar.minimize")} disabled={!!pending} aria-busy={pending === "windowMinimize"} onClick={() => void invoke("windowMinimize")}>
@@ -82,6 +85,7 @@ export function Frame() {
         </span>
       </> : t(rows.length ? "next.frame.empty" : "sidebar.noSessions")}
     </aside>}
+    {showMachines && <Machines close={() => setMachines(false)} />}
     <footer>
       <span>{t("next.frame.status", { n: rows.length })}</span>
       <span>{t("status.counts", { working: rows.filter(s => s.state === "working").length,
@@ -91,7 +95,7 @@ export function Frame() {
   </div>;
 }
 
-function Projects({ search, onSelect }: { search: Action; onSelect: (id: string) => void }) {
+function Projects({ machines, search, onSelect }: { machines: Action; search: Action; onSelect: (id: string) => void }) {
   const api = useApi();
   const t = useT();
   const projects = useProjects();
@@ -104,6 +108,7 @@ function Projects({ search, onSelect }: { search: Action; onSelect: (id: string)
   const rows = Object.values(sessions.byId);
   return <nav aria-label={t("next.frame.projects")}>
     <h2>{t("next.frame.projects")}<button title={search.label} onClick={search.run}><Icon name={search.icon!} /></button></h2>
+    <button className="project-row" onClick={machines.run}>{machines.label}</button>
     {stores.some(s => s.loading) ? <div role="status" aria-busy="true">{t("next.frame.loading")}</div>
       : failed.length ? <div role="alert">{t("next.frame.failed")}
         <button onClick={() => failed.forEach(s => void s.load(api).catch(() => undefined))}>{t("next.frame.retry")}</button>
