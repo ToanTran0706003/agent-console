@@ -3,7 +3,6 @@
 
 use std::sync::{Arc, PoisonError};
 
-use chrono::Utc;
 use serde_json::Value;
 
 use super::ChatRuntime;
@@ -308,17 +307,7 @@ impl ChatRuntime {
         event: impl FnOnce(String, String) -> AgentEvent,
     ) -> Result<()> {
         let seconds = self.settings.get()?.permission_timeout_secs;
-        let invalid_timeout = || CoreError::Invalid("permission timeout is out of range".into());
-        let duration = i64::try_from(seconds)
-            .ok()
-            .and_then(chrono::Duration::try_seconds)
-            .ok_or_else(invalid_timeout)?;
-        let deadline = Utc::now()
-            .checked_add_signed(duration)
-            .ok_or_else(invalid_timeout)?;
-        let timer = tokio::time::Instant::now()
-            .checked_add((deadline - Utc::now()).to_std().unwrap_or_default())
-            .ok_or_else(invalid_timeout)?;
+        let (deadline, timer) = crate::settings::permission_deadline(seconds)?;
         let token = new_id();
         self.sessions()?.append_event_after_commit(
             id,

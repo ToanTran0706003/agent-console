@@ -77,7 +77,6 @@ fn branch_prefix_rejects_a_leading_dash() {
 }
 
 #[test]
-#[ignore = "BUG-core-b-09: settings persist a permission timeout that cannot become a deadline"]
 fn settings_reject_unrepresentable_permission_deadline() {
     use ac_core::{db::Db, events::NullSink, model::SettingsPatch, settings::SettingsService};
     use std::sync::Arc;

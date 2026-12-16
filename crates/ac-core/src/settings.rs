@@ -3,6 +3,7 @@ use std::sync::{
     Arc, Mutex, PoisonError,
 };
 
+use chrono::Utc;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{Map, Value};
 
@@ -10,6 +11,23 @@ use crate::db::Db;
 use crate::events::{CoreEvent, EventSink};
 use crate::model::{AgentKind, Settings, SettingsPatch};
 use crate::{CoreError, Result};
+
+pub(crate) fn permission_deadline(
+    seconds: u64,
+) -> Result<(chrono::DateTime<Utc>, tokio::time::Instant)> {
+    let invalid_timeout = || CoreError::Invalid("permission timeout is out of range".into());
+    let duration = i64::try_from(seconds)
+        .ok()
+        .and_then(chrono::Duration::try_seconds)
+        .ok_or_else(invalid_timeout)?;
+    let deadline = Utc::now()
+        .checked_add_signed(duration)
+        .ok_or_else(invalid_timeout)?;
+    let timer = tokio::time::Instant::now()
+        .checked_add((deadline - Utc::now()).to_std().unwrap_or_default())
+        .ok_or_else(invalid_timeout)?;
+    Ok((deadline, timer))
+}
 
 /// Reads and writes [`Settings`]. Storage is one row per top-level field of `Settings` in the
 /// `settings` table: `key` is the field name, `value_json` the JSON of its value.
@@ -153,6 +171,9 @@ impl SettingsService {
         trusted_cleanup: bool,
         trusted_background: bool,
     ) -> Result<Settings> {
+        if let Some(seconds) = patch.permission_timeout_secs {
+            permission_deadline(seconds)?;
+        }
         if let Some(Some(value)) = &patch.worktree_root {
             let trimmed = value.trim();
             if trimmed.contains('\0')
