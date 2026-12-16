@@ -115,6 +115,7 @@ import type { SwitchBlock } from "../bindings/SwitchBlock";
 import type { SwitchResult } from "../bindings/SwitchResult";
 import type { SwitchTarget } from "../bindings/SwitchTarget";
 import { cleanupEnabled } from "../features/cleanup/enabled";
+import { isRemoteWorktree } from "../features/changes/diff";
 import { normalizeHexColor, PROJECT_COLORS } from "../features/sidebar/colors";
 import { periodDays } from "../features/usage/period";
 import { t } from "../i18n";
@@ -3375,6 +3376,7 @@ export class FakeApi implements Api {
   /** An untracked or only-modified file is gone from the list; a file with a staged half keeps it. */
   async gitDiscard(sessionId: string, paths: string[]): Promise<GitStatus> {
     this.log("gitDiscard", sessionId, paths);
+    if (isRemoteWorktree(this.sessionById(sessionId))) throw new Error("[local_worktree_required] This operation requires a local worktree");
     const { status, files } = this.filesOf(sessionId, paths);
     status.files = status.files.filter(f => !files.includes(f) || (f.index !== "." && f.index !== "?"));
     for (const f of status.files) if (files.includes(f)) f.worktree = ".";
@@ -3502,11 +3504,16 @@ export class FakeApi implements Api {
   /** The files of `paths` in the live status. Every path is checked before the caller changes any (the core checks them all before it runs git). */
   private filesOf(sessionId: string, paths: string[]): { status: GitStatus; files: GitFileStatus[] } {
     const status = this.statusOf(sessionId);
-    const files = paths.map(path => {
-      if (path.split(/[\\/]/).includes("..") || /^([a-z]:|[\\/])/i.test(path)) throw new Error("[path_outside_worktree] git: Path must stay inside the worktree");
+    const remote = isRemoteWorktree(this.sessionById(sessionId));
+    const files = paths.flatMap(path => {
+      const invalid = remote
+        ? path.includes("\\") || /\p{Cc}|^[a-z]:\//iu.test(path) || path.split("/").some(part => part === "" || part === "." || part === "..")
+        : path.split(/[\\/]/).includes("..") || /^([a-z]:|[\\/])/i.test(path);
+      if (invalid) throw new Error("[path_outside_worktree] git: Path must stay inside the worktree");
       const file = status.files.find(f => f.path === path);
+      if (remote && !file) return [];
       if (!file) throw new Error(`[git] git: fatal: pathspec '${path}' did not match any files`);
-      return file;
+      return [file];
     });
     return { status, files };
   }

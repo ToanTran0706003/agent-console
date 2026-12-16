@@ -3,6 +3,7 @@ import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
 import { describeError } from "../ipc/errorText";
 import { useChanges } from "../state/changes";
+import { useSessions } from "../state/sessions";
 import { useSettingsBlock } from "./settings/useSettingsBlock";
 import { flash } from "../ui/flash";
 import { useUi } from "../state/ui";
@@ -11,7 +12,7 @@ import { ErrorState } from "../ui/ErrorState";
 import { Tooltip } from "../ui/Tooltip";
 import { CommitBox } from "./CommitBox";
 import { FileList } from "../features/changes/FileList";
-import { groupFiles, reconcile } from "../features/changes/diff";
+import { groupFiles, isRemoteWorktree, reconcile } from "../features/changes/diff";
 import { useSessionChanges } from "../features/changes/useSessionChanges";
 import "../features/changes/changes.css";
 
@@ -26,16 +27,27 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean })
   const t = useT();
   const api = useApi();
   const [sourceControl] = useSettingsBlock("source_control");
-  const { status, error, loading, busy, commandFailed } = useSessionChanges(sessionId);
+  const { status, error, loading, busy, commandFailed, writeIssue } = useSessionChanges(sessionId);
+  const remoteWorktree = useSessions(s => isRemoteWorktree(s.byId[sessionId]));
+  const commitIssue = writeIssue?.code === "remote_commit_uncertain"
+    ? { ...writeIssue, title: t("next.projects.commitOutcomeUnknown"), explanation: t("next.projects.refreshBeforeRetry") }
+    : null;
+  const listError = error ?? (commitIssue ? null : writeIssue);
+  const refresh = () => void useChanges.getState().load(api, sessionId, { manual: true });
   const viewer = useUi(s => s.viewer);
   // the file whose diff is open, followed to the list it moved to when it was staged
   const open = viewer?.kind === "diff" && viewer.sessionId === sessionId ? { group: viewer.group, path: viewer.path } : null;
   const selected = open && status ? reconcile(open, status) : open;
 
   /** Runs one git command and shows the status it answers with. Rejects with git's message; callers decide where it is shown. */
-  const mutate = (command: () => Promise<GitStatus>) => useChanges.getState().run(sessionId, command)
-    .finally(() => useChanges.getState().load(api, sessionId));
-  const change = (command: () => Promise<GitStatus>) => mutate(command).catch(e => useChanges.getState().fail(sessionId, describeError(e)));
+  const mutate = (command: () => Promise<GitStatus>) => {
+    const pending = useChanges.getState().run(sessionId, command);
+    return remoteWorktree ? pending : pending.finally(() => useChanges.getState().load(api, sessionId));
+  };
+  const change = (command: () => Promise<GitStatus>) => mutate(command).catch(e => {
+    const state = useChanges.getState();
+    if (!state.bySession[sessionId]?.writeIssue) state.fail(sessionId, describeError(e));
+  });
 
   async function review(path: string) {
     await useChanges.getState().load(api, sessionId);
@@ -79,20 +91,20 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean })
           className="btn btn-ghost btn-icon-xs"
           aria-label={t("changes.refresh")}
           aria-busy={loading}
-          disabled={loading}
-          onClick={() => void useChanges.getState().load(api, sessionId)}
+          disabled={loading || busy}
+          onClick={refresh}
         >
           <Icon name="refresh" size={14} />
         </button>
         </Tooltip>
       </header>
       <div className="chg-list">
-        {error !== null ? <ErrorState
-          title={t(commandFailed ? "error.changesCommand" : "error.changesLoad")}
-          error={error}
+        {listError !== null ? <ErrorState
+          title={listError === writeIssue ? undefined : t(commandFailed ? "error.changesCommand" : "error.changesLoad")}
+          error={listError}
           retrying={loading}
-          retryLabel={commandFailed ? t("changes.refresh") : undefined}
-          onRetry={() => void useChanges.getState().load(api, sessionId)}
+          retryLabel={commandFailed || writeIssue ? t("changes.refresh") : undefined}
+          onRetry={refresh}
         /> : clean ? <div className="chg-clean">
           <Icon name="check" size={32} strokeWidth={1.5} />
           <h3>{t("changes.clean")}</h3>
@@ -104,14 +116,15 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean })
           status={status}
           review={review}
           selected={selected}
-          busy={busy}
+          busy={busy || writeIssue !== null}
+          discardReason={remoteWorktree ? t("next.projects.discardLocalOnly") : undefined}
           onSelect={selection => useUi.getState().openViewer({ kind: "diff", sessionId, ...selection })}
           onStage={path => void change(() => api.gitStage(sessionId, [path]))}
           onUnstage={path => void change(() => api.gitUnstage(sessionId, [path]))}
           onDiscard={path => void change(() => api.gitDiscard(sessionId, [path]))}
         />
       </div>
-      {status && status.files.length > 0 ? <CommitBox key={sessionId + ":" + status.branch} hasStaged={groups.staged.length > 0} busy={busy} onCommit={message => mutate(() => api.gitCommit(sessionId, message))}
+      {status && status.files.length > 0 ? <CommitBox key={sessionId + ":" + status.branch} hasStaged={groups.staged.length > 0} busy={busy} refreshRequired={writeIssue !== null} commitIssue={commitIssue} onCommit={message => mutate(() => api.gitCommit(sessionId, message))}
         onSuggest={sourceControl.ai_enabled && sourceControl.recipes.commit_message.agent !== "none" ? () => api.commitMessageSuggest(sessionId) : undefined} /> : null}
     </section>
   );

@@ -8,12 +8,12 @@ import { resetters } from "./registry";
 const REFRESH_AFTER_MS = 1000;
 
 /** What the app knows about one session's worktree: its `git status`, and what is going on with it. */
-export type ChangesEntry = { status: GitStatus | null; error: DescribedError | null; loading: boolean; busy: boolean; commandFailed?: boolean };
+export type ChangesEntry = { status: GitStatus | null; error: DescribedError | null; writeIssue: DescribedError | null; loading: boolean; busy: boolean; commandFailed?: boolean };
 
 type ChangesState = {
   bySession: Record<string, ChangesEntry | undefined>;
   /** `git status` of the session's worktree. A failure is the entry's `error`, not a throw. */
-  load(api: Api, id: string): Promise<void>;
+  load(api: Api, id: string, options?: { manual: boolean }): Promise<void>;
   /** Runs one git command and keeps the status it answers with. Rejects with git's message; callers decide where it is shown. */
   run(id: string, command: () => Promise<GitStatus>): Promise<void>;
   fail(id: string, error: DescribedError | null): void;
@@ -33,23 +33,25 @@ const next = (id: string) => {
 const watching = new Map<string, { views: number; stop(): void }>();
 
 /** What a session that was never asked about has. One object, so a selector that returns it does not re-render. */
-export const EMPTY_ENTRY: ChangesEntry = { status: null, error: null, loading: false, busy: false };
+export const EMPTY_ENTRY: ChangesEntry = { status: null, error: null, writeIssue: null, loading: false, busy: false };
 
 /**
  * The Details pane's Changes tab, the tab's count and the diff in the main area all read the same status, so it lives
  * here: per session, kept while the app runs (a stale list is replaced by the load that every view starts with).
  */
-export const useChanges = create<ChangesState>()(set => {
+export const useChanges = create<ChangesState>()((set, get) => {
   const patch = (id: string, change: Partial<ChangesEntry>) =>
     set(s => ({ bySession: { ...s.bySession, [id]: { ...(s.bySession[id] ?? EMPTY_ENTRY), ...change } } }));
   return {
     bySession: {},
-    load: async (api, id) => {
+    load: async (api, id, options) => {
+      const entry = get().bySession[id];
+      if (entry?.busy || (entry?.writeIssue && !options?.manual)) return;
       const mine = next(id);
       patch(id, { loading: true });
       try {
         const status = await api.gitStatus(id);
-        if (mine === latest.get(id)) patch(id, { status, error: null, commandFailed: false });
+        if (mine === latest.get(id)) patch(id, { status, error: null, writeIssue: null, commandFailed: false });
       } catch (e) {
         if (mine === latest.get(id)) patch(id, { error: describeError(e), commandFailed: false });
       } finally {
@@ -57,12 +59,21 @@ export const useChanges = create<ChangesState>()(set => {
       }
     },
     run: async (id, command) => {
+      const entry = get().bySession[id];
+      if (entry?.writeIssue) throw new Error("[" + entry.writeIssue.code + "] " + entry.writeIssue.detail);
+      if (entry?.busy) throw new Error("[conflict] A Git change is already in progress");
       next(id); // an older status request is stale from now on
-      patch(id, { busy: true });
+      patch(id, { busy: true, loading: false });
       try {
         const status = await command();
         next(id); // and so is one that started while this ran
-        patch(id, { status, error: null, loading: false, commandFailed: false });
+        patch(id, { status, error: null, writeIssue: null, loading: false, commandFailed: false });
+      } catch (e) {
+        const failure = describeError(e);
+        if (failure.code === "remote_commit_uncertain" || failure.code === "remote_index_write_uncertain" || failure.code === "git_changes_refresh_failed") {
+          patch(id, { error: null, writeIssue: failure, commandFailed: false });
+        }
+        throw e;
       } finally {
         patch(id, { busy: false });
       }
