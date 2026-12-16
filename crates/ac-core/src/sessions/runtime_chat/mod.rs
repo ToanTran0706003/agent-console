@@ -51,22 +51,6 @@ struct AgentState {
     stopping: bool,
     /// Stop ended this generation before its process was handed over: the start ends that process (S-RS-6).
     ended_while_starting: bool,
-    /// `release_off_account` found this generation in a turn on an account that is no longer the choice: it ends once
-    /// the turn is over (S-AC-16).
-    off_account: bool,
-}
-
-/// What `release_off_account` did to a chat's agent (S-AC-16).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Release {
-    /// No agent runs.
-    NotRunning,
-    /// It runs on the choice already.
-    Same,
-    /// It was idle on another account and ended: its next message starts it on the choice.
-    Stopped,
-    /// It is in a turn on another account: it finishes that turn there and ends then.
-    AfterTurn,
 }
 
 /// What a send with a client id answered (S-RS-13): its outcome, or its error as the window gets it.
@@ -1744,14 +1728,7 @@ impl ChatRuntime {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
             let result = (|| -> Result<()> {
-                // S-AC-16: a turn that ran on an account no longer chosen ends its agent; the next message, the queue's
-                // first, starts it on the choice.
-                let released = match generation.as_deref() {
-                    Some(generation) => runtime.release_after_turn(&agent, &id, generation)?,
-                    None => false,
-                };
-                // S-CH-20: after a limit, a failed turn or a crash nothing is sent until the user acts. (A release above
-                // still ends its agent: Resume or the user's message starts it on the choice.)
+                // After a failed turn or crash, the queue waits for the user.
                 if runtime.sessions()?.queue_hold(&id).is_some() {
                     tracing::debug!(%id, "queue held");
                     return Ok(());
@@ -1777,7 +1754,6 @@ impl ChatRuntime {
                         message.attachments,
                         false,
                         Some(match generation.as_deref() {
-                            _ if released => QueueDelivery::Immediate(&message.id),
                             Some(generation) => QueueDelivery::Turn(generation, &message.id),
                             None => QueueDelivery::Released(&message.id),
                         }),
@@ -1882,7 +1858,6 @@ impl ChatRuntime {
             state.killer = None;
             state.stopping = false;
             state.ended_while_starting = false;
-            state.off_account = false;
             spawned(&sessions)?;
         }
         let result = (|| {
@@ -2072,67 +2047,27 @@ impl ChatRuntime {
         pending
     }
 
-    /// Under the agent's operation lock, a chat whose agent runs on another account than `current` (an account id;
-    /// `None`: System default) is stopped the way the app's idle sleep stops it (`sleep_if`) when it is idle. When it is
-    /// in a turn, it is marked and stopped at the turn's end (S-AC-16).
-    pub(crate) fn release_off_account(
-        &self,
-        session_id: &str,
-        current: Option<&str>,
-    ) -> Result<Release> {
-        let Some(agent) = self.existing_agent(session_id) else {
-            return Ok(Release::NotRunning);
-        };
-        let _operation = agent
-            .operation
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let mut state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if !state.active {
-            return Ok(Release::NotRunning);
-        }
-        if state.launch_account.as_ref().map(Option::as_deref) == Some(current) {
-            return Ok(Release::Same);
-        }
-        if self.in_turn(session_id)? {
-            state.off_account = true;
-            return Ok(Release::AfterTurn);
-        }
-        self.release_locked(session_id, state)?;
-        Ok(Release::Stopped)
-    }
-
-    fn in_turn(&self, id: &str) -> Result<bool> {
-        Ok(matches!(
-            self.sessions()?.get(id)?.state,
-            SessionState::Working | SessionState::NeedsPermission
-        ))
-    }
-
-    /// The idle sleep of `sleep_if`, for an agent on an account that is no longer the choice: remembered as the app's, so
-    /// that a team lead's message may start a worker again. Takes the agent's state lock from the caller.
-    fn release_locked(&self, id: &str, mut state: MutexGuard<'_, AgentState>) -> Result<()> {
-        state.idle_slept = state.active;
-        state.active = false;
-        state.off_account = false;
-        self.sessions()?.set_state_input(id, StateInput::Slept)?;
-        drop(state);
-        self.stop_locked(id)
-    }
-
-    /// At the end of `generation`'s turn, under the operation lock: the agent `release_off_account` marked ends now,
-    /// unless another turn began meanwhile (its end comes back here). Whether it ended.
-    fn release_after_turn(&self, agent: &RunningAgent, id: &str, generation: &str) -> Result<bool> {
+    pub(crate) fn switch_generation(&self, id: &str) -> Option<String> {
+        let agent = self.existing_agent(id)?;
         let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if state.generation != generation
-            || !state.active
-            || !state.off_account
-            || self.in_turn(id)?
-        {
-            return Ok(false);
+        state.active.then(|| state.generation.clone())
+    }
+
+    pub(crate) fn stop_for_switch(&self, id: &str, generation: &str) -> Result<()> {
+        let agent = self.agent(id);
+        let _operation = lock_within(&agent.operation, Duration::from_secs(10))
+            .ok_or_else(|| CoreError::Conflict("chat operation still pending".into()))?;
+        if self.switch_generation(id).as_deref() != Some(generation) {
+            return Err(CoreError::Conflict("chat changed after review".into()));
         }
-        self.release_locked(id, state)?;
-        Ok(true)
+        {
+            let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
+            if !handle.as_mut().is_some_and(|h| h.shutdown_verified()) {
+                return Err(CoreError::Conflict("chat exit unverified".into()));
+            }
+            handle.take();
+        }
+        self.sleep_locked(id).map(|_| ())
     }
 
     pub fn sleep(&self, id: &str) -> Result<Session> {

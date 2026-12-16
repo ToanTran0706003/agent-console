@@ -500,6 +500,10 @@ impl LineProcess {
     }
 
     pub fn kill_tree(&mut self) {
+        self.kill_tree_verified();
+    }
+
+    pub(crate) fn kill_tree_verified(&mut self) -> bool {
         if wait_bounded(&self.child, Duration::ZERO).is_none() {
             self.ended_by_app.store(true, Ordering::Release);
         }
@@ -517,7 +521,7 @@ impl LineProcess {
                 .kill();
         }
         // S-RS-6: bounded, and without the child's lock across the wait (the reader polls it).
-        let _ = wait_bounded(&self.child, KILL_WAIT);
+        wait_bounded(&self.child, KILL_WAIT).is_some() && tree_killed
     }
 }
 

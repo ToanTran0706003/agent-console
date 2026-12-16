@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import { setLanguage, t } from "../../i18n";
+import type { SwitchReview } from "../../bindings/SwitchReview";
 import { FakeApi } from "../../ipc/fake";
 import { previewFake } from "../../ipc/preview";
 import { statusKey, useAccounts } from "../../state/accounts";
@@ -251,8 +252,10 @@ test("tools share onboarding rows, recheck versions, and open install help", asy
 });
 
 // S-OB-3
-test("sign-in panel uses default provider logins and the existing login action", async () => {
+test("sign-in panel shows the new Claude default only after switch review", async () => {
   const api = new FakeApi(); api.seed.auth = {};
+  const reviews: SwitchReview[] = [];
+  api.on("account-switch-review", review => reviews.push(review));
   const { user } = await guide(api);
   expect(step(1)).toHaveAttribute("aria-current", "step");
   await user.click(step(1));
@@ -260,6 +263,16 @@ test("sign-in panel uses default provider logins and the existing login action",
   expect(within(claude).getByText("Not signed in")).toBeInTheDocument();
   await user.click(within(claude).getByRole("button", { name: "Sign in" }));
   await act(async () => api.finishLogin({ as: { state: "logged_in", method: "account", email: "new@example.com", plan: null } }));
+  expect(reviews).toHaveLength(1);
+  expect(reviews[0]).toMatchObject({ provider: "claude", previous_id: null, target_id: api.seed.accounts[0]!.id });
+  expect(api.seed.accounts[0]!.is_default).toBe(false);
+  expect(within(claude).getByText("Not signed in")).toBeInTheDocument();
+  expect(step(1)).toHaveAttribute("data-complete", "false");
+  await act(async () => {
+    await api.accountSwitchConfirm(reviews[0]!.review.id, true);
+    useAccounts.getState().set(await api.accountsList());
+  });
+  expect(api.seed.accounts[0]!.is_default).toBe(true);
   expect(await within(claude).findByText("new@example.com")).toBeInTheDocument();
   expect(step(1)).toHaveAttribute("data-complete", "true");
 });

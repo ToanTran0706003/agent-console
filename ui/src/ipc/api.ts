@@ -86,6 +86,7 @@ import type { HandoffPreview } from "../bindings/HandoffPreview";
 import type { SwitchAgentInput } from "../bindings/SwitchAgentInput";
 import type { SwitchResult } from "../bindings/SwitchResult";
 import type { SwitchTarget } from "../bindings/SwitchTarget";
+import type { SwitchReview } from "../bindings/SwitchReview";
 import type { SwitchAsk } from "../bindings/SwitchAsk";
 
 export type SavePathFilter = { name: string; extensions: string[] };
@@ -120,7 +121,8 @@ export type EventPayload = {
   "commands-changed": { session_id: string; commands: AgentCommand[] };
   "term-ended": { tab_id: string; code: number | null };
   "models-changed": { session_id: string; models: AgentModel[] };
-  /** S-AC-16: after a Claude switch, the running Claude terminals still on the old account; a newer one replaces it. */
+  /** Review before changing the account. Only the latest request can be confirmed. */
+  "account-switch-review": SwitchReview;
   "account-switch-ask": SwitchAsk;
 };
 export type EventName = keyof EventPayload;
@@ -386,10 +388,9 @@ export interface Api {
   accountSelect(provider: Provider, id: string | null): Promise<Account[]>;
   /** S-AC-17: the names (never the values) of the Claude auth variables in the app's own environment. */
   accountsEnvWarning(): Promise<string[]>;
-  /**
-   * The answer to "Switched to <account>" (S-AC-16): the listed sessions to restart in place (none: Keep as is), and
-   * "Don't ask again", which saves Restart. An ask a newer switch replaced rejects with `not_found`.
-   */
+  /** Cancel or verify stops and commit the reviewed choice. Refresh accounts after approval. */
+  accountSwitchConfirm(askId: string, approve: boolean): Promise<SwitchAsk | null>;
+  /** Resume checked stopped sessions only. The legacy preference no longer skips review. */
   accountSwitchAnswer(askId: string, restart: string[], alwaysRestart: boolean): Promise<void>;
   /**
    * S-AC-16: a running local Codex terminal still on its earlier Codex account restarts on the current choice, continuing

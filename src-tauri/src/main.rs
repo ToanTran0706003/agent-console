@@ -121,6 +121,7 @@ fn main() {
             commands::accounts::account_remove,
             commands::accounts::account_select,
             commands::accounts::accounts_env_warning,
+            commands::accounts::account_switch_confirm,
             commands::accounts::account_switch_answer,
             commands::sessions::session_restart_on_choice,
             commands::accounts::account_login,

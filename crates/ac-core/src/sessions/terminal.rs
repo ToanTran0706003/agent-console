@@ -3799,6 +3799,35 @@ impl TerminalRuntime {
         self.sleep_inner(session_id, false, None)
     }
 
+    pub(crate) fn switch_generation(&self, id: &str) -> Option<Arc<()>> {
+        self.trackers.lock().unwrap().get(id).map(|t| t.run.clone())
+    }
+
+    pub(crate) fn stop_for_switch(&self, id: &str, run: &Arc<()>) -> Result<()> {
+        let operation = self.operation(id);
+        let _operation = operation
+            .try_lock()
+            .map_err(|_| CoreError::Conflict("terminal operation pending".into()))?;
+        if !self
+            .switch_generation(id)
+            .is_some_and(|current| Arc::ptr_eq(run, &current))
+        {
+            return Err(CoreError::Conflict("terminal changed after review".into()));
+        }
+        self.sleep_inner(id, false, None)?;
+        let trackers = self.trackers.lock().unwrap();
+        let (trackers, _) = self
+            .exited
+            .wait_timeout_while(trackers, Duration::from_secs(10), |trackers| {
+                trackers.contains_key(id)
+            })
+            .unwrap();
+        if trackers.contains_key(id) || self.pty.is_alive(id) || !self.pty.exit_verified(id) {
+            return Err(CoreError::Conflict("terminal exit unverified".into()));
+        }
+        Ok(())
+    }
+
     pub(crate) fn sleep_for_team_stop(
         &self,
         session_id: &str,

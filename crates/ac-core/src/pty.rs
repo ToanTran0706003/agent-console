@@ -440,6 +440,7 @@ struct Entry {
     /// Wakes a forwarder held for a paced view (S-RS-5): an acknowledgement, or the view replaced or gone.
     room: Condvar,
     alive: AtomicBool,
+    exit_verified: AtomicBool,
 }
 
 impl Entry {
@@ -781,6 +782,7 @@ impl PtyManager {
             subscriber: Mutex::new(None),
             room: Condvar::new(),
             alive: AtomicBool::new(true),
+            exit_verified: AtomicBool::new(false),
         });
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         if !matches!(entries.get(key), Some(Slot::Starting(token)) if Arc::ptr_eq(token, &reservation.token))
@@ -881,6 +883,7 @@ impl PtyManager {
             if let Some(probe) = &mut probe {
                 probe(true);
             }
+            entry.exit_verified.store(code.is_some(), Ordering::Release);
             entry.alive.store(false, Ordering::Release);
             #[cfg(feature = "testing")]
             if let Some(probe) = &mut probe {
@@ -1200,6 +1203,11 @@ impl PtyManager {
     /// Whether the key has a terminal at all, running or ended.
     pub(crate) fn has(&self, key: &str) -> bool {
         self.entry(key).is_ok()
+    }
+
+    pub(crate) fn exit_verified(&self, key: &str) -> bool {
+        self.entry(key)
+            .is_ok_and(|entry| entry.exit_verified.load(Ordering::Acquire))
     }
 
     pub fn is_alive(&self, key: &str) -> bool {

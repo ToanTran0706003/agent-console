@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Session } from "../bindings/Session";
-import type { SwitchAsk } from "../bindings/SwitchAsk";
+import type { SwitchReview } from "../bindings/SwitchReview";
 import { FakeApi } from "./fake";
 import { statusKey } from "./seed";
 const identity = { state: "logged_in", method: "account", email: "ada@example.com", plan: null } as const;
@@ -58,39 +58,71 @@ test("fake_has_no_session_account_switch", () => {
   expect(api.sessionSetAccount).toBeUndefined();
 });
 
-// S-AC-16: like the core, a Claude switch asks about the running local Claude terminals on another account (team members
-// and other sessions left out); a newer switch replaces the question, Restart moves the ticked ones in place, and "Don't
-// ask again" saves Restart, after which a switch restarts them without asking.
-test("fake_account_switch_ask_and_answer", async () => {
+test("approval stops only local sessions, then resumes only checked rows once", async () => {
   const api = new FakeApi();
-  const a = (await api.accountAddIsolated("claude", "a@example.com")).find(x => x.label === "a@example.com")!;
-  const b = (await api.accountAddIsolated("claude", "b@example.com")).find(x => x.label === "b@example.com")!;
-  for (const account of [a, b]) api.seed.auth[statusKey("claude", account.config_dir)] = identity;
-  const terminal = (id: string, rest: Partial<Session> = {}): Session => ({ ...structuredClone(api.seed.sessions[0]!), id, title: id, mode: "terminal", agent: "claude", state: "waiting_input", account_id: a.id, team: null, ...rest });
-  api.seed.sessions.push(
-    terminal("t-one"), terminal("t-two"),
-    terminal("t-lead", { team: { role: "lead" } }), terminal("t-asleep", { state: "sleeping" }),
-    terminal("t-on-b", { account_id: b.id }), terminal("t-codex", { agent: "codex" }), terminal("t-chat", { mode: "chat" }),
-  );
-  const asks: SwitchAsk[] = [];
-  api.on("account-switch-ask", ask => asks.push(ask));
-  await api.accountSelect("claude", b.id);
-  expect(asks).toHaveLength(1);
-  expect(asks[0]).toMatchObject({ account_label: "b@example.com", sessions: [
-    { session_id: "t-one", title: "t-one", resumes: true }, { session_id: "t-two", title: "t-two", resumes: true },
-  ] });
-  await api.accountSelect("claude", null);
-  expect(asks).toHaveLength(2);
-  expect(asks[1]!.account_label).toBeNull();
-  await expect(api.accountSwitchAnswer(asks[0]!.id, ["t-one"], false)).rejects.toThrow("[not_found]");
-  await api.accountSwitchAnswer(asks[1]!.id, ["t-one"], true);
-  const byId = (id: string) => api.seed.sessions.find(x => x.id === id)!;
-  expect(byId("t-one").account_id).toBeNull();
-  expect(byId("t-two").account_id).toBe(a.id);
-  expect(api.seed.settings.accounts.running_claude).toBe("restart");
-  await expect(api.accountSwitchAnswer(asks[1]!.id, [], false)).rejects.toThrow("[not_found]");
-  // Restart: the next switch moves them without asking
-  await api.accountSelect("claude", b.id);
-  expect(asks).toHaveLength(2);
-  expect(["t-one", "t-two"].map(id => byId(id).account_id)).toEqual([b.id, b.id]);
+  const a = (await api.accountAddIsolated("claude", "a")).find(x => x.label === "a")!;
+  api.seed.auth[statusKey("claude", a.config_dir)] = identity;
+  const row = (id: string, patch: Partial<Session> = {}): Session => ({ ...structuredClone(api.seed.sessions[0]!), id, title: id, host_id: "local", mode: "terminal", agent: "claude", state: "waiting_input", account_id: null, team: null, ...patch });
+  const one = row("one"), two = row("two", { mode: "chat", state: "working" });
+  const remote = row("remote", { host_id: "other" }), codex = row("other", { agent: "codex" });
+  api.seed.sessions = [one, two, remote, codex];
+  api.resumableAccounts.add(one.id);
+  const requests: SwitchReview[] = [];
+  api.on("account-switch-review", r => requests.push(r));
+  await api.accountSelect("claude", a.id);
+  expect(requests[0]!.review.sessions.map(s => s.session_id)).toEqual(["one", "two"]);
+  await api.accountSelect("claude", a.id);
+  await expect(api.accountSwitchConfirm(requests[0]!.review.id, true)).rejects.toThrow("[not_found]");
+  expect(await api.accountSwitchConfirm(requests[1]!.review.id, false)).toBeNull();
+  expect(two.state).toBe("working");
+  await api.accountSelect("claude", a.id);
+  api.accountStopFailures.add(two.id);
+  await expect(api.accountSwitchConfirm(requests[2]!.review.id, true)).rejects.toThrow("[conflict]");
+  expect((await api.accountsList()).some(x => x.is_default)).toBe(false);
+  expect(one.state).toBe("sleeping");
+  one.state = "waiting_input";
+  api.accountStopFailures.clear();
+  await api.accountSelect("claude", a.id);
+  const offer = (await api.accountSwitchConfirm(requests[3]!.review.id, true))!;
+  expect(offer.sessions.map(s => s.resumes)).toEqual([true,false]);
+  expect([one.state,two.state,remote.state,codex.state]).toEqual(["sleeping","sleeping","waiting_input","waiting_input"]);
+  await api.accountSwitchAnswer(offer.id, ["one","other"], false);
+  expect(one.account_id).toBe(a.id);
+  expect(two.state).toBe("sleeping");
+  expect(codex.account_id).toBeNull();
+  await expect(api.accountSwitchAnswer(offer.id, ["two"], false)).rejects.toThrow("[not_found]");
+});
+
+test("automatic Codex selection waits for review after sign-in", async () => {
+  const api = new FakeApi();
+  const s: Session = { ...structuredClone(api.seed.sessions[0]!), id:"existing", agent:"codex", mode:"terminal", host_id:"local", state:"working", account_id:null, team:null };
+  api.seed.sessions = [s];
+  const requests: SwitchReview[] = [];
+  api.on("account-switch-review", r => requests.push(r));
+  const done = api.accountLogin("codex", null, "request", () => {});
+  api.finishLogin({ as: identity });
+  const [added] = await done;
+  expect(added?.is_default).toBe(false);
+  expect(s.state).toBe("working");
+  await api.accountSwitchConfirm(requests[0]!.review.id, true);
+  expect(s.state).toBe("sleeping");
+  expect((await api.accountsList())[0]?.is_default).toBe(true);
+});
+
+test("account selection waits for a review before stopping a local session", async () => {
+  const api = new FakeApi();
+  const a = (await api.accountAddIsolated("claude", "review-a")).find(x => x.label === "review-a")!;
+  api.seed.auth[statusKey("claude", a.config_dir)] = identity;
+  const local: Session = { ...structuredClone(api.seed.sessions[0]!), id: "active-review", host_id: "local", mode: "chat", agent: "claude", state: "working", account_id: null, team: null };
+  api.seed.sessions = [local];
+  const listed = await api.accountSelect("claude", a.id);
+  expect(listed.find(x => x.id === a.id)?.is_default).toBe(false);
+  expect(local.state).toBe("working");
+});
+
+test("an unsigned isolated Codex add cannot bypass review of a running session", async () => {
+  const api = new FakeApi();
+  api.seed.sessions = [{ ...structuredClone(api.seed.sessions[0]!), agent: "codex", host_id: "local", team: null, state: "working", account_id: null }];
+  await expect(api.accountAddIsolated("codex", "pending")).rejects.toThrow("[conflict]");
+  expect(await api.accountsList()).toEqual([]);
 });

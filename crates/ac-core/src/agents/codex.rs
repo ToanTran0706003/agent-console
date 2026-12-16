@@ -1375,6 +1375,14 @@ impl AgentHandle for CodexHandle {
         self.process.lock().ok()?.as_ref().map(LineProcess::killer)
     }
 
+    fn shutdown_verified(&mut self) -> bool {
+        self.process
+            .lock()
+            .unwrap()
+            .as_mut()
+            .is_some_and(|p| p.kill_tree_verified())
+    }
+
     fn shutdown(&mut self) {
         #[cfg(test)]
         if self.process.lock().unwrap().is_none() {
