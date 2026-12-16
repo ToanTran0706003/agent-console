@@ -1291,7 +1291,7 @@ that no test touches the real System default folders.
   `HOME` to find a CLI folder. `team::codex_user_dir` (`team/mod.rs:2035-2061`) and `usage_analytics::roots`
   (`usage_analytics.rs:220-260`) call `primary_dir`.
 
-- [ ] **Failing tests:**
+- [x] **Failing tests:**
   - `account_matrix_switch_rows_resume_on_every_path`. RED for any path that drops the resume. If every path already
     resumes after T04a, the rows stay as regression rows.
   - `a_primary_folder_in_the_test_home_fails_the_run` (`scripts/cargo-test-tmp.test.mjs`). RED: the script does not

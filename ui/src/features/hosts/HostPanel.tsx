@@ -86,11 +86,11 @@ function HostActions({ host, eligible }: { host: Host; eligible: boolean }) {
       <button type="button" className="btn btn-ghost btn-sm" disabled={!eligible || !!busy || !path} aria-busy={busy === "vscode"} onClick={() => void act("vscode", () => api.hostOpenVscode(host.id, path!))}>{t(busy === "vscode" ? "vm22.opening" : "vm22.vscode")}</button>
       {host.enabled && (host.kind === "wsl" || host.kind === "ssh") && <button type="button" className="btn btn-outline btn-sm" aria-expanded={prepare} onClick={() => setPrepare(open => !open)}>{t("op14.title")}</button>}
       {host.enabled && host.kind === "ssh" && <button type="button" className="btn btn-outline btn-sm" aria-haspopup="dialog" onClick={() => setReboot(true)}>{t("ub22.menu")}</button>}
-      <button type="button" className="btn btn-ghost btn-sm" disabled={!eligible || !!busy} aria-expanded={quick} onClick={() => setQuick(open => !open)}>{t(quick ? "vm22.closeQuick" : "vm22.quick")}</button>
+      <button type="button" className="btn btn-ghost btn-sm" disabled={!eligible || !!busy || !root} aria-expanded={quick} onClick={() => setQuick(open => !open)}>{t(quick ? "vm22.closeQuick" : "vm22.quick")}</button>
     </div>
     {reboot && <RebootDialog host={host} onClose={() => setReboot(false)} />}
-    {quick && eligible && <QuickTerminal hostId={host.id} />}
-    {prepare && host.enabled && <PrepareHost host={host} eligible={eligible} onQuickTerminal={() => { setQuick(true); requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-modal-terminal] textarea")?.focus()); }} />}
+    {quick && eligible && root && <QuickTerminal hostId={host.id} />}
+    {prepare && host.enabled && <PrepareHost host={host} eligible={eligible} quickOpen={quick} onQuickTerminal={!root || busy ? undefined : () => { if (!stillAllowed() || busyRef.current) return; setQuick(true); requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-modal-terminal] textarea")?.focus()); }} />}
     {error && <div className="modal-error" role="alert"><ErrorMessage error={error} /></div>}
     <h3>{t("vm22.ports")}</h3>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>

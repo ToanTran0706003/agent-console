@@ -109,6 +109,7 @@ fn merge_key(ev: &CoreEvent) -> Option<(&'static str, String)> {
         | CoreEvent::AssistantDelta { .. }
         | CoreEvent::TermEnded { .. }
         // each question is answered by its own id (S-AC-16)
+        | CoreEvent::AccountSwitchReview(_)
         | CoreEvent::AccountSwitchAsk(_) => return None,
     };
     Some((ev.name(), key))

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use ac_core::{
     accounts::forget_folder,
-    events::{CoreEvent, EventSink, RecordingSink, SwitchAsk, SwitchAskSession},
+    events::{CoreEvent, EventSink, RecordingSink, SwitchAsk},
     model::*,
     sessions::runtime::{NoopRuntime, SessionRuntime},
     testing::TestRepo,
@@ -705,17 +705,13 @@ impl Switch {
         self.core.sessions.get(id).unwrap().account_id
     }
 
-    fn running_claude(&self) -> ac_core::settings_blocks::RunningSwitch {
-        self.core.settings.get().unwrap().accounts.running_claude
-    }
-
-    /// Every "Switched to <account>" question sent so far.
+    /// Review requests emitted before any session is stopped.
     fn asks(&self) -> Vec<SwitchAsk> {
         self.sink
             .events()
             .into_iter()
             .filter_map(|event| match event {
-                CoreEvent::AccountSwitchAsk(ask) => Some(ask),
+                CoreEvent::AccountSwitchReview(review) => Some(review.review),
                 _ => None,
             })
             .collect()
@@ -952,12 +948,10 @@ fn a_wake_on_an_unshared_account_starts_fresh_and_says_so() {
     );
 }
 
-// S-AC-16: selecting another account ends the agent of an idle chat on the old one at once; a chat in the middle of a
-// turn (its agent reads nothing until the gate opens) finishes that turn on the old account, then its agent ends. The
-// next message of each starts it on the new account, resuming its conversation.
+// DC-68: busy and idle chats stop together only after approval.
 #[cfg(windows)]
 #[test]
-fn selecting_another_account_stops_idle_chats_only() {
+fn approving_a_switch_stops_idle_and_busy_chats() {
     let s = Switch::new(true);
     let one = std::path::Path::new("1");
     s.core
@@ -981,44 +975,26 @@ fn selecting_another_account_stops_idle_chats_only() {
     s.core
         .select_account(Provider::Claude, Some(&s.b.id))
         .unwrap();
-    assert!(
-        !s.core.chat.is_running(&idle.id),
-        "an idle chat on the old account must end its agent"
-    );
-    assert!(
-        s.core.chat.is_running(&busy.id),
-        "a chat in the middle of a turn must finish it on the old account"
-    );
-    std::fs::write(gate.with_extension("release"), "release").unwrap();
-    wait_until("the busy chat's agent ended after its turn", || {
-        !s.core.chat.is_running(&busy.id)
-    });
+    let review = s.asks().pop().unwrap();
+    assert_eq!(review.sessions.len(), 2);
+    assert!(s.core.chat.is_running(&idle.id) && s.core.chat.is_running(&busy.id));
+    let offer = s
+        .core
+        .account_switch_confirm(&review.id, true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(offer.sessions.len(), 2);
     assert_eq!(
-        s.core.sessions.get(&busy.id).unwrap().state,
-        SessionState::Sleeping
+        s.core.sessions.agent_ref(&idle.id).unwrap().as_deref(),
+        Some(ONE_TURN_CONVERSATION)
     );
+    assert!(!s.core.chat.is_running(&idle.id) && !s.core.chat.is_running(&busy.id));
     for session in [&idle, &busy] {
-        let args = s.file(&format!("{}.args.json", session.title));
-        s.agent(&[("AC_FAKE_LOOP", one), ("AC_FAKE_ARGS_LOG", &args)]);
-        s.core
-            .chat
-            .send(&session.id, "again", vec![], false)
-            .unwrap();
-        let args = take_args(&args);
-        assert!(
-            has_pair(&args, "--resume", ONE_TURN_CONVERSATION),
-            "{} must resume its conversation on b: {args:?}",
-            session.title
-        );
         assert_eq!(
-            s.core
-                .sessions
-                .get(&session.id)
-                .unwrap()
-                .account_id
-                .as_deref(),
-            Some(s.b.id.as_str())
+            s.core.sessions.get(&session.id).unwrap().state,
+            SessionState::Sleeping
         );
+        assert_eq!(s.account_of(&session.id).as_deref(), Some(s.a.id.as_str()));
     }
 }
 
@@ -1096,63 +1072,10 @@ fn a_claude_terminal_records_its_conversation_and_resumes_it() {
     s.core.sleep_session(&session.id).unwrap();
 }
 
-// S-AC-16: after a Claude switch, the running local Claude terminals whose last launch was not on the new choice are
-// asked about in one question, which says for each whether its restart continues its conversation. A terminal already on
-// the new choice is not listed, and nothing restarts before the answer.
+// DC-68: the approved set includes both resumable and fresh sessions. Nothing starts automatically.
 #[cfg(windows)]
 #[test]
-fn a_claude_switch_asks_about_running_terminals_on_the_old_account() {
-    let s = Switch::new(true);
-    s.core
-        .select_account(Provider::Claude, Some(&s.b.id))
-        .unwrap();
-    let (on_b, _) = s.running_terminal("on b");
-    s.core
-        .select_account(Provider::Claude, Some(&s.a.id))
-        .unwrap();
-    let (kept, conversation) = s.running_terminal("kept");
-    let (fresh, _) = s.running_terminal("fresh");
-    s.transcript(&conversation);
-    let before = s.asks().len();
-    let running = [s.pty_of(&kept.id), s.pty_of(&fresh.id)];
-    s.core
-        .select_account(Provider::Claude, Some(&s.b.id))
-        .unwrap();
-    let mut asks = s.asks();
-    assert_eq!(asks.len(), before + 1, "one question per switch");
-    let mut ask = asks.pop().unwrap();
-    assert_eq!(ask.account_label.as_deref(), Some("b@example.com"));
-    ask.sessions.sort_by(|x, y| x.title.cmp(&y.title));
-    assert_eq!(
-        ask.sessions,
-        [
-            SwitchAskSession {
-                session_id: fresh.id.clone(),
-                title: "fresh".into(),
-                resumes: false,
-            },
-            SwitchAskSession {
-                session_id: kept.id.clone(),
-                title: "kept".into(),
-                resumes: true,
-            },
-        ],
-        "{} runs on b already",
-        on_b.id
-    );
-    assert_eq!(
-        [s.pty_of(&kept.id), s.pty_of(&fresh.id)],
-        running,
-        "nothing restarts before the answer"
-    );
-    assert_eq!(s.account_of(&kept.id).as_deref(), Some(s.a.id.as_str()));
-}
-
-// S-AC-16: Restart ends the ticked terminal's Claude and starts it again on the new choice, continuing its conversation;
-// an unticked one runs on as it was. Keep as is restarts nothing.
-#[cfg(windows)]
-#[test]
-fn restart_answers_resume_in_place_and_keep_answers_nothing() {
+fn switch_offers_only_stopped_sessions_and_resumes_only_the_selection() {
     let s = Switch::new(true);
     s.core
         .select_account(Provider::Claude, Some(&s.a.id))
@@ -1160,129 +1083,187 @@ fn restart_answers_resume_in_place_and_keep_answers_nothing() {
     let (moved, conversation) = s.running_terminal("moved");
     let (stays, _) = s.running_terminal("stays");
     s.transcript(&conversation);
-    let stays_pty = s.pty_of(&stays.id);
+    let before = s.pty_of(&moved.id);
     s.core
         .select_account(Provider::Claude, Some(&s.b.id))
         .unwrap();
-    let ask = s.asks().pop().expect("a question");
+    let question = s.asks().pop().unwrap();
+    assert_eq!(question.sessions.len(), 2);
+    assert_eq!(before, s.pty_of(&moved.id));
+    let offer = s
+        .core
+        .account_switch_confirm(&question.id, true)
+        .unwrap()
+        .unwrap();
+    assert!(offer
+        .sessions
+        .iter()
+        .any(|x| x.session_id == moved.id && x.resumes));
+    assert!(offer
+        .sessions
+        .iter()
+        .any(|x| x.session_id == stays.id && !x.resumes));
+    assert!(!s.core.pty.is_alive(&moved.id) && !s.core.pty.is_alive(&stays.id));
+    assert_eq!(
+        s.core
+            .accounts
+            .current(Provider::Claude)
+            .unwrap()
+            .unwrap()
+            .id,
+        s.b.id
+    );
     let args = s.file("restart.args.json");
     s.terminal_agent(&args);
     s.core
-        .account_switch_answer(&ask.id, vec![moved.id.clone()], false)
+        .account_switch_answer(&offer.id, vec![moved.id.clone(), moved.id.clone()], false)
         .unwrap();
-    let again = take_args(&args);
-    assert!(
-        has_pair(&again, "--resume", &conversation),
-        "the restart continues the conversation: {again:?}"
-    );
+    assert!(has_pair(&take_args(&args), "--resume", &conversation));
     assert_eq!(s.account_of(&moved.id).as_deref(), Some(s.b.id.as_str()));
-    assert!(s.core.pty.is_alive(&moved.id), "restarted in place");
-    assert_eq!(
-        s.pty_of(&stays.id),
-        stays_pty,
-        "an unticked terminal runs on"
-    );
+    assert!(!s.core.pty.is_alive(&stays.id));
     assert_eq!(s.account_of(&stays.id).as_deref(), Some(s.a.id.as_str()));
-    assert_eq!(
-        s.running_claude(),
-        ac_core::settings_blocks::RunningSwitch::Ask
-    );
-    // the next switch asks about `moved` (now on b); Keep as is leaves it running there
-    s.core
-        .select_account(Provider::Claude, Some(&s.a.id))
-        .unwrap();
-    let ask = s.asks().pop().expect("a question");
-    assert!(
-        ask.sessions.iter().any(|x| x.session_id == moved.id),
-        "{ask:?}"
-    );
-    let moved_pty = s.pty_of(&moved.id);
-    s.core
-        .account_switch_answer(&ask.id, vec![], false)
-        .unwrap();
-    assert_eq!(
-        s.pty_of(&moved.id),
-        moved_pty,
-        "Keep as is restarts nothing"
-    );
-    assert_eq!(s.account_of(&moved.id).as_deref(), Some(s.b.id.as_str()));
-    assert!(!args.exists(), "nothing started");
+    assert!(s
+        .core
+        .account_switch_answer(&offer.id, vec![stays.id.clone()], false)
+        .is_err());
 }
 
-// S-AC-16: "Don't ask again" saves Restart, after which a switch restarts the terminals without asking; Keep leaves them
-// alone without asking. An answer to a question a newer switch replaced is refused and changes nothing.
 #[cfg(windows)]
 #[test]
-fn always_restart_sets_the_setting_and_a_stale_ask_is_refused() {
-    use ac_core::settings_blocks::{AccountsSettings, RunningSwitch};
+fn switch_cancellation_and_stale_reviews_leave_processes_alone() {
     let s = Switch::new(true);
     s.core
         .select_account(Provider::Claude, Some(&s.a.id))
         .unwrap();
-    let (session, conversation) = s.running_terminal("terminal");
-    s.transcript(&conversation);
-    let running = s.pty_of(&session.id);
+    let (session, _) = s.running_terminal("one");
+    let before = s.pty_of(&session.id);
     s.core
         .select_account(Provider::Claude, Some(&s.b.id))
         .unwrap();
-    let first = s.asks().pop().expect("a question");
+    let first = s.asks().pop().unwrap();
     s.core.select_account(Provider::Claude, None).unwrap();
-    let second = s.asks().pop().expect("a second question");
-    assert_ne!(first.id, second.id);
-    assert_eq!(second.account_label, None, "System default");
-    assert!(
-        s.core
-            .account_switch_answer(&first.id, vec![session.id.clone()], true)
-            .is_err(),
-        "a replaced question is refused"
-    );
-    assert_eq!(s.running_claude(), RunningSwitch::Ask);
-    assert_eq!(s.pty_of(&session.id), running);
-    // Keep as is, with "Don't ask again"
-    s.core
-        .account_switch_answer(&second.id, vec![], true)
-        .unwrap();
-    assert_eq!(s.running_claude(), RunningSwitch::Restart);
-    assert_eq!(s.pty_of(&session.id), running);
-    assert!(
-        s.core
-            .account_switch_answer(&second.id, vec![], false)
-            .is_err(),
-        "a question is answered once"
-    );
-    // Restart: the next switch restarts it on b, without a question
-    let asked = s.asks().len();
-    let args = s.file("auto.args.json");
-    s.terminal_agent(&args);
+    let second = s.asks().pop().unwrap();
+    assert!(s.core.account_switch_confirm(&first.id, true).is_err());
+    assert!(s
+        .core
+        .account_switch_confirm(&second.id, false)
+        .unwrap()
+        .is_none());
+    assert!(s.core.account_switch_confirm(&second.id, true).is_err());
     s.core
         .select_account(Provider::Claude, Some(&s.b.id))
         .unwrap();
-    let again = take_args(&args);
-    assert!(has_pair(&again, "--resume", &conversation), "{again:?}");
-    assert_eq!(s.account_of(&session.id).as_deref(), Some(s.b.id.as_str()));
-    assert_eq!(s.asks().len(), asked, "no question");
-    // Keep: the next switch leaves it on b, without a question
-    s.core
-        .settings
-        .set(SettingsPatch {
-            accounts: Some(AccountsSettings {
-                running_claude: RunningSwitch::Keep,
-            }),
-            ..Default::default()
-        })
-        .unwrap();
-    let running = s.pty_of(&session.id);
+    let third = s.asks().pop().unwrap();
+    let (other, _) = s.running_terminal("two");
+    assert!(s.core.account_switch_confirm(&third.id, true).is_err());
+    assert_eq!(s.pty_of(&session.id), before);
+    assert!(s.core.pty.is_alive(&other.id));
+    assert_eq!(
+        s.core
+            .accounts
+            .current(Provider::Claude)
+            .unwrap()
+            .unwrap()
+            .id,
+        s.a.id
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn failed_session_save_blocks_selection_and_no_resume_is_offered() {
+    let s = Switch::new(true);
     s.core
         .select_account(Provider::Claude, Some(&s.a.id))
         .unwrap();
-    assert_eq!(s.pty_of(&session.id), running);
-    assert_eq!(s.account_of(&session.id).as_deref(), Some(s.b.id.as_str()));
-    assert_eq!(s.asks().len(), asked, "no question");
+    let (session, _) = s.running_terminal("refuse");
+    s.core
+        .select_account(Provider::Claude, Some(&s.b.id))
+        .unwrap();
+    let review = s.asks().pop().unwrap();
+    s.core.db.conn().execute_batch("CREATE TRIGGER block_sleep BEFORE UPDATE OF state ON sessions BEGIN SELECT RAISE(FAIL, 'test failed save'); END;").unwrap();
+    assert!(s.core.account_switch_confirm(&review.id, true).is_err());
+    assert_eq!(
+        s.core
+            .accounts
+            .current(Provider::Claude)
+            .unwrap()
+            .unwrap()
+            .id,
+        s.a.id
+    );
+    assert!(s
+        .core
+        .account_switch_answer(&review.id, vec![session.id], false)
+        .is_err());
 }
 
-// S-AC-16: a team lead's or worker's terminal is never listed after a switch, as in the reference app.
+#[cfg(windows)]
 #[test]
-fn team_members_are_never_listed() {
+fn codex_review_preserves_a_unique_thread_and_leaves_claude_running() {
+    let s = Switch::new(true);
+    let (a, b) = s.codex_accounts();
+    s.core.share_account_history().unwrap();
+    s.core.select_account(Provider::Codex, Some(&a.id)).unwrap();
+    s.core
+        .select_account(Provider::Claude, Some(&s.a.id))
+        .unwrap();
+    let (other, _) = s.running_terminal("other");
+    let (args, env) = (s.file("approval.args.json"), s.file("approval.env.json"));
+    let session = s.codex_terminal("approval", &args, &env);
+    assert!(s
+        .core
+        .add_isolated_account(Provider::Codex, "pending")
+        .is_err());
+    assert_eq!(
+        s.core
+            .accounts
+            .current(Provider::Codex)
+            .unwrap()
+            .unwrap()
+            .id,
+        a.id
+    );
+    take_args(&args);
+    take_codex_home(&env);
+    s.rollout(
+        &s.dir.path().join("primary-codex"),
+        "approved",
+        CODEX_THREAD,
+        std::path::Path::new(&session.cwd),
+        std::time::SystemTime::now(),
+    );
+    s.core.select_account(Provider::Codex, Some(&b.id)).unwrap();
+    let review = s.asks().pop().unwrap();
+    assert_eq!(review.sessions.len(), 1);
+    assert_eq!(review.sessions[0].session_id, session.id);
+    assert_eq!(
+        s.core
+            .accounts
+            .current(Provider::Codex)
+            .unwrap()
+            .unwrap()
+            .id,
+        a.id
+    );
+    let offer = s
+        .core
+        .account_switch_confirm(&review.id, true)
+        .unwrap()
+        .unwrap();
+    assert!(offer.sessions[0].resumes);
+    assert!(!s.core.pty.is_alive(&session.id));
+    assert!(s.core.pty.is_alive(&other.id));
+    s.core
+        .account_switch_answer(&offer.id, vec![session.id.clone()], false)
+        .unwrap();
+    assert!(has_pair(&take_args(&args), "resume", CODEX_THREAD));
+    assert!(take_codex_home(&env) == b.config_dir);
+}
+
+// Team reassignment needs its own decision. Never silently change the choice under a live team.
+#[test]
+fn active_team_blocks_implicit_reassignment() {
     let s = Switch::new(false);
     s.core
         .select_account(Provider::Claude, Some(&s.a.id))
@@ -1306,19 +1287,28 @@ fn team_members_are_never_listed() {
             [&worker.id, &lead.id],
         )
         .unwrap();
-    s.core
+    assert!(s
+        .core
         .select_account(Provider::Claude, Some(&s.b.id))
-        .unwrap();
-    let ask = s.asks().pop().expect("a question");
-    let listed: Vec<_> = ask.sessions.iter().map(|x| x.session_id.as_str()).collect();
-    assert_eq!(listed, [alone.id.as_str()]);
+        .is_err());
+    assert!(s.asks().is_empty());
+    assert!(s.core.pty.is_alive(&alone.id));
+    assert_eq!(
+        s.core
+            .accounts
+            .current(Provider::Claude)
+            .unwrap()
+            .unwrap()
+            .id,
+        s.a.id
+    );
 }
 
 /// The thread a Codex terminal runs, as its rollout names it, and a newer one of another worktree.
 const CODEX_THREAD: &str = "019a9c20-1234-7000-8000-12345678abcd";
 const OTHER_WORKTREE_THREAD: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 
-// S-AC-16: a running Codex terminal keeps its account when the Codex choice changes. Its restart on the choice records the
+// Low-level setup for a pre-existing off-account terminal. DC-68 no longer creates this state. Its restart on the choice records the
 // thread it runs (the newest rollout of its own folder written since it started; another worktree's newer one is never
 // taken) and starts `codex resume <thread>` on the new account, and its transcript says "Now on <account>". Its next wake
 // resumes the same thread.
@@ -1352,16 +1342,46 @@ fn restart_on_choice_resumes_the_codex_thread_on_the_new_account() {
         now + Duration::from_secs(5),
     );
     let running = s.pty_of(&session.id);
-    s.core.select_account(Provider::Codex, Some(&b.id)).unwrap();
+    s.core
+        .accounts
+        .select(Provider::Codex, Some(&b.id))
+        .unwrap();
     assert_eq!(
         s.pty_of(&session.id),
         running,
         "a switch keeps a running Codex terminal"
     );
     assert_eq!(s.account_of(&session.id).as_deref(), Some(a.id.as_str()));
-    let restarted = s.core.restart_on_choice(&session.id).unwrap();
-    assert_eq!(take_args(&args), ["resume", CODEX_THREAD]);
-    assert_eq!(take_codex_home(&env), b.config_dir);
+    let (phase, phases) = mpsc::channel();
+    let (release, gate) = mpsc::channel();
+    s.core.pty.probe_exit(
+        &session.id,
+        Box::new(move |alive| {
+            let _ = phase.send(alive);
+            let _ = gate.recv_timeout(Duration::from_secs(5));
+        }),
+    );
+    let restarted = std::thread::scope(|scope| {
+        let restart = scope.spawn(|| s.core.restart_on_choice(&session.id));
+        for live in [true, false] {
+            assert_eq!(phases.recv_timeout(Duration::from_secs(8)).unwrap(), live);
+            // Allow two restart polls before releasing each stage of the old exit.
+            std::thread::sleep(Duration::from_millis(45));
+            assert_eq!(s.core.pty.is_alive(&session.id), live);
+            assert!(!restart.is_finished(), "early completion, live={live}");
+            release.send(()).unwrap();
+        }
+        restart.join().unwrap().unwrap()
+    });
+    assert!(take_args(&args) == ["resume", CODEX_THREAD]);
+    assert!(take_codex_home(&env) == b.config_dir);
+    let successor = s.pty_of(&session.id).unwrap();
+    assert_ne!(Some(&successor), running.as_ref());
+    assert_eq!(
+        s.core.wake_session(&session.id).unwrap_err().code(),
+        ErrorCode::PtyAlreadyAlive
+    );
+    assert_eq!(s.pty_of(&session.id), Some(successor));
     assert_eq!(restarted.account_id.as_deref(), Some(b.id.as_str()));
     assert!(s.core.pty.is_alive(&session.id), "restarted in place");
     assert_eq!(
@@ -1411,7 +1431,10 @@ fn a_codex_terminal_without_a_thread_restarts_fresh_with_a_notice() {
         std::path::Path::new(&session.cwd),
         now - Duration::from_secs(3600),
     );
-    s.core.select_account(Provider::Codex, Some(&b.id)).unwrap();
+    s.core
+        .accounts
+        .select(Provider::Codex, Some(&b.id))
+        .unwrap();
     let restarted = s.core.restart_on_choice(&session.id).unwrap();
     let again = take_args(&args);
     assert!(
@@ -1427,4 +1450,108 @@ fn a_codex_terminal_without_a_thread_restarts_fresh_with_a_notice() {
         "{notices:?}"
     );
     s.core.sleep_session(&session.id).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn dc68_review_keeps_the_old_choice_until_every_stop_is_verified() {
+    let s = Switch::new(true);
+    s.core
+        .select_account(Provider::Claude, Some(&s.a.id))
+        .unwrap();
+    let (session, _) = s.running_terminal("review");
+    s.core
+        .select_account(Provider::Claude, Some(&s.b.id))
+        .unwrap();
+    assert!(
+        s.core
+            .accounts
+            .current(Provider::Claude)
+            .unwrap()
+            .is_some_and(|a| a.id == s.a.id),
+        "selection changed before approval"
+    );
+    assert!(s.core.pty.is_alive(&session.id));
+}
+
+// DC-68: a dead live flag alone is not the end of the terminal's exit callback.
+#[cfg(windows)]
+#[test]
+fn switch_waits_for_the_exit_callback_before_publishing_the_new_choice() {
+    let s = Switch::new(true);
+    s.core
+        .select_account(Provider::Claude, Some(&s.a.id))
+        .unwrap();
+    let (session, _) = s.running_terminal("gated");
+    s.core
+        .select_account(Provider::Claude, Some(&s.b.id))
+        .unwrap();
+    let review = s.asks().pop().unwrap();
+    let (entered, waiting) = mpsc::channel();
+    let (release, gate) = mpsc::channel();
+    s.core.pty.probe_exit(
+        &session.id,
+        Box::new(move |alive| {
+            if !alive {
+                let _ = entered.send(());
+                let _ = gate.recv_timeout(Duration::from_secs(15));
+            }
+        }),
+    );
+    std::thread::scope(|scope| {
+        let confirm = scope.spawn(|| s.core.account_switch_confirm(&review.id, true));
+        waiting.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(!s.core.pty.is_alive(&session.id));
+        assert!(!confirm.is_finished());
+        assert_eq!(
+            s.core
+                .accounts
+                .current(Provider::Claude)
+                .unwrap()
+                .unwrap()
+                .id,
+            s.a.id
+        );
+        release.send(()).unwrap();
+        assert!(confirm.join().unwrap().unwrap().is_some());
+    });
+}
+
+#[cfg(windows)]
+#[test]
+fn duplicate_conversation_ids_do_not_promise_two_resumes() {
+    let s = Switch::new(true);
+    s.core
+        .select_account(Provider::Claude, Some(&s.a.id))
+        .unwrap();
+    let (one, conversation) = s.running_terminal("first");
+    let (two, _) = s.running_terminal("second");
+    s.transcript(&conversation);
+    s.core
+        .sessions
+        .set_agent_ref(&two.id, &conversation)
+        .unwrap();
+    s.core
+        .select_account(Provider::Claude, Some(&s.b.id))
+        .unwrap();
+    let review = s.asks().pop().unwrap();
+    let offer = s
+        .core
+        .account_switch_confirm(&review.id, true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(offer.sessions.len(), 2);
+    assert!(offer.sessions.iter().all(|s| !s.resumes));
+    let args = s.file("fresh.args.json");
+    s.terminal_agent(&args);
+    s.core
+        .account_switch_answer(&offer.id, vec![one.id.clone()], false)
+        .unwrap();
+    let fresh = take_args(&args);
+    assert!(value_of(&fresh, "--session-id").is_some_and(|id| id != conversation));
+    assert!(!s.core.pty.is_alive(&two.id));
+    assert_eq!(
+        s.core.sessions.agent_ref(&two.id).unwrap().as_deref(),
+        Some(conversation.as_str())
+    );
 }

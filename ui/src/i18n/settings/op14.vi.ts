@@ -1,4 +1,10 @@
 export default {
+  "op14.scope": "Đăng nhập trên {host} độc lập với tài khoản trên máy tính này.",
+  "op14.recheck": "Kiểm tra lại đăng nhập",
+  "op14.signedOut": "Chưa đăng nhập",
+  "op14.installCli": "Cài {agent} trên {host} rồi thử lại.",
+  "op14.login": "Đăng nhập {agent} trên {host} bằng Terminal nhanh rồi kiểm tra lại.",
+  "op14.unverified": "Không thể xác nhận đăng nhập {agent} trên {host}. Kiểm tra lại trong phần Chuẩn bị máy.",
   "op14.title": "Chuẩn bị máy",
   "op14.announcement": "Kết quả kiểm tra: {summary}",
   "op14.description": "Kiểm tra công cụ và thư mục cần cho phiên. Chỉ cài khi bạn chọn.",

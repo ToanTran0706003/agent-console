@@ -508,7 +508,7 @@ impl AccountService {
         Ok(())
     }
 
-    /// Commit the CLI identity and Codex selection together, only after a successful sign-in, and never a second row for
+    /// Commit the identity before Core reviews a Codex switch. Never a second row for
     /// the same person (S-AC-3).
     pub fn add_authenticated(
         &self,
@@ -540,23 +540,15 @@ impl AccountService {
             provider,
             label: email.into(),
             config_dir: Some(dir.to_string_lossy().into()),
-            is_default: provider == Provider::Codex,
+            is_default: false,
             organization: organization.map(str::to_owned),
             last_authenticated_at: Some(crate::ids::now_rfc3339()),
             source: None,
             external_id: None,
         };
-        if account.is_default {
-            tx.execute(
-                "UPDATE accounts SET is_default = 0 WHERE provider = ?1",
-                [provider_key],
-            )?;
-        }
         tx.execute("INSERT INTO accounts(id,provider,label,config_dir,is_default,organization,last_authenticated_at) VALUES (?1,?2,?3,?4,?5,?6,?7)", params![account.id, provider_key, account.label, account.config_dir, account.is_default, account.organization, account.last_authenticated_at])?;
         tx.commit()?;
         drop(conn);
-        // a Codex account added is the Codex choice
-        self.republish_pointers();
         Ok(account)
     }
 
@@ -688,18 +680,25 @@ impl AccountService {
     /// never from a session's row.
     pub fn current(&self, provider: Provider) -> Result<Option<Account>> {
         let account = self.selected(provider)?;
-        if account.as_ref().is_some_and(|account| {
-            self.leaving
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .contains(&account.id)
-        }) {
+        if let Some(account) = &account {
+            self.check_available(&account.id)?;
+        }
+        Ok(account)
+    }
+
+    pub(crate) fn check_available(&self, id: &str) -> Result<()> {
+        if self
+            .leaving
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(id)
+        {
             return Err(CoreError::coded(
                 ErrorCode::AccountRemoving,
                 "This account is being removed.",
             ));
         }
-        Ok(account)
+        Ok(())
     }
 }
 

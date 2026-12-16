@@ -107,6 +107,10 @@ pub trait AgentHandle: Send {
         None
     }
     fn shutdown(&mut self);
+    /// A switch may proceed only when the adapter can prove the process tree was stopped.
+    fn shutdown_verified(&mut self) -> bool {
+        false
+    }
 }
 
 /// What `AgentHandle::set_permission_mode` achieved.

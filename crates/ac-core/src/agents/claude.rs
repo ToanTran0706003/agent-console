@@ -979,6 +979,10 @@ impl super::AgentHandle for ClaudeHandle {
         Ok(())
     }
 
+    fn shutdown_verified(&mut self) -> bool {
+        self.process.kill_tree_verified()
+    }
+
     fn shutdown(&mut self) {
         self.process.kill_tree();
     }

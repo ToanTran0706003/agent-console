@@ -26,12 +26,7 @@ pub async fn account_add_isolated(
     label: String,
 ) -> Result<Vec<Account>, String> {
     let core = state::core(&app)?;
-    blocking(move || {
-        core.accounts
-            .add_isolated(provider, &label, &core.data_dir.join("accounts"))?;
-        core.accounts.list()
-    })
-    .await
+    blocking(move || core.add_isolated_account(provider, &label)).await
 }
 
 #[tauri::command]
@@ -51,7 +46,18 @@ pub async fn accounts_env_warning(app: AppHandle) -> Result<Vec<String>, String>
     Ok(core.accounts_env_warning())
 }
 
-/// The answer to "Switched to <account>" (S-AC-16): which listed terminals restart, and whether to restart from now on.
+/// Review a local switch before changing the selection. The reply lists the stopped sessions.
+#[tauri::command]
+pub async fn account_switch_confirm(
+    app: AppHandle,
+    ask_id: String,
+    approve: bool,
+) -> Result<Option<ac_core::events::SwitchAsk>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.account_switch_confirm(&ask_id, approve)).await
+}
+
+/// Resume only the requested sessions. The legacy preference no longer skips review.
 #[tauri::command]
 pub async fn account_switch_answer(
     app: AppHandle,

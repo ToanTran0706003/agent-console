@@ -1,3 +1,4 @@
+import { Accounts, accountsAction } from "./accounts/Accounts";
 import { useState } from "react";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
@@ -29,6 +30,7 @@ export function Frame() {
   const project = useProjects(s => s.projects.find(p => p.id === selected?.project_id));
   const rows = Object.values(sessions);
   const go = (id: string | null) => { if (id) useUi.getState().openSession(id); };
+  const accounts = accountsAction();
   const [showMachines, setMachines] = useState(false);
   const machines: Action = { id: "machines", label: t("next.machine.title"), run: () => setMachines(true) };
   const search: Action = { id: "palette", label: t("next.actions.search"), icon: "search", run: () => useUi.getState().setPaletteOpen(true) };
@@ -85,8 +87,10 @@ export function Frame() {
         </span>
       </> : t(rows.length ? "next.frame.empty" : "sidebar.noSessions")}
     </aside>}
+    <Accounts />
     {showMachines && <Machines close={() => setMachines(false)} />}
     <footer>
+      <button onClick={accounts.run}>{accounts.label}</button>
       <span>{t("next.frame.status", { n: rows.length })}</span>
       <span>{t("status.counts", { working: rows.filter(s => s.state === "working").length,
         needYou: rows.filter(s => s.state === "needs_permission" || s.state === "waiting_input").length })}</span>

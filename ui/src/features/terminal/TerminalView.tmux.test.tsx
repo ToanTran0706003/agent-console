@@ -128,6 +128,22 @@ test("a dropped remote terminal counts down to the next try, with Thử ngay and
 });
 
 // S-UB-13
+test("three dropped terminals on one SSH host retry only their own sessions", async () => {
+  const api = new FakeApi();
+  api.seed.hosts.push(ssh);
+  const sessions = (["claude", "codex", "blank"] as const).map(agent =>
+    remote({ id: `ssh-${agent}`, agent, state: "disconnected", reconnect: { attempt: 1, next_in_s: 5 } }));
+  api.seed.sessions.push(...sessions);
+  const retry = vi.spyOn(api, "sessionReconnect").mockResolvedValue();
+  const create = vi.spyOn(api, "sessionCreate");
+  renderWithApi(<>{sessions.map(session => <TerminalView key={session.id} session={session} />)}</>, api);
+  const buttons = screen.getAllByRole("button", { name: "Thử ngay" });
+  expect(buttons).toHaveLength(3);
+  for (const button of buttons) fireEvent.click(button);
+  expect(retry.mock.calls).toEqual(sessions.map(session => [session.id]));
+  expect(create).not.toHaveBeenCalled();
+});
+
 test("no countdown when the session is not reconnecting", async () => {
   await show(remote({ state: "disconnected", reconnect: null }));
   expect(screen.queryByText(/tự nối lại sau/)).not.toBeInTheDocument();
