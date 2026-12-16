@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use ac_core::model::{AddProjectInput, Project, ProjectPatch, ScanResult};
+use ac_core::model::{AddProjectInput, AddRemoteProjectInput, Project, ProjectPatch, ScanResult};
 use tauri::AppHandle;
 
 use super::blocking;
@@ -36,6 +36,15 @@ pub async fn project_scan_folder(app: AppHandle, path: String) -> Result<ScanRes
 pub async fn project_add(app: AppHandle, input: AddProjectInput) -> Result<Vec<Project>, String> {
     let core = state::core(&app)?;
     blocking(move || core.projects.add(input)).await
+}
+
+#[tauri::command]
+pub async fn project_add_remote(
+    app: AppHandle,
+    input: AddRemoteProjectInput,
+) -> Result<Project, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.project_add_remote(input)).await
 }
 
 #[tauri::command]

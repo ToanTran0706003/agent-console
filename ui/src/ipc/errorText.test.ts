@@ -133,6 +133,7 @@ const codes = {
   remote_terminal_startup_unavailable: true,
   remote_tmux_terminal_missing: true,
   repository_already_added: true,
+  repository_location_taken: true,
   session_busy: true,
   session_changed_during_deletion: true,
   session_is_not_team_lead: true,
@@ -183,6 +184,7 @@ it("describe_error_table", () => {
   const db: DbError = { kind: "auth", message: "server text", sqlstate: "28P01", detail: null, hint: null, position: null, rejection: null };
   const cases = [
     ["[project_name_taken] duplicate", "project_name_taken", "Đã có dự án tên này", "duplicate"],
+    ["[repository_location_taken] duplicate", "repository_location_taken", "Đã có repo đăng ký ở vị trí này", "duplicate"],
     ["io: failed to read", "io", "Không đọc hoặc ghi được tệp", "io: failed to read"],
     [db, null, "Sai tên đăng nhập hoặc mật khẩu", "server text"],
     [{ message: "driver text" }, null, "Đã xảy ra lỗi", "driver text"],

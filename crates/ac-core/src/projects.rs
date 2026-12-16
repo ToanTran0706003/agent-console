@@ -3,19 +3,19 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use crate::db::Db;
 use crate::events::{CoreEvent, EventSink};
 use crate::git;
+use crate::hosts::HostService;
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
-    AddMode, AddProjectInput, Project, ProjectConfig, ProjectKind, ProjectPatch, Repo, ScanKind,
-    ScanResult, ScannedRepo,
+    AddMode, AddProjectInput, AddRemoteProjectInput, Host, Project, ProjectConfig, ProjectKind,
+    ProjectPatch, Repo, ScanKind, ScanResult, ScannedRepo,
 };
 use crate::{CoreError, Result};
 
-#[allow(dead_code)] // P4-T05 will call the probe from project registration.
 pub(crate) mod remote;
 
 /// S-SE-5: same feedback for stored prefixes and the live settings preview.
@@ -196,6 +196,70 @@ impl ProjectService {
         let all = self.announce()?;
         Ok(all.into_iter().filter(|p| ids.contains(&p.id)).collect())
     }
+    pub(crate) fn add_remote(
+        &self,
+        hosts: &HostService,
+        input: AddRemoteProjectInput,
+    ) -> Result<Project> {
+        self.add_remote_with_probe(
+            hosts,
+            &input.name,
+            &input.host_id,
+            &input.path,
+            remote::probe_remote_repo,
+        )
+    }
+
+    fn add_remote_with_probe(
+        &self,
+        hosts: &HostService,
+        name: &str,
+        host_id: &str,
+        path: &str,
+        probe: impl FnOnce(&Host, &str) -> Result<ScannedRepo>,
+    ) -> Result<Project> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(CoreError::coded(
+                ErrorCode::ProjectNameRequired,
+                "Project name is required",
+            ));
+        }
+        if !valid_project_name(name) {
+            return Err(CoreError::coded(
+                ErrorCode::InvalidProjectName,
+                "Invalid project name",
+            ));
+        }
+        let host = hosts.get(host_id)?;
+        let repo = probe(&host, path)?;
+        let config = self.initial_config()?;
+
+        let (project, all) = {
+            let mut conn = self.db.conn();
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            remote::ensure_host_unchanged(&tx, &host)?;
+            remote::ensure_location_free(&tx, host_id, &repo.path)?;
+            ensure_name_free(&tx, name)?;
+            let project_id =
+                insert_project(&tx, name, None, ProjectKind::Repo, next_sort(&tx)?, &config)?;
+            let repo_id = insert_repo(&tx, &project_id, &repo, None)?;
+            tx.execute(
+                "INSERT INTO repo_hosts(repo_id, host_id, repo_path) VALUES (?1, ?2, ?3)",
+                params![repo_id, host_id, repo.path],
+            )?;
+            let all = load_all(&tx)?;
+            let project = all
+                .iter()
+                .find(|p| p.id == project_id)
+                .cloned()
+                .ok_or_else(|| CoreError::NotFound(format!("project {project_id}")))?;
+            tx.commit()?;
+            (project, all)
+        };
+        self.sink.emit(CoreEvent::ProjectsChanged(all));
+        Ok(project)
+    }
 
     /// Applies the patch (all of it or none) and returns the project. A rename keeps names unique ignoring
     /// case; the colour is a preset or a hex RGB value, stored as lower-case `#rrggbb`.
@@ -334,7 +398,7 @@ impl ProjectService {
         let url = url.trim();
         let name = repo_name_from_url(url)
             .ok_or_else(|| CoreError::coded(ErrorCode::InvalidGitUrl, "Invalid Git URL"))?;
-        self.ensure_name_free(&name)?; // before the slow part
+        ensure_name_free(&self.db.conn(), &name)?; // before the slow part
         let target = free_target(dest_dir, &name)?;
         git::run_git(dest_dir, &["clone", "--", url, &target.to_string_lossy()])
             .inspect_err(|_| discard(&target))?;
@@ -351,7 +415,7 @@ impl ProjectService {
                 "Invalid project name",
             ));
         }
-        self.ensure_name_free(name)?;
+        ensure_name_free(&self.db.conn(), name)?;
         let target = free_target(parent_dir, name)?;
         git::run_git(&target, &["init", "-b", "main"])
             .and_then(|_| {
@@ -391,27 +455,27 @@ impl ProjectService {
         }
     }
 
-    fn ensure_name_free(&self, name: &str) -> Result<()> {
-        let taken = column(&self.db.conn(), "SELECT name FROM projects")?;
-        if taken
-            .iter()
-            .any(|n| n.to_lowercase() == name.to_lowercase())
-        {
-            return Err(name_taken(name));
-        }
-        Ok(())
-    }
-
-    fn insert(&self, drafts: Vec<Draft>) -> Result<Vec<String>> {
+    fn initial_config(&self) -> Result<String> {
         let settings =
             crate::settings::SettingsService::new(self.db.clone(), self.sink.clone()).get()?;
         validate_branch_prefix(&settings.default_branch_prefix)?;
+        serde_json::to_string(&ProjectConfig {
+            branch_prefix: settings.default_branch_prefix,
+            ..ProjectConfig::default()
+        })
+        .map_err(|e| {
+            CoreError::coded(
+                ErrorCode::ProjectConfigInvalid,
+                format!("project config: {e}"),
+            )
+        })
+    }
+
+    fn insert(&self, drafts: Vec<Draft>) -> Result<Vec<String>> {
+        let config = self.initial_config()?;
         let mut conn = self.db.conn();
         let tx = conn.transaction()?;
-        let max_sort: i64 =
-            tx.query_row("SELECT COALESCE(MAX(sort), -1) FROM projects", [], |r| {
-                r.get(0)
-            })?;
+        let sort = next_sort(&tx)?;
         let mut names: HashSet<String> = column(&tx, "SELECT name FROM projects")?
             .iter()
             .map(|n| n.to_lowercase())
@@ -421,16 +485,6 @@ impl ProjectService {
                 .iter()
                 .map(|p| path_key(p))
                 .collect();
-        let config = serde_json::to_string(&ProjectConfig {
-            branch_prefix: settings.default_branch_prefix,
-            ..ProjectConfig::default()
-        })
-        .map_err(|e| {
-            CoreError::coded(
-                ErrorCode::ProjectConfigInvalid,
-                format!("project config: {e}"),
-            )
-        })?;
         let mut ids = Vec::new();
         for (i, d) in drafts.into_iter().enumerate() {
             // The repo check comes first: adding the same folder twice should say so, not complain about the name.
@@ -443,27 +497,16 @@ impl ProjectService {
             if !names.insert(d.name.to_lowercase()) {
                 return Err(name_taken(&d.name));
             }
-            let id = new_id();
-            tx.execute(
-                "INSERT INTO projects(id, name, root_path, kind, color, hidden, sort, config_json, created_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8)",
-                params![
-                    id,
-                    d.name,
-                    d.root_path,
-                    kind_to_db(d.kind),
-                    // A new project has no colour; the user picks one later (M20-T18).
-                    "",
-                    max_sort + 1 + i as i64,
-                    config,
-                    now_rfc3339(),
-                ],
+            let id = insert_project(
+                &tx,
+                &d.name,
+                Some(&d.root_path),
+                d.kind,
+                sort + i as i64,
+                &config,
             )?;
             for r in &d.repos {
-                tx.execute(
-                    "INSERT INTO repos(id, project_id, name, path, default_branch) VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![new_id(), id, r.name, r.path, r.default_branch],
-                )?;
+                insert_repo(&tx, &id, r, Some(&r.path))?;
             }
             ids.push(id);
         }
@@ -594,6 +637,64 @@ fn name_taken(name: &str) -> CoreError {
     )
 }
 
+fn ensure_name_free(conn: &Connection, name: &str) -> Result<()> {
+    let key = name.to_lowercase();
+    let taken = column(conn, "SELECT name FROM projects")?;
+    if taken.iter().any(|n| n.to_lowercase() == key) {
+        return Err(name_taken(name));
+    }
+    Ok(())
+}
+
+fn next_sort(conn: &Connection) -> Result<i64> {
+    let max_sort: i64 =
+        conn.query_row("SELECT COALESCE(MAX(sort), -1) FROM projects", [], |row| {
+            row.get(0)
+        })?;
+    Ok(max_sort + 1)
+}
+
+fn insert_project(
+    conn: &Connection,
+    name: &str,
+    root_path: Option<&str>,
+    kind: ProjectKind,
+    sort: i64,
+    config: &str,
+) -> Result<String> {
+    let id = new_id();
+    conn.execute(
+        "INSERT INTO projects(id, name, root_path, kind, color, hidden, sort, config_json, created_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8)",
+        params![
+            id,
+            name,
+            root_path,
+            kind_to_db(kind),
+            // A new project has no colour; the user picks one later (M20-T18).
+            "",
+            sort,
+            config,
+            now_rfc3339(),
+        ],
+    )?;
+    Ok(id)
+}
+
+fn insert_repo(
+    conn: &Connection,
+    project_id: &str,
+    repo: &ScannedRepo,
+    local_path: Option<&str>,
+) -> Result<String> {
+    let id = new_id();
+    conn.execute(
+        "INSERT INTO repos(id, project_id, name, path, default_branch) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![id, project_id, repo.name, local_path, repo.default_branch],
+    )?;
+    Ok(id)
+}
+
 /// A path as a comparison key: separators and trailing slash normalised, case folded on Windows.
 fn path_key(path: &str) -> String {
     let normalized: PathBuf = Path::new(path).components().collect();
@@ -696,6 +797,250 @@ fn load_all(conn: &Connection) -> Result<Vec<Project>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::events::{NullSink, RecordingSink};
+    use crate::model::{BranchPrefix, HostPatch, SettingsPatch};
+    use crate::settings::SettingsService;
+    use std::cell::Cell;
+    use std::sync::Barrier;
+
+    fn remote_host(hosts: &HostService, alias: &str) -> Host {
+        let host = hosts.add_ssh(alias).unwrap();
+        hosts
+            .update(
+                &host.id,
+                HostPatch {
+                    work_root: Some(Some("/fixture/work".into())),
+                    ..HostPatch::default()
+                },
+            )
+            .unwrap()
+    }
+
+    fn scripted_probe(_host: &Host, path: &str) -> Result<ScannedRepo> {
+        let path = git::posix_path(path)?;
+        Ok(ScannedRepo {
+            name: path.rsplit('/').next().unwrap().into(),
+            path,
+            default_branch: "trunk".into(),
+        })
+    }
+
+    #[test]
+    fn first_remote_project() {
+        let dir = crate::testing::temp_dir();
+        let db_path = dir.path().join("projects.db");
+        let sink = RecordingSink::new();
+        let probes = Cell::new(0);
+        let (project, host) = {
+            let db = Arc::new(Db::open(&db_path).unwrap());
+            let prefix = BranchPrefix::Custom("team".into());
+            SettingsService::new(db.clone(), Arc::new(NullSink))
+                .set(SettingsPatch {
+                    default_branch_prefix: Some(prefix.clone()),
+                    ..SettingsPatch::default()
+                })
+                .unwrap();
+            let projects = ProjectService::new(db.clone(), sink.clone());
+            let hosts = HostService::new(db);
+            let host = remote_host(&hosts, "fixture");
+            assert!(projects.list().unwrap().is_empty());
+            let project = projects
+                .add_remote_with_probe(
+                    &hosts,
+                    "  Remote project  ",
+                    &host.id,
+                    "/fixture//./Mã nguồn/",
+                    |candidate, path| {
+                        assert_eq!(candidate, &host);
+                        probes.set(probes.get() + 1);
+                        scripted_probe(candidate, path)
+                    },
+                )
+                .expect("registration should create the first remote project");
+            assert_eq!(project.name, "Remote project");
+            assert_eq!(project.root_path, None);
+            assert_eq!(project.kind, ProjectKind::Repo);
+            assert_eq!(project.sort, 0);
+            assert_eq!(project.color, "");
+            assert!(!project.hidden);
+            assert_eq!(project.config.branch_prefix, prefix);
+            let [repo] = project.repos.as_slice() else {
+                panic!("expected one repo");
+            };
+            assert_eq!(repo.project_id, project.id);
+            assert_eq!(repo.path, None);
+            assert_eq!(repo.name, "Mã nguồn");
+            assert_eq!(repo.default_branch, "trunk");
+            assert!(
+                matches!(sink.events().as_slice(), [CoreEvent::ProjectsChanged(all)] if all == std::slice::from_ref(&project))
+            );
+            assert_eq!(
+                hosts.remove(&host.id).unwrap_err().code(),
+                ErrorCode::HostInUse
+            );
+            hosts
+                .update(
+                    &host.id,
+                    HostPatch {
+                        enabled: Some(false),
+                        ..HostPatch::default()
+                    },
+                )
+                .unwrap();
+            (project, host)
+        };
+
+        let db = Arc::new(Db::open(&db_path).unwrap());
+        let projects = ProjectService::new(db.clone(), sink.clone());
+        let hosts = HostService::new(db);
+        assert_eq!(
+            projects.list().unwrap().as_slice(),
+            std::slice::from_ref(&project)
+        );
+        assert_eq!(
+            hosts
+                .repo_path(&project.repos[0].id, &host.id)
+                .unwrap()
+                .as_deref(),
+            Some("/fixture/Mã nguồn")
+        );
+        assert_eq!(probes.get(), 1, "reopening and listing must not probe");
+        assert_eq!(sink.events().len(), 1);
+    }
+
+    #[test]
+    fn host_removed_after_probe() {
+        let db = Arc::new(Db::open_in_memory().unwrap());
+        let sink = RecordingSink::new();
+        let projects = ProjectService::new(db.clone(), sink.clone());
+        let hosts = HostService::new(db.clone());
+        let host = remote_host(&hosts, "fixture");
+        let error = projects
+            .add_remote_with_probe(&hosts, "Remote", &host.id, "/fixture/repo", |host, path| {
+                let result = scripted_probe(host, path)?;
+                hosts.remove(&host.id).unwrap();
+                Ok(result)
+            })
+            .unwrap_err();
+        assert_eq!(
+            error.code(),
+            ErrorCode::NotFound,
+            "a removed host must abort registration"
+        );
+        assert_eq!(hosts.get(&host.id).unwrap_err().code(), ErrorCode::NotFound);
+        assert_remote_rows(&db, 0);
+        assert!(sink.events().is_empty());
+    }
+
+    #[test]
+    fn host_settings_changed_after_probe() {
+        for update in [
+            "UPDATE hosts SET enabled = 0 WHERE id = ?1",
+            "UPDATE hosts SET work_root = '/fixture/other' WHERE id = ?1",
+            "UPDATE hosts SET target = 'other-fixture' WHERE id = ?1",
+        ] {
+            let db = Arc::new(Db::open_in_memory().unwrap());
+            let sink = RecordingSink::new();
+            let projects = ProjectService::new(db.clone(), sink.clone());
+            let hosts = HostService::new(db.clone());
+            let host = remote_host(&hosts, "fixture");
+            let error = projects
+                .add_remote_with_probe(&hosts, "Remote", &host.id, "/fixture/repo", |host, path| {
+                    let result = scripted_probe(host, path)?;
+                    db.conn().execute(update, [&host.id])?;
+                    Ok(result)
+                })
+                .unwrap_err();
+            assert_eq!(error.code(), ErrorCode::HostUnreachable, "{update}");
+            assert_remote_rows(&db, 0);
+            assert!(sink.events().is_empty());
+        }
+    }
+
+    #[test]
+    fn concurrent_remote_location_has_one_project() {
+        let db = Arc::new(Db::open_in_memory().unwrap());
+        let sink = RecordingSink::new();
+        let projects = ProjectService::new(db.clone(), sink.clone());
+        let hosts = HostService::new(db.clone());
+        let host = remote_host(&hosts, "fixture");
+        let barrier = Barrier::new(2);
+        let results = std::thread::scope(|scope| {
+            let add = |name, path| {
+                projects.add_remote_with_probe(&hosts, name, &host.id, path, |host, path| {
+                    let result = scripted_probe(host, path);
+                    barrier.wait();
+                    result
+                })
+            };
+            let a = scope.spawn(move || add("One", "/fixture/Repo"));
+            let b = scope.spawn(move || add("Two", "/fixture//./Repo/"));
+            [a.join().unwrap(), b.join().unwrap()]
+        });
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+        let error = results.iter().find_map(|r| r.as_ref().err()).unwrap();
+        assert!(crate::error::ipc_error(error).starts_with("[repository_location_taken] "));
+        assert_remote_rows(&db, 1);
+        assert_eq!(sink.events().len(), 1);
+
+        db.conn()
+            .execute("UPDATE repo_hosts SET repo_path = '/fixture//./Repo/'", [])
+            .unwrap();
+        let error = projects
+            .add_remote_with_probe(&hosts, "Legacy", &host.id, "/fixture/Repo", scripted_probe)
+            .unwrap_err();
+        assert_eq!(error.code(), ErrorCode::RepositoryLocationTaken);
+
+        projects
+            .add_remote_with_probe(&hosts, "Three", &host.id, "/fixture/repo", scripted_probe)
+            .unwrap();
+        let other_host = remote_host(&hosts, "other-fixture");
+        projects
+            .add_remote_with_probe(
+                &hosts,
+                "Four",
+                &other_host.id,
+                "/fixture/Repo",
+                scripted_probe,
+            )
+            .unwrap();
+        assert_remote_rows(&db, 3);
+    }
+
+    #[test]
+    fn remote_mapping_insert_failure_rolls_back_project_and_repo() {
+        let db = Arc::new(Db::open_in_memory().unwrap());
+        let sink = RecordingSink::new();
+        let projects = ProjectService::new(db.clone(), sink.clone());
+        let hosts = HostService::new(db.clone());
+        let host = remote_host(&hosts, "fixture");
+        db.conn()
+            .execute_batch(
+                "CREATE TRIGGER fail_mapping BEFORE INSERT ON repo_hosts
+                 BEGIN SELECT RAISE(ABORT, 'fixture rejected third insert'); END;",
+            )
+            .unwrap();
+        let error = projects
+            .add_remote_with_probe(&hosts, "Remote", &host.id, "/fixture/repo", scripted_probe)
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("fixture rejected third insert"),
+            "{error}"
+        );
+        assert_remote_rows(&db, 0);
+        assert!(sink.events().is_empty());
+        hosts.remove(&host.id).unwrap();
+    }
+
+    fn assert_remote_rows(db: &Db, expected: i64) {
+        let conn = db.conn();
+        for table in ["projects", "repos", "repo_hosts"] {
+            let count: i64 = conn
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(count, expected, "{table}");
+        }
+    }
 
     // S-GL-13
     #[test]
