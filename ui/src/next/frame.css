@@ -103,6 +103,8 @@ body[data-ui="next"] .details .summary { margin: 12px 0; }
 body[data-ui="next"] dl { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: baseline; gap: 8px 12px; margin-bottom: 12px; }
 body[data-ui="next"] dt { color: var(--mute); }
 body[data-ui="next"] footer { grid-column: 1/-1; grid-row: 3; background: var(--bar); border-top: 1px solid var(--rule); padding: 0 16px; display: flex; align-items: center; gap: 16px; }
+body[data-ui="next"] footer .switch-ui { height: 22px; flex: none; border: 1px solid var(--rule); color: var(--ink); }
+body[data-ui="next"] footer .switch-ui:focus-visible { background: var(--surface-hover); outline-offset: 0; }
 body[data-ui="next"] footer span:last-child { margin-left: auto; }
 
 body[data-ui="next"] main { grid-area: 1/2/3/3; border-inline: 1px solid var(--rule); }

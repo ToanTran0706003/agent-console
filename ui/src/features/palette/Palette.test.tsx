@@ -196,3 +196,26 @@ test("moving, typing and closing keep working where scrollIntoView answers with 
     errors.mockRestore();
   }
 });
+
+test.each(["", "1"])("limits the UI switch to internal builds (%s)", async internal => {
+  vi.stubEnv("VITE_INTERNAL_BUILD", internal);
+  const reload = vi.fn();
+  try {
+    setLanguage("vi");
+    const { user } = renderWithApi(<Palette />);
+    act(() => useUi.getState().setPaletteOpen(true));
+    await user.type(screen.getByRole("combobox"), "Giao diện mới");
+    const item = screen.queryByRole("option", { name: /^Giao diện mới/ });
+    expect(Boolean(item)).toBe(Boolean(internal));
+    if (internal) {
+      vi.stubGlobal("location", { reload });
+      await user.click(item!);
+      expect(localStorage.getItem("termplex.internal.ui")).toBe("next");
+      expect(reload).toHaveBeenCalledOnce();
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    localStorage.removeItem("termplex.internal.ui");
+  }
+});

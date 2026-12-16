@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { switchInternalUi } from "../app/reload";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
 import { describeError } from "../ipc/errorText";
@@ -91,6 +92,8 @@ export function Frame() {
       <span>{t("status.counts", { working: rows.filter(s => s.state === "working").length,
         needYou: rows.filter(s => s.state === "needs_permission" || s.state === "waiting_input").length })}</span>
       {selected && <span title={selected.title}>{selected.title}</span>}
+      {import.meta.env.VITE_INTERNAL_BUILD === "1" &&
+        <button type="button" className="switch-ui" onClick={() => switchInternalUi("current")}>{t("internal.current")}</button>}
     </footer>
   </div>;
 }

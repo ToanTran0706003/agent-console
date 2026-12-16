@@ -3,6 +3,8 @@ import type { en } from "./en";
 
 /** Address the user as "bạn". Keep in English: agent, commit, push, merge, worktree, repo, model, token, test, build. Translate: branch → nhánh, file → tệp, app → ứng dụng, install → cài. */
 export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
+  "internal.current": "Giao diện cũ",
+  "internal.next": "Giao diện mới",
   "sshAdd.direct": "Nhập địa chỉ",
   "sshAdd.config": "Từ cấu hình SSH",
   "sshAdd.address": "Địa chỉ máy",

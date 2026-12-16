@@ -130,3 +130,32 @@ it("keeps a backend content hit even when the snippet elides the matched words",
   await user.keyboard("{Enter}");
   expect(useUi.getState().currentSessionId).toBe("s-a1");
 });
+
+it.each(["", "1"])("limits the UI switch to internal builds (%s)", async internal => {
+  vi.stubEnv("VITE_INTERNAL_BUILD", internal);
+  const reload = vi.fn();
+  try {
+    const { user } = await setup("vi");
+    const footer = screen.queryByRole("button", { name: "Giao diện cũ" });
+    expect(Boolean(footer)).toBe(Boolean(internal));
+    if (internal) expect(footer).toHaveClass("switch-ui");
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(screen.getByRole("combobox"), "Giao diện cũ");
+    const item = screen.queryByRole("option", { name: /^Giao diện cũ/ });
+    expect(Boolean(item)).toBe(Boolean(internal));
+    if (internal) {
+      vi.stubGlobal("location", { reload });
+      await user.click(item!);
+      expect(localStorage.getItem("termplex.internal.ui")).toBe("current");
+      expect(reload).toHaveBeenCalledOnce();
+      localStorage.removeItem("termplex.internal.ui");
+      await user.click(footer!);
+      expect(localStorage.getItem("termplex.internal.ui")).toBe("current");
+      expect(reload).toHaveBeenCalledTimes(2);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    localStorage.removeItem("termplex.internal.ui");
+  }
+});

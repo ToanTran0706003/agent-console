@@ -1,6 +1,6 @@
 import { currentApi } from "../../ipc/context";
 import { openNewTab } from "../../app/newSession";
-import { reloadWindow } from "../../app/reload";
+import { reloadWindow, switchInternalUi } from "../../app/reload";
 import { useAccounts } from "../../state/accounts";
 import { useSessions } from "../../state/sessions";
 import { useTabs } from "../../state/tabs";
@@ -44,6 +44,8 @@ export function appActions(t: typeof import("../../i18n").t, options: { onLost?:
     }, undefined, hint("Ctrl+B", "sidebar")),
     action("setupAccounts", t("palette.setupAccounts"), "users", () => useAccounts.getState().openSetup()),
     action("settings", t("sidebar.settings"), "gear", () => useUi.getState().openSettings(), 2),
+    ...(import.meta.env.VITE_INTERNAL_BUILD === "1"
+      ? [action("internal-next", t("internal.next"), "refresh", () => switchInternalUi("next"))] : []),
     { ...action("reload-window", t("rs.reload"), "refresh", () => reloadWindow(), 2), sub: t("rs.reload.hint") },
     action("quit", t("bar.menu.quit"), "x", () => { void currentApi().windowClose(); }, 3),
   ];

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { switchInternalUi } from "../app/reload";
 import type { Session } from "../bindings/Session";
 import type { TabRef } from "../bindings/TabRef";
 import { quickCommandInScope, runQuickCommand } from "../features/quick/palette";
@@ -88,6 +89,9 @@ export function Actions({ items, active, workspace, anchor, closeMenu }: {
     { id: "reload", label: t("settings.k.file.reload") + " · " + t("grid.shortcuts"), icon: "keyboard",
       reason: loading ? t("next.frame.loading") : undefined, run: reload },
   ];
+  if (import.meta.env.VITE_INTERNAL_BUILD === "1") {
+    actions.push({ id: "internal-current", label: t("internal.current"), run: () => switchInternalUi("current") });
+  }
   for (const direction of [1, -1]) {
     const slot = direction === 1 ? 0 : 1;
     const index = tabs.findIndex(tab => tab.id === active?.id);

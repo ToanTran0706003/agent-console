@@ -2,6 +2,8 @@ import { APP_NAME } from "../app/constants";
 
 /** English dictionary, and the source of every key: `vi.ts` must have exactly the same ones. */
 export const en = {
+  "internal.current": "Classic interface",
+  "internal.next": "New interface",
   "sshAdd.direct": "Enter address",
   "sshAdd.config": "From SSH config",
   "sshAdd.address": "Host address",

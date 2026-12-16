@@ -1,3 +1,4 @@
+import { useHosts } from "../state/hosts";
 import { expect, test } from "vitest";
 import { FakeApi } from "./fake";
 
@@ -303,6 +304,10 @@ test("SSH enrollment requires explicit trust and a ready save, never records the
   expect((await api.hostsList()).some(h => h.kind === "ssh")).toBe(false);
   const result = await step("save");
   expect(result).toMatchObject({ kind: "saved", host: { ssh_checked: true, target: null } });
+  await useHosts.getState().load(api);
+  expect(useHosts.getState().hosts).toContainEqual(expect.objectContaining({
+    name: draft.name, kind: "ssh", enabled: true, ssh_checked: true, target: null,
+  }));
   expect(JSON.stringify(result)).not.toContain(draft.key_path);
   expect(await step("save")).toMatchObject({ kind: "failed", problem: "stale" });
   expect(await api.sshCheckStart({ ...draft, name: "another" })).toMatchObject({ kind: "existing" });
