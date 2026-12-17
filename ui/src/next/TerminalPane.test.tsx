@@ -1,5 +1,5 @@
 import css from "./NewSession.css?raw";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { previewFake } from "../ipc/preview";
 import { renderWithApi } from "../test/render";
@@ -39,6 +39,27 @@ it("never restarts a missing target and starts fresh only after explicit exit co
   await user.click(screen.getByRole("button", { name: "Start fresh" }));
   await user.click(screen.getByRole("button", { name: "Confirm restart" }));
   await waitFor(() => expect(open.mock.calls.some(call => call[0] === s.id && call[4])).toBe(true));
+});
+
+it.each([
+  { code: 7, message: "Exited · code 7" },
+  { code: null, message: "Terminal exited" },
+  { code: 0, message: "Exited · code 0" },
+])("shows the untouched terminal tab's exit banner for code $code", async ({ code, message }) => {
+  const api = previewFake("workspaces");
+  api.seed.settings.language = "en";
+  await api.tabsOpen({ kind: "session", session_id: "s-a1", target: null });
+  const open = vi.spyOn(api, "termOpen");
+  const { user } = renderWithApi(<App />, api);
+  await user.click(await screen.findByRole("button", { name: "New terminal" }));
+  await user.click(await screen.findByRole("button", { name: "Open shell" }));
+  await waitFor(() => expect(open).toHaveBeenCalled());
+  const [tabId] = open.mock.calls[0]!;
+  act(() => api.emit("term-ended", { tab_id: tabId, code }));
+  const banner = within((await screen.findByText("Restart")).closest('[role="status"]')!);
+  expect(banner.getByText(message)).toBeVisible();
+  expect(banner.getByRole("button", { name: "Close" })).toBeVisible();
+  expect(banner.getByRole("button", { name: "Restart" })).toBeVisible();
 });
 
 it("checks for running work before closing a local shell and keeps it on cancel", async () => {
