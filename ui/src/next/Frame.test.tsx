@@ -540,17 +540,23 @@ it("pending_creation_tracks_one_leaf", async () => {
 
   const submit = await openDraft("Release checks", "release-checks");
   const form = submit.closest("form")!;
-  await user.click(submit);
+  act(() => {
+    form.requestSubmit(submit);
+    form.requestSubmit(submit);
+  });
   await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
   expect(sidebar.queryAllByRole("button", { name: "Release checks" })).toHaveLength(1);
   expect(sidebar.getByRole("button", { name: "Release checks" })).toHaveTextContent("Creating session…");
   expect(within(target()).getByRole("status")).toHaveTextContent("Creating session…");
   expect(within(screen.getByRole("main")).getAllByText("Creating session…")).toHaveLength(1);
   expect(screen.queryByRole("dialog", { name: "New session" })).toBeNull();
-  fireEvent.submit(form);
   await user.click(within(target()).getByRole("button", { name: "New tab" }));
-  expect(screen.getByRole("menuitem", { name: "New Codex session" })).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByRole("menuitem", { name: /^New Codex session/ })).toBeDisabled();
   await user.keyboard("{Escape}");
+  await user.click(sidebar.getByRole("button", { name: "UAT-95 làm tròn tiền" }));
+  expect(within(screen.getByRole("main")).queryByText("Creating session…")).toBeNull();
+  await user.click(sidebar.getByRole("button", { name: "Release checks" }));
+  expect(within(target()).getByRole("status")).toHaveTextContent("Creating session…");
   expect(create).toHaveBeenCalledTimes(1);
 
   await act(async () => finish());
@@ -559,10 +565,11 @@ it("pending_creation_tracks_one_leaf", async () => {
   expect(row).toHaveAttribute("data-session", id);
   expect(row).toHaveAttribute("aria-current", "true");
   expect(sidebar.getAllByRole("button", { name: "Release checks" })).toHaveLength(1);
-  expect(await screen.findByRole("tab", { name: "Release checks", selected: true })).toBeVisible();
+  expect(await screen.findByRole("tab", { name: "Release checks", selected: true })).toHaveFocus();
   expect(screen.queryByText("Creating session…")).toBeNull();
 
   await user.click(sidebar.getByRole("button", { name: "Báo cáo doanh thu" }));
+  await user.click(screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" }));
   await user.click(await openDraft("Retry this draft", "retry-this-draft"));
   await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
   expect(sidebar.getByRole("button", { name: "Retry this draft" })).toHaveTextContent("Creating session…");
@@ -577,10 +584,13 @@ it("pending_creation_tracks_one_leaf", async () => {
   expect(restored.getByLabelText("Repository")).toHaveValue("a-api");
   expect(restored.getByLabelText("Machine")).toHaveValue("local");
   expect(restored.getByRole("radio", { name: "Codex" })).toBeChecked();
+  const existingWorktree = api.seed.sessions.find(session => session.id === "s-a2")!.worktree!;
+  await user.selectOptions(restored.getByLabelText("Worktree"), existingWorktree.id);
   await user.click(restored.getByRole("button", { name: "Create session" }));
   await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
   await act(async () => finish());
   expect(await sidebar.findByRole("button", { name: "Retry this draft" })).toHaveAttribute("aria-current", "true");
+  expect(within(target()).getByRole("tab", { name: "Retry this draft", selected: true })).toHaveFocus();
 });
 
 it("opens one terminal in an empty leaf using its workspace session", async () => {
@@ -618,6 +628,11 @@ it("asks the user to select a session when the frame has no open session", async
   const terminal = screen.getByRole("menuitem", { name: /^New terminal/ });
   expect(terminal).toBeDisabled();
   expect(terminal).toHaveTextContent("Select a session from Projects");
+  await user.keyboard("{Escape}");
+  await user.click(within(screen.getByRole("main")).getByRole("button", { name: "Create session" }));
+  expect(screen.getByRole("dialog", { name: "New session" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "New session" })).toBeNull();
 });
 
 it("keeps one registered launch action and returns focus to the invoking strip on Escape", async () => {
@@ -727,5 +742,7 @@ it("uses the quiet rule until the separator is hovered or dragged", () => {
 it("pairs the details state with the session list indicator", async () => {
   await setup();
   const details = within(screen.getByRole("complementary"));
+  const sections = within(details.getByRole("group", { name: "Details pane sections" })).getAllByRole("button");
+  expect(sections.map(section => section.textContent)).toEqual(["Details", "Changes", "Files"]);
   expect(details.getByText("Error").querySelector(".indicator")).toHaveAttribute("data-state", "error");
 });
