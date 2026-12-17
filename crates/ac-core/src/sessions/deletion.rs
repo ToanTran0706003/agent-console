@@ -452,12 +452,7 @@ impl SessionService {
         };
         let mut job = if let Some((mut job, original)) = prior {
             if let Some(error) = job.archive_block() {
-                if replay
-                    || !target
-                        .registration
-                        .as_deref()
-                        .is_some_and(|r| !r.is_empty())
-                {
+                if replay || target.registration.as_deref().is_none_or(str::is_empty) {
                     return Err(CoreError::coded(
                         ErrorCode::ArchiveFailed,
                         error.to_string(),
