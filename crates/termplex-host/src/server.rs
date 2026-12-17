@@ -38,6 +38,8 @@ mod windows {
     use windows_sys::Win32::Foundation::ERROR_NO_DATA;
 
     const DEADLINE: Duration = Duration::from_secs(5);
+    const IDLE_EXIT: Duration = Duration::from_secs(15);
+    const CLIENT_LIMIT: usize = 64;
 
     struct Host {
         token: String,
@@ -52,12 +54,7 @@ mod windows {
 
     impl Drop for Connection {
         fn drop(&mut self) {
-            self.host
-                .terminals
-                .controller()
-                .lock()
-                .unwrap()
-                .disconnect(self.id);
+            self.host.terminals.disconnect(self.id);
         }
     }
 
@@ -70,10 +67,34 @@ mod windows {
             epoch: watch::Sender::new(0),
         });
         ownership.publish()?;
-        let capacity = Arc::new(Semaphore::new(64));
+        let capacity = Arc::new(Semaphore::new(CLIENT_LIMIT));
+        let mut clock = tokio::time::interval(Duration::from_millis(100));
+        clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut idle_since = None;
+        let mut maintenance: Option<tokio::task::JoinHandle<()>> = None;
         let mut id = 0u64;
         loop {
-            let connected = listener.connect().await;
+            let connected = tokio::select! {
+                biased;
+                connected = listener.connect() => connected,
+                now = clock.tick() => {
+                    if maintenance.as_ref().is_none_or(|task| task.is_finished()) {
+                        let host = Arc::clone(&host);
+                        maintenance = Some(tokio::task::spawn_blocking(move || {
+                            host.terminals.tick(now.into_std());
+                        }));
+                    }
+                    if capacity.available_permits() == CLIENT_LIMIT && !host.terminals.has_owned_work() {
+                        if now - *idle_since.get_or_insert(now) >= IDLE_EXIT {
+                            return Ok(());
+                        }
+                    } else {
+                        idle_since = None;
+                    }
+                    continue;
+                }
+            };
+            idle_since = None;
             let auth_deadline = Instant::now() + DEADLINE;
             let client = listener;
             listener = listen(&ownership, &path, false)?;
@@ -160,22 +181,28 @@ mod windows {
         };
         reply(&mut writer, hello.header.id, None, response).await?;
 
+        connection.host.terminals.connect(connection.id);
         let mut watch_claim = claim;
+        let mut output = tokio::time::interval(Duration::from_millis(2));
+        output.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             let next = receive(&mut reader);
             tokio::pin!(next);
-            let request = if let Some(owned_epoch) = watch_claim {
+            let request = loop {
                 tokio::select! {
                     biased;
-                    epoch = wait_for_takeover(&mut current_epoch, owned_epoch) => {
+                    epoch = wait_for_takeover(&mut current_epoch, watch_claim.unwrap_or(0)), if watch_claim.is_some() => {
+                        connection.host.terminals.retire_views(connection.id);
                         reply(&mut writer, 0, None, Message::Replaced { epoch }).await?;
                         watch_claim = None;
-                        next.await?
                     }
-                    frame = &mut next => frame?,
+                    now = output.tick(), if connection.host.terminals.has_views(connection.id) => {
+                        if let Some(frame) = connection.host.terminals.next_event(connection.id, now.into_std()) {
+                            send_frame(&mut writer, frame).await?;
+                        }
+                    }
+                    frame = &mut next => break frame?,
                 }
-            } else {
-                next.await?
             };
             let Some(request) = request else {
                 return Ok(());
@@ -192,6 +219,7 @@ mod windows {
                 tokio::select! {
                     biased;
                     epoch = wait_for_takeover(&mut current_epoch, owned_epoch) => {
+                        connection.host.terminals.retire_views(connection.id);
                         reply(&mut writer, 0, None, Message::Replaced { epoch }).await?;
                         watch_claim = None;
                         dispatch.await
@@ -258,19 +286,27 @@ mod windows {
         terminal: Option<String>,
         message: Message,
     ) -> HostResult<()> {
-        let frame = Frame {
-            header: Header {
-                id,
-                terminal,
-                epoch: None,
-                message,
+        send_frame(
+            client,
+            Frame {
+                header: Header {
+                    id,
+                    terminal,
+                    epoch: None,
+                    message,
+                },
+                body: Vec::new(),
             },
-            body: Vec::new(),
-        };
+        )
+        .await
+    }
+
+    async fn send_frame(client: &mut (impl AsyncWrite + Unpin), frame: Frame) -> HostResult<()> {
         let (prefix, header) = encode(&frame)?;
         tokio::time::timeout(DEADLINE, async {
             client.write_all(&prefix).await?;
-            client.write_all(&header).await
+            client.write_all(&header).await?;
+            client.write_all(&frame.body).await
         })
         .await
         .map_err(|_| HostError::new(ErrorKind::Io, "host reply timed out"))?
