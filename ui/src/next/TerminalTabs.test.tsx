@@ -34,8 +34,10 @@ it("keeps three independent SSH owners through splits, moves and transport loss 
   const write = vi.spyOn(api, "ptyWrite");
   const { user, unmount } = renderWithApi(<App />, api);
   await screen.findByRole("tab", { name: "Shell" });
-  await user.click(screen.getByTitle("Split right"));
-  await user.click(screen.getAllByTitle("Split down")[0]!);
+  await user.click(screen.getByRole("button", { name: "Pane actions" }));
+  await user.click(screen.getByRole("menuitem", { name: "Split right" }));
+  await user.click(screen.getAllByRole("button", { name: "Pane actions" })[0]!);
+  await user.click(screen.getByRole("menuitem", { name: "Split down" }));
   await waitFor(() => expect(open).toHaveBeenCalledTimes(3));
   const ids = open.mock.calls.map(call => call[0]);
   expect(new Set(ids).size).toBe(3);
@@ -71,7 +73,8 @@ it("keeps three independent SSH owners through splits, moves and transport loss 
   expect(open.mock.calls.every(c => !c[4])).toBe(true);
   expect(write).toHaveBeenCalledTimes(3);
   expect(api.calls.filter(c => c.name === "sessionCreate")).toHaveLength(created);
-  await user.click(screen.getByTitle("Move Shell to next pane"));
+  fireEvent.contextMenu(screen.getByRole("tab", { name: "Shell" }));
+  await user.click(screen.getByRole("menuitem", { name: "Move tab to next pane" }));
   expect(open).toHaveBeenCalledTimes(6);
   unmount();
   await waitFor(() => expect(api.calls.filter(c => c.name === "ptyDetach").length).toBeGreaterThanOrEqual(3));
