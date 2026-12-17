@@ -1097,6 +1097,7 @@ const OSC_7501_LIMIT: usize = 256;
 
 pub struct ActivityTracker {
     pub(crate) guard: GuardState,
+    hosted_run: bool,
     #[cfg(test)]
     pub(crate) hosted: Option<bool>,
     run: Arc<()>,
@@ -1122,17 +1123,17 @@ pub struct ActivityTracker {
 
 impl ActivityTracker {
     pub(crate) fn is_hosted(&self) -> bool {
-        // Until M34 provides positive evidence for this run, fail closed.
         #[cfg(test)]
         if let Some(hosted) = self.hosted {
             return hosted;
         }
-        false
+        self.hosted_run
     }
 
     pub fn new(idle_after: Duration) -> Self {
         Self {
             guard: GuardState::new(),
+            hosted_run: false,
             #[cfg(test)]
             hosted: None,
             run: Arc::new(()),
@@ -2149,6 +2150,18 @@ impl TerminalRuntime {
         else {
             return;
         };
+        if let Some(seq) = self.pty.output_seq(id) {
+            tracker.hosted_run = true;
+            tracker.guard.output_seq = seq.saturating_sub(bytes.len() as u64);
+            if bytes.is_empty() {
+                tracker.guard.invalidate();
+                tracker.escape = Escape::Text;
+                tracker.c2 = false;
+                tracker.osc = None;
+                tracker.last_bytes = None;
+                return;
+            }
+        }
         let reports = self.on_output(tracker, bytes);
         self.send_after(trackers, id, reports);
     }
@@ -2370,34 +2383,38 @@ impl TerminalRuntime {
             return;
         }
         let remote = self.remote_runs.lock().unwrap().get(id).cloned();
-        let remote_state = remote.as_ref().map(|(kind, session)| {
-            if self
-                .shutting_down
-                .load(std::sync::atomic::Ordering::Acquire)
-            {
-                return SessionState::Disconnected;
-            }
-            let state = remote_terminal_exit_state(*kind, code);
-            if state == SessionState::Exited {
-                // A clean attach exit can be a detach. Missing is the only evidence of completion.
-                match self
-                    .remote_context(session)
-                    .and_then(|c| c.ok_or_else(remote_refused))
-                    .and_then(|c| remote_server_empty(&c, session))
+        let hosted_lost = self.pty.is_hosted(id) && !self.pty.exit_verified(id);
+        let remote_state = remote
+            .as_ref()
+            .map(|(kind, session)| {
+                if self
+                    .shutting_down
+                    .load(std::sync::atomic::Ordering::Acquire)
                 {
-                    Ok(true)
-                        if !self
-                            .shutting_down
-                            .load(std::sync::atomic::Ordering::Acquire) =>
-                    {
-                        SessionState::Exited
-                    }
-                    _ => SessionState::Disconnected,
+                    return SessionState::Disconnected;
                 }
-            } else {
-                state
-            }
-        });
+                let state = remote_terminal_exit_state(*kind, code);
+                if state == SessionState::Exited {
+                    // A clean attach exit can be a detach. Missing is the only evidence of completion.
+                    match self
+                        .remote_context(session)
+                        .and_then(|c| c.ok_or_else(remote_refused))
+                        .and_then(|c| remote_server_empty(&c, session))
+                    {
+                        Ok(true)
+                            if !self
+                                .shutting_down
+                                .load(std::sync::atomic::Ordering::Acquire) =>
+                        {
+                            SessionState::Exited
+                        }
+                        _ => SessionState::Disconnected,
+                    }
+                } else {
+                    state
+                }
+            })
+            .or(hosted_lost.then_some(SessionState::Disconnected));
         let mut trackers = self.trackers.lock().unwrap();
         if !trackers
             .get(id)
@@ -2414,7 +2431,7 @@ impl TerminalRuntime {
         // The exit is reported after this run's reports on their way (S-RS-10).
         let in_order = report.lock().unwrap_or_else(PoisonError::into_inner);
         self.remote_runs.lock().unwrap().remove(id);
-        if team_session {
+        if team_session && !hosted_lost {
             if let Some(team) = self.team() {
                 team.terminal_exited(id);
             }
@@ -3740,7 +3757,16 @@ impl TerminalRuntime {
                     }),
                     ..PtyHooks::none()
                 };
-                self.pty.open(&key, spec, hooks)?;
+                if wsl.is_some() {
+                    self.pty.open(&key, spec, hooks)?;
+                } else {
+                    self.pty.open_local(
+                        &key,
+                        spec,
+                        hooks,
+                        termplex_host::protocol::EndMode::ShellExit,
+                    )?;
+                }
             }
             self.tab_shells
                 .lock()
@@ -4398,7 +4424,11 @@ impl TerminalRuntime {
             let bytes_id = session.id.clone();
             let exit_id = session.id.clone();
             let team_session = session.team.is_some();
-            self.pty.open(
+            let end_mode = match session.agent {
+                AgentKind::Blank => termplex_host::protocol::EndMode::ShellExit,
+                _ => termplex_host::protocol::EndMode::CloseInput,
+            };
+            self.pty.open_local(
                 &session.id,
                 spec,
                 PtyHooks {
@@ -4415,6 +4445,7 @@ impl TerminalRuntime {
                         runtime.process_exited(&exit_id, &run, team_session, code);
                     }),
                 },
+                end_mode,
             )
         })();
         if result.is_err() {

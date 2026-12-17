@@ -106,9 +106,197 @@ async fn reply(pipe: &mut DuplexStream, request: Frame, message: Message) {
         },
         body: Vec::new(),
     };
-    let (prefix, json) = termplex_host::protocol::encode(&response).unwrap();
+    send_frame(pipe, response).await;
+}
+
+async fn send_frame(pipe: &mut DuplexStream, frame: Frame) {
+    let (prefix, json) = termplex_host::protocol::encode(&frame).unwrap();
     pipe.write_all(&prefix).await.unwrap();
     pipe.write_all(&json).await.unwrap();
+    pipe.write_all(&frame.body).await.unwrap();
+}
+
+#[test]
+fn m34_hosted_backend_keeps_environment_and_bridges_packets() {
+    use super::{read_frame, HostPaths};
+    use crate::events::NullSink;
+    use crate::model::SettingsPatch;
+    use crate::pty::{PtyHooks, PtyManager, PtySpec};
+    use crate::settings::SettingsService;
+    use termplex_host::protocol::{ExitInfo, ExitReason, Guard, SignalKind};
+
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let bindings = Arc::new(HostBindings::new(db.clone()));
+    let settings = Arc::new(SettingsService::new(db, Arc::new(NullSink)));
+    let pty = PtyManager::with_settings(settings.clone());
+    let missing_host = root.path().join("unused-host.exe");
+    pty.configure_host(
+        HostPaths {
+            binary: missing_host,
+            root: root.path().to_owned(),
+        },
+        bindings.clone(),
+    )
+    .unwrap();
+    let spec = PtySpec {
+        program: root
+            .path()
+            .join("fixture-shell.exe")
+            .to_string_lossy()
+            .into_owned(),
+        args: vec!["--fixture".into()],
+        cwd: root.path().to_owned(),
+        env: vec![
+            ("CLAUDE_CONFIG_DIR".into(), "account path".into()),
+            ("remove_me".into(), "secret".into()),
+        ],
+        env_remove: vec!["REMOVE_ME".into()],
+        cols: 80,
+        rows: 24,
+    };
+    let mut terminal = settings.get().unwrap().terminal;
+    terminal.keep_terminals_running = true;
+    settings
+        .set(SettingsPatch {
+            terminal: Some(terminal),
+            ..Default::default()
+        })
+        .unwrap();
+    let epoch = bindings.reserve_epoch(0).unwrap();
+    let cwd = spec.cwd.clone();
+    let (printed, printed_rx) = mpsc::channel();
+    let (client, server) = protocol_fixture(epoch, move |mut pipe| {
+        runtime().block_on(async {
+            let req = read_frame(&mut pipe).await.unwrap();
+            let id = req.header.terminal.clone().unwrap();
+            let Message::CreateOrAttach { spec: Some(spec), attach_only: false } = &req.header.message else {
+                panic!("expected create");
+            };
+            assert_eq!(spec.cwd, cwd);
+            assert_eq!(spec.program, cwd.join("fixture-shell.exe"));
+            assert_eq!(spec.args, ["--fixture"]);
+            assert_eq!(spec.env, [("CLAUDE_CONFIG_DIR".into(), "account path".into()), ("TERM".into(), "xterm-256color".into())]);
+            assert_eq!(spec.env_remove, ["REMOVE_ME"]);
+            assert_eq!((spec.cols, spec.rows, spec.end_mode), (80, 24, EndMode::ShellExit));
+            reply(&mut pipe, req, Message::Attached { created: true, info: TerminalInfo {
+                terminal: id.clone(), pid: 42, creation_time: 1, state: TerminalState::Running,
+                cols: 80, rows: 24, seq: 0, unjobbed: false, history_error: false, live_descendants: false, exit: None,
+            }}).await;
+            let req = read_frame(&mut pipe).await.unwrap();
+            assert!(matches!(req.header.message, Message::Subscribe { from_seq: 0 }));
+            let subscription = 11;
+            reply(&mut pipe, req, Message::Subscribed { subscription }).await;
+            let event = |message, body| Frame { header: Header { id: 0, terminal: Some(id.clone()), epoch: None, message }, body };
+            for (seq, byte) in [(1, 0xc3), (2, 0xa9)] {
+                send_frame(&mut pipe, event(Message::Output { subscription, seq }, vec![byte])).await;
+                let req = read_frame(&mut pipe).await.unwrap();
+                assert!(matches!(req.header.message, Message::Ack { subscription: 11, seq: ack } if ack == seq));
+                reply(&mut pipe, req, Message::Ok).await;
+            }
+            printed.send(()).unwrap();
+            let req = read_frame(&mut pipe).await.unwrap();
+            assert!(matches!(req.header.message, Message::Write { guard: Guard::None, expect_seq: None }));
+            assert_eq!(req.body, b"x");
+            reply(&mut pipe, req, Message::Written { bytes: 1 }).await;
+            send_frame(&mut pipe, event(Message::Exit { subscription, exit: ExitInfo { code: Some(4), reason: ExitReason::Natural } }, vec![])).await;
+            let req = read_frame(&mut pipe).await.unwrap();
+            assert!(matches!(req.header.message, Message::Unsubscribe { subscription: 11 }));
+            reply(&mut pipe, req, Message::Ok).await;
+            let req = read_frame(&mut pipe).await.unwrap();
+            assert!(matches!(req.header.message, Message::Signal { kind: SignalKind::End }));
+            reply(&mut pipe, req, Message::Ok).await;
+            let req = read_frame(&mut pipe).await.unwrap();
+            assert!(matches!(req.header.message, Message::Forget));
+            reply(&mut pipe, req, Message::Ok).await;
+            assert!(read_frame(&mut pipe).await.is_err());
+        })
+    });
+    bindings.accept(epoch, client.state.active.clone());
+    let client = Arc::new(client);
+    pty.set_host_fixture(client.clone());
+    let (exited, exited_rx) = mpsc::channel();
+    let hooks = PtyHooks {
+        on_exit: Box::new(move |code| exited.send(code).unwrap()),
+        ..PtyHooks::none()
+    };
+    pty.open_local("fixture", spec, hooks, EndMode::ShellExit)
+        .unwrap();
+    assert!(pty.list()[0].hosted);
+    printed_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(pty.output_seq("fixture"), Some(2));
+    assert_eq!(pty.backlog_tail("fixture", 32).as_deref(), Some("é"));
+    pty.write("fixture", "x").unwrap();
+    assert_eq!(
+        exited_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+        Some(4)
+    );
+    assert!(pty.exit_verified("fixture"));
+    assert_eq!(
+        bindings.get("fixture").unwrap().unwrap().phase,
+        BindingPhase::Ended
+    );
+    pty.forget("fixture").unwrap();
+    assert!(bindings.get("fixture").unwrap().is_none());
+    client.detach();
+    server.join().unwrap();
+}
+
+#[test]
+fn m34_guarded_client_carries_classified_seq() {
+    use crate::error::ErrorCode;
+    use crate::sessions::{
+        input_guard::{Delivery, Trackers},
+        terminal::ActivityTracker,
+    };
+    use termplex_host::protocol::{ErrorKind, Guard};
+
+    let key = "ready";
+    let trackers = Trackers::default();
+    let mut tracker = ActivityTracker::new(Duration::from_millis(1));
+    tracker.hosted = Some(true);
+    tracker.guard.output_seq = 41;
+    tracker.guard.classify_idle();
+    let stale = Delivery::capture(&trackers, key, &tracker.guard);
+    tracker.guard.output_seq = 42;
+    tracker.guard.classify_idle();
+    let ready = Delivery::capture(&trackers, key, &tracker.guard);
+    trackers.lock().unwrap().insert(key.into(), tracker);
+
+    let (host, server) = protocol_fixture(7, |mut pipe| {
+        runtime().block_on(async {
+            let req = super::read_frame(&mut pipe).await.unwrap();
+            assert!(matches!(
+                req.header.message,
+                Message::Write {
+                    guard: Guard::NoPrompt,
+                    expect_seq: Some(42)
+                }
+            ));
+            assert_eq!(req.body, b"ready");
+            assert_eq!(req.header.epoch, Some(7));
+            reply(
+                &mut pipe,
+                req,
+                Message::Refused {
+                    reason: ErrorKind::UnseenOutput,
+                },
+            )
+            .await;
+            assert!(
+                super::read_frame(&mut pipe).await.is_err(),
+                "guarded input was replayed"
+            );
+        })
+    });
+    let refused = |error: crate::CoreError| error.code() == ErrorCode::InputRefusedPrompt;
+    assert!(host
+        .write_guarded(TERMINAL, &stale, b"stale")
+        .is_err_and(refused));
+    let result = host.write_guarded(TERMINAL, &ready, b"ready");
+    host.detach();
+    server.join().unwrap();
+    assert!(result.is_err_and(refused));
 }
 
 #[test]
@@ -195,12 +383,13 @@ fn m34_client_create_is_write_ahead() {
         })
     });
     next.accept(epoch, reattach.state.active.clone());
-    let (new, info) = reattach
+    let (new, info, created) = reattach
         .create_bound(&next, key, spec(), &|| Ok(()))
         .unwrap();
     assert_eq!(new.terminal, reserved.terminal);
     assert_eq!(new.phase, BindingPhase::Attached);
     assert_eq!(info.pid, 20);
+    assert!(!created);
     assert_eq!(next.get(key).unwrap(), Some(new));
     reattach.detach();
     server.join().unwrap();

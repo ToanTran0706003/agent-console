@@ -148,6 +148,11 @@ const NETWORK_ALLOWED: &[(&str, &str, &str)] = &[
         ".connect(",
         "the PostgreSQL server the user added",
     ),
+    (
+        "crates/ac-core/src/host_client.rs",
+        "tokio::net::",
+        "the same-logon Windows named pipe for the local terminal host; opens no network socket",
+    ),
 ];
 
 // S-HD-2

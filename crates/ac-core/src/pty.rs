@@ -1,4 +1,5 @@
 use crate::error::ErrorCode;
+use crate::host_client::{self, BindingPhase, HostBinding, HostBindings, HostClient, HostPaths};
 use crate::hosts::maintenance::OperationPermit;
 use crate::sessions::input_guard::Delivery;
 use crate::{CoreError, Result};
@@ -6,10 +7,11 @@ use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize}
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{mpsc, Arc, Condvar, Mutex, PoisonError};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
+use termplex_host::protocol::{EndMode, ErrorKind, ExitInfo, Frame, Message, SignalKind, Spec};
 use ts_rs::TS;
 
 pub const BACKLOG_CAP: usize = 256 * 1024;
@@ -138,6 +140,8 @@ pub struct PtyInfo {
     pub pid: Option<u32>,
     pub started_at: String,
     pub title: Option<String>,
+    #[serde(default)]
+    pub hosted: bool,
 }
 
 /// What `pty_open` gives the view (S-RS-4): the number of its subscription to the terminal's output, which
@@ -300,7 +304,7 @@ impl Backlog {
 }
 
 /// What a PTY's writer thread is given (S-RS-3).
-enum InputJob {
+pub(crate) enum InputJob {
     /// Keys and pastes. The keys queued behind it are joined into the same write; the permits go after the write.
     Keys {
         data: String,
@@ -330,9 +334,47 @@ struct Input {
     failed: Arc<AtomicBool>,
 }
 
+enum InputSink {
+    Local(Box<dyn Write + Send>),
+    Hosted(Arc<HostedPty>),
+}
+
+impl InputSink {
+    fn write(&mut self, data: &str, guard: Option<&Delivery>) -> Result<()> {
+        let bytes = data.as_bytes();
+        match self {
+            Self::Local(sink) => {
+                if let Some(guard) = guard {
+                    guard.check(true)?;
+                }
+                let mut sent = 0;
+                let result =
+                    crate::proc::write_counted(sink, bytes, &mut sent).and_then(|()| sink.flush());
+                result.map_err(|error| match (sent, guard) {
+                    (0, Some(_)) => {
+                        CoreError::Process(format!("{}: {error}", crate::agents::UNSENT))
+                    }
+                    (_, Some(_)) => {
+                        CoreError::Process(format!("terminal input write was cut short: {error}"))
+                    }
+                    (_, None) => error.into(),
+                })
+            }
+            Self::Hosted(host) => match guard {
+                Some(guard) => host.client.write_guarded(&host.terminal, guard, bytes),
+                None => host.client.write_manual(&host.terminal, bytes),
+            },
+        }
+    }
+}
+
 impl Input {
     /// `keep` lives as long as the thread (a test keeps the program's own input open with it).
     fn spawn(sink: Box<dyn Write + Send>, keep: impl Send + 'static) -> Self {
+        Self::start(InputSink::Local(sink), keep)
+    }
+
+    fn start(sink: InputSink, keep: impl Send + 'static) -> Self {
         let (jobs, queue) = mpsc::sync_channel(INPUT_QUEUE);
         let busy = Arc::new(Mutex::new(None));
         let failed = Arc::new(AtomicBool::new(false));
@@ -352,14 +394,13 @@ impl Input {
 /// The writer thread: one write at a time, with the keys queued behind it joined into the next one. Returns when the
 /// queue is closed and empty, or with the error of a failed write.
 fn write_input(
-    mut sink: Box<dyn Write + Send>,
+    mut sink: InputSink,
     queue: &mpsc::Receiver<InputJob>,
     busy: &Mutex<Option<Instant>>,
-) -> std::io::Result<()> {
-    let mut write = |data: &str, sent: &mut usize| {
+) -> Result<()> {
+    let mut write = |data: &str, guard: Option<&Delivery>| {
         *busy.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
-        let result = crate::proc::write_counted(&mut sink, data.as_bytes(), sent)
-            .and_then(|()| sink.flush());
+        let result = sink.write(data, guard);
         *busy.lock().unwrap_or_else(PoisonError::into_inner) = None;
         result
     };
@@ -383,7 +424,7 @@ fn write_input(
                         }
                     }
                 }
-                write(&data, &mut 0)?;
+                write(&data, None)?;
                 drop(held);
             }
             InputJob::Confirmed {
@@ -391,27 +432,21 @@ fn write_input(
                 permits,
                 reply,
             } => {
-                write(&data, &mut 0)?;
+                write(&data, None)?;
                 drop(permits);
                 let _ = reply.send(());
             }
             InputJob::Gated { data, guard, reply } => {
-                if let Err(error) = guard.check(true) {
-                    if let Err(lost) = reply.send(Err(error)) {
-                        guard.lost_reply(&lost.0);
-                    }
-                    continue;
-                }
-                let mut sent = 0;
-                let result = write(&data, &mut sent);
-                let outcome = result.as_ref().map(|_| ()).map_err(|e| match sent {
-                    0 => CoreError::Process(format!("{}: {e}", crate::agents::UNSENT)),
-                    _ => CoreError::Process(format!("terminal input write was cut short: {e}")),
-                });
+                let outcome = write(&data, Some(&guard));
+                let failed = outcome
+                    .as_ref()
+                    .is_err_and(|error| error.code() != ErrorCode::InputRefusedPrompt);
                 if let Err(lost) = reply.send(outcome) {
                     guard.lost_reply(&lost.0);
                 }
-                result?;
+                if failed {
+                    return Err(input_failed(&guard.id));
+                }
             }
         }
     }
@@ -447,13 +482,9 @@ struct Entry {
     #[cfg(feature = "testing")]
     forget_probe: Mutex<Option<ForgetProbe>>,
     info: PtyInfo,
-    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
+    backing: PtyBacking,
     /// Taken (so the writer thread ends) when the program exits.
     writer: Mutex<Option<Input>>,
-    killer: Mutex<Box<dyn Child + Send + Sync>>,
-    /// Kill-on-close job of the program's tree: closing it (kill, forget, app exit or crash) ends what the program
-    /// left behind too.
-    job: Mutex<crate::proc::JobGuard>,
     backlog: Mutex<Backlog>,
     subscriber: Mutex<Option<Subscription>>,
     /// Wakes a forwarder held for a paced view (S-RS-5): an acknowledgement, or the view replaced or gone.
@@ -462,7 +493,115 @@ struct Entry {
     exit_verified: AtomicBool,
 }
 
+enum PtyBacking {
+    Local(LocalPty),
+    Hosted(Arc<HostedPty>),
+}
+
+struct LocalPty {
+    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
+    killer: Mutex<Box<dyn Child + Send + Sync>>,
+    job: Mutex<crate::proc::JobGuard>,
+}
+
+struct HostedPty {
+    client: Arc<HostClient>,
+    bindings: Arc<HostBindings>,
+    binding: Mutex<Option<HostBinding>>,
+    terminal: String,
+    subscription: AtomicU64,
+    output_seq: AtomicU64,
+    end_result: Mutex<Option<bool>>,
+    forgotten: AtomicBool,
+}
+
+impl HostedPty {
+    fn send(&self, message: Message) -> Result<Frame> {
+        self.client.terminal(&self.terminal, message, Vec::new())
+    }
+
+    fn end(&self) -> Result<bool> {
+        let mut outcome = self
+            .end_result
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(confirmed) = *outcome {
+            return if confirmed {
+                Ok(false)
+            } else {
+                Err(CoreError::Process(
+                    "terminal stop outcome is uncertain".into(),
+                ))
+            };
+        }
+        let result = self
+            .send(Message::Signal {
+                kind: SignalKind::End,
+            })
+            .and_then(host_client::expect_ok);
+        *outcome = Some(result.is_ok());
+        result.map(|()| true)
+    }
+
+    fn mark_ended(&self) -> Result<()> {
+        let mut binding = self.binding.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(binding) = binding.as_mut() {
+            binding.phase = BindingPhase::Ended;
+            self.bindings.put(binding)?;
+        }
+        Ok(())
+    }
+
+    fn forget(&self) -> Result<()> {
+        // Forget can confirm a stop even if the signal's reply was lost.
+        let _ = self.end();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let reply = self.send(Message::Forget)?;
+            if matches!(&reply.header.message, Message::Failure { error } if error.code == ErrorKind::StillRunning)
+                && Instant::now() < deadline
+            {
+                std::thread::sleep(Duration::from_millis(25));
+                continue;
+            }
+            host_client::expect_ok(reply)?;
+            self.forgotten.store(true, Ordering::Release);
+            self.client
+                .drop_view(&self.terminal, self.subscription.load(Ordering::Acquire));
+            let mut binding = self.binding.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(binding) = binding.as_ref() {
+                self.bindings.remove(&binding.key, binding.epoch)?;
+            }
+            *binding = None;
+            return Ok(());
+        }
+    }
+}
+
 impl Entry {
+    fn hosted(&self) -> Option<&HostedPty> {
+        match &self.backing {
+            PtyBacking::Local(_) => None,
+            PtyBacking::Hosted(host) => Some(host),
+        }
+    }
+
+    fn finish(&self, hooks: PtyHooks, code: Option<i32>, verified: bool) {
+        #[cfg(feature = "testing")]
+        let mut probe = self.exit_probe.lock().unwrap().take();
+        #[cfg(feature = "testing")]
+        if let Some(probe) = &mut probe {
+            probe(true);
+        }
+        self.exit_verified.store(verified, Ordering::Release);
+        self.alive.store(false, Ordering::Release);
+        #[cfg(feature = "testing")]
+        if let Some(probe) = &mut probe {
+            probe(false);
+        }
+        (hooks.on_exit)(code);
+    }
+
     fn publish(&self, data: String) {
         if data.is_empty() {
             return;
@@ -551,21 +690,32 @@ impl Entry {
     }
 
     fn kill(&self) -> Result<bool> {
+        let local = match &self.backing {
+            PtyBacking::Local(local) => local,
+            PtyBacking::Hosted(host) => {
+                let alive = self.alive.load(Ordering::Acquire);
+                return host.end().map(|requested| alive && requested);
+            }
+        };
         // The root is killed first (its exit code tells a stop from a normal exit); closing the job then ends what is
         // left, also after the program exited on its own.
-        let _close_job = CloseJob(&self.job);
-        self.terminate(false)
+        let _close_job = CloseJob(&local.job);
+        local.terminate(self, false)
     }
     fn kill_forget(&self) -> Result<()> {
         #[cfg(feature = "testing")]
         if let Some(probe) = self.forget_probe.lock().unwrap().as_mut() {
             probe()?;
         }
-        if self.terminate(true)? {
+        let local = match &self.backing {
+            PtyBacking::Local(local) => local,
+            PtyBacking::Hosted(host) => return host.forget(),
+        };
+        if local.terminate(self, true)? {
             // Windows can return from TerminateProcess before the child actually exits.
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
-                let exited = self
+                let exited = local
                     .killer
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
@@ -583,16 +733,20 @@ impl Entry {
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
-        self.job
+        local
+            .job
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .close();
         Ok(())
     }
-    fn terminate(&self, require_known_exit: bool) -> Result<bool> {
-        let alive = self.alive.load(Ordering::Acquire);
+}
+
+impl LocalPty {
+    fn terminate(&self, entry: &Entry, require_known_exit: bool) -> Result<bool> {
+        let alive = entry.alive.load(Ordering::Acquire);
         if !alive {
-            if !require_known_exit || self.exit_verified.load(Ordering::Acquire) {
+            if !require_known_exit || entry.exit_verified.load(Ordering::Acquire) {
                 return Ok(false);
             }
             let mut child = self.killer.lock().unwrap_or_else(PoisonError::into_inner);
@@ -605,11 +759,11 @@ impl Entry {
             #[cfg(not(windows))]
             return Err(CoreError::Process(format!(
                 "Cannot verify PTY exit: {}",
-                self.info.id
+                entry.info.id
             )));
         }
         #[cfg(windows)]
-        if let Some(pid) = self.info.pid {
+        if let Some(pid) = entry.info.pid {
             let tree_killed = crate::proc::cmd("taskkill")
                 .args(["/T", "/F", "/PID", &pid.to_string()])
                 .output()
@@ -641,6 +795,108 @@ impl Drop for CloseJob<'_> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .close();
+    }
+}
+
+fn host_output(
+    entry: &Entry,
+    host: &HostedPty,
+    mut subscription: u64,
+    mut events: mpsc::Receiver<Frame>,
+    hooks: &PtyHooks,
+) -> Result<ExitInfo> {
+    let mut utf8 = Utf8Stream::default();
+    let mut after_gap = false;
+    loop {
+        let frame = if after_gap {
+            match events.recv_timeout(Duration::from_secs(1)) {
+                Ok(frame) => frame,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let _ = host.client.unsubscribe(&host.terminal, subscription);
+                    let from = host.output_seq.load(Ordering::Acquire).saturating_add(1);
+                    (subscription, events) = host.client.subscribe(&host.terminal, from)?;
+                    host.subscription.store(subscription, Ordering::Release);
+                    if host.forgotten.load(Ordering::Acquire) {
+                        return Err(host_client::unavailable());
+                    }
+                    after_gap = false;
+                    continue;
+                }
+                Err(_) => return Err(host.client.disconnected()),
+            }
+        } else {
+            events.recv().map_err(|_| host.client.disconnected())?
+        };
+        after_gap = false;
+        match frame.header.message {
+            Message::Output { seq, .. } | Message::SnapshotChunk { seq, .. } => {
+                let previous = host.output_seq.load(Ordering::Acquire);
+                if previous.checked_add(frame.body.len() as u64) != Some(seq) {
+                    return Err(host_client::unavailable());
+                }
+                host.output_seq.store(seq, Ordering::Release);
+                (hooks.on_bytes)(&frame.body);
+                entry.publish(utf8.push(&frame.body));
+                let ack = host_client::expect_ok(host.send(Message::Ack { subscription, seq })?);
+                if ack
+                    .as_ref()
+                    .is_err_and(|error| error.code() == ErrorCode::PtyNotFound)
+                {
+                    host.client.drop_view(&host.terminal, subscription);
+                    (subscription, events) = host
+                        .client
+                        .subscribe(&host.terminal, seq.saturating_add(1))?;
+                    host.subscription.store(subscription, Ordering::Release);
+                    if host.forgotten.load(Ordering::Acquire) {
+                        return Err(host_client::unavailable());
+                    }
+                } else {
+                    ack?;
+                }
+                entry.wait_for_room(ACK_TIMEOUT);
+            }
+            Message::SnapshotBegin { from_seq, .. } => {
+                host.output_seq
+                    .store(from_seq.saturating_sub(1), Ordering::Release);
+                utf8 = Utf8Stream::default();
+                (hooks.on_bytes)(&[]);
+            }
+            Message::SnapshotEnd { to_seq, .. } => {
+                if host.output_seq.load(Ordering::Acquire) != to_seq {
+                    return Err(host_client::unavailable());
+                }
+            }
+            Message::DataGap { to_seq, .. } => {
+                host.output_seq.store(to_seq, Ordering::Release);
+                utf8 = Utf8Stream::default();
+                (hooks.on_bytes)(&[]);
+                entry.reset_host_view();
+                after_gap = true;
+            }
+            Message::Exit { exit, .. } => {
+                entry.publish(utf8.finish());
+                let _ = host.client.unsubscribe(&host.terminal, subscription);
+                return Ok(exit);
+            }
+            _ => return Err(host_client::unavailable()),
+        }
+    }
+}
+
+impl Entry {
+    fn reset_host_view(&self) {
+        let mut backlog = self.backlog.lock().unwrap_or_else(PoisonError::into_inner);
+        backlog.buf.clear();
+        let view = self
+            .subscriber
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        drop(backlog);
+        self.room.notify_all();
+        if let Some(on_lost) = view.and_then(|subscription| subscription.on_lost) {
+            on_lost();
+        }
     }
 }
 
@@ -692,6 +948,7 @@ impl Drop for Reservation<'_> {
 pub struct PtyManager {
     entries: Mutex<HashMap<String, Slot>>,
     settings: Option<Arc<crate::settings::SettingsService>>,
+    host: OnceLock<HostConfig>,
     /// The number the next view's subscription gets: unique for the app's life, so an old view's detach or loss never
     /// names a newer view.
     next_subscription: AtomicU32,
@@ -704,6 +961,12 @@ pub struct PtyManager {
     pub(crate) input_stall: Mutex<Duration>,
     #[cfg(test)]
     pub(crate) write_wait: Mutex<Duration>,
+}
+
+struct HostConfig {
+    paths: HostPaths,
+    bindings: Arc<HostBindings>,
+    client: Mutex<Option<Arc<HostClient>>>,
 }
 
 #[cfg(test)]
@@ -726,6 +989,7 @@ impl PtyManager {
         Arc::new(Self {
             entries: Mutex::new(HashMap::new()),
             settings: None,
+            host: OnceLock::new(),
             next_subscription: AtomicU32::new(1),
             #[cfg(test)]
             before_spawn: Mutex::new(None),
@@ -742,6 +1006,7 @@ impl PtyManager {
         Arc::new(Self {
             entries: Mutex::new(HashMap::new()),
             settings: Some(settings),
+            host: OnceLock::new(),
             next_subscription: AtomicU32::new(1),
             #[cfg(test)]
             before_spawn: Mutex::new(None),
@@ -756,6 +1021,177 @@ impl PtyManager {
 
     pub fn open(&self, key: &str, spec: PtySpec, hooks: PtyHooks) -> Result<()> {
         self.open_checked(key, spec, hooks, None, &|| Ok(()))
+    }
+
+    pub fn configure_host(&self, paths: HostPaths, bindings: Arc<HostBindings>) -> Result<()> {
+        self.host
+            .set(HostConfig {
+                paths,
+                bindings,
+                client: Mutex::new(None),
+            })
+            .map_err(|_| CoreError::Conflict("terminal host already configured".into()))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_host_fixture(&self, client: Arc<HostClient>) {
+        *self.host.get().unwrap().client.lock().unwrap() = Some(client);
+    }
+
+    pub(crate) fn open_local(
+        &self,
+        key: &str,
+        spec: PtySpec,
+        hooks: PtyHooks,
+        end_mode: EndMode,
+    ) -> Result<()> {
+        let remote = Path::new(&spec.program).file_stem().is_some_and(|name| {
+            ["wsl", "ssh", "tmux"]
+                .iter()
+                .any(|program| name.eq_ignore_ascii_case(program))
+        });
+        let enabled = match &self.settings {
+            Some(settings) if self.host.get().is_some() && !remote => {
+                settings.get()?.terminal.keep_terminals_running
+            }
+            _ => false,
+        };
+        match (enabled, end_mode) {
+            (false, _) => self.open(key, spec, hooks),
+            (true, EndMode::CloseInput) => self.open_hosted_checked(key, spec, hooks, &|| Ok(())),
+            (true, EndMode::ShellExit) => self.open_hosted(key, spec, hooks, end_mode, &|| Ok(())),
+        }
+    }
+
+    pub fn open_hosted_checked(
+        &self,
+        key: &str,
+        spec: PtySpec,
+        hooks: PtyHooks,
+        valid: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
+        self.open_hosted(key, spec, hooks, EndMode::CloseInput, valid)
+    }
+
+    fn open_hosted(
+        &self,
+        key: &str,
+        spec: PtySpec,
+        hooks: PtyHooks,
+        end_mode: EndMode,
+        valid: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
+        let config = self.host.get().ok_or_else(host_client::unavailable)?;
+        valid()?;
+        if self
+            .entry(key)
+            .is_ok_and(|entry| entry.info.hosted && entry.exit_verified.load(Ordering::Acquire))
+        {
+            self.forget(key)?;
+        }
+        let reservation = self.reserve_restore(key)?;
+        let client = {
+            let mut cached = config.client.lock().unwrap_or_else(PoisonError::into_inner);
+            match cached.as_ref() {
+                Some(client) if client.active() => client.clone(),
+                Some(client) => return Err(client.disconnected()),
+                None => {
+                    let client = Arc::new(HostClient::claim(&config.paths, &config.bindings)?);
+                    *cached = Some(client.clone());
+                    client
+                }
+            }
+        };
+        let title = spec.program.clone();
+        let (binding, info, created) =
+            client.create_bound(&config.bindings, key, host_spec(spec, end_mode), valid)?;
+        let host = Arc::new(HostedPty {
+            client,
+            bindings: config.bindings.clone(),
+            terminal: binding.terminal.clone(),
+            binding: Mutex::new(Some(binding)),
+            subscription: AtomicU64::new(0),
+            output_seq: AtomicU64::new(0),
+            end_result: Mutex::new(None),
+            forgotten: AtomicBool::new(false),
+        });
+        let (subscription, events) = host.client.subscribe(&host.terminal, 0)?;
+        host.subscription.store(subscription, Ordering::Release);
+        let entry = Arc::new(Entry {
+            #[cfg(feature = "testing")]
+            exit_probe: Mutex::new(None),
+            #[cfg(feature = "testing")]
+            forget_probe: Mutex::new(None),
+            info: PtyInfo {
+                id: key.into(),
+                pid: Some(info.pid),
+                started_at: chrono::Utc::now().to_rfc3339(),
+                title: Some(title),
+                hosted: true,
+            },
+            backing: PtyBacking::Hosted(host.clone()),
+            writer: Mutex::new(Some(Input::start(InputSink::Hosted(host.clone()), ()))),
+            backlog: Mutex::new(Backlog::new(BACKLOG_CAP)),
+            subscriber: Mutex::new(None),
+            room: Condvar::new(),
+            alive: AtomicBool::new(true),
+            exit_verified: AtomicBool::new(false),
+        });
+        let published = valid().and_then(|()| {
+            self.publish_reserved(&reservation, &entry)
+                .then_some(())
+                .ok_or_else(|| start_cancelled(key))
+        });
+        if let Err(error) = published {
+            let _ = host.client.unsubscribe(&host.terminal, subscription);
+            if created {
+                host.forget()?;
+            }
+            return Err(error);
+        }
+        std::thread::spawn(move || {
+            (hooks.on_bytes)(&[]);
+            let exit = host_output(&entry, &host, subscription, events, &hooks);
+            entry
+                .writer
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            match exit {
+                Ok(exit) => {
+                    if let Err(error) = host.mark_ended() {
+                        tracing::warn!(%error, "could not record hosted terminal exit");
+                    }
+                    entry.finish(hooks, exit.code, true);
+                }
+                Err(error) => {
+                    tracing::debug!(%error, "terminal host output disconnected");
+                    host.client
+                        .drop_view(&host.terminal, host.subscription.load(Ordering::Acquire));
+                    entry.finish(hooks, None, host.forgotten.load(Ordering::Acquire));
+                }
+            }
+        });
+        Ok(())
+    }
+
+    fn publish_reserved(&self, reservation: &Reservation<'_>, entry: &Arc<Entry>) -> bool {
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        if !matches!(entries.get(reservation.key), Some(Slot::Starting(token)) if Arc::ptr_eq(token, &reservation.token))
+        {
+            return false;
+        }
+        entries.insert(reservation.key.to_owned(), Slot::Ready(entry.clone()));
+        true
+    }
+
+    pub fn output_seq(&self, key: &str) -> Option<u64> {
+        let entry = self.entry(key).ok()?;
+        Some(entry.hosted()?.output_seq.load(Ordering::Acquire))
+    }
+
+    pub fn is_hosted(&self, key: &str) -> bool {
+        self.entry(key).is_ok_and(|entry| entry.info.hosted)
     }
 
     pub(crate) fn reserve_restore<'a>(&'a self, key: &'a str) -> Result<Reservation<'a>> {
@@ -849,46 +1285,43 @@ impl PtyManager {
                 pid: child.process_id(),
                 started_at: chrono::Utc::now().to_rfc3339(),
                 title: Some(spec.program),
+                hosted: false,
             },
-            master: Mutex::new(Some(pair.master)),
+            backing: PtyBacking::Local(LocalPty {
+                master: Mutex::new(Some(pair.master)),
+                killer: Mutex::new(child),
+                job: Mutex::new(job),
+            }),
             writer: Mutex::new(Some(Input::spawn(writer, ()))),
-            killer: Mutex::new(child),
-            job: Mutex::new(job),
             backlog: Mutex::new(Backlog::new(BACKLOG_CAP)),
             subscriber: Mutex::new(None),
             room: Condvar::new(),
             alive: AtomicBool::new(true),
             exit_verified: AtomicBool::new(false),
         });
-        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        if !matches!(entries.get(key), Some(Slot::Starting(token)) if Arc::ptr_eq(token, &reservation.token))
-        {
-            drop(entries);
+        if !self.publish_reserved(&reservation, &entry) {
             entry.kill()?;
-            let _ = entry
-                .killer
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .wait();
-            return Err(CoreError::coded(
-                ErrorCode::PtyStartCancelled,
-                format!("PTY start cancelled: {key}"),
-            ));
+            if let PtyBacking::Local(local) = &entry.backing {
+                let _ = local
+                    .killer
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .wait();
+            }
+            return Err(start_cancelled(key));
         }
-        entries.insert(key.to_owned(), Slot::Ready(entry.clone()));
-        drop(entries);
         // ConPTY may keep the output pipe open until ClosePseudoConsole. Wait
         // separately so closing the master can run while the reader drains output.
         let waiting = entry.clone();
         let waiter = std::thread::spawn(move || {
+            let PtyBacking::Local(local) = &waiting.backing else {
+                unreachable!("local PTY waiter requires a local process");
+            };
             // Keep access to the original Child for the kill fallback. In 0.9,
             // WinChildKiller::kill incorrectly reports successful termination as
             // an error; the original WinChild::kill avoids that cloned-killer bug.
             let status = loop {
-                let mut child = waiting
-                    .killer
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
+                let mut child = local.killer.lock().unwrap_or_else(PoisonError::into_inner);
                 match child.try_wait() {
                     Ok(Some(_)) => break child.wait(),
                     Err(error) => break Err(error),
@@ -897,7 +1330,7 @@ impl PtyManager {
                 drop(child);
                 std::thread::sleep(std::time::Duration::from_millis(10));
             };
-            let master = waiting
+            let master = local
                 .master
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -953,19 +1386,7 @@ impl PtyManager {
                 .ok()
                 .and_then(std::result::Result::ok)
                 .map(|status| status.exit_code() as i32);
-            #[cfg(feature = "testing")]
-            let mut probe = entry.exit_probe.lock().unwrap().take();
-            #[cfg(feature = "testing")]
-            if let Some(probe) = &mut probe {
-                probe(true);
-            }
-            entry.exit_verified.store(code.is_some(), Ordering::Release);
-            entry.alive.store(false, Ordering::Release);
-            #[cfg(feature = "testing")]
-            if let Some(probe) = &mut probe {
-                probe(false);
-            }
-            (hooks.on_exit)(code);
+            entry.finish(hooks, code, code.is_some());
         });
         Ok(())
     }
@@ -1184,6 +1605,11 @@ impl PtyManager {
         guard.check(false)?;
         let key = &guard.id;
         let entry = self.entry_for_write(key)?;
+        if entry.info.hosted && data.len() > host_client::MAX_INPUT_BYTES {
+            return Err(CoreError::Invalid(
+                "guarded terminal input exceeds 64 KiB".into(),
+            ));
+        }
         let jobs = {
             let input = entry.writer.lock().unwrap_or_else(PoisonError::into_inner);
             input
@@ -1204,14 +1630,19 @@ impl PtyManager {
             )));
         }
         let (reply, answer) = mpsc::channel();
-        let queued = jobs.try_send(InputJob::Gated {
+        let job = InputJob::Gated {
             data: data.to_owned(),
             guard,
             reply,
-        });
+        };
+        let queued = if entry.info.hosted {
+            self.write_hosted_guarded(&entry.info.id, job).is_ok()
+        } else {
+            jobs.try_send(job).is_ok()
+        };
         // the thread may end once the PTY's own sender is gone
         drop(jobs);
-        if queued.is_err() {
+        if !queued {
             return Err(CoreError::Process(format!(
                 "{}: the terminal is not taking input",
                 crate::agents::UNSENT
@@ -1223,6 +1654,13 @@ impl PtyManager {
                 "terminal input write did not finish".into(),
             )),
         }
+    }
+
+    pub(crate) fn write_hosted_guarded(&self, key: &str, job: InputJob) -> Result<()> {
+        if !self.is_hosted(key) || !matches!(&job, InputJob::Gated { .. }) {
+            return Err(crate::sessions::input_guard::refused());
+        }
+        self.queue_input(key, job)
     }
 
     #[cfg(test)]
@@ -1260,7 +1698,13 @@ impl PtyManager {
 
     pub fn resize(&self, key: &str, cols: u16, rows: u16) -> Result<()> {
         let entry = self.entry(key)?;
-        let master = entry.master.lock().unwrap_or_else(PoisonError::into_inner);
+        let local = match &entry.backing {
+            PtyBacking::Local(local) => local,
+            PtyBacking::Hosted(host) => {
+                return host_client::expect_ok(host.send(Message::Resize { cols, rows })?)
+            }
+        };
+        let master = local.master.lock().unwrap_or_else(PoisonError::into_inner);
         master
             .as_ref()
             .ok_or_else(|| CoreError::coded(ErrorCode::PtyExited, format!("PTY exited: {key}")))?
@@ -1379,7 +1823,11 @@ impl PtyManager {
         {
             return true;
         }
-        let ids = entry
+        let PtyBacking::Local(local) = &entry.backing else {
+            // The host owns the job handle. Treat live work as unknown for close confirmation.
+            return true;
+        };
+        let ids = local
             .job
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -1407,10 +1855,13 @@ impl PtyManager {
             .into_iter()
             .filter(|(_, entry)| entry.alive.load(Ordering::Acquire))
             .filter_map(|(key, entry)| {
-                let usage = match entry.job.try_lock() {
-                    Ok(job) => job.usage(),
-                    Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner().usage(),
-                    Err(std::sync::TryLockError::WouldBlock) => None,
+                let usage = match &entry.backing {
+                    PtyBacking::Local(local) => match local.job.try_lock() {
+                        Ok(job) => job.usage(),
+                        Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner().usage(),
+                        Err(std::sync::TryLockError::WouldBlock) => None,
+                    },
+                    PtyBacking::Hosted(_) => None,
                 };
                 match usage {
                     Some(usage) => Some((key, usage)),
@@ -1462,9 +1913,55 @@ fn closing(key: &str) -> CoreError {
     CoreError::Conflict(format!("PTY is closing: {key}"))
 }
 
+fn start_cancelled(key: &str) -> CoreError {
+    CoreError::coded(
+        ErrorCode::PtyStartCancelled,
+        format!("PTY start cancelled: {key}"),
+    )
+}
+
+fn host_spec(spec: PtySpec, end_mode: EndMode) -> Spec {
+    let PtySpec {
+        program,
+        args,
+        cwd,
+        mut env,
+        env_remove,
+        cols,
+        rows,
+    } = spec;
+    let program = crate::proc::resolve_program(&program).unwrap_or_else(|| PathBuf::from(program));
+    env.retain(|(name, _)| {
+        !env_remove
+            .iter()
+            .any(|remove| name.to_lowercase() == remove.to_lowercase())
+    });
+    env.push(("TERM".into(), "xterm-256color".into()));
+    Spec {
+        program,
+        args,
+        cwd,
+        env,
+        env_remove,
+        cols,
+        rows,
+        end_mode,
+    }
+}
+
 impl Drop for PtyManager {
     fn drop(&mut self) {
         self.kill_all();
+        if let Some(host) = self.host.get_mut() {
+            if let Some(client) = host
+                .client
+                .get_mut()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take()
+            {
+                client.detach();
+            }
+        }
     }
 }
 
@@ -2681,7 +3178,7 @@ mod tests {
             };
             let writer = std::thread::spawn(move || {
                 wait.recv().unwrap();
-                write_input(Box::new(sink), &queue, &Mutex::new(None)).unwrap();
+                write_input(InputSink::Local(Box::new(sink)), &queue, &Mutex::new(None)).unwrap();
             });
             let enqueue = || {
                 let (reply, answer) = mpsc::channel();

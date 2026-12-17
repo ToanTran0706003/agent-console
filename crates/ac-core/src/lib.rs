@@ -19,8 +19,8 @@ pub mod events;
 pub mod files;
 pub mod fonts;
 pub mod git;
-pub mod host_client;
 pub mod health;
+pub mod host_client;
 pub mod hosts;
 pub mod ids;
 pub mod keybindings_file;
@@ -357,12 +357,28 @@ impl Core {
     /// Opens the app data: creates `data_dir` and `agent-console.db` inside it, migrates the
     /// schema. Fails with a readable error (never a panic) when the folder or database is unusable.
     pub fn open(data_dir: &Path, sink: Arc<dyn EventSink>) -> Result<Core> {
+        Self::open_app(data_dir, sink, None)
+    }
+
+    pub fn open_with_host(
+        data_dir: &Path,
+        sink: Arc<dyn EventSink>,
+        host: host_client::HostPaths,
+    ) -> Result<Core> {
+        Self::open_app(data_dir, sink, Some(host))
+    }
+
+    fn open_app(
+        data_dir: &Path,
+        sink: Arc<dyn EventSink>,
+        host: Option<host_client::HostPaths>,
+    ) -> Result<Core> {
         // Testing builds never discover the user's real Orca installation.
         #[cfg(any(test, feature = "testing"))]
         let root = None;
         #[cfg(not(any(test, feature = "testing")))]
         let root = orca_import::data_dir();
-        Self::open_inner(data_dir, sink, None, root, &[])
+        Self::open_inner(data_dir, sink, None, root, &[], host)
     }
 
     /// `open` with System default's folders the test names (`AccountService::set_primary_for_test`), set before
@@ -373,7 +389,7 @@ impl Core {
         sink: Arc<dyn EventSink>,
         primaries: &[(model::Provider, PathBuf)],
     ) -> Result<Core> {
-        Self::open_inner(data_dir, sink, None, None, primaries)
+        Self::open_inner(data_dir, sink, None, None, primaries, None)
     }
 
     #[cfg(any(test, feature = "testing"))]
@@ -382,7 +398,7 @@ impl Core {
         sink: Arc<dyn EventSink>,
         root: Option<PathBuf>,
     ) -> Result<Core> {
-        Self::open_inner(data_dir, sink, None, root, &[])
+        Self::open_inner(data_dir, sink, None, root, &[], None)
     }
 
     #[cfg(any(test, feature = "testing"))]
@@ -391,7 +407,7 @@ impl Core {
         sink: Arc<dyn EventSink>,
         runtime: Arc<dyn SessionRuntime>,
     ) -> Result<Core> {
-        Self::open_inner(data_dir, sink, Some(runtime), None, &[])
+        Self::open_inner(data_dir, sink, Some(runtime), None, &[], None)
     }
 
     fn open_inner(
@@ -400,8 +416,18 @@ impl Core {
         runtime: Option<Arc<dyn SessionRuntime>>,
         orca_root: Option<PathBuf>,
         primaries: &[(model::Provider, PathBuf)],
+        host: Option<host_client::HostPaths>,
     ) -> Result<Core> {
         std::fs::create_dir_all(data_dir)?;
+        if let Some(paths) = &host {
+            if std::fs::canonicalize(&paths.root)? != std::fs::canonicalize(data_dir)? {
+                return Err(CoreError::coded(
+                    error::ErrorCode::HostUnavailable,
+                    "terminal host data root mismatch",
+                ));
+            }
+            paths.check_logon()?;
+        }
         // Token files of a run that did not end cleanly (S-TEAM-10); no agent of this run exists yet.
         team::launch::remove_stale(data_dir);
         let db = Arc::new(Db::open(&data_dir.join("agent-console.db"))?);
@@ -425,6 +451,9 @@ impl Core {
         let hosts = Arc::new(HostService::new(db.clone()));
         hosts.ensure_local()?;
         let pty = PtyManager::with_settings(settings.clone());
+        if let Some(paths) = host {
+            pty.configure_host(paths, Arc::new(host_client::HostBindings::new(db.clone())))?;
+        }
         let terminal = TerminalRuntime::new(pty.clone(), settings.clone());
         let accounts = Arc::new(AccountService::new(db.clone()));
         #[cfg(any(test, feature = "testing"))]

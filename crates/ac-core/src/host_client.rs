@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 use termplex_host::protocol::{
-    decode, decode_lengths, encode, ErrorKind, Frame, Header, Message, Spec, TerminalInfo,
+    decode, decode_lengths, encode, ErrorKind, Frame, Guard, Header, Message, Spec, TerminalInfo,
     TerminalState, PROTOCOL,
 };
 use tokio::{
@@ -22,9 +22,9 @@ use tokio::{
     sync::{mpsc as async_mpsc, watch},
 };
 
-pub const FOREIGN_LOGON: &str =
-    "Termplex is already running in another Windows sign-in of this account";
+pub const FOREIGN_LOGON: &str = "foreign_logon";
 const TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const MAX_INPUT_BYTES: usize = 64 * 1024;
 
 #[derive(Clone)]
 pub struct HostPaths {
@@ -54,6 +54,7 @@ type View = (String, u64);
 #[derive(Default)]
 struct WireState {
     active: Arc<AtomicBool>,
+    replaced: AtomicBool,
     pending: Mutex<HashMap<u64, Pending>>,
     views: Mutex<HashMap<View, mpsc::SyncSender<Frame>>>,
 }
@@ -105,9 +106,20 @@ impl HostClient {
         let endpoint = endpoint.clone();
         let token = endpoint.token.clone();
         let mut client = Self::start(move || {
-            let pipe = ClientOptions::new()
-                .open(&endpoint.path)
-                .map_err(|_| unavailable())?;
+            let deadline = Instant::now() + Duration::from_millis(500);
+            let pipe = loop {
+                match ClientOptions::new().open(&endpoint.path) {
+                    Ok(pipe) => break pipe,
+                    Err(error)
+                        if error.raw_os_error()
+                            == Some(windows_sys::Win32::Foundation::ERROR_PIPE_BUSY as i32)
+                            && Instant::now() < deadline =>
+                    {
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                    Err(_) => return Err(unavailable()),
+                }
+            };
             endpoint.verify_peer(&pipe)?;
             Ok(pipe)
         })?;
@@ -128,6 +140,7 @@ impl HostClient {
             }
             Message::HelloOk { protocol, .. } if protocol > PROTOCOL => Err(protocol_newer()),
             Message::Failure { error } => Err(response_error(error.code)),
+            Message::Refused { reason } => Err(response_error(reason)),
             _ => Err(unavailable()),
         }
     }
@@ -180,6 +193,14 @@ impl HostClient {
         self.state.active.load(Ordering::Acquire)
     }
 
+    pub(crate) fn disconnected(&self) -> CoreError {
+        if self.state.replaced.load(Ordering::Acquire) {
+            replaced()
+        } else {
+            unavailable()
+        }
+    }
+
     pub fn request(&self, frame: Frame) -> Result<Frame> {
         self.exchange(frame, false).map(|answer| answer.frame)
     }
@@ -188,13 +209,56 @@ impl HostClient {
         self.request(frame(Some(terminal), Some(self.epoch), message, bytes))
     }
 
+    pub(crate) fn write_guarded(
+        &self,
+        terminal: &str,
+        guard: &crate::sessions::input_guard::Delivery,
+        bytes: &[u8],
+    ) -> Result<()> {
+        guard.check(true)?;
+        self.write_bytes(terminal, Guard::NoPrompt, Some(guard.expect_seq()), bytes)
+    }
+
+    pub(crate) fn write_manual(&self, terminal: &str, bytes: &[u8]) -> Result<()> {
+        for chunk in bytes.chunks(MAX_INPUT_BYTES) {
+            self.write_bytes(terminal, Guard::None, None, chunk)?;
+        }
+        Ok(())
+    }
+
+    fn write_bytes(
+        &self,
+        terminal: &str,
+        guard: Guard,
+        expect_seq: Option<u64>,
+        bytes: &[u8],
+    ) -> Result<()> {
+        let reply = self.terminal(
+            terminal,
+            Message::Write { guard, expect_seq },
+            bytes.to_vec(),
+        )?;
+        match reply.header.message {
+            Message::Written { bytes: count } if count as usize == bytes.len() => Ok(()),
+            Message::Refused {
+                reason: ErrorKind::Replaced,
+            } => Err(CoreError::coded(
+                ErrorCode::HostReplaced,
+                crate::agents::UNSENT,
+            )),
+            Message::Refused { reason } => Err(response_error(reason)),
+            Message::Failure { error } => Err(response_error(error.code)),
+            _ => Err(response_error(ErrorKind::Uncertain)),
+        }
+    }
+
     pub fn create_bound(
         &self,
         bindings: &HostBindings,
         key: &str,
         spec: Spec,
         valid: &dyn Fn() -> Result<()>,
-    ) -> Result<(HostBinding, TerminalInfo)> {
+    ) -> Result<(HostBinding, TerminalInfo, bool)> {
         valid()?;
         let (mut binding, fresh) = match bindings.get(key)? {
             Some(binding) => (binding, false),
@@ -224,11 +288,17 @@ impl HostClient {
             },
             Vec::new(),
         )?;
-        let info = match reply.header.message {
+        let (info, created) = match reply.header.message {
             Message::Attached { info, created }
                 if info.terminal == binding.terminal && (!created || fresh) =>
             {
-                info
+                (info, created)
+            }
+            Message::Failure { error }
+                if fresh && matches!(error.code, ErrorKind::Invalid | ErrorKind::Io) =>
+            {
+                bindings.remove(key, self.epoch)?;
+                return Err(response_error(error.code));
             }
             Message::Failure { error } => return Err(response_error(error.code)),
             Message::Refused { reason } => return Err(response_error(reason)),
@@ -241,7 +311,7 @@ impl HostClient {
             BindingPhase::Attached
         };
         bindings.put(&binding)?;
-        Ok((binding, info))
+        Ok((binding, info, created))
     }
 
     pub fn subscribe(&self, terminal: &str, from_seq: u64) -> Result<(u64, mpsc::Receiver<Frame>)> {
@@ -263,12 +333,16 @@ impl HostClient {
     }
 
     pub fn unsubscribe(&self, terminal: &str, subscription: u64) -> Result<()> {
+        self.drop_view(terminal, subscription);
+        expect_ok(self.terminal(terminal, Message::Unsubscribe { subscription }, Vec::new())?)
+    }
+
+    pub(crate) fn drop_view(&self, terminal: &str, subscription: u64) {
         self.state
             .views
             .lock()
             .unwrap()
             .remove(&(terminal.to_owned(), subscription));
-        expect_ok(self.terminal(terminal, Message::Unsubscribe { subscription }, Vec::new())?)
     }
 
     pub fn detach(&self) {
@@ -278,7 +352,7 @@ impl HostClient {
 
     fn exchange(&self, mut frame: Frame, view: bool) -> Result<Answer> {
         if !self.active() {
-            return Err(unavailable());
+            return Err(self.disconnected());
         }
         frame.header.id = self
             .next_id
@@ -298,7 +372,7 @@ impl HostClient {
             Ok(result) => result,
             Err(_) => {
                 self.detach();
-                Err(unavailable())
+                Err(self.disconnected())
             }
         }
     }
@@ -345,16 +419,22 @@ fn negotiate<T>(
 }
 
 fn replaced() -> CoreError {
-    CoreError::Conflict("Another Termplex window controls the terminals".into())
+    CoreError::coded(
+        ErrorCode::HostReplaced,
+        "Another Termplex window controls the terminals",
+    )
 }
 
 #[cfg(any(windows, test))]
 fn protocol_newer() -> CoreError {
-    CoreError::Invalid("terminal host protocol is newer than this Termplex version".into())
+    CoreError::coded(
+        ErrorCode::HostProtocolNewer,
+        "terminal host protocol is newer than this Termplex version",
+    )
 }
 
-fn unavailable() -> CoreError {
-    CoreError::coded(ErrorCode::HostUnreachable, "terminal host unavailable")
+pub(crate) fn unavailable() -> CoreError {
+    CoreError::coded(ErrorCode::HostUnavailable, "terminal host unavailable")
 }
 
 pub fn response_error(kind: ErrorKind) -> CoreError {
@@ -460,7 +540,19 @@ async fn read_answers(mut reader: impl AsyncRead + Unpin, state: &WireState) -> 
                 }
                 _ => None,
             };
+            let did_replace = matches!(
+                &frame.header.message,
+                Message::Refused {
+                    reason: ErrorKind::Replaced
+                }
+            );
+            if did_replace {
+                state.replaced.store(true, Ordering::Release);
+            }
             let _ = call.answer.send(Ok(Answer { frame, events }));
+            if did_replace {
+                return Err(replaced());
+            }
         } else {
             let id = match frame.header.message {
                 Message::Output { subscription, .. }
@@ -469,7 +561,10 @@ async fn read_answers(mut reader: impl AsyncRead + Unpin, state: &WireState) -> 
                 | Message::SnapshotEnd { subscription, .. }
                 | Message::Exit { subscription, .. }
                 | Message::DataGap { subscription, .. } => subscription,
-                Message::Replaced { .. } => return Err(replaced()),
+                Message::Replaced { .. } => {
+                    state.replaced.store(true, Ordering::Release);
+                    return Err(replaced());
+                }
                 _ => return Err(unavailable()),
             };
             let key = (frame.header.terminal.clone().ok_or_else(unavailable)?, id);

@@ -84,6 +84,7 @@ pub struct TerminalSettings {
     pub bell_notify: bool,
     pub attention_highlight: bool,
     pub max_terminals: u16,
+    pub keep_terminals_running: bool,
     pub shell: ShellChoice,
     #[serde(default)]
     pub defaults_version: u8,
@@ -121,6 +122,7 @@ impl Default for TerminalSettings {
             bell_notify: false,
             attention_highlight: false,
             max_terminals: 256,
+            keep_terminals_running: false,
             shell: ShellChoice::Auto,
             defaults_version: TERMINAL_DEFAULTS_VERSION,
         }
@@ -204,6 +206,38 @@ mod tests {
     use super::*;
     use serde_json::{json, Value};
 
+    #[test]
+    fn m34_backend_setting_and_environment() {
+        use crate::{db::Db, events::NullSink, model::SettingsPatch, settings::SettingsService};
+        use std::sync::Arc;
+
+        let db = Arc::new(Db::open_in_memory().unwrap());
+        let service = || SettingsService::new(db.clone(), Arc::new(NullSink));
+        let new = service().get().unwrap().terminal;
+        let legacy = serde_json::from_value::<TerminalSettings>(json!({"font_size": 16})).unwrap();
+        for settings in [new, legacy] {
+            assert_eq!(
+                serde_json::to_value(settings).unwrap()["keep_terminals_running"],
+                false
+            );
+        }
+        for enabled in [true, false] {
+            let terminal =
+                serde_json::from_value(json!({"keep_terminals_running": enabled})).unwrap();
+            service()
+                .set(SettingsPatch {
+                    terminal: Some(terminal),
+                    ..Default::default()
+                })
+                .unwrap();
+            let saved = service().get().unwrap().terminal;
+            assert_eq!(
+                serde_json::to_value(saved).unwrap()["keep_terminals_running"],
+                enabled
+            );
+        }
+    }
+
     // S-SE-3
     #[test]
     fn terminal_defaults_and_serde_contract() {
@@ -217,7 +251,8 @@ mod tests {
             "allow_osc52":true,"word_separator":null,"min_contrast":null,"gpu":"auto",
             "theme_dark":"","theme_light":"","use_separate_light":true,"color_overrides":{},
             "padding_x":null,"padding_y":null,"middle_click_paste":false,"bell_notify":false,
-            "attention_highlight":false,"max_terminals":256,"shell":{"kind":"auto"},"defaults_version":1
+            "attention_highlight":false,"max_terminals":256,"keep_terminals_running":false,
+            "shell":{"kind":"auto"},"defaults_version":1
         });
         let defaults = TerminalSettings::default();
         defaults.validate().unwrap();

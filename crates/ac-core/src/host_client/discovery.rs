@@ -1,5 +1,5 @@
 #[cfg(any(windows, test))]
-use crate::{CoreError, Result};
+use crate::{error::ErrorCode, CoreError, Result};
 #[cfg(any(windows, test))]
 use std::path::Path;
 #[cfg(any(windows, test))]
@@ -24,7 +24,10 @@ pub(super) fn check_identity(
         return Err(super::unavailable());
     }
     if manifest.logon_session_id != session {
-        return Err(CoreError::Invalid(super::FOREIGN_LOGON.into()));
+        return Err(CoreError::coded(
+            ErrorCode::HostUnavailable,
+            super::FOREIGN_LOGON,
+        ));
     }
     Ok(())
 }
@@ -51,7 +54,7 @@ mod windows {
             process::CommandExt,
         },
         path::{Path, PathBuf},
-        process::{Child, Command, Stdio},
+        process::{Child, Stdio},
         ptr::null,
         time::{Duration, Instant},
     };
@@ -365,7 +368,7 @@ mod windows {
         if !metadata.is_file() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
             return Err(super::super::unavailable());
         }
-        Command::new(binary)
+        crate::proc::cmd(binary)
             .arg("--root")
             .arg(version)
             .arg("--pipe")
