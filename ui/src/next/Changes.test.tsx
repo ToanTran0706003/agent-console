@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import { setLanguage } from "../i18n";
 import { previewFake } from "../ipc/preview";
 import { renderWithApi } from "../test/render";
+import { useSettings } from "../state/settings";
 import App from "./App";
 import { ChangesView } from "./ChangesView";
 import { FilesView } from "./FilesView";
@@ -301,10 +302,15 @@ it("ignores a late suggestion, retains a pending or failed commit and refreshes 
   let resolve!: (value: string) => void;
   vi.spyOn(api, "commitMessageSuggest").mockReturnValue(new Promise(done => { resolve = done; }));
   const input = await pane.findByRole("textbox", { name: "Commit message" });
-  await user.click(pane.getByRole("button", { name: "Generate commit message with AI" }));
+  const suggest = pane.getByRole("button", { name: "Generate commit message with AI" });
+  await user.click(suggest);
+  expect(suggest).toHaveAttribute("aria-busy", "true");
+  expect(suggest).toBeDisabled();
+  expect(pane.queryByRole("button", { name: /stop/i })).not.toBeInTheDocument();
   await user.type(input, "my message");
   await act(async () => resolve("late"));
   expect(input).toHaveValue("my message");
+  expect(suggest).toBeEnabled();
   const submit = pane.getByRole("button", { name: "Commit" });
   api.failNext("gitCommit", "author missing");
   await user.click(submit);
@@ -330,6 +336,40 @@ it("ignores a late suggestion, retains a pending or failed commit and refreshes 
   await waitFor(() => expect(input).toHaveValue(""));
   expect(submit).toHaveAttribute("aria-busy", "false");
   expect(api.calls.slice(start).filter(c => c.name.startsWith("git")).map(c => c.name)).toEqual(["gitCommit", "gitStatus"]);
+});
+
+it.each(["branch", "session"] as const)("drops a pending commit message suggestion after switching %s", async context => {
+  const api = previewFake("changes");
+  const status = api.seed.gitStatusBySession["s-run"]!;
+  api.seed.gitStatusBySession["s-wait"] = structuredClone(status);
+  const { user, rerender } = renderWithApi(<ChangesView sessionId="s-run" />, api);
+  act(() => {
+    setLanguage("en");
+    useSettings.getState().set(api.seed.settings);
+  });
+  let finish!: (value: string) => void;
+  const suggest = vi.spyOn(api, "commitMessageSuggest")
+    .mockReturnValueOnce(new Promise(done => { finish = done; }))
+    .mockResolvedValueOnce("Suggestion for the current context");
+  const trigger = await screen.findByRole("button", { name: "Generate commit message with AI" });
+  await user.click(trigger);
+  expect(suggest).toHaveBeenCalledExactlyOnceWith("s-run");
+  expect(trigger).toHaveAttribute("aria-busy", "true");
+
+  if (context === "branch") {
+    status.branch = "another-branch";
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    await screen.findByText("another-branch");
+  } else {
+    rerender(<ChangesView sessionId="s-wait" />);
+  }
+  const editor = await screen.findByRole("textbox", { name: "Commit message" });
+  expect(editor).toHaveValue("");
+  await act(async () => finish("Suggestion for the previous context"));
+  expect(editor).toHaveValue("");
+  await user.click(screen.getByRole("button", { name: "Generate commit message with AI" }));
+  expect(suggest).toHaveBeenLastCalledWith(context === "session" ? "s-wait" : "s-run");
+  await waitFor(() => expect(editor).toHaveValue("Suggestion for the current context"));
 });
 
 it("scopes commit drafts to the session and branch when a commit completes late", async () => {
