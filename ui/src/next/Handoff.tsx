@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { HandoffPreview } from "../bindings/HandoffPreview";
 import type { Session } from "../bindings/Session";
 import { useT } from "../i18n";
@@ -7,6 +7,7 @@ import { describeError } from "../ipc/errorText";
 import { useSessions } from "../state/sessions";
 import { Modal } from "../ui/Modal";
 import { flash } from "../ui/flash";
+import { composing } from "../ui/hotkeys";
 
 export function Handoff({ session, close }: { session: Session; close: () => void }) {
   const api = useApi();
@@ -16,8 +17,18 @@ export function Handoff({ session, close }: { session: Session; close: () => voi
   const [brief, edit] = useState("");
   const [error, fail] = useState("");
   const [busy, lock] = useState(false);
+  const inFlight = useRef(false);
   const target = session.agent === "claude" ? "codex" : "claude";
-  useEffect(() => {
+  const [review, setReview] = useState({ sessionId: session.id, target });
+  if (review.sessionId !== session.id || review.target !== target) {
+    // Invalidate the brief before rendering the new destination.
+    setReview({ sessionId: session.id, target });
+    show(undefined);
+    edit("");
+    fail("");
+  }
+  // Retire the old request during the commit, before its promise can settle.
+  useLayoutEffect(() => {
     let live = true;
     fail("");
     void api.handoffPreview(session.id, { agent: target, account_id: null }, {
@@ -30,7 +41,8 @@ export function Handoff({ session, close }: { session: Session; close: () => voi
   }, [api, target, session.id, attempt, t]);
 
   async function submit() {
-    if (!preview || preview.blocked || busy) return;
+    if (!preview || preview.blocked || inFlight.current) return;
+    inFlight.current = true;
     lock(true);
     fail("");
     try {
@@ -40,7 +52,10 @@ export function Handoff({ session, close }: { session: Session; close: () => voi
       if (result.kind === "resume_failed") flash(t("next.chat.resumeFailed"), { kind: "warning" });
       close();
     } catch (e) { fail(describeError(e).title); }
-    finally { lock(false); }
+    finally {
+      inFlight.current = false;
+      lock(false);
+    }
   }
 
   return <Modal variant="palette" title={t("next.chat.switch")} onClose={close} closeDisabled={busy}>
@@ -58,7 +73,9 @@ export function Handoff({ session, close }: { session: Session; close: () => voi
       <div className="modal-footer">
         <button autoFocus disabled={busy} onClick={close}>{t("common.cancel")}</button>
         {(!preview && error || preview?.blocked) ? <button onClick={() => { show(undefined); retry(attempt + 1); }}>{t("next.frame.retry")}</button>
-          : <button className="btn-default" disabled={!preview || busy} aria-busy={busy} onClick={() => void submit()}>{t("next.chat.switch")}</button>}
+          : <button className="btn-default" disabled={!preview || busy} aria-busy={busy} onKeyDown={e => {
+            if (e.key === "Enter" && (e.repeat || composing(e))) e.preventDefault();
+          }} onClick={() => void submit()}>{t("next.chat.switch")}</button>}
       </div>
     </div>
   </Modal>;

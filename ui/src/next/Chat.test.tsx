@@ -6,6 +6,7 @@ import { previewFake } from "../ipc/preview";
 import { useTranscript } from "../state/transcript";
 import { renderWithApi } from "../test/render";
 import App from "./App";
+import { Handoff } from "./Handoff";
 
 async function openChat(api = previewFake("workspaces")) {
   api.seed.settings.language = "en";
@@ -367,20 +368,73 @@ it("finds in the current transcript and closes without stopping the session", as
   expect(api.calls.some(c => c.name === "sessionStop")).toBe(false);
 });
 
-it("previews a handoff and sends only the reviewed text once", async () => {
+it("handoff_preview_matches_target", async () => {
+  const api = previewFake("workspaces");
+  const session = api.seed.sessions.find(s => s.id === "s-wait")!;
+  const loadPreview = api.handoffPreview.bind(api);
+  const previews: Array<() => Promise<void>> = [];
+  const preview = vi.spyOn(api, "handoffPreview").mockImplementation((...args) =>
+    new Promise(resolve => {
+      const number = previews.length + 1;
+      previews.push(async () => resolve({ ...await loadPreview(...args), brief: `Brief ${number}: ${args[1].agent}` }));
+    }));
+  const switchAgent = vi.spyOn(api, "sessionSwitchAgent").mockResolvedValue({ kind: "refused", block: "working" });
+  const close = vi.fn();
+  const { rerender, user } = renderWithApi(<Handoff session={session} close={close} />, api);
+  const dialog = within(screen.getByRole("dialog"));
+  const submit = dialog.getAllByRole("button")[1]!;
+  expect(submit).toBeDisabled();
+  expect(preview.mock.calls[0]?.[1]).toEqual({ agent: "codex", account_id: null });
+  await act(previews[0]!);
+  const textarea = () => dialog.queryByRole("textbox");
+  expect(textarea()).toHaveValue("Brief 1: codex");
+
+  rerender(<Handoff session={{ ...session, agent: "codex" }} close={close} />);
+  expect(preview.mock.calls[1]?.[1]).toEqual({ agent: "claude", account_id: null });
+  expect(submit).toBeDisabled();
+  expect(textarea()).toBeNull();
+  rerender(<Handoff session={session} close={close} />);
+  await act(previews[1]!);
+  expect(submit).toBeDisabled();
+  expect(textarea()).toBeNull();
+  await user.click(submit);
+  expect(switchAgent).not.toHaveBeenCalled();
+
+  await act(previews[2]!);
+  expect(textarea()).toHaveValue("Brief 3: codex");
+  await user.click(submit);
+  expect(switchAgent).toHaveBeenCalledExactlyOnceWith(session.id, {
+    target: { agent: "codex", account_id: null }, brief: "Brief 3: codex", remind_on_reset: false,
+  });
+});
+it("keeps the edited handoff after a failed switch and restores focus on cancel", async () => {
   const { user, api } = await openChat();
   const preview = vi.spyOn(api, "handoffPreview");
-  const switchAgent = vi.spyOn(api, "sessionSwitchAgent").mockResolvedValue({ kind: "refused", block: "working" });
-  await user.click(screen.getByRole("button", { name: "Switch agent" }));
+  let refuse!: () => void;
+  const switchAgent = vi.spyOn(api, "sessionSwitchAgent").mockImplementation(() =>
+    new Promise(resolve => { refuse = () => resolve({ kind: "refused", block: "working" }); }));
+  const opener = screen.getByRole("button", { name: "Switch agent" });
+  await user.click(opener);
   const dialog = within(await screen.findByRole("dialog"));
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  expect(cancel).toHaveFocus();
   const brief = await dialog.findByLabelText("Handoff text");
   expect(preview).toHaveBeenCalledTimes(1);
   expect(switchAgent).not.toHaveBeenCalled();
   await user.clear(brief);
   await user.type(brief, "Reviewed");
-  await user.click(dialog.getByRole("button", { name: "Switch agent" }));
+  const submit = dialog.getByRole("button", { name: "Switch agent" });
+  await user.dblClick(submit);
+  await user.keyboard("{Enter>3/}");
   expect(switchAgent).toHaveBeenCalledExactlyOnceWith("s-wait", { target: { agent: "codex", account_id: null }, brief: "Reviewed", remind_on_reset: false });
+  await act(async () => refuse());
   expect(await dialog.findByRole("alert")).toHaveTextContent(/working/i);
+  expect(brief).toHaveValue("Reviewed");
+  expect(fireEvent.keyDown(submit, { key: "Enter", repeat: true })).toBe(false);
+  expect(fireEvent.keyDown(submit, { key: "Enter", keyCode: 229 })).toBe(false);
+  expect(switchAgent).toHaveBeenCalledTimes(1);
+  await user.click(cancel);
+  expect(opener).toHaveFocus();
 });
 
 it("compacts only the current idle chat", async () => {
