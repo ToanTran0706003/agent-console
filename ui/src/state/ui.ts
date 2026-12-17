@@ -20,7 +20,7 @@ import { useSessions } from "./sessions";
 import { itemTab, tabById, useTabs, type TabItem } from "./tabs";
 import { useNav } from "./nav";
 import { useTranscript } from "./transcript";
-import { flushDrafts } from "./unsent";
+import { flushDrafts, hasPendingDraft, hydrateDraft } from "./unsent";
 
 export type View = "chat" | "grid" | "db" | "settings";
 export type GridTarget = "running" | "errors";
@@ -251,19 +251,23 @@ export const useUi = create<UiState>()((set, get) => ({
     set({ gridTarget: { kind }, hostFilter: null });
     get().setView("grid");
   },
-  openSession: id => show(id, null),
-  openTab: tab => (tab.kind === "session" ? show(tab.session_id, null) : show(tab.session_id, viewerOf(tab))),
-  restoreTab: tab => show(tab.session_id, tab.kind === "session" ? null : viewerOf(tab), false),
+  openSession: id => { void show(id, null); },
+  openTab: tab => { void show(tab.session_id, tab.kind === "session" ? null : viewerOf(tab)); },
+  restoreTab: tab => { void show(tab.session_id, tab.kind === "session" ? null : viewerOf(tab), false); },
   closeTab: id => get().closeTabs([id]),
   closeTabs: (ids, everyTab = false) => {
     if (!ids.length) return;
-    const { currentSessionId, viewer } = get();
-    // a deleted session (`everyTab`) loses its file, diff and terminal tabs too, the one on screen with them (M27-T02)
-    const closing = new Set(ids);
-    const tabs = useTabs.getState().workspaces.flatMap(w => w.tabs).filter(tab => closing.has(tab.session_id) && (everyTab || tab.kind === "session"));
-    const next = useTabs.getState().close(tabs.map(tab => tab.id));
-    // only the open session's own tab changes the screen: a file tab of it on screen stays (M28-T08)
-    if (currentSessionId !== null && closing.has(currentSessionId) && (everyTab || viewer?.sessionId !== currentSessionId)) replace(next);
+    const close = () => {
+      const { currentSessionId, viewer } = get();
+      // a deleted session (`everyTab`) loses its file, diff and terminal tabs too, the one on screen with them (M27-T02)
+      const closing = new Set(ids);
+      const tabs = useTabs.getState().workspaces.flatMap(w => w.tabs).filter(tab => closing.has(tab.session_id) && (everyTab || tab.kind === "session"));
+      const next = useTabs.getState().close(tabs.map(tab => tab.id));
+      // only the open session's own tab changes the screen: a file tab of it on screen stays (M28-T08)
+      if (currentSessionId !== null && closing.has(currentSessionId) && (everyTab || viewer?.sessionId !== currentSessionId)) replace(next);
+    };
+    if (!everyTab && ids.some(hasPendingDraft)) void Promise.all(ids.map(id => flushDrafts(id))).then(close);
+    else close();
   },
   toggleSelected: id => set(s => ({ selectedSessions: toggled(s.selectedSessions, id), selectionAnchor: id })),
   selectRange: (toId, orderedIds, positions) => set(s => {
@@ -427,10 +431,17 @@ export function useLoadBeforeSaveNotice(api: Api): void {
   }, [api, t, language, settingsFailed, tabsFailed, sidebarFailed, dbFailed, retrying]);
 }
 
+let navigationRequest = 0;
 /** Show a session's own tab (`viewer` null) or one of its file or diff tabs, and open that tab in its workspace. */
-function show(id: string, viewer: Viewer | null, openTab = true): void {
-  const switching = id !== useUi.getState().currentSessionId;
-  if (switching) flushDrafts();
+async function show(id: string, viewer: Viewer | null, openTab = true): Promise<void> {
+  const request = ++navigationRequest;
+  const { currentSessionId, view } = useUi.getState();
+  const switching = id !== currentSessionId;
+  if (switching && currentSessionId !== null && hasPendingDraft(currentSessionId)) {
+    await flushDrafts(currentSessionId);
+    if (request !== navigationRequest || useUi.getState().currentSessionId !== currentSessionId || useUi.getState().view !== view) return;
+  }
+  void hydrateDraft(currentApi(), id);
   const reveal = (s: Session) => ({ openProjects: new Set(useUi.getState().openProjects).add(s.project_id) });
   const known = useSessions.getState().byId[id];
   useUi.setState({ currentSessionId: id, selectionAnchor: id, view: "chat", viewer, ...(known ? reveal(known) : {}) });

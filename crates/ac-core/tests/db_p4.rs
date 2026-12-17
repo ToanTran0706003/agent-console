@@ -8,7 +8,7 @@ use rusqlite::{ffi, types::Value, Connection};
 // Migration file numbers skip 0016 and 0018.
 const THROUGH_0033: usize = 31;
 const THROUGH_0034: usize = 32;
-const THROUGH_0035: usize = 33;
+const THROUGH_0036: usize = 34;
 
 const SAVED: &str = r#"
     INSERT INTO projects(rowid,id,name,root_path,kind,color,hidden,sort,config_json,created_at) VALUES
@@ -149,7 +149,7 @@ fn v33_preserves_local_and_mixed_rows() {
         rootless.is_ok(),
         "NULL local paths must be accepted: {rootless:?}"
     );
-    assert_eq!(version(&conn), THROUGH_0035);
+    assert_eq!(version(&conn), THROUGH_0036);
     assert_eq!(
         rows(
             &conn,

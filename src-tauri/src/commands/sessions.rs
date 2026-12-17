@@ -1,8 +1,8 @@
 use ac_core::agents::event::PermissionDecision;
 use ac_core::model::{
-    AgentCommand, AgentKind, AgentModel, BranchPlan, CreateSessionInput, DeletePreview,
-    LocalOnlyFiles, PermissionMode, QueuedMessage, SendOutcome, Session, SessionPatch, SessionPeek,
-    TranscriptItem, TranscriptPage,
+    AgentCommand, AgentKind, AgentModel, BranchPlan, ComposerDraft, CreateSessionInput,
+    DeletePreview, DraftKind, LocalOnlyFiles, PermissionMode, QueuedMessage, SendOutcome, Session,
+    SessionPatch, SessionPeek, TranscriptItem, TranscriptPage,
 };
 use tauri::AppHandle;
 
@@ -459,4 +459,41 @@ pub async fn delivery_retry(
 pub async fn delivery_discard(app: AppHandle, id: String) -> Result<(), String> {
     let core = state::core(&app)?;
     blocking(move || core.delivery_discard(&id)).await
+}
+
+#[tauri::command]
+pub async fn draft_get(
+    app: AppHandle,
+    kind: DraftKind,
+    session_id: String,
+) -> Result<Option<ComposerDraft>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.draft_get(kind, &session_id)).await
+}
+
+#[tauri::command]
+pub async fn draft_put(app: AppHandle, draft: ComposerDraft) -> Result<ComposerDraft, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.draft_put(draft)).await
+}
+
+#[tauri::command]
+pub async fn draft_remove(
+    app: AppHandle,
+    kind: DraftKind,
+    session_id: String,
+    revision: u32,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.draft_remove(kind, &session_id, revision)).await
+}
+
+#[tauri::command]
+pub async fn draft_attachments_missing(
+    app: AppHandle,
+    kind: DraftKind,
+    session_id: String,
+) -> Result<Vec<String>, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.draft_attachments_missing(kind, &session_id)).await
 }

@@ -4,6 +4,7 @@ import { useT } from "../i18n";
 import type { Api } from "../ipc/api";
 import { useApi } from "../ipc/context";
 import { describeError, withErrorTitle, type DescribedError } from "../ipc/errorText";
+import { flushDrafts } from "../state/unsent";
 import { ErrorState } from "../ui/ErrorState";
 import { flash } from "../ui/flash";
 import { Icon } from "../ui/Icon";
@@ -62,7 +63,8 @@ export function QuitConfirm() {
     setFailure(null);
     const answered = work;
     try {
-      if (quit) await api.appQuit(true);
+      // The native quit worker waits for the renderer's flush acknowledgment.
+      if (quit) await Promise.all([flushDrafts(), api.appQuit(true)]);
       else await api.appQuitCancel();
       setWork(current => current === answered ? null : current);
     } catch (error) {

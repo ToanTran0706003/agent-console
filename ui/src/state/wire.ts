@@ -123,7 +123,12 @@ export function wireStores(api: Api): () => void {
       // The transcript records intent before the writer confirms delivery.
     }),
     subscribeLedger(api),
-    api.on("app://quit-requested", flushDrafts),
+    api.on("app://quit-requested", () => void flushDrafts()),
+    api.on("app://draft-flush-requested", () => {
+      void flushDrafts().then(saved => {
+        if (saved) return api.draftFlushComplete();
+      }).catch(() => {});
+    }),
     // the agent's text as it is written; the final text arrives as `transcript-appended` and ends the draft
     api.on("assistant-delta", ({ session_id, id, delta }) => {
       const pending = deltas.get(session_id);
@@ -163,12 +168,13 @@ export function wireStores(api: Api): () => void {
       useCommands.getState().set(session_id, commands);
     }),
   ];
-  const hidden = () => { if (document.visibilityState === "hidden") flushDrafts(); };
+  const leaving = () => void flushDrafts();
+  const hidden = () => { if (document.visibilityState === "hidden") leaving(); };
   document.addEventListener("visibilitychange", hidden);
-  window.addEventListener("pagehide", flushDrafts);
+  window.addEventListener("pagehide", leaving);
   return () => {
     document.removeEventListener("visibilitychange", hidden);
-    window.removeEventListener("pagehide", flushDrafts);
+    window.removeEventListener("pagehide", leaving);
     for (const off of offs) off();
     scheduled?.();
   };

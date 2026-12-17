@@ -1,6 +1,5 @@
 import { flushDrafts } from "../state/unsent";
 
-export function reloadWindow(reload = () => location.reload()): void {
-  flushDrafts();
-  reload();
+export async function reloadWindow(reload = () => location.reload()): Promise<void> {
+  if (await flushDrafts()) reload();
 }

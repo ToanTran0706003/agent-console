@@ -13,6 +13,7 @@ pub mod commit_message;
 pub mod crash;
 pub mod db;
 pub mod diagnostics;
+mod drafts;
 pub mod error;
 pub mod events;
 pub mod files;

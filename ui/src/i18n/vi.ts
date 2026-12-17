@@ -757,6 +757,9 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
 
   "m33.loadBeforeSave": "Chưa đọc được dữ liệu đã lưu. Chỉ lưu thay đổi sau khi đọc dữ liệu thành công.",
   "m33.retryLoad": "Thử đọc lại",
+  "m33.draftSaveFailed": "Chưa lưu được bản nháp. Giữ cửa sổ này mở và thử lại.",
+  "m33.retrySave": "Thử lưu lại",
+  "m33.attachmentMissing": "Không mở được tệp đính kèm: {path}. Chọn lại hoặc bỏ tệp này.",
   "grid.replyTo": "Trả lời {title}",
   "grid.openTerminal": "Mở terminal",
   "grid.typeTerminal": "Gõ vào terminal…",

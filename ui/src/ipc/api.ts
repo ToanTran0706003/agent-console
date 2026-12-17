@@ -4,6 +4,8 @@ import type { SshCheck } from "../bindings/SshCheck";
 import type { SshProblem } from "../bindings/SshProblem";
 import type { DeliveryRow } from "../bindings/DeliveryRow";
 import type { DeliveryItem } from "../bindings/DeliveryItem";
+import type { ComposerDraft } from "../bindings/ComposerDraft";
+import type { DraftKind } from "../bindings/DraftKind";
 import type { ChatImage } from "../bindings/ChatImage";
 import type { TabsState } from "../bindings/TabsState";
 import type { TabTarget } from "../bindings/TabTarget";
@@ -103,6 +105,7 @@ export type SavePathFilter = { name: string; extensions: string[] };
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
   "app://quit-requested": RunningWork;
+  "app://draft-flush-requested": null;
   "team-changed": TeamView;
   "lost-changed": null;
   /** S-RS-1: events were dropped on their way to the window; it reads again what it shows. */
@@ -373,6 +376,11 @@ export interface Api {
   deliveryList(sessionId: string): Promise<DeliveryRow[]>;
   deliveryRetry(id: string): Promise<DeliveryItem>;
   deliveryDiscard(id: string): Promise<void>;
+  draftGet(kind: DraftKind, sessionId: string): Promise<ComposerDraft | null>;
+  draftPut(draft: ComposerDraft): Promise<ComposerDraft>;
+  draftRemove(kind: DraftKind, sessionId: string, revision: number): Promise<void>;
+  draftAttachmentsMissing(kind: DraftKind, sessionId: string): Promise<string[]>;
+  draftFlushComplete(): Promise<void>;
   terminalSendText(id: string, text: string): Promise<void>;
   ptyWrite(sessionId: string, data: string): Promise<void>;
   ptyResize(sessionId: string, cols: number, rows: number): Promise<void>;
