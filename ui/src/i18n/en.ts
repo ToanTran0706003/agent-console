@@ -258,6 +258,7 @@ export const en = {
   "next.chat.working": "The agent is working. Wait until it finishes.",
   "next.chat.ask_open": "Answer the pending request first.",
   "next.chat.collapseRequest": "Collapse request",
+  "next.composer.moreControls": "More chat controls",
   "next.chat.expandRequest": "Expand request",
   "next.chat.starting": "Wait for the agent to start.",
   "next.chat.terminal_session": "This is a terminal session.",

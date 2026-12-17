@@ -8,6 +8,40 @@ import { renderWithApi } from "../test/render";
 import App from "./App";
 import { Handoff } from "./Handoff";
 
+it("composer_controls_overflow_when_narrow", async () => {
+  const api = previewFake("composer-menu");
+  const originalRect = HTMLElement.prototype.getBoundingClientRect;
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.matches(".ctools")) return new DOMRect(0, 0, 270, 40);
+    const button = this.querySelector(":scope > button, :scope > .tooltip-trigger > button");
+    if (button?.matches(".cchip-model")) return new DOMRect(0, 0, 104, 28);
+    if (button?.matches(".composer-context-ring")) return new DOMRect(0, 0, 100, 28);
+    if (button) return new DOMRect(0, 0, 28, 28);
+    return originalRect.call(this);
+  });
+  try {
+    const { user } = await openChat(api);
+    const attach = await screen.findByRole("button", { name: "Attach files" });
+    const mode = screen.getByRole("button", { name: /^Permission mode:/i });
+    const more = screen.getByRole("button", { name: "More chat controls" });
+    expect(screen.queryByRole("button", { name: /context: 27%/i })).toBeNull();
+    attach.focus();
+    await user.tab();
+    expect(mode).toHaveFocus();
+    await user.tab();
+    expect(more).toHaveFocus();
+    await user.keyboard("{Enter}");
+    const context = screen.getByRole("button", { name: /context: 27%/i });
+    expect(context).toHaveFocus();
+    expect(screen.getByRole("button", { name: /model/i })).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(more).toHaveFocus();
+    expect(screen.queryByRole("button", { name: /context: 27%/i })).toBeNull();
+  } finally {
+    rect.mockRestore();
+  }
+});
+
 async function openChat(api = previewFake("workspaces")) {
   api.seed.settings.language = "en";
   api.seed.sessions.find(s => s.id === "s-wait")!.host_id = "local";

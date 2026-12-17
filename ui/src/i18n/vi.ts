@@ -257,6 +257,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "next.chat.working": "Agent đang chạy. Hãy chờ đến khi hoàn tất.",
   "next.chat.ask_open": "Hãy trả lời yêu cầu đang chờ trước.",
   "next.chat.collapseRequest": "Thu gọn yêu cầu",
+  "next.composer.moreControls": "Thêm điều khiển trò chuyện",
   "next.chat.expandRequest": "Hiện đầy đủ yêu cầu",
   "next.chat.starting": "Hãy chờ agent khởi chạy.",
   "next.chat.terminal_session": "Đây là phiên terminal.",
