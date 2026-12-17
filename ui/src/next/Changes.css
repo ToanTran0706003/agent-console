@@ -26,6 +26,7 @@ body[data-ui="next"] .chg-scope > .tooltip-trigger:last-child { margin-inline-st
 body[data-ui="next"] .chg-scope input { flex: 1; min-width: 0; height: 28px; padding: 0 4px; }
 body[data-ui="next"] .chg-no-match { padding: 0 8px; color: var(--mute); }
 body[data-ui="next"] .chg-group-acts { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
+body[data-ui="next"] .chg-discard-paths { margin: 0; padding-inline-start: 16px; overflow-wrap: anywhere; }
 body[data-ui="next"] .changes .chg-gh { position: sticky; top: 0; z-index: var(--layer-content); height: 28px; background: var(--card); }
 body[data-ui="next"] .changes .chg-pick { padding: 0 4px; gap: 4px; }
 body[data-ui="next"] .changes .chg-acts { gap: 0; padding: 0; }

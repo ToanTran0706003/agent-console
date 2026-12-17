@@ -400,7 +400,7 @@ export function DetailsPane(props: { sessionId: string }) {
       </div>
 
       <div className="dt-panel" role="tabpanel" id="dt-panel-changes" aria-labelledby="dt-tab-changes" hidden={tab !== "changes"}>
-        <ChangesView sessionId={session.id} />
+        <ChangesView sessionId={session.id} legacy />
       </div>
 
       <div className="dt-panel" role="tabpanel" id="dt-panel-files" aria-labelledby="dt-tab-files" hidden={tab !== "files"}>

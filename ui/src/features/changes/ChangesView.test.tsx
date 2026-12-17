@@ -232,11 +232,13 @@ test("a row in Staged has no Discard; Changes and Untracked rows do", async () =
 
 // S-GL-5
 test("discard_needs_two_clicks", async () => {
-  const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
+  const { api, user } = renderWithApi(<ChangesView sessionId={SID} legacy />, fakeWithStatus());
   const btn = await screen.findByRole("button", { name: /discard changes in b\.txt|bỏ thay đổi ở b\.txt/i });
   await user.click(btn);
   expect(api.calls.some(c => c.name === "gitDiscard")).toBe(false);
   expect(btn).toHaveTextContent("Bấm lần nữa để bỏ");
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Bỏ thay đổi trong nhóm" })).not.toBeInTheDocument();
   await user.click(btn);
   expect(api.calls.find(c => c.name === "gitDiscard")?.args).toEqual([SID, ["b.txt"]]);
   await waitFor(() => expect(screen.queryByText("b.txt")).toBeNull());
@@ -244,7 +246,7 @@ test("discard_needs_two_clicks", async () => {
 
 test("the discard confirmation goes back after 3 seconds, and only one row asks at a time", async () => {
   vi.useFakeTimers();
-  const { api } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
+  const { api } = renderWithApi(<ChangesView sessionId={SID} legacy />, fakeWithStatus());
   await act(async () => {
     await vi.advanceTimersByTimeAsync(0);
   });

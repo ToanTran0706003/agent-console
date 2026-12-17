@@ -11,6 +11,7 @@ import { flash } from "../ui/flash";
 import { useUi } from "../state/ui";
 import { Icon } from "../ui/Icon";
 import { ErrorState } from "../ui/ErrorState";
+import { Modal } from "../ui/Modal";
 import { Tooltip } from "../ui/Tooltip";
 import { composing } from "../ui/hotkeys";
 import { CommitBox } from "./CommitBox";
@@ -28,13 +29,28 @@ function sameFiles(reviewed: GitFileStatus[], fresh: GitFileStatus[]) {
   });
 }
 
+type DiscardTarget = { group: Exclude<Group, "staged">; path?: string };
+type DiscardReview = {
+  owner: object;
+  sessionId: string;
+  branch: string;
+  target: DiscardTarget;
+  files: GitFileStatus[];
+  stale?: boolean;
+};
+
+function discardFiles(status: GitStatus, { group, path }: DiscardTarget) {
+  const files = groupFiles(status)[group];
+  return path === undefined ? files : files.filter(file => file.path === path);
+}
+
 /**
  * The Details pane's Changes tab (S-CG-1..4): the worktree's `git status` as Staged / Changes / Untracked, and a commit box
  * above the file groups. A row opens that file's diff in the main area (S-DT-3); the row of the open diff is marked. The status is
  * the session's shared one (state/changes.ts): it loads when the pane opens, on Refresh, and one second after the last
- * `file_changed` event of this session. Every git failure is shown in the view (never a dialog) and leaves the list as it was.
+ * `file_changed` event of this session. Git failures are shown in the view.
  */
-export function ChangesView(props: { sessionId: string; stagedFirst?: boolean }) {
+export function ChangesView(props: { sessionId: string; stagedFirst?: boolean; legacy?: boolean }) {
   const { sessionId } = props;
   const t = useT();
   const api = useApi();
@@ -46,6 +62,13 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean })
     view.current = {};
     return () => { view.current = null; };
   }, [api, sessionId]);
+  const [discardReview, setDiscardReview] = useState<DiscardReview | null>(null);
+  const discardWork = useRef<object | null>(null);
+  const discardCancel = useRef<HTMLButtonElement>(null);
+  const activeDiscard = discardReview?.owner === view.current && discardReview.sessionId === sessionId ? discardReview : null;
+  useLayoutEffect(() => {
+    if (activeDiscard?.stale && !busy) discardCancel.current?.focus();
+  }, [activeDiscard, busy]);
   const [filterExpanded, setFilterExpanded] = useState(false);
   const [filter, setFilter] = useState("");
   const filterValue = useRef("");
@@ -85,8 +108,7 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean })
     const state = useChanges.getState();
     if (!state.bySession[sessionId]?.writeIssue) state.fail(sessionId, describeError(e));
   });
-
-  async function review(path: string) {
+  async function reviewLegacyDiscard(path: string) {
     await useChanges.getState().load(api, sessionId);
     const fresh = useChanges.getState().bySession[sessionId];
     if (!fresh?.status || fresh.error || fresh.loading || fresh.busy || !status) return null;
@@ -98,6 +120,7 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean })
     return fresh.status;
   }
 
+
   const branch = status?.branch === "(detached)" ? t("next.changes.detached") : status?.branch;
   const groups = status ? groupFiles(status) : { staged: [], changes: [], untracked: [] };
   const query = filter.trim().toLowerCase();
@@ -108,7 +131,53 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean })
     untracked: groups.untracked.filter(matches),
   } : groups;
   const clean = status !== null && status.files.length === 0;
-  const groupBusy = loading || busy || writeIssue !== null;
+  const groupBusy = busy || writeIssue !== null;
+  const nowRemote = () => isRemoteWorktree(useSessions.getState().byId[sessionId]);
+  async function requestDiscard(target: DiscardTarget) {
+    const owner = view.current;
+    const entry = useChanges.getState().bySession[sessionId];
+    if (!owner || !status || entry?.status !== status || entry.busy || entry.loading || entry.writeIssue ||
+      activeDiscard || discardWork.current === owner || nowRemote() ||
+      (target.path === undefined && filterValue.current.trim())) return;
+    const files = discardFiles(status, target).map(file => ({ ...file }));
+    if (!files.length) return;
+    discardWork.current = owner;
+    try {
+      await useChanges.getState().load(api, sessionId);
+      const fresh = useChanges.getState().bySession[sessionId];
+      if (owner !== view.current || !fresh?.status || fresh.error || fresh.loading || fresh.busy || fresh.writeIssue ||
+        nowRemote() || (target.path === undefined && filterValue.current.trim())) return;
+      if (fresh.status.branch !== status.branch || !sameFiles(files, discardFiles(fresh.status, target))) {
+        flash(t(target.path === undefined ? "next.changes.groupChanged" : "next.changes.changed"), { kind: "warning" });
+        return;
+      }
+      setDiscardReview({ owner, sessionId, branch: status.branch, target, files });
+    } finally {
+      if (discardWork.current === owner) discardWork.current = null;
+    }
+  }
+  async function submitDiscard() {
+    const reviewed = activeDiscard;
+    const entry = useChanges.getState().bySession[sessionId];
+    if (!reviewed || reviewed.stale || reviewed.owner !== view.current || !entry ||
+      entry.busy || entry.loading || entry.writeIssue || discardWork.current === reviewed.owner) return;
+    discardWork.current = reviewed.owner;
+    try {
+      await change(async () => {
+        const fresh = await api.gitStatus(sessionId);
+        if (reviewed.owner !== view.current) return fresh;
+        if (fresh.branch !== reviewed.branch || !sameFiles(reviewed.files, discardFiles(fresh, reviewed.target)) ||
+          nowRemote() || (reviewed.target.path === undefined && filterValue.current.trim())) {
+          setDiscardReview({ ...reviewed, stale: true });
+          return fresh;
+        }
+        return api.gitDiscard(sessionId, reviewed.files.map(file => file.path));
+      });
+      if (reviewed.owner === view.current) setDiscardReview(current => current?.stale ? current : null);
+    } finally {
+      if (discardWork.current === reviewed.owner) discardWork.current = null;
+    }
+  }
   function changeGroup(group: "staged" | "changes") {
     const owner = view.current;
     const entry = useChanges.getState().bySession[sessionId];
@@ -127,16 +196,26 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean })
     });
   }
   function headerActions(group: Group) {
-    if (query || group === "untracked") return null;
-    const label = t(group === "staged" ? "next.changes.unstageGroup" : "next.changes.stageGroup");
+    if (query) return null;
+    const indexLabel = t(group === "staged" ? "next.changes.unstageGroup" : "next.changes.stageGroup");
+    const discardLabel = t(group === "untracked" ? "next.changes.deleteGroup" : "next.changes.discardGroup");
+    if (group === "untracked" && remoteWorktree) return null;
     return <span className="chg-group-acts">
-      <Tooltip content={label}>
-        <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={label} disabled={groupBusy} onClick={() => changeGroup(group)}>
+      {group !== "staged" && !remoteWorktree && <Tooltip content={discardLabel}>
+        <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={discardLabel} disabled={groupBusy}
+          onClick={() => void requestDiscard({ group })}>
+          <Icon name={group === "untracked" ? "trash" : "undo"} size={14} />
+        </button>
+      </Tooltip>}
+      {group !== "untracked" && <Tooltip content={indexLabel}>
+        <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={indexLabel} disabled={groupBusy} onClick={() => changeGroup(group)}>
           <Icon name={group === "staged" ? "min" : "plus"} size={14} />
         </button>
-      </Tooltip>
+      </Tooltip>}
     </span>;
   }
+  const deletingUntracked = activeDiscard?.target.group === "untracked";
+  const submittingDiscard = busy && activeDiscard?.owner === discardWork.current;
 
   return (
     <section className="changes" aria-label={t("details.tab.changes")}>
@@ -174,10 +253,11 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean })
       {status && <CommitBox key={sessionId + ":" + status.branch} clean={clean} hasStaged={groups.staged.length > 0} busy={busy} refreshRequired={writeIssue !== null} commitIssue={commitIssue} onCommit={message => mutate(() => api.gitCommit(sessionId, message))}
         onSuggest={sourceControl.ai_enabled && sourceControl.recipes.commit_message.agent !== "none" ? () => api.commitMessageSuggest(sessionId) : undefined} />}
       <div className="chg-list">
-        {status && <div className="chg-scope">
+        {status && !props.legacy && <div className="chg-scope">
           {filterExpanded ? <>
             <Icon name="search" size={14} />
-            <input type="search" autoFocus value={filter} aria-label={t("next.changes.filter")} placeholder={t("next.changes.filter")}
+            <input type="text" role="searchbox" className="input input-compact" autoFocus value={filter}
+              aria-label={t("next.changes.filter")} placeholder={t("next.changes.filter")}
               onChange={e => editFilter(e.target.value)}
               onKeyDown={e => {
                 if (e.key === "Escape" && !composing(e)) {
@@ -219,17 +299,40 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean })
           groups={visible}
           groupOrder={props.stagedFirst ? "staged_first" : sourceControl.group_order}
           status={status}
-          review={review}
           selected={selected}
           busy={busy || writeIssue !== null}
           discardReason={remoteWorktree ? t("next.projects.discardLocalOnly") : undefined}
-          headerActions={headerActions}
+          headerActions={props.legacy ? undefined : headerActions}
           onSelect={selection => useUi.getState().openViewer({ kind: "diff", sessionId, ...selection })}
           onStage={path => void change(() => api.gitStage(sessionId, [path]))}
           onUnstage={path => void change(() => api.gitUnstage(sessionId, [path]))}
-          onDiscard={path => void change(() => api.gitDiscard(sessionId, [path]))}
+          discard={props.legacy ? {
+            review: reviewLegacyDiscard,
+            write: path => void change(() => api.gitDiscard(sessionId, [path])),
+          } : {
+            request: (group, path) => {
+              if (group !== "staged") void requestDiscard({ group, path });
+            },
+          }}
         />
       </div>
+      {activeDiscard && <Modal role="alertdialog" size="confirm"
+        title={t(deletingUntracked ? "next.changes.deleteTitle" : "next.changes.discardTitle")}
+        description={t(deletingUntracked ? "next.changes.deleteDescription" : "next.changes.discardDescription")}
+        onClose={() => setDiscardReview(null)} closeDisabled={submittingDiscard} fallbackFocus={filterToggle}
+        footer={<>
+          <button type="button" className="btn btn-outline" ref={discardCancel} autoFocus disabled={submittingDiscard}
+            onClick={() => setDiscardReview(null)}>{t("common.cancel")}</button>
+          <button type="button" className="btn btn-destructive" disabled={groupBusy || loading || activeDiscard.stale}
+            aria-busy={submittingDiscard} onClick={() => void submitDiscard()}>
+            {t(deletingUntracked ? "next.changes.deleteAction" : "next.changes.discardAction")}
+          </button>
+        </>}>
+        <ul className="chg-discard-paths" tabIndex={0}>
+          {activeDiscard.files.map(file => <li key={file.path}>{file.path}</li>)}
+        </ul>
+        {activeDiscard.stale && <p role="alert">{t("next.changes.discardStale")}</p>}
+      </Modal>}
     </section>
   );
 }

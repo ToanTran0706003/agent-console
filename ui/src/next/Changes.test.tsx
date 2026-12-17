@@ -28,6 +28,7 @@ it("bulk_actions_use_reviewed_group", async () => {
   await user.type(field, "REPORT.SQL");
   expect(pane.queryByRole("button", { name: "Stage all changes" })).not.toBeInTheDocument();
   expect(pane.queryByRole("button", { name: "Unstage all staged files" })).not.toBeInTheDocument();
+  expect(pane.queryByRole("button", { name: "Discard changes in this group" })).not.toBeInTheDocument();
   expect(pane.queryByRole("group", { name: "Untracked" })).not.toBeInTheDocument();
   expect(changes.getByRole("button", { name: /^src\/queries\/report.sql,/ })).toBeVisible();
   await user.keyboard("{Escape}");
@@ -107,12 +108,96 @@ it("rejects a discard after a branch change and cancels on Escape", async () => 
   api.seed.gitStatusBySession["s-run"]!.branch = "(detached)";
   await user.click(discard);
   await pane.findByText("Detached HEAD");
-  expect(discard).not.toHaveAccessibleName(/Click again/);
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   await user.click(discard);
-  await waitFor(() => expect(discard).toHaveAccessibleName(/Click again/));
+  const dialog = await screen.findByRole("alertdialog", { name: "Discard changes?" });
+  expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
   await user.keyboard("{Escape}");
-  expect(discard).not.toHaveAccessibleName(/Click again/);
+  expect(dialog).not.toBeInTheDocument();
+  expect(discard).toHaveFocus();
   expect(api.calls.some(c => c.name === "gitDiscard")).toBe(false);
+});
+
+it("discard_group_reviews_exact_paths_and_submits_once", async () => {
+  const { api, pane, user, show } = await setup();
+  await show("Changes");
+  const changes = within(await pane.findByRole("group", { name: "Changes" }));
+  const entry = changes.queryByRole("button", { name: "Discard changes in this group" });
+  expect(entry).toBeInTheDocument();
+  await user.click(entry!);
+  const dialog = within(await screen.findByRole("alertdialog", { name: "Discard changes?" }));
+  expect(dialog.getAllByRole("listitem").map(item => item.textContent)).toEqual([
+    "src/queries/orders.sql", "src/queries/report.sql",
+  ]);
+  expect(dialog.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(api.calls.filter(c => c.name === "gitDiscard")).toHaveLength(0);
+  expect(entry).toHaveFocus();
+
+  await user.click(entry!);
+  const discard = within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard" });
+  const status = api.seed.gitStatusBySession["s-run"]!;
+  let finish!: (fresh: typeof status) => void;
+  vi.spyOn(api, "gitStatus").mockReturnValueOnce(new Promise(done => { finish = done; }));
+  fireEvent.click(discard);
+  fireEvent.click(discard);
+  expect(discard).toBeDisabled();
+  expect(api.calls.filter(c => c.name === "gitDiscard")).toHaveLength(0);
+  await act(async () => finish(structuredClone(status)));
+  expect(api.calls.filter(c => c.name === "gitDiscard").map(c => c.args)).toEqual([
+    ["s-run", ["src/queries/orders.sql", "src/queries/report.sql"]],
+  ]);
+  expect(pane.getByRole("group", { name: "Staged" })).toBeVisible();
+  expect(pane.getByRole("group", { name: "Untracked" })).toBeVisible();
+});
+
+it.each(["branch", "membership", "status"] as const)("refuses discard when reviewed %s changes", async kind => {
+  const { api, pane, user, show } = await setup();
+  await show("Changes");
+  await user.click(await pane.findByRole("button", { name: "Discard changes in this group" }));
+  const dialog = within(await screen.findByRole("alertdialog"));
+  const latest = api.seed.gitStatusBySession["s-run"]!;
+  if (kind === "branch") latest.branch = "another-branch";
+  else if (kind === "membership") latest.files.push({ path: "new-edit.txt", index: ".", worktree: "M", renamed_from: null });
+  else latest.files[1]!.worktree = "D";
+  const discard = dialog.getByRole("button", { name: "Discard" });
+  await user.click(discard);
+  expect(await dialog.findByRole("alert")).toHaveTextContent("The branch or files changed.");
+  expect(discard).toBeDisabled();
+  await waitFor(() => expect(dialog.getByRole("button", { name: "Cancel" })).toHaveFocus());
+  await user.click(discard);
+  expect(api.calls.filter(c => c.name === "gitDiscard")).toHaveLength(0);
+});
+
+it("drops discard when the session changes during the final status check", async () => {
+  const api = previewFake("changes");
+  const status = api.seed.gitStatusBySession["s-run"]!;
+  api.seed.gitStatusBySession["s-wait"] = structuredClone(status);
+  const { user, rerender } = renderWithApi(<ChangesView sessionId="s-run" />, api);
+  act(() => setLanguage("en"));
+  await user.click(await screen.findByRole("button", { name: "Discard changes in this group" }));
+  const dialog = await screen.findByRole("alertdialog");
+  let finish!: (fresh: typeof status) => void;
+  vi.spyOn(api, "gitStatus").mockReturnValueOnce(new Promise(done => { finish = done; }));
+  await user.click(within(dialog).getByRole("button", { name: "Discard" }));
+  rerender(<ChangesView sessionId="s-wait" />);
+  expect(dialog).not.toBeInTheDocument();
+  await act(async () => finish(structuredClone(status)));
+  expect(api.calls.filter(c => c.name === "gitDiscard")).toHaveLength(0);
+});
+
+it("deletes only the reviewed untracked group", async () => {
+  const { api, pane, user, show } = await setup();
+  await show("Changes");
+  const untracked = within(await pane.findByRole("group", { name: "Untracked" }));
+  await user.click(untracked.getByRole("button", { name: "Delete untracked files in this group" }));
+  const dialog = within(await screen.findByRole("alertdialog", { name: "Delete untracked files?" }));
+  expect(dialog.getByRole("listitem")).toHaveTextContent("docs/ghi chú truy vấn.md");
+  await user.click(dialog.getByRole("button", { name: "Delete" }));
+  expect(api.calls.filter(c => c.name === "gitDiscard").map(c => c.args)).toEqual([
+    ["s-run", ["docs/ghi chú truy vấn.md"]],
+  ]);
+  expect(pane.getByRole("group", { name: "Changes" })).toBeVisible();
 });
 
 it("rechecks before discard and refreshes even after a failed write", async () => {
@@ -122,10 +207,12 @@ it("rechecks before discard and refreshes even after a failed write", async () =
   api.failNext("gitDiscard", "permission denied");
   const start = api.calls.length;
   await user.click(discard);
-  await user.click(await pane.findByRole("button", { name: /Click again to discard/ }));
+  const dialog = within(await screen.findByRole("alertdialog", { name: "Discard changes?" }));
+  expect(dialog.getAllByRole("listitem").map(item => item.textContent)).toEqual(["src/queries/report.sql"]);
+  await user.click(dialog.getByRole("button", { name: "Discard" }));
   await pane.findByRole("alert");
   expect(api.calls.slice(start).filter(c => c.name.startsWith("git")).map(c => c.name))
-    .toEqual(["gitStatus", "gitDiscard", "gitStatus"]);
+    .toEqual(["gitStatus", "gitStatus", "gitDiscard", "gitStatus"]);
   expect(discard).toBeEnabled();
 });
 
@@ -292,8 +379,21 @@ it("prevents confirmation after a failed status check", async () => {
   api.failNext("gitStatus", "[git] status failed");
   await user.click(discard);
   await pane.findByRole("alert");
-  expect(discard).not.toHaveAccessibleName(/Click again/);
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   expect(api.calls.some(c => c.name === "gitDiscard")).toBe(false);
+});
+
+it("discards nothing when the final status check fails", async () => {
+  const { api, pane, user, show } = await setup();
+  await show("Changes");
+  await user.click(await pane.findByRole("button", { name: "Discard changes in this group" }));
+  const dialog = await screen.findByRole("alertdialog");
+  api.failNext("gitStatus", "[git] status failed");
+  await user.click(within(dialog).getByRole("button", { name: "Discard" }));
+  await pane.findByRole("alert");
+  expect(dialog).not.toBeInTheDocument();
+  expect(api.calls.filter(c => c.name === "gitDiscard")).toHaveLength(0);
+  expect(pane.getByRole("button", { name: "Discard changes in this group" })).toBeEnabled();
 });
 
 it("warns that discarding an untracked file deletes it before any write", async () => {
@@ -303,6 +403,8 @@ it("warns that discarding an untracked file deletes it before any write", async 
   await user.hover(button);
   expect(await screen.findByRole("tooltip")).toHaveTextContent("Delete untracked file docs/ghi chú truy vấn.md");
   await user.click(button);
-  await waitFor(() => expect(button).toHaveAccessibleName("Click again to delete file docs/ghi chú truy vấn.md"));
+  const dialog = within(await screen.findByRole("alertdialog", { name: "Delete untracked files?" }));
+  expect(dialog.getByRole("listitem")).toHaveTextContent("docs/ghi chú truy vấn.md");
+  expect(dialog.getByRole("button", { name: "Delete" })).toBeVisible();
   expect(api.calls.some(c => c.name === "gitDiscard")).toBe(false);
 });
