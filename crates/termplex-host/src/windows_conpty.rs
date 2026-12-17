@@ -333,6 +333,7 @@ impl State {
                 thread::sleep(Duration::from_millis(100));
             }
         };
+        output.drain();
         let console = self.console.lock().unwrap().take();
         drop(console);
         self.input.lock().unwrap().take();

@@ -83,6 +83,13 @@ impl Fixture {
         }
     }
 
+    fn echo_spec(&self) -> Spec {
+        let mut spec = self.spec("echo");
+        spec.args
+            .extend(["--skip".into(), "chuỗi \"quoted\" \\".into()]);
+        spec
+    }
+
     fn child(&self) -> (u32, OwnedHandle) {
         let pid = until(|| {
             fs::read_to_string(self.path().join("child"))
@@ -261,14 +268,11 @@ fn m34_native_echo_resize_interrupt_and_exit() {
     let host = support::HostProcess::start();
     let mut client = host.connect();
     host.hello(&mut client, Some(1), 1);
-    let mut spec = fixture.spec("echo");
-    spec.args
-        .extend(["--skip".into(), "chuỗi \"quoted\" \\".into()]);
     assert!(matches!(
         terminal_request(
             &mut client,
             Message::CreateOrAttach {
-                spec: Some(spec),
+                spec: Some(fixture.echo_spec()),
                 attach_only: false
             },
             b""
@@ -332,6 +336,176 @@ fn m34_native_echo_resize_interrupt_and_exit() {
 fn terminal_request(client: &mut File, message: Message, body: &[u8]) -> Message {
     send_terminal(client, 2, 1, message, body);
     support::read_reply(client).unwrap().unwrap().header.message
+}
+
+fn exchange(client: &mut fs::File, request: &Frame) -> (Message, Vec<Frame>) {
+    write_frame(client, request).unwrap();
+    let mut events = Vec::new();
+    loop {
+        let frame = support::read_reply(client).unwrap().expect("request reply");
+        if frame.header.id == request.header.id {
+            return (frame.header.message, events);
+        }
+        assert_eq!(frame.header.id, 0);
+        events.push(frame);
+    }
+}
+
+#[test]
+fn m34_wire_subscriptions_and_guard_on_native_output() {
+    let fixture = Fixture::new();
+    let host = support::HostProcess::start();
+    let mut client = host.connect();
+    host.hello(&mut client, Some(1), 1);
+    assert!(matches!(
+        terminal_request(
+            &mut client,
+            Message::CreateOrAttach {
+                spec: Some(fixture.echo_spec()),
+                attach_only: false,
+            },
+            b""
+        ),
+        Message::Attached { created: true, .. },
+    ));
+    until(|| fixture.path().join("ready").exists().then_some(()));
+    let original = until(|| Some(terminal_info(&mut client)).filter(|info| info.seq > 0));
+    let mut request = |message, body: &[u8]| {
+        let terminal = (!matches!(&message, Message::List)).then(|| ID.into());
+        exchange(
+            &mut client,
+            &Frame {
+                header: Header {
+                    id: 4,
+                    epoch: terminal.as_ref().map(|_| 1),
+                    terminal,
+                    message,
+                },
+                body: body.to_vec(),
+            },
+        )
+    };
+    let (
+        Message::Subscribed {
+            subscription: first,
+        },
+        early,
+    ) = request(Message::Subscribe { from_seq: 0 }, b"")
+    else {
+        panic!("expected first subscription");
+    };
+    assert!(early.is_empty());
+    let (
+        Message::Subscribed {
+            subscription: second,
+        },
+        early,
+    ) = request(Message::Subscribe { from_seq: 0 }, b"")
+    else {
+        panic!("expected second subscription");
+    };
+    assert_ne!(first, second);
+    assert!(early
+        .iter()
+        .all(|event| subscription_of(&event.header.message) == first));
+
+    let (Message::Ok, mut received) = request(
+        Message::Unsubscribe {
+            subscription: first,
+        },
+        b"",
+    ) else {
+        panic!("expected unsubscribe acknowledgment");
+    };
+    received.retain(|event| subscription_of(&event.header.message) == second);
+    let (reply, mut events) = request(
+        Message::Ack {
+            subscription: first,
+            seq: original.seq,
+        },
+        b"",
+    );
+    assert!(matches!(reply, Message::Failure { error } if error.code == ErrorKind::Missing));
+    received.append(&mut events);
+
+    let (reply, mut events) = request(
+        Message::Write {
+            guard: Guard::None,
+            expect_seq: None,
+        },
+        b"echo-test\r",
+    );
+    assert!(matches!(reply, Message::Written { bytes: 10 }));
+    received.append(&mut events);
+    until(|| fixture.path().join("echo").exists().then_some(()));
+    until(|| {
+        let (reply, mut events) = request(Message::List, b"");
+        received.append(&mut events);
+        let Message::Listed { terminals } = reply else {
+            panic!("expected terminal list");
+        };
+        (terminals[0].seq > original.seq).then_some(())
+    });
+    let (reply, mut events) = request(
+        Message::Write {
+            guard: Guard::NoPrompt,
+            expect_seq: Some(original.seq),
+        },
+        b"must be refused",
+    );
+    assert!(matches!(
+        reply,
+        Message::Refused {
+            reason: ErrorKind::UnseenOutput
+        }
+    ));
+    received.append(&mut events);
+    let (reply, mut events) = request(
+        Message::Signal {
+            kind: SignalKind::Interrupt,
+        },
+        b"",
+    );
+    assert!(matches!(reply, Message::Ok));
+    received.append(&mut events);
+
+    until(|| {
+        if received
+            .iter()
+            .any(|frame| matches!(frame.header.message, Message::Exit { .. }))
+        {
+            return Some(());
+        }
+        received.push(support::read_reply(&client).unwrap().unwrap());
+        None
+    });
+    let mut snapshot_ended = false;
+    let mut live_bytes = 0;
+    for event in received {
+        assert_eq!(subscription_of(&event.header.message), second);
+        match event.header.message {
+            Message::SnapshotEnd { .. } => snapshot_ended = true,
+            Message::Output { .. } => {
+                assert!(snapshot_ended);
+                live_bytes += event.body.len();
+            }
+            Message::Exit { exit, .. } => assert_eq!(exit.code, Some(STATUS_CONTROL_C_EXIT)),
+            _ => {}
+        }
+    }
+    assert!(snapshot_ended && live_bytes > 0);
+}
+
+fn subscription_of(message: &Message) -> u64 {
+    match *message {
+        Message::SnapshotBegin { subscription, .. }
+        | Message::SnapshotChunk { subscription, .. }
+        | Message::SnapshotEnd { subscription, .. }
+        | Message::Output { subscription, .. }
+        | Message::Exit { subscription, .. }
+        | Message::DataGap { subscription, .. } => subscription,
+        _ => panic!("expected subscription event"),
+    }
 }
 
 fn terminal_info(client: &mut File) -> TerminalInfo {
