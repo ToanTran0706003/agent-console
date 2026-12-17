@@ -48,7 +48,16 @@ body[data-ui="next"] .vw .file-actions { display: flex; flex: none; gap: 4px; ma
 body[data-ui="next"] .vw .file-actions button, body[data-ui="next"] .files .btn-icon-xs { width: 28px; padding: 0; }
 body[data-ui="next"] .vw .fv-code { font: 400 13px/20px var(--code-family); }
 body[data-ui="next"] .vw :is(.fv-md, .fv-refuse p, .fv-note) { font-size: var(--body-size); line-height: var(--body-line); }
-body[data-ui="next"] .files .fl-head { gap: 4px; padding: 8px; }
+.files .fl-context { flex: 1; min-width: 0; }
+.files .fl-context > .tooltip-trigger { display: flex; width: auto; max-width: 100%; }
+.files .fl-search-row { flex: none; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.files .fl-head [aria-expanded="true"] { background: var(--accent); }
+.files .fl-body > :is(.fl-note, .error-state):only-child,
+.files .fl-body > :is(.fl-note, .error-state):has(+ .fl-tree:empty),
+.files .fl-body > .fl-tree:empty + .fl-note {
+  display: grid; align-content: center; justify-items: center; min-height: 100%; padding: 8px; text-align: center;
+}
+body[data-ui="next"] .files .fl-head { height: 36px; gap: 4px; padding: 4px 8px; }
 body[data-ui="next"] .files .fl-body { padding: 4px 0; }
 body[data-ui="next"] .files .fl-row { height: 32px; }
 body[data-ui="next"] .files .fl-search input { font: inherit; width: 100%; height: 32px; color: var(--ink); border: 1px solid var(--rule); border-radius: var(--radius-control); background: var(--field); }

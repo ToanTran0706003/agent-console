@@ -36,17 +36,21 @@ it("file_toolbar_orders_and_filters", async () => {
   act(() => setLanguage("en"));
   await screen.findByRole("treeitem", { name: /^\.gitignore/ });
 
-  const search = screen.getByRole("searchbox", { name: "Filter by name" });
+  const search = screen.getByRole("button", { name: "Search files" });
   await user.tab();
   expect(search).toHaveFocus();
   await user.tab();
   expect(screen.getByRole("button", { name: "Collapse all" })).toHaveFocus();
   await user.tab();
   expect(screen.getByRole("button", { name: "Refresh" })).toHaveFocus();
+  await user.tab();
+  expect(screen.getByRole("button", { name: "More file actions" })).toHaveFocus();
 
-  await user.type(search, "gitignore");
-  await waitFor(() => expect(screen.queryByRole("treeitem", { name: "README.md" })).not.toBeInTheDocument());
-  expect(screen.getByRole("treeitem", { name: /^\.gitignore/ })).toBeVisible();
+  await user.click(search);
+  await user.type(screen.getByRole("searchbox", { name: "Filter by name" }), "gitignore");
+  const results = within(screen.getByRole("region", { name: "File search results" }));
+  expect(await results.findByRole("treeitem", { name: /^\.gitignore/ })).toBeVisible();
+  expect(screen.queryByRole("treeitem", { name: "README.md" })).not.toBeInTheDocument();
 });
 
 it.each(["empty", "no match", "read error"] as const)("Files shows a distinct %s state", async state => {
@@ -57,6 +61,7 @@ it.each(["empty", "no match", "read error"] as const)("Files shows a distinct %s
   act(() => setLanguage("en"));
   if (state === "no match") {
     await screen.findByRole("treeitem", { name: "README.md" });
+    await user.click(screen.getByRole("button", { name: "Search files" }));
     await user.type(screen.getByRole("searchbox", { name: "Filter by name" }), "missing");
   }
   const labels = {
