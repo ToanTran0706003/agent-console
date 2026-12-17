@@ -541,6 +541,92 @@ it("finds in the current transcript and closes without stopping the session", as
   expect(api.calls.some(c => c.name === "sessionStop")).toBe(false);
 });
 
+// S-CH-17
+it("chat_reader_stays_put_and_find_walks_unloaded_anchor", async () => {
+  const api = previewFake("workspaces");
+  api.seed.transcripts["s-wait"] = [
+    railPrompt(1, "Earlier invoice anchor"), railPrompt(2, "Visible prompt"), railPrompt(3, "Latest prompt"),
+  ];
+  const open = api.sessionOpen.bind(api);
+  vi.spyOn(api, "sessionOpen").mockImplementation(id => open(id, 2));
+  const pages = vi.spyOn(api, "sessionTranscriptPage");
+  const { user } = await openChat(api);
+  const list = screen.getByTestId("transcript-list");
+  let height = 700;
+  Object.defineProperties(list, { clientHeight: { value: 100 }, scrollHeight: { get: () => height } });
+  list.scrollTop = 600;
+  fireEvent.scroll(list);
+  list.scrollTop = 595;
+  fireEvent.scroll(list);
+  height = 720;
+  appendInChat(api, railPrompt(4, "Live update"));
+  expect(list.scrollTop).toBe(595);
+  expect(screen.queryByRole("button", { name: /Jump to latest|1 new message/ })).toBeNull();
+  list.scrollTop = 540;
+  fireEvent.scroll(list);
+  expect(screen.getByRole("button", { name: /Jump to latest|1 new message/ })).toBeVisible();
+
+  await user.keyboard("{Control>}f{/Control}");
+  const find = screen.getByRole("searchbox", { name: "Find in chat" });
+  await user.type(find, "invoice anchor");
+  expect(screen.getByText("Loaded messages only")).toBeVisible();
+  expect(screen.getByText("No results")).toBeVisible();
+  expect(pages).not.toHaveBeenCalled();
+  api.failNext("sessionTranscriptPage", "[io] History temporarily unavailable");
+  await user.click(screen.getByRole("button", { name: "Load earlier history" }));
+  const retry = within(await screen.findByRole("alert")).getByRole("button", { name: "Try again" });
+  expect(find).toHaveValue("invoice anchor");
+  await user.click(retry);
+  expect(await screen.findByText("1/1")).toBeVisible();
+  const target = screen.getByText("Earlier invoice anchor").closest("[data-transcript-row]");
+  expect(target).toHaveAttribute("data-transcript-row", "1");
+  expect(target).toHaveAttribute("data-find-active", "true");
+  expect(pages.mock.calls.map(call => call.slice(0, 2))).toEqual([["s-wait", 2], ["s-wait", 2]]);
+  await user.click(screen.getByRole("button", { name: "Close find" }));
+  expect(list.scrollTop).toBe(540);
+  await user.click(screen.getByRole("button", { name: /Jump to latest|1 new message/ }));
+  expect(list.scrollTop).toBe(620);
+});
+
+it("chat_rewind_preview_cancel_keeps_files_and_history", async () => {
+  const { api, user } = await openChat();
+  const history = structuredClone(api.seed.transcripts["s-wait"]);
+  const files = structuredClone(api.seed.filesBySession["s-wait"]);
+  const callsBefore = api.calls.length;
+  const menu = chatSessionMenu();
+  expect(menu.queryByRole("menuitem", { name: /rewind|restore/i })).toBeNull();
+  expect(screen.queryByRole("button", { name: /rewind|restore/i })).toBeNull();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: /rewind|restore/i })).toBeNull();
+  expect(api.seed.transcripts["s-wait"]).toEqual(history);
+  expect(api.seed.filesBySession["s-wait"]).toEqual(files);
+  expect(api.calls.slice(callsBefore)).toEqual([]);
+});
+
+// S-CH-17
+it("keeps a late history page out of a different session's find results", async () => {
+  const api = previewFake("workspaces");
+  api.seed.transcripts["s-wait"] = [railPrompt(1, "Old invoice from first chat"), railPrompt(2, "First chat tail")];
+  api.seed.transcripts["s-perm"] = [railPrompt(1, "Other chat tail")];
+  const open = api.sessionOpen.bind(api);
+  vi.spyOn(api, "sessionOpen").mockImplementation(id => open(id, 1));
+  let finish!: (value: Awaited<ReturnType<typeof api.sessionTranscriptPage>>) => void;
+  vi.spyOn(api, "sessionTranscriptPage").mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const { user } = await openChat(api);
+  await user.keyboard("{Control>}f{/Control}");
+  await user.type(screen.getByRole("searchbox", { name: "Find in chat" }), "invoice");
+  await user.click(screen.getByRole("button", { name: "Load earlier history" }));
+  await user.click(screen.getByRole("button", { name: api.seed.sessions.find(session => session.id === "s-perm")!.title }));
+  await screen.findByText("Other chat tail");
+  await user.keyboard("{Control>}f{/Control}");
+  const find = screen.getByRole("searchbox", { name: "Find in chat" });
+  await user.type(find, "invoice");
+  await act(async () => finish({ items: [api.seed.transcripts["s-wait"]![0]!], has_more: false }));
+  expect(find).toHaveValue("invoice");
+  expect(screen.getByText("No results")).toBeVisible();
+  expect(screen.queryByText("Old invoice from first chat")).toBeNull();
+});
+
 it("handoff_preview_matches_target", async () => {
   const api = previewFake("workspaces");
   const session = api.seed.sessions.find(s => s.id === "s-wait")!;

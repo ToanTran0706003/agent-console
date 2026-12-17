@@ -104,9 +104,16 @@ body[data-ui="next"] .chat-actions { display: flex; flex-direction: column; marg
 body[data-ui="next"] .chat-actions button { height: 32px; justify-content: flex-start; gap: 8px; }
 body[data-ui="next"] .chat-actions button:focus-visible { background: var(--surface-hover); }
 
-body[data-ui="next"] .chat-find { display: flex; align-items: center; gap: 4px; padding: 4px 16px; background: var(--panel); }
-body[data-ui="next"] .chat-find input { height: 32px; }
-body[data-ui="next"] .chat-find small { white-space: nowrap; }
+body[data-ui="next"] .chat-find {
+  position: absolute; inset-block-start: 8px; inset-inline-end: 16px; z-index: var(--layer-floating);
+  width: min(420px, calc(100% - 32px)); padding: 4px 8px;
+  border: 1px solid var(--rule); border-radius: var(--radius-container); background: var(--popover);
+}
+body[data-ui="next"] :is(.chat-find-controls, .chat-find-scope) { display: flex; align-items: center; gap: 4px; }
+body[data-ui="next"] .chat-find-scope { justify-content: space-between; flex-wrap: wrap; }
+body[data-ui="next"] .chat-find input { flex: 1; min-width: 0; height: 28px; }
+body[data-ui="next"] .chat-find small { color: var(--mute); }
+body[data-ui="next"] .tr-anchor[data-find-active] { box-shadow: inset 2px 0 var(--attention); }
 body[data-ui="next"] ::highlight(chat-result) { color: var(--frame); background: var(--attention); }
 body[data-ui="next"] .handoff { display: grid; gap: 12px; padding: 16px; color: var(--ink); }
 body[data-ui="next"] .handoff textarea { display: block; margin-top: 4px; }

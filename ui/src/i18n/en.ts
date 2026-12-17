@@ -262,6 +262,8 @@ export const en = {
   "next.frame.loading": "Loading…",
   "notice.branchRenamed": "Renamed branch {handle}",
   "next.chat.find": "Find in chat",
+  "m39b.transcript.loadedOnly": "Loaded messages only",
+  "m39b.transcript.loadEarlier": "Load earlier history",
   "next.chat.rail": "Your messages",
   "next.chat.railMessage": "Message {index} of {count}: {text}",
   "next.chat.switched": "Switched from {from} to {to}",
