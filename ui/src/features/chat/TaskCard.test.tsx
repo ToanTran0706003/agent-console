@@ -226,10 +226,11 @@ test("reopening marks the original task card new when its result arrived while a
 });
 
 // S-CH-12
-test("backgrounding a focused command keeps keyboard focus in the transcript", async () => {
+test.each([true, false])("backgrounding a focused command keeps keyboard focus from the disclosure with aria-expanded=%s", async expanded => {
   const { append, user } = show({ type: "tool_started", id: "shell", name: "Bash", input: { command: "tail -f log" } });
-  const expand = screen.getByRole("button", { expanded: false });
+  const expand = screen.getByRole("button", { expanded });
   await user.tab();
+  if (!expanded) await user.tab();
   expect(expand).toHaveFocus();
   append({ type: "task_started", id: "shell", description: "Theo dõi log", agent_type: null, background: true });
   expect(expand).not.toBeInTheDocument();

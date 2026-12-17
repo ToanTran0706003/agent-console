@@ -21,7 +21,7 @@ import { StallNotice } from "../features/chat/StallNotice";
 import { ChatEmptyState, Transcript } from "./Transcript";
 import "../features/chat/chat.css";
 import "./Chat.css";
-import { ImageViewerDialog } from "../features/chat/images/ImageViewerDialog";
+import { TranscriptMediaViewer } from "./TranscriptMediaViewer";
 
 /** After the card takes the cursor, how long an A or D is still taken for a letter of the message the user was about to type (ms). */
 const GRACE_MS = 600;
@@ -36,7 +36,7 @@ const IDLE_MS = 1_500;
  * message box instead of the agent (the meeting view's worker: "Nhắn riêng cho Worker 2…"). `dock` floats at the end of the
  * transcript, above the message box (the team's worker pill); a terminal session has it under its terminal.
  */
-export function ChatView(props: { active?: boolean; sessionId?: string; composerLabel?: string; dock?: ReactNode }) {
+export function ChatView(props: { active?: boolean; sessionId?: string; composerLabel?: string; dock?: ReactNode; closeFind?: () => void }) {
   const t = useT();
   const open = useUi(s => s.currentSessionId);
   const viewer = useUi(s => s.viewer);
@@ -164,7 +164,8 @@ export function ChatView(props: { active?: boolean; sessionId?: string; composer
           <FilePage key={`file-${session.id}`} session={session} viewer={shownViewer} />
         ) : session.mode === "chat" && !shownViewer ? (
           <div className="chat-body" data-testid="chat-body">
-            <Transcript key={`transcript-${session.id}`} sessionId={session.id} sendCount={sendCount} deliveryRows={deliveries.rows} dockedRequestSeq={request?.seq} />
+            <Transcript key={`transcript-${session.id}`} sessionId={session.id} sendCount={sendCount} deliveryRows={deliveries.rows}
+              dockedRequestSeq={request?.seq} closeFind={props.closeFind} />
             {props.dock}
             <StallNotice session={session} />
             {request ? (
@@ -191,7 +192,7 @@ export function ChatView(props: { active?: boolean; sessionId?: string; composer
         ) : null}
         {session.mode !== "chat" && !shownViewer ? props.dock : null}
       </div>
-      <ImageViewerDialog sessionId={session.id} />
+      <TranscriptMediaViewer sessionId={session.id} active={active} />
     </section>
   );
 }

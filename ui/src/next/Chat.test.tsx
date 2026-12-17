@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import type { AskQuestion } from "../bindings/AskQuestion";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import { previewFake } from "../ipc/preview";
@@ -539,6 +539,158 @@ it("finds in the current transcript and closes without stopping the session", as
   await user.keyboard("{Escape}");
   expect(find).not.toBeInTheDocument();
   expect(api.calls.some(c => c.name === "sessionStop")).toBe(false);
+});
+
+// S-CH-17
+it("chat_reader_stays_put_and_find_walks_unloaded_anchor", async () => {
+  const api = previewFake("workspaces");
+  api.seed.transcripts["s-wait"] = [
+    railPrompt(1, "Earlier invoice anchor"), railPrompt(2, "Visible prompt"), railPrompt(3, "Latest prompt"),
+  ];
+  const open = api.sessionOpen.bind(api);
+  vi.spyOn(api, "sessionOpen").mockImplementation(id => open(id, 2));
+  const pages = vi.spyOn(api, "sessionTranscriptPage");
+  const { user } = await openChat(api);
+  const list = screen.getByTestId("transcript-list");
+  let height = 700;
+  Object.defineProperties(list, { clientHeight: { value: 100 }, scrollHeight: { get: () => height } });
+  list.scrollTop = 600;
+  fireEvent.scroll(list);
+  list.scrollTop = 595;
+  fireEvent.scroll(list);
+  height = 720;
+  appendInChat(api, railPrompt(4, "Live update"));
+  expect(list.scrollTop).toBe(595);
+  expect(screen.queryByRole("button", { name: /Jump to latest|1 new message/ })).toBeNull();
+  list.scrollTop = 540;
+  fireEvent.scroll(list);
+  expect(screen.getByRole("button", { name: /Jump to latest|1 new message/ })).toBeVisible();
+
+  await user.keyboard("{Control>}f{/Control}");
+  const find = screen.getByRole("searchbox", { name: "Find in chat" });
+  await user.type(find, "invoice anchor");
+  expect(screen.getByText("Loaded messages only")).toBeVisible();
+  expect(screen.getByText("No results")).toBeVisible();
+  expect(pages).not.toHaveBeenCalled();
+  api.failNext("sessionTranscriptPage", "[io] History temporarily unavailable");
+  await user.click(screen.getByRole("button", { name: "Load earlier history" }));
+  const retry = within(await screen.findByRole("alert")).getByRole("button", { name: "Try again" });
+  expect(find).toHaveValue("invoice anchor");
+  await user.click(retry);
+  expect(await screen.findByText("1/1")).toBeVisible();
+  const target = screen.getByText("Earlier invoice anchor").closest("[data-transcript-row]");
+  expect(target).toHaveAttribute("data-transcript-row", "1");
+  expect(target).toHaveAttribute("data-find-active", "true");
+  expect(pages.mock.calls.map(call => call.slice(0, 2))).toEqual([["s-wait", 2], ["s-wait", 2]]);
+  await user.click(screen.getByRole("button", { name: "Close find" }));
+  expect(list.scrollTop).toBe(540);
+  await user.click(screen.getByRole("button", { name: /Jump to latest|1 new message/ }));
+  expect(list.scrollTop).toBe(620);
+});
+
+it("chat_rewind_preview_cancel_keeps_files_and_history", async () => {
+  const { api, user } = await openChat();
+  const history = structuredClone(api.seed.transcripts["s-wait"]);
+  const files = structuredClone(api.seed.filesBySession["s-wait"]);
+  const callsBefore = api.calls.length;
+  const menu = chatSessionMenu();
+  expect(menu.queryByRole("menuitem", { name: /rewind|restore/i })).toBeNull();
+  expect(screen.queryByRole("button", { name: /rewind|restore/i })).toBeNull();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: /rewind|restore/i })).toBeNull();
+  expect(api.seed.transcripts["s-wait"]).toEqual(history);
+  expect(api.seed.filesBySession["s-wait"]).toEqual(files);
+  expect(api.calls.slice(callsBefore)).toEqual([]);
+});
+
+// S-CH-17
+it("keeps a late history page out of a different session's find results", async () => {
+  const api = previewFake("workspaces");
+  api.seed.transcripts["s-wait"] = [railPrompt(1, "Old invoice from first chat"), railPrompt(2, "First chat tail")];
+  api.seed.transcripts["s-perm"] = [railPrompt(1, "Other chat tail")];
+  const open = api.sessionOpen.bind(api);
+  vi.spyOn(api, "sessionOpen").mockImplementation(id => open(id, 1));
+  let finish!: (value: Awaited<ReturnType<typeof api.sessionTranscriptPage>>) => void;
+  vi.spyOn(api, "sessionTranscriptPage").mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const { user } = await openChat(api);
+  await user.keyboard("{Control>}f{/Control}");
+  await user.type(screen.getByRole("searchbox", { name: "Find in chat" }), "invoice");
+  await user.click(screen.getByRole("button", { name: "Load earlier history" }));
+  await user.click(screen.getByRole("button", { name: api.seed.sessions.find(session => session.id === "s-perm")!.title }));
+  await screen.findByText("Other chat tail");
+  await user.keyboard("{Control>}f{/Control}");
+  const find = screen.getByRole("searchbox", { name: "Find in chat" });
+  await user.type(find, "invoice");
+  await act(async () => finish({ items: [api.seed.transcripts["s-wait"]![0]!], has_more: false }));
+  expect(find).toHaveValue("invoice");
+  expect(screen.getByText("No results")).toBeVisible();
+  expect(screen.queryByText("Old invoice from first chat")).toBeNull();
+});
+
+// S-CH-2, S-CH-12, S-VI-15
+it("keeps expanded tool and subagent groups while their counts update", async () => {
+  const api = previewFake("workspaces");
+  api.seed.transcripts["s-wait"] = [railPrompt(1, "Check these files")];
+  const { user } = await openChat(api);
+  let seq = 1;
+  const event = (event: TranscriptItem["event"]) => appendInChat(api, { seq: ++seq, at: "2026-11-25T09:00:00Z", event });
+  event({ type: "tool_started", id: "one", name: "Bash", input: { command: "npm test" } });
+  const tools = screen.getByRole("button", { name: /1 tool call/ });
+  expect(tools).toHaveAttribute("aria-expanded", "true");
+  await user.click(tools);
+  expect(screen.queryByRole("button", { name: /Run npm test/ })).toBeNull();
+  await user.click(tools);
+  event({ type: "tool_started", id: "two", name: "Read", input: { file_path: "src/order.ts" } });
+  expect(screen.getByRole("button", { name: /2 tool calls/ })).toBe(tools);
+  expect(tools).toHaveAttribute("aria-expanded", "true");
+  expect(tools).toHaveFocus();
+  event({ type: "tool_finished", id: "two", ok: false, output_preview: "File not found" });
+  expect(tools).toHaveTextContent("1 failed");
+  expect(screen.getByText("File not found")).toBeVisible();
+
+  for (const id of ["one", "two"].map(id => `agent-${id}`)) {
+    event({ type: "task_started", id, description: id, agent_type: "Explore", background: true });
+  }
+  const tasks = screen.getByRole("button", { name: /Started 2 subagents/ });
+  expect(tasks).toHaveTextContent("2 running");
+  await user.click(tasks);
+  expect(tasks).toHaveAttribute("aria-expanded", "false");
+  event({ type: "task_finished", id: "agent-one", status: "completed", summary: "Done", usage: null });
+  expect(tasks).toHaveTextContent("1 running");
+  expect(tasks).toHaveAttribute("aria-expanded", "false");
+  await user.click(tasks);
+  expect(screen.getByRole("button", { name: /agent-one/ })).toBeVisible();
+});
+
+it("navigates the focused transcript media viewer and returns to its opener", async () => {
+  const api = previewFake("workspaces");
+  const paths = ["C:\\w\\r10-first.png", "C:\\w\\r10-second.png"];
+  let made = 0;
+  const urls = vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:r10-${++made}`);
+  onTestFinished(() => urls.mockRestore());
+  for (const path of paths) api.chatImages.set(path, { mime: "image/png", data: "iVBORw0KGgo=", size: 8 });
+  api.seed.transcripts["s-wait"] = [{
+    seq: 1, at: "2026-11-25T09:00:00Z",
+    event: { type: "user_message", text: "Compare these pictures", attachments: paths, steered: false },
+  }];
+  const { user } = await openChat(api);
+  await screen.findByRole("img", { name: "r10-second.png" });
+  const opener = screen.getByRole("button", { name: "Open r10-first.png" });
+  await user.click(opener);
+  const dialog = await screen.findByRole("dialog", { name: "r10-first.png" });
+  const actions = within(dialog).getByRole("toolbar", { name: "Picture actions" });
+  expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  expect(within(actions).getByLabelText("Position")).toHaveTextContent("1 / 2");
+  await user.keyboard("{ArrowRight}");
+  expect(dialog).toHaveAccessibleName("r10-second.png");
+  expect(within(actions).getByLabelText("Position")).toHaveTextContent("2 / 2");
+  await user.click(within(actions).getByRole("button", { name: "Open with default app" }));
+  await user.click(within(actions).getByRole("button", { name: "Show in folder" }));
+  expect(api.calls).toContainEqual({ name: "openFile", args: ["s-wait", paths[1]] });
+  expect(api.calls).toContainEqual({ name: "revealFile", args: ["s-wait", paths[1]] });
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(opener).toHaveFocus();
 });
 
 it("handoff_preview_matches_target", async () => {
