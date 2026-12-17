@@ -518,6 +518,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "host.running": "Đang chạy",
   "addProject.title": "Thêm dự án",
   "addProject.startSub": "Thêm một dự án để bắt đầu.",
+  "addProject.otherWays": "Cách khác để thêm",
   "addProject.browse": "Duyệt thư mục",
   "addProject.browseDesc": "Dự án trên máy, repo Git, hoặc thư mục chứa nhiều repo",
   "addProject.clone": "Clone từ URL",

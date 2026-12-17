@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import App from "./App";
@@ -284,6 +284,29 @@ test.each(["empty", "populated"])("remote_between_clone_and_create (%s)", async 
     ...(projects === "populated" ? [expect.stringContaining("Đăng ký trên máy")] : []),
   ]);
   expect(options[0]).toHaveFocus();
+  const label = screen.getByText("Cách khác để thêm");
+  const secondary = screen.getByRole("list", { name: "Cách khác để thêm" });
+  const browse = screen.getByRole("button", { name: /Duyệt thư mục/ });
+  const clone = screen.getByRole("button", { name: /Clone từ URL/ });
+  expect(browse.compareDocumentPosition(label)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(label.compareDocumentPosition(clone)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  const rows = within(secondary).getAllByRole("listitem");
+  expect(rows.map(row => within(row).getByRole("button"))).toEqual(options.slice(1));
+});
+test("arrow keys move and wrap focus across the start actions", async () => {
+  const { user } = renderWithApi(<AddProject onDone={() => {}} onClose={() => {}} />);
+  const browse = screen.getByRole("button", { name: /Duyệt thư mục/ });
+  const clone = screen.getByRole("button", { name: /Clone từ URL/ });
+  const create = screen.getByRole("button", { name: /Tạo dự án mới/ });
+  expect(browse).toHaveFocus();
+  await user.keyboard("{ArrowDown}");
+  expect(clone).toHaveFocus();
+  await user.keyboard("{ArrowUp}");
+  expect(browse).toHaveFocus();
+  await user.keyboard("{ArrowUp}");
+  expect(create).toHaveFocus();
+  await user.keyboard("{ArrowDown}");
+  expect(browse).toHaveFocus();
 });
 
 // S-AP-1, S-AP-3: P7 keeps native form controls while using the shared primitives.

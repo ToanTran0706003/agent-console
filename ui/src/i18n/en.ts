@@ -528,6 +528,7 @@ export const en = {
   "host.running": "Running",
   "addProject.title": "Add a project",
   "addProject.startSub": "Add a project to get started.",
+  "addProject.otherWays": "Other ways to add",
   "addProject.browse": "Browse folder",
   "addProject.browseDesc": "Local project, Git repo, or folder with many repos",
   "addProject.clone": "Clone from URL",
