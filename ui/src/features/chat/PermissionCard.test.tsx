@@ -269,7 +269,7 @@ test.each(["blur", "button-blur", "window-blur", "deny"])("risky_confirmation_di
   const { api, user } = await renderChat("s-perm", { risky: true });
   const answer = vi.spyOn(api, "sessionPermission").mockResolvedValue(undefined);
   await user.click(screen.getByRole("button", { name: /^Cho phép/ }));
-  if (action === "blur") await user.click(screen.getByRole("textbox", { name: /nhắn/i }));
+  if (action === "blur") act(() => screen.getByRole("log").focus());
   else if (action === "button-blur") await user.click(screen.getByRole("textbox", { name: /lý do/i }));
   else if (action === "window-blur") act(() => window.dispatchEvent(new Event("blur")));
   else await user.click(screen.getByRole("button", { name: /^Từ chối/ }));
@@ -464,7 +464,10 @@ test("Esc in the reason box belongs to the box: it does not stop the agent", asy
   await user.keyboard("{Escape}");
   expect(api.calls.some(c => c.name === "sessionStop")).toBe(false);
   await user.click(document.body);
-  await user.keyboard("{Escape}"); // outside any field, with the message box empty, Esc stops the agent
+  await user.keyboard("{Escape}");
+  expect(api.calls.some(c => c.name === "sessionStop")).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Thu gọn yêu cầu" }));
+  await user.keyboard("{Escape}");
   expect(api.calls.at(-1)).toEqual({ name: "sessionStop", args: ["s-perm"] });
 });
 
@@ -563,26 +566,26 @@ test("the box keeps the cursor when something is being typed in it", async () =>
   const { user } = await renderChat("s-wait", { api, wired: true });
   await user.type(messageBox(), "hel");
   lateAsk(api);
-  const card = await screen.findByRole("group", { name: /cần quyền chạy Bash/ });
+  expect(await screen.findByRole("button", { name: "Hiện đầy đủ yêu cầu" })).toBeVisible();
   expect(messageBox()).toHaveFocus();
-  expect(card).not.toHaveFocus();
+  expect(screen.queryByRole("group", { name: /cần quyền chạy Bash/ })).toBeNull();
   await user.keyboard("a"); // a letter of the message, not an answer
   expect(messageBox()).toHaveValue("hela");
   expect(api.calls.some(c => c.name === "sessionPermission")).toBe(false);
 });
 
-test("a request takes the cursor from nothing else: not from another field, not from nowhere", async () => {
+test("a request leaves unclaimed focus alone and replaces the preceding request", async () => {
   const api = new FakeApi();
   const { user } = await renderChat("s-wait", { api, wired: true });
   expect(document.body).toHaveFocus();
   lateAsk(api);
   const card = await screen.findByRole("group", { name: /cần quyền chạy Bash/ });
   expect(document.body).toHaveFocus();
-  // the reason box of the card is another field: it keeps the cursor when a second request arrives
   await user.click(within(card).getByRole("textbox", { name: /lý do/i }));
   lateAsk(api, 101, "late-2");
-  await waitFor(() => expect(screen.getAllByRole("group", { name: /cần quyền chạy Bash/ })).toHaveLength(2));
-  expect(within(card).getByRole("textbox", { name: /lý do/i })).toHaveFocus();
+  const replacement = screen.getByRole("group", { name: /cần quyền chạy Bash/ });
+  expect(replacement).toHaveAttribute("data-request-id", "late-2");
+  expect(replacement).toHaveFocus();
 });
 
 test("a key pressed in the moment the card takes the cursor is not an answer; a moment later it is", async () => {
@@ -634,19 +637,20 @@ test("the cursor is not taken back when the user has put it somewhere else meanw
   await user.click(messageBox());
   lateAsk(api);
   await screen.findByRole("group", { name: /cần quyền chạy Bash/ });
-  const attach = screen.getByRole("button", { name: "Đính kèm tệp" });
-  await user.click(attach); // the user went to another control
-  expect(attach).toHaveFocus();
+  const log = screen.getByRole("log");
+  log.focus();
+  expect(log).toHaveFocus();
   await act(() => api.sessionPermission("s-wait", "late-1", { type: "allow" })); // answered some other way
   await screen.findByText("Bạn đã cho phép · Bash");
-  expect(attach).toHaveFocus();
+  expect(log).toHaveFocus();
   expect(messageBox()).not.toHaveFocus();
 });
 
-test("a session opened with a request already waiting does not have its box's cursor taken", async () => {
+test("a session opened with a waiting request reveals the box on collapse", async () => {
   const { api, user } = await renderChat("s-perm", { wired: true });
-  await user.click(messageBox());
-  expect(messageBox()).toHaveFocus(); // the request has been there since before the box had the cursor
+  expect(screen.getByRole("group", { name: /cần quyền/ })).not.toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Thu gọn yêu cầu" }));
+  expect(messageBox()).toHaveFocus();
   expect(api.calls.some(c => c.name === "sessionPermission")).toBe(false);
 });
 

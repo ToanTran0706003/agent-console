@@ -62,7 +62,7 @@ test.each(["permission", "question"] as const)("card_does_not_take_the_cursor_fr
   await user.keyboard("d");
   expect(box).toHaveValue("d");
   expect(api.calls.filter(c => c.name === "sessionPermission" || c.name === "sessionAnswerQuestion")).toHaveLength(0);
-  await user.click(card);
+  await user.click(screen.getByRole("button", { name: "Hiện đầy đủ yêu cầu" }));
   expect(card).toHaveFocus();
 });
 
@@ -132,7 +132,8 @@ test.each(["older-permission", "t09-request"])("question_focus_does_not_answer_a
   } };
   api.seed.transcripts["s-wait"]!.push(older);
   act(() => useTranscript.getState().append("s-wait", older));
-  box.focus();
+  await user.click(screen.getByRole("button", { name: "Thu gọn yêu cầu" }));
+  expect(box).toHaveFocus();
   tick(1_500);
   const card = arrive();
   expect(card).toHaveClass("askcard");
@@ -144,11 +145,12 @@ test.each(["older-permission", "t09-request"])("question_focus_does_not_answer_a
 });
 
 // S-RS-24: request kind is part of the identity, for focus and for permission keys.
-test("permission_keys_find_the_permission_beside_a_question_with_the_same_id", async () => {
+test("permission_keys_find_the_replacement_for_a_question_with_the_same_id", async () => {
   const tick = activityClock();
   const { api, user, box, arrive } = await arrivingCard("question");
   arrive();
-  box.focus();
+  await user.click(screen.getByRole("button", { name: "Thu gọn yêu cầu" }));
+  expect(box).toHaveFocus();
   const permission = { seq: 101, at: new Date().toISOString(), event: {
     type: "permission_requested" as const, request_id: "t09-request", tool: "Bash", input: { command: "git status" },
     reason: null, deadline: new Date(Date.now() + 600_000).toISOString(),
@@ -173,9 +175,11 @@ test.each(["recent", "idle"])("resolved_question_leaves_the_pending_permission_r
   } };
   api.seed.transcripts["s-wait"]!.push(older);
   act(() => useTranscript.getState().append("s-wait", older));
-  box.focus();
+  await user.click(screen.getByRole("button", { name: "Thu gọn yêu cầu" }));
+  expect(box).toHaveFocus();
   tick(1_500);
   expect(arrive()).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Thu gọn yêu cầu" }));
   await user.type(box, "x{Backspace}");
   expect(box).toHaveValue("");
   tick(state === "idle" ? 1_500 : 200);
@@ -186,7 +190,8 @@ test.each(["recent", "idle"])("resolved_question_leaves_the_pending_permission_r
   act(() => useTranscript.getState().append("s-wait", resolved));
   const permission = document.querySelector<HTMLElement>('.permcard:not(.askcard)[data-request-id="still-pending"]')!;
   expect(state === "idle" ? permission : box).toHaveFocus();
-  await user.click(permission);
+  if (state === "recent") await user.click(screen.getByRole("button", { name: "Hiện đầy đủ yêu cầu" }));
+  expect(permission).toHaveFocus();
   tick(700);
   const answer = vi.spyOn(api, "sessionPermission").mockResolvedValue(undefined);
   await user.keyboard("a");
