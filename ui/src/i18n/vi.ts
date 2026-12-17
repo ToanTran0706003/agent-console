@@ -218,6 +218,8 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "next.frame.back": "Quay lại",
   "next.frame.forward": "Tiến tới",
   "next.frame.left": "Ẩn hoặc hiện thanh bên",
+  "next.status.connect": "Kết nối tài khoản",
+  "next.status.attention": "Cần bạn",
   "next.frame.right": "Ẩn hoặc hiện cột phải",
   "next.frame.rightPanel": "Cột phải",
   "next.frame.rightActivities": "Công cụ cột phải",
@@ -320,7 +322,6 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "next.frame.failed": "Không thể tải không gian làm việc",
   "next.frame.retry": "Thử lại",
   "next.frame.unavailable": "Màn hình này chưa khả dụng",
-  "next.frame.status": "{n} phiên",
 
   "next.delete.pending": "Đang xoá…",
   "next.delete.changed": "Worktree đã thay đổi. Kiểm tra lại trước khi xoá.",

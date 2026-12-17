@@ -219,6 +219,8 @@ export const en = {
   "next.frame.back": "Back",
   "next.frame.forward": "Forward",
   "next.frame.left": "Toggle sidebar",
+  "next.status.connect": "Connect an account",
+  "next.status.attention": "Needs your attention",
   "next.frame.right": "Toggle right panel",
   "next.frame.rightPanel": "Right panel",
   "next.frame.rightActivities": "Right panel activities",
@@ -321,7 +323,6 @@ export const en = {
   "next.frame.failed": "Couldn’t load the workspace",
   "next.frame.retry": "Retry",
   "next.frame.unavailable": "This view is not available yet",
-  "next.frame.status": "{n} sessions",
 
   "next.delete.pending": "Deleting…",
   "next.delete.changed": "The worktree changed. Review it before deleting.",

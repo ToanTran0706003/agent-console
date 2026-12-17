@@ -275,9 +275,16 @@ body[data-ui="next"] .right-activities .btn[aria-pressed="true"] { background: v
 body[data-ui="next"] .right-panel-empty { padding: 8px; color: var(--mute); }
 body[data-ui="next"] dl { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: baseline; gap: 8px 12px; margin-bottom: 12px; }
 body[data-ui="next"] dt { color: var(--mute); }
-body[data-ui="next"] footer { grid-column: 1/-1; grid-row: 3; background: var(--bar); border-top: 1px solid var(--rule); padding: 0 16px; display: flex; align-items: center; gap: 16px; }
-body[data-ui="next"] footer span:last-child { margin-left: auto; }
-body[data-ui="next"] footer span[title] { max-width: 40%; }
+body[data-ui="next"] footer { grid-column: 1/-1; grid-row: 3; background: var(--bar); border-top: 1px solid var(--rule); padding: 0 16px; display: flex; align-items: center; gap: 12px; }
+body[data-ui="next"] .status-usage { display: flex; flex: none; gap: 12px; }
+body[data-ui="next"] .status-segment { height: 20px; gap: 4px; padding: 0 4px; color: var(--soft); }
+body[data-ui="next"] .status-percent { font-variant-numeric: tabular-nums; }
+body[data-ui="next"] .status-percent[data-level="warn"] { color: var(--status-warning-text); }
+body[data-ui="next"] .status-percent[data-level="bad"] { color: var(--destructive-text); }
+body[data-ui="next"] .status-middle { display: flex; align-items: center; min-width: 0; gap: 12px; overflow: auto hidden; scrollbar-width: none; }
+body[data-ui="next"] .status-middle > * { flex: none; }
+body[data-ui="next"] .status-middle .sbi-monitor { height: 20px; min-height: 20px; }
+body[data-ui="next"] .status-attention { margin-inline-start: auto; flex: none; border-radius: var(--radius-full); background: var(--surface-hover); }
 
 body[data-ui="next"] .desktop > main { grid-area: 1/3/3/4; border-inline: 1px solid var(--rule); }
 body[data-ui="next"] :is(main, .tree, .split, .split > div, .pane) { min-width: 0; min-height: 0; overflow: hidden; }
@@ -428,6 +435,33 @@ body[data-ui="next"] .workspace-session-menu .menu-item {
 }
 body[data-ui="next"] .workspace-session-menu .menu-sep { margin-inline: 0; }
 body[data-ui="next"] .workspace-session-menu .menu-item:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+body[data-ui="next"] .workspace-session-menu.status-attention-menu {
+  width: min(20rem, calc(100vw - 1rem));
+}
+body[data-ui="next"] .status-attention-menu .menu-head {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 8px;
+}
+body[data-ui="next"] .status-attention-menu .menu-item {
+  height: auto;
+  min-height: 36px;
+  padding: 8px;
+}
+body[data-ui="next"] .status-attention-menu .menu-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+body[data-ui="next"] .status-attention-menu .menu-label small {
+  flex: none;
+  max-width: 45%;
+  margin-inline-start: auto;
+  text-align: end;
+}
 body[data-ui="next"] .modal:has(.delete-session) { gap: 12px; max-width: calc(100% - 32px); }
 body[data-ui="next"] .modal:has(.delete-session) > .modal-description {
   padding: 12px;

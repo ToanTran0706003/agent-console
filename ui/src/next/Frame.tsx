@@ -31,9 +31,9 @@ import { DeleteSession } from "./DeleteSession";
 import { Tooltip } from "../ui/Tooltip";
 import { listId, WorkspaceList, type PendingCreation, type SessionListActions } from "./WorkspaceList";
 import { ActivityInbox } from "./ActivityInbox";
+import { StatusBar } from "./StatusBar";
 
 const overlay = () => window.matchMedia("(max-width: 44em)").matches;
-const needsAttention = ({ state }: Session) => state === "needs_permission" || state === "waiting_input";
 const detailsId = "workspace-details";
 const rightOpenKey = "ac.next.rightOpen";
 const rightActivities = [
@@ -519,12 +519,7 @@ export function Frame() {
     {deleteTarget && <DeleteSession
       key={JSON.stringify([deleteTarget.id, deleteTree?.id, deleteTree?.branch, deleteTree?.path, shared])}
       session={deleteTarget} shared={shared} close={() => setDeleting(id => id === deleteTarget.id ? undefined : id)} />}
-    <footer>
-      <span>{t("next.frame.status", { n: rows.length })}</span>
-      <span>{t("status.counts", { working: rows.filter(s => s.state === "working").length,
-        needYou: rows.filter(needsAttention).length })}</span>
-      {selected && <span title={selected.title}>{selected.title}</span>}
-    </footer>
+    <StatusBar onAccounts={accounts.run} sessions={rows} selected={sidebarSession} onSession={sessionListActions.onSelect} />
   </div>
     {settingsOpen && <SettingsPage next onClose={closeSettings} openMachines={machines.run} openAccounts={() => setManageAccounts(true)} />}
   </>;
