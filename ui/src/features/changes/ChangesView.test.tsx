@@ -77,8 +77,8 @@ test("an unknown remote commit keeps the draft and blocks another write until re
 test("a completed remote commit clears the draft even when refreshing fails", async () => {
   const { api, session } = fakeRemoteWorktree();
   const commitImpl = api.gitCommit.bind(api);
-  vi.spyOn(api, "gitCommit").mockImplementationOnce(async (id, message) => {
-    await commitImpl(id, message);
+  vi.spyOn(api, "gitCommit").mockImplementationOnce(async (...args) => {
+    await commitImpl(...args);
     throw new Error("[git_changes_refresh_failed] git: Git change succeeded, but status refresh failed");
   });
   const { user } = renderWithApi(<ChangesView sessionId={SID} />, api);
@@ -282,7 +282,7 @@ test("commit_disabled_until_staged_and_message", async () => {
   await user.type(box, "msg");
   expect(commit).toBeEnabled();
   await user.click(commit);
-  expect(calls(api, "gitCommit").at(-1)).toEqual({ name: "gitCommit", args: [SID, "msg"] });
+  expect(calls(api, "gitCommit").at(-1)).toEqual({ name: "gitCommit", args: [SID, "msg", expect.any(Object)] });
   await waitFor(() => expect(screen.queryByRole("textbox", { name: "Nội dung commit" })).toBeNull()); // clean worktree hides the box
   expect(useFlash.getState().text).toBe("Đã commit");
   expect(screen.queryByRole("group", { name: /staged|đã stage/i })).toBeNull(); // the commit took what was staged
@@ -293,7 +293,7 @@ test("Ctrl+Enter in the message box commits", async () => {
   const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
   const box = await screen.findByRole("textbox", { name: "Nội dung commit" });
   await user.type(box, "feat: x{Control>}{Enter}{/Control}");
-  expect(calls(api, "gitCommit").at(-1)).toEqual({ name: "gitCommit", args: [SID, "feat: x"] });
+  expect(calls(api, "gitCommit").at(-1)).toEqual({ name: "gitCommit", args: [SID, "feat: x", expect.any(Object)] });
 });
 
 // S-CG-3, S-GL-5

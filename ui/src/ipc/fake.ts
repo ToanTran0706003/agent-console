@@ -36,6 +36,8 @@ import type { BranchPrefix } from "../bindings/BranchPrefix";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitFileStatus } from "../bindings/GitFileStatus";
 import type { GitStatus } from "../bindings/GitStatus";
+import type { CommitReview } from "../bindings/CommitReview";
+import type { CommitResult } from "../bindings/CommitResult";
 import type { Host } from "../bindings/Host";
 import type { HostPatch } from "../bindings/HostPatch";
 import type { HostSnapshot } from "../bindings/HostSnapshot";
@@ -3580,11 +3582,14 @@ export class FakeApi implements Api {
   }
 
   // ---- M6 / M7 (changes, status bar, notifications, details) ----
+  private gitCommitSequence = 0;
+  private readonly lastGitCommit = new Map<string, { commit: string; review: CommitReview; staged: GitFileStatus[] }>();
+
 
   /** The seeded status of the session, or a clean one on its branch. A session without a worktree is refused, as the core does. */
   async gitStatus(sessionId: string): Promise<GitStatus> {
     this.log("gitStatus", sessionId);
-    return structuredClone(this.statusOf(sessionId));
+    return this.gitReviewedStatus(this.statusOf(sessionId));
   }
 
   /**
@@ -3615,7 +3620,7 @@ export class FakeApi implements Api {
       f.index = f.index === "?" || f.index === "A" ? "A" : f.worktree;
       f.worktree = ".";
     }
-    return structuredClone(status);
+    return this.gitReviewedStatus(status);
   }
 
   /** The reverse: the index letter goes back to the worktree (an added file is untracked again). */
@@ -3632,7 +3637,7 @@ export class FakeApi implements Api {
         f.index = ".";
       }
     }
-    return structuredClone(status);
+    return this.gitReviewedStatus(status);
   }
 
   /** An untracked or only-modified file is gone from the list; a file with a staged half keeps it. */
@@ -3642,7 +3647,7 @@ export class FakeApi implements Api {
     const { status, files } = this.filesOf(sessionId, paths);
     status.files = status.files.filter(f => !files.includes(f) || (f.index !== "." && f.index !== "?"));
     for (const f of status.files) if (files.includes(f)) f.worktree = ".";
-    return structuredClone(status);
+    return this.gitReviewedStatus(status);
   }
 
   async commitMessageSuggest(sessionId: string): Promise<string> {
@@ -3663,17 +3668,50 @@ export class FakeApi implements Api {
    * Like the core's `commit`: an empty message and nothing staged are refused. What was staged leaves the list, but an
    * untracked file and the unstaged half of a partly staged file stay (the plan's one-line rule would drop them). Moves `ahead`.
    */
-  async gitCommit(sessionId: string, message: string): Promise<GitStatus> {
-    this.log("gitCommit", sessionId, message);
+  async gitCommit(sessionId: string, message: string, review: CommitReview): Promise<CommitResult> {
+    this.log("gitCommit", sessionId, message, review);
     const status = this.statusOf(sessionId);
     if (message.trim() === "") throw new Error("[commit_message_empty] git: Commit message is empty");
+    const current = this.gitReview(status);
+    if (current.head !== review.head || current.branch_ref !== review.branch_ref || current.tree !== review.tree) {
+      throw new Error("[commit_review_changed] git: HEAD, branch or staged tree changed since review");
+    }
     const staged = (f: GitFileStatus) => f.index !== "." && f.index !== "?";
     if (!status.files.some(staged)) throw new Error("[git] git: nothing to commit");
+    const commit = `fake-commit-${++this.gitCommitSequence}`;
+    this.lastGitCommit.set(sessionId, { commit, review: { ...review }, staged: structuredClone(status.files.filter(staged)) });
     status.files = status.files.filter(f => !staged(f) || f.worktree !== ".");
     for (const f of status.files) if (staged(f)) f.index = ".";
     if (status.upstream) status.ahead += 1;
-    return structuredClone(status);
+    status.review = { ...review, head: commit };
+    return { commit, matches_review: true, differing_paths: [] };
   }
+
+  async gitCommitUndo(sessionId: string, commit: string, review: CommitReview): Promise<void> {
+    this.log("gitCommitUndo", sessionId, commit, review);
+    const status = this.statusOf(sessionId);
+    if (review.branch_ref === null) throw new Error("[commit_undo_detached] git: HEAD was detached at review");
+    if (!review.head || !review.branch_ref.startsWith("refs/heads/")) {
+      throw new Error("[commit_undo_unavailable] git: Undo requires a branch and parent");
+    }
+    const recorded = this.lastGitCommit.get(sessionId);
+    const current = this.gitReview(status);
+    if (recorded?.commit !== commit || recorded.review.head !== review.head || recorded.review.branch_ref !== review.branch_ref ||
+        (current.branch_ref === review.branch_ref && current.head !== commit)) {
+      throw new Error("[commit_undo_branch_moved] git: The reviewed branch moved");
+    }
+    if (current.branch_ref === review.branch_ref) {
+      status.review = { ...review };
+      if (status.upstream) status.ahead -= 1;
+      for (const before of recorded.staged) {
+        const file = status.files.find(item => item.path === before.path);
+        if (!file) status.files.push({ ...before, worktree: "." });
+        else if (file.index === ".") file.index = before.index;
+      }
+    }
+    this.lastGitCommit.delete(sessionId);
+  }
+
 
   async usageList(): Promise<UsageSnapshot[]> {
     this.log("usageList");
@@ -3763,6 +3801,18 @@ export class FakeApi implements Api {
     const session = this.sessionById(sessionId);
     if (!session.worktree) throw new Error("[session_worktree_missing] This session has no worktree");
     return (this.seed.gitStatusBySession[sessionId] ??= { branch: session.worktree.branch, upstream: null, ahead: 0, behind: 0, files: [] });
+  }
+  private gitReview(status: GitStatus): CommitReview {
+    return {
+      head: status.review ? status.review.head : "fake-base",
+      branch_ref: status.branch === "(detached)" ? null : `refs/heads/${status.branch}`,
+      tree: JSON.stringify(status.files.filter(file => file.index !== "." && file.index !== "?")
+        .map(file => [file.path, file.index, file.renamed_from])),
+    };
+  }
+
+  private gitReviewedStatus(status: GitStatus): GitStatus {
+    return structuredClone({ ...status, review: this.gitReview(status) });
   }
 
   /** The files of `paths` in the live status. Every path is checked before the caller changes any (the core checks them all before it runs git). */

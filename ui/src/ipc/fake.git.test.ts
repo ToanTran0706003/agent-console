@@ -86,7 +86,10 @@ test("gitStatus is a command: logged with the session id, rejects like any other
 
 test("a session with a worktree but nothing seeded is clean, on its own branch", async () => {
   const api = new FakeApi();
-  expect(await api.gitStatus("s-wait")).toEqual({ branch: "demo/uat-95", upstream: null, ahead: 0, behind: 0, files: [] });
+  expect(await api.gitStatus("s-wait")).toEqual({
+    branch: "demo/uat-95", upstream: null, ahead: 0, behind: 0, files: [],
+    review: { branch_ref: "refs/heads/demo/uat-95", head: "fake-base", tree: "[]" },
+  });
 });
 
 test("a session without a worktree, or an unknown one, is refused like the core does", async () => {
@@ -161,21 +164,32 @@ test("gitDiscard drops an untracked or modified file; the staged half of a partl
 test("gitCommit clears what was staged, keeps untracked files and the unstaged half, and moves ahead", async () => {
   const api = new FakeApi();
   api.seed.gitStatusBySession[SEEDED]!.files.push({ path: "a.txt", index: "M", worktree: "M", renamed_from: null });
-  const s = await api.gitCommit(SEEDED, "feat: it's done");
+  const review = (await api.gitStatus(SEEDED)).review!;
+  const result = await api.gitCommit(SEEDED, "feat: it's done", review);
+  expect(result).toMatchObject({ matches_review: true, differing_paths: [] });
+  expect(api.calls.at(-1)).toEqual({ name: "gitCommit", args: [SEEDED, "feat: it's done", review] });
+  const s = await api.gitStatus(SEEDED);
   expect(s.files.map(f => [f.path, f.index, f.worktree])).toEqual([
     ["src/queries/report.sql", ".", "M"],
     ["docs/ghi chú truy vấn.md", "?", "?"],
     ["a.txt", ".", "M"],
   ]);
   expect(s.ahead).toBe(3);
-  expect(api.calls.at(-1)).toEqual({ name: "gitCommit", args: [SEEDED, "feat: it's done"] });
+  expect(s.review?.head).toBe(result.commit);
+  await api.gitCommitUndo(SEEDED, result.commit, review);
+  const undone = await api.gitStatus(SEEDED);
+  expect(undone.review?.head).toBe(review.head);
+  expect(letters(undone, "a.txt")).toEqual(["M", "M"]);
 });
 
 test("gitCommit refuses an empty message and a commit with nothing staged, as the core does", async () => {
   const api = new FakeApi();
-  await expect(api.gitCommit(SEEDED, "  \n")).rejects.toThrow("Commit message is empty");
-  await api.gitCommit(SEEDED, "first");
-  await expect(api.gitCommit(SEEDED, "second")).rejects.toThrow("nothing to commit");
+  const review = (await api.gitStatus(SEEDED)).review!;
+  await expect(api.gitCommit(SEEDED, "  \n", review)).rejects.toThrow("Commit message is empty");
+  await api.gitCommit(SEEDED, "first", review);
+  await expect(api.gitCommit(SEEDED, "second", review)).rejects.toThrow("commit_review_changed");
+  const fresh = (await api.gitStatus(SEEDED)).review!;
+  await expect(api.gitCommit(SEEDED, "second", fresh)).rejects.toThrow("nothing to commit");
   expect((await api.gitStatus(SEEDED)).files).toHaveLength(2); // nothing changed by the refusals
 });
 
@@ -195,5 +209,6 @@ test("the git commands are commands: they log and fail on request, and a worktre
   expect(letters(await api.gitStatus(SEEDED), "src/queries/report.sql")).toEqual([".", "M"]);
   api.sessions.find(s => s.id === "s-exit")!.worktree = null;
   await expect(api.gitDiff("s-exit", "x", false)).rejects.toThrow("This session has no worktree");
-  await expect(api.gitCommit("s-exit", "m")).rejects.toThrow("This session has no worktree");
+  const review = (await api.gitStatus(SEEDED)).review!;
+  await expect(api.gitCommit("s-exit", "m", review)).rejects.toThrow("This session has no worktree");
 });

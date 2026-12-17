@@ -1,16 +1,18 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import type { CommitResult } from "../bindings/CommitResult";
+import type { CommitReview } from "../bindings/CommitReview";
 import type { GitFileStatus } from "../bindings/GitFileStatus";
 import type { GitStatus } from "../bindings/GitStatus";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
-import { describeError } from "../ipc/errorText";
+import { describeError, type DescribedError } from "../ipc/errorText";
 import { useChanges } from "../state/changes";
 import { useSessions } from "../state/sessions";
 import { useSettingsBlock } from "./settings/useSettingsBlock";
 import { flash } from "../ui/flash";
 import { useUi } from "../state/ui";
 import { Icon } from "../ui/Icon";
-import { ErrorState } from "../ui/ErrorState";
+import { ErrorMessage, ErrorState } from "../ui/ErrorState";
 import { Modal } from "../ui/Modal";
 import { Tooltip } from "../ui/Tooltip";
 import { composing } from "../ui/hotkeys";
@@ -38,6 +40,9 @@ type DiscardReview = {
   files: GitFileStatus[];
   stale?: boolean;
 };
+type CommitNotice =
+  | { owner: object; kind: "changed" }
+  | { owner: object; kind: "different"; review: CommitReview; result: CommitResult; undoOpen: boolean; undoError?: DescribedError };
 
 function discardFiles(status: GitStatus, { group, path }: DiscardTarget) {
   const files = groupFiles(status)[group];
@@ -62,6 +67,11 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean; l
     view.current = {};
     return () => { view.current = null; };
   }, [api, sessionId]);
+  const [commitNotice, setCommitNotice] = useState<CommitNotice | null>(null);
+  const activeCommit = commitNotice?.owner === view.current ? commitNotice : null;
+  const differentCommit = activeCommit?.kind === "different" ? activeCommit : null;
+  const reviewedRef = differentCommit?.review.branch_ref;
+  const undoBranch = differentCommit?.review.head && reviewedRef?.startsWith("refs/heads/") ? reviewedRef.slice("refs/heads/".length) : null;
   const [discardReview, setDiscardReview] = useState<DiscardReview | null>(null);
   const discardWork = useRef<object | null>(null);
   const discardCancel = useRef<HTMLButtonElement>(null);
@@ -104,6 +114,44 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean; l
     const pending = useChanges.getState().run(sessionId, command);
     return remoteWorktree ? pending : pending.finally(() => useChanges.getState().load(api, sessionId));
   };
+  async function commitReviewed(message: string) {
+    const owner = view.current;
+    const review = status?.review;
+    if (!owner || !review) throw new Error("[commit_review_changed] Git review unavailable");
+    const changes = useChanges.getState();
+    setCommitNotice(null);
+    try {
+      const result = await changes.run(sessionId, () => api.gitCommit(sessionId, message, review));
+      if (owner === view.current && !result.matches_review) {
+        setCommitNotice({ owner, kind: "different", review, result, undoOpen: false });
+      }
+      await changes.load(api, sessionId);
+      return result;
+    } catch (error) {
+      if (describeError(error).code === "commit_review_changed") {
+        if (owner === view.current) setCommitNotice({ owner, kind: "changed" });
+        await changes.load(api, sessionId);
+      } else if (!remoteWorktree) {
+        await changes.load(api, sessionId);
+      }
+      throw error;
+    }
+  }
+  async function undoReviewed() {
+    const notice = differentCommit;
+    const changes = useChanges.getState();
+    const entry = changes.bySession[sessionId];
+    if (!notice?.undoOpen || !undoBranch || notice.undoError || entry?.busy || entry?.writeIssue) return;
+    try {
+      await changes.run(sessionId, () => api.gitCommitUndo(sessionId, notice.result.commit, notice.review));
+      if (notice.owner === view.current) setCommitNotice(null);
+      await changes.load(api, sessionId);
+    } catch (error) {
+      if (notice.owner === view.current) {
+        setCommitNotice({ ...notice, undoOpen: false, undoError: describeError(error) });
+      }
+    }
+  }
   const change = (command: () => Promise<GitStatus>) => mutate(command).catch(e => {
     const state = useChanges.getState();
     if (!state.bySession[sessionId]?.writeIssue) state.fail(sessionId, describeError(e));
@@ -250,8 +298,27 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean; l
         </button>
         </Tooltip>
       </header>
-      {status && <CommitBox key={sessionId + ":" + status.branch} clean={clean} hasStaged={groups.staged.length > 0} busy={busy} refreshRequired={writeIssue !== null} commitIssue={commitIssue} onCommit={message => mutate(() => api.gitCommit(sessionId, message))}
+      {status && <CommitBox key={sessionId + ":" + status.branch} clean={clean} hasStaged={groups.staged.length > 0} busy={busy || loading} hasReview={Boolean(status.review) && !error} refreshRequired={writeIssue !== null} commitIssue={commitIssue} onCommit={commitReviewed}
         onSuggest={sourceControl.ai_enabled && sourceControl.recipes.commit_message.agent !== "none" ? () => api.commitMessageSuggest(sessionId) : undefined} />}
+      {activeCommit?.kind === "changed" && <div className="chg-commit">
+        <p className="chg-commit-err" role="alert">{t("m33.reviewChanged")}</p>
+      </div>}
+      {differentCommit && <div className="chg-commit">
+        <div className="chg-commit-err" role="alert">
+          <strong>{t("m33.commitDifferent")}</strong>
+          {differentCommit.result.differing_paths.length > 0 && <ul>
+            {differentCommit.result.differing_paths.map(path => <li key={path}>{path}</li>)}
+          </ul>}
+          {differentCommit.undoError ? (differentCommit.undoError.code === "commit_undo_branch_moved"
+            ? <div>{differentCommit.undoError.title}</div>
+            : <ErrorMessage error={differentCommit.undoError} />)
+            : !undoBranch && <div>{t(reviewedRef === null ? "m33.undoDetached" : "m33.undoUnavailable")}</div>}
+        </div>
+        {undoBranch && !differentCommit.undoError && <div className="chg-commit-acts">
+          <button type="button" className="btn btn-outline btn-sm" disabled={busy || writeIssue !== null}
+            onClick={() => setCommitNotice({ ...differentCommit, undoOpen: true })}>{t("m33.undoCommit")}</button>
+        </div>}
+      </div>}
       <div className="chg-list">
         {status && !props.legacy && <div className="chg-scope">
           {filterExpanded ? <>
@@ -332,6 +399,18 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean; l
           {activeDiscard.files.map(file => <li key={file.path}>{file.path}</li>)}
         </ul>
         {activeDiscard.stale && <p role="alert">{t("next.changes.discardStale")}</p>}
+      </Modal>}
+      {differentCommit?.undoOpen && undoBranch && <Modal role="alertdialog" size="confirm"
+        title={t("m33.undoCommit")}
+        description={t("m33.undoCommitDetail", { branch: undoBranch })}
+        onClose={() => setCommitNotice({ ...differentCommit, undoOpen: false })} closeDisabled={busy}
+        footer={<>
+          <button type="button" className="btn btn-outline" autoFocus disabled={busy}
+            onClick={() => setCommitNotice({ ...differentCommit, undoOpen: false })}>{t("common.cancel")}</button>
+          <button type="button" className="btn btn-destructive" disabled={busy || writeIssue !== null}
+            aria-busy={busy} onClick={() => void undoReviewed()}>{t("m33.undoCommit")}</button>
+        </>}>
+        {null}
       </Modal>}
     </section>
   );

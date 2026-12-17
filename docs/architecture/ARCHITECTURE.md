@@ -240,7 +240,9 @@ pub struct QueuedMessage { id, session_id, position: i64, text, attachments: Vec
 pub enum PermissionDecision { Allow, Deny { reason: Option<String> } }
 pub struct UsageSnapshot { account_id, provider: Provider, window: String, used_percent: f64, resets_at: Option<String> }
 pub struct GitFileStatus { path, index: char, worktree: char, renamed_from: Option<String> }   // porcelain v2 XY
-pub struct GitStatus { branch, upstream: Option<String>, ahead: i64, behind: i64, files: Vec<GitFileStatus> }
+pub struct GitStatus { branch, upstream: Option<String>, ahead: i64, behind: i64, files: Vec<GitFileStatus>, review: Option<CommitReview> }
+pub struct CommitReview { head: Option<String>, branch_ref: Option<String>, tree: String }
+pub struct CommitResult { commit: String, matches_review: bool, differing_paths: Vec<String> }
 ```
 
 ### 4.0 Session runtime seam
@@ -446,7 +448,8 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `git_status` | `session_id` | `GitStatus` | M6 |
 | `git_diff` | `session_id, path, staged: bool` | `String` (unified diff) | M6 |
 | `git_stage` / `git_unstage` / `git_discard` | `session_id, paths: Vec<String>` | `GitStatus` | M6 |
-| `git_commit` | `session_id, message` | `GitStatus` | M6 |
+| `git_commit` | `session_id, message, review: CommitReview` | `CommitResult` | M33-T14 |
+| `git_commit_undo` | `session_id, commit, review: CommitReview` | `()` | M33-T14 |
 | `files_list` | `session_id, dir` ("" is the folder itself) | `Vec<FileEntry { name, path, kind: dir\|file }>`: folders first, then files by name ignoring case, without `.git` and what git ignores | Files tab (S-DT-4) |
 | `files_read` | `session_id, path` | `FileRead { path, size, body: text { text } \| binary \| too_large \| image { mime, data } }` (over 1 MB: not read; a NUL byte in the first 8 KB: binary; a PNG, JPEG, GIF, WebP, BMP or ICO by its first bytes and an `.svg` by its content: `image`, `data` in base64, over 20 MB not read: `too_large`) | Files tab (S-DT-7, S-DT-9) |
 | `files_find` | `session_id, query` | `FileMatches { paths, truncated }`: paths containing the query, ignoring case, 300 at most | Files tab (S-DT-5) |
