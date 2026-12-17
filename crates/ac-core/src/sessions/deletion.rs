@@ -9,6 +9,12 @@ enum DeleteStage {
     RowsRemoved,
 }
 
+enum DeleteMode<'a> {
+    Request,
+    Replay,
+    WaiveArchive { job_id: &'a str, attempt: u32 },
+}
+
 struct DeletionJob {
     id: String,
     session_id: String,
@@ -16,6 +22,18 @@ struct DeletionJob {
     stage: DeleteStage,
     worktree_path: PathBuf,
     error: Option<String>,
+    archive_attempt: u32,
+    archive_error: Option<String>,
+    waived_attempt: Option<u32>,
+}
+
+impl DeletionJob {
+    fn archive_block(&self) -> Option<ArchiveError> {
+        self.archive_error
+            .as_deref()
+            .filter(|_| self.waived_attempt != Some(self.archive_attempt))
+            .map(|error| serde_json::from_str(error).unwrap_or(ArchiveError::Interrupted))
+    }
 }
 
 struct Target {
@@ -45,7 +63,8 @@ impl SessionService {
             .db
             .conn()
             .query_row(
-                "SELECT id,delete_branch,stage,worktree_path,error,identity,registration \
+                "SELECT id,delete_branch,stage,worktree_path,error,identity,registration, \
+                        archive_attempt,archive_error,waived_attempt \
              FROM deletion_journal WHERE session_id=?1 AND stage!='RowsRemoved'",
                 [id],
                 |r| {
@@ -64,6 +83,9 @@ impl SessionService {
                             stage,
                             worktree_path: PathBuf::from(r.get::<_, String>(3)?),
                             error: r.get(4)?,
+                            archive_attempt: r.get(7)?,
+                            archive_error: r.get(8)?,
+                            waived_attempt: r.get(9)?,
                         },
                         Target {
                             identity: r.get(5)?,
@@ -75,6 +97,69 @@ impl SessionService {
             .optional()?)
     }
 
+    pub(super) fn archive_failure(&self, id: &str) -> Result<Option<ArchiveFailure>> {
+        Ok(self.load_deletion(id)?.and_then(|(job, _)| {
+            Some(ArchiveFailure {
+                error: job.archive_block()?,
+                job_id: job.id,
+                attempt: job.archive_attempt,
+                delete_branch: job.delete_branch,
+            })
+        }))
+    }
+
+    pub(crate) fn waive_archive(&self, job_id: &str, attempt: u32) -> Result<()> {
+        let session_id: String = self
+            .db
+            .conn()
+            .query_row(
+                "SELECT session_id FROM deletion_journal WHERE id=?1 AND stage='Stopped'",
+                [job_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(changed)?;
+        self.run_delete(
+            &session_id,
+            false,
+            None,
+            LocalFilesRule::Refuse,
+            DeleteMode::WaiveArchive { job_id, attempt },
+        )?;
+        Ok(())
+    }
+
+    fn record_archive_waiver(
+        &self,
+        id: &str,
+        job_id: &str,
+        attempt: u32,
+    ) -> Result<(bool, Option<LocalOnlyFiles>)> {
+        let mut conn = self.db.conn();
+        let tx = conn.transaction()?;
+        if tx.execute(
+            "UPDATE deletion_journal SET waived_attempt=?3
+             WHERE id=?1 AND session_id=?2 AND stage='Stopped' AND archive_attempt=?3
+               AND archive_attempt>0 AND archive_error IS NOT NULL AND waived_attempt IS NOT ?3",
+            params![job_id, id, attempt],
+        )? == 0
+        {
+            return Err(changed());
+        }
+        let (delete_branch, choice): (bool, String) = tx.query_row(
+            "SELECT delete_branch, local_files FROM deletion_journal WHERE id=?1",
+            [job_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        // An automatic cleanup rule cannot stand in for the user's local-file acknowledgement.
+        let shown = match choice.as_str() {
+            "Refuse" | "Cleanup" => None,
+            _ => Some(serde_json::from_str(&choice).map_err(|_| changed())?),
+        };
+        tx.commit()?;
+        Ok((delete_branch, shown))
+    }
+
     pub(crate) fn resume_deletions(&self) -> Result<()> {
         let ids = self
             .db
@@ -83,7 +168,9 @@ impl SessionService {
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         for id in ids {
-            if let Err(error) = self.run_delete(&id, false, None, LocalFilesRule::Refuse, true) {
+            if let Err(error) =
+                self.run_delete(&id, false, None, LocalFilesRule::Refuse, DeleteMode::Replay)
+            {
                 tracing::warn!(%id,%error,"deletion pending retry");
             }
         }
@@ -214,8 +301,50 @@ impl SessionService {
         Ok(target)
     }
 
+    fn archive_before_remove(
+        &self,
+        job: &DeletionJob,
+        script: &str,
+        repo: &Path,
+        session: &Session,
+    ) -> Result<()> {
+        if job.waived_attempt == Some(job.archive_attempt) {
+            return Ok(());
+        }
+        if script.trim().is_empty() {
+            return match job.archive_block() {
+                Some(error) => Err(CoreError::coded(
+                    ErrorCode::ArchiveFailed,
+                    error.to_string(),
+                )),
+                None => Ok(()),
+            };
+        }
+        let attempt = job.archive_attempt.checked_add(1).ok_or_else(changed)?;
+        // An interrupted script has an unknown outcome. Journal that before starting it.
+        let interrupted = serde_json::json!(ArchiveError::Interrupted).to_string();
+        self.db.conn().execute(
+            "UPDATE deletion_journal SET archive_attempt=?1,waived_attempt=NULL,archive_error=?2 WHERE id=?3",
+            params![attempt, interrupted, job.id],
+        )?;
+        let error = hooks::worktree::archive(script, repo, session).err();
+        let recorded = error.map(|reason| serde_json::json!(reason).to_string());
+        self.db.conn().execute(
+            "UPDATE deletion_journal SET archive_error=?1 WHERE id=?2",
+            params![recorded, job.id],
+        )?;
+        match error {
+            Some(error) => Err(CoreError::coded(
+                ErrorCode::ArchiveFailed,
+                error.to_string(),
+            )),
+            None => Ok(()),
+        }
+    }
+
     fn remove_files(
         &self,
+        job: &DeletionJob,
         session: &Session,
         delete_branch: bool,
         registration: &str,
@@ -248,7 +377,13 @@ impl SessionService {
         let repo_path = repo.local_path()?;
         let path = Path::new(&w.path);
         if !registration.is_empty() {
-            hooks::worktree::before_remove(&project, repo_path, session)?;
+            self.archive_before_remove(
+                job,
+                &project.config.workflow.archive_script,
+                repo_path,
+                session,
+            )?;
+            hooks::worktree::before_remove(&project, session)?;
         }
         if worktree::registration(repo_path, path)? != registration {
             return Err(changed());
@@ -283,7 +418,7 @@ impl SessionService {
         check: Option<&DeleteCheck<'_>>,
         local_files: LocalFilesRule<'_>,
     ) -> Result<bool> {
-        self.run_delete(id, delete_branch, check, local_files, false)
+        self.run_delete(id, delete_branch, check, local_files, DeleteMode::Request)
     }
 
     fn delete_checkout(
@@ -316,6 +451,19 @@ impl SessionService {
             LocalFilesRule::Shown(list) => serde_json::json!(list).to_string(),
         };
         let mut job = if let Some((mut job, original)) = prior {
+            if let Some(error) = job.archive_block() {
+                if replay
+                    || !target
+                        .registration
+                        .as_deref()
+                        .is_some_and(|r| !r.is_empty())
+                {
+                    return Err(CoreError::coded(
+                        ErrorCode::ArchiveFailed,
+                        error.to_string(),
+                    ));
+                }
+            }
             // Startup may finish a missing checkout, never authorize a new removal.
             if job.worktree_path != Path::new(path)
                 || original.identity != target.identity
@@ -349,16 +497,19 @@ impl SessionService {
                 return Err(changed());
             }
             if !replay {
+                job.delete_branch &= delete_branch;
                 // A previous stop only proves that the previous run ended.
                 let update = if matches!(job.stage, DeleteStage::Checked | DeleteStage::Stopped)
                     && self.runtime.is_running(id)
                 {
                     job.stage = DeleteStage::Checked;
-                    "UPDATE deletion_journal SET local_files=?1,stage='Checked',error=NULL WHERE id=?2"
+                    "UPDATE deletion_journal SET local_files=?1,delete_branch=?2,stage='Checked',error=NULL WHERE id=?3"
                 } else {
-                    "UPDATE deletion_journal SET local_files=?1 WHERE id=?2"
+                    "UPDATE deletion_journal SET local_files=?1,delete_branch=?2 WHERE id=?3"
                 };
-                self.db.conn().execute(update, params![choice, job.id])?;
+                self.db
+                    .conn()
+                    .execute(update, params![choice, job.delete_branch, job.id])?;
             }
             job
         } else {
@@ -372,6 +523,9 @@ impl SessionService {
                 stage: DeleteStage::Checked,
                 worktree_path: path.into(),
                 error: None,
+                archive_attempt: 0,
+                archive_error: None,
+                waived_attempt: None,
             };
             self.db.conn().execute(
                     "INSERT INTO deletion_journal(id,session_id,delete_branch,stage,worktree_path,\
@@ -410,11 +564,8 @@ impl SessionService {
             }
             if let Some(registration) = &now.registration {
                 if !(replay || stopped && registration.is_empty()) {
-                    branch_deleted = self.remove_files(
-                        &fresh,
-                        job.delete_branch && delete_branch,
-                        registration,
-                    )?;
+                    branch_deleted =
+                        self.remove_files(&job, &fresh, job.delete_branch, registration)?;
                 }
             }
             self.db.conn().execute(
@@ -431,13 +582,28 @@ impl SessionService {
         delete_branch: bool,
         check: Option<&DeleteCheck<'_>>,
         local_files: LocalFilesRule<'_>,
-        replay: bool,
+        mode: DeleteMode<'_>,
     ) -> Result<bool> {
         let reservation = self
             .worktrees
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let session = self.get(id)?;
+        let shown;
+        let (delete_branch, local_files) = match mode {
+            DeleteMode::WaiveArchive { job_id, attempt } => {
+                let (branch, files) = self.record_archive_waiver(id, job_id, attempt)?;
+                shown = files;
+                (
+                    branch,
+                    shown
+                        .as_ref()
+                        .map_or(LocalFilesRule::Refuse, LocalFilesRule::Shown),
+                )
+            }
+            _ => (delete_branch, local_files),
+        };
+        let replay = matches!(mode, DeleteMode::Replay);
         let mut branch_deleted = false;
         let mut orphaned_workers = Vec::new();
         let mut lost_changed = false;

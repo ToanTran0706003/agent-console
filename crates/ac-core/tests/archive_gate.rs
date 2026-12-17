@@ -1,19 +1,14 @@
 #![cfg(windows)]
 
 use ac_core::{
-    events::RecordingSink, git::run_git, model::*, testing::TestRepo, Core, CoreError, Result,
+    error::{ArchiveError, ErrorCode},
+    events::RecordingSink,
+    git::run_git,
+    model::*,
+    testing::TestRepo,
+    Core,
 };
 use std::path::Path;
-
-// Lets the red tests compile before the Core API exists. Remove when the API lands.
-trait WaiverBeforeApi {
-    fn deletion_waive_archive(&self, job_id: &str, attempt: u32) -> Result<()>;
-}
-impl WaiverBeforeApi for Core {
-    fn deletion_waive_archive(&self, _: &str, _: u32) -> Result<()> {
-        Err(CoreError::Invalid("archive waiver unavailable".into()))
-    }
-}
 
 fn open(repo: &TestRepo) -> Core {
     Core::open(&repo.dir.path().join("data"), RecordingSink::new()).unwrap()
@@ -76,6 +71,10 @@ fn fail_archive(core: &Core, session: &Session) -> (String, u32) {
         result.is_err(),
         "archive exit 9 must block removal, got {result:?}"
     );
+    let failure = result.unwrap_err();
+    assert_eq!(failure.code(), ErrorCode::ArchiveFailed);
+    assert!(failure.to_string().contains("exit code 9"));
+    assert!(!failure.to_string().contains("private-output"));
     kept(core, session);
     let (job, attempt, error, stage): (String, u32, String, String) = core.db.conn().query_row(
         "SELECT id,archive_attempt,archive_error,stage FROM deletion_journal WHERE session_id=?1",
@@ -83,8 +82,21 @@ fn fail_archive(core: &Core, session: &Session) -> (String, u32) {
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
     ).unwrap();
     assert_eq!(stage, "Stopped");
-    assert!(error.contains("exit code 9"), "{error}");
     assert!(!error.contains("private-output"));
+    let error: ArchiveError = serde_json::from_str(&error).unwrap();
+    assert_eq!(error, ArchiveError::ExitCode { code: 9 });
+    assert_eq!(
+        core.sessions
+            .delete_preview(&session.id)
+            .unwrap()
+            .archive_failure,
+        Some(ArchiveFailure {
+            job_id: job.clone(),
+            attempt,
+            error,
+            delete_branch: false,
+        })
+    );
     (job, attempt)
 }
 
@@ -92,6 +104,24 @@ fn fail_archive(core: &Core, session: &Session) -> (String, u32) {
 fn m33_archive_failure_blocks_remove() {
     let (_repo, core, session) = fixture();
     assert_eq!(fail_archive(&core, &session).1, 1);
+}
+
+#[test]
+fn m33_archive_removing_the_script_does_not_clear_the_block() {
+    let (_repo, core, session) = fixture();
+    let (job, attempt) = fail_archive(&core, &session);
+    let mut config = core.projects.get(&session.project_id).unwrap().config;
+    config.workflow.archive_script.clear();
+    core.projects
+        .update(
+            &session.project_id,
+            ProjectPatch {
+                config: Some(config),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(fail_archive(&core, &session), (job, attempt));
 }
 
 #[test]
@@ -142,7 +172,7 @@ fn m33_archive_waiver_after_persistence_resumes_with_checks() {
     let note = Path::new(&session.cwd).join("late.txt");
     std::fs::write(&note, "keep").unwrap();
     let error = core.deletion_waive_archive(&job, attempt).unwrap_err();
-    assert!(error.to_string().contains("worktree_dirty"), "{error}");
+    assert_eq!(error.code(), ErrorCode::WorktreeDirty);
     assert_eq!(
         core.db
             .conn()
@@ -168,7 +198,9 @@ fn m33_archive_failure_blocks_row_removal_when_checkout_disappears() {
     let (repo, core, session) = fixture();
     let (job, attempt) = fail_archive(&core, &session);
     // Emulate a checkout independently removed while the journal is paused.
+    std::fs::remove_dir(Path::new(&session.cwd).join("shared")).unwrap();
     run_git(&repo.path, &["worktree", "remove", "--force", &session.cwd]).unwrap();
+    assert!(!Path::new(&session.cwd).exists());
     drop(core);
     let core = open(&repo);
     assert!(core.sessions.get(&session.id).is_ok());

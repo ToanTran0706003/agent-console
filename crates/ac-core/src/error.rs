@@ -27,6 +27,7 @@ pub enum ErrorCode {
     AccountRemoving,
     // a launch or a selection on an account that is not signed in (S-AC-17)
     AccountSignedOut,
+    ArchiveFailed,
     AttachmentNotFile,
     BaseRefMissing,
     BlankSessionHasNoAgent,
@@ -260,6 +261,25 @@ impl CoreError {
             detail: detail.into(),
         }
     }
+}
+
+/// The archive runner records the outcome without retaining child-process output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, Error)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum ArchiveError {
+    #[error("Archive script failed (exit code {code}).")]
+    ExitCode { code: i32 },
+    #[error("Archive script failed (no exit code).")]
+    NoExitCode,
+    #[error("Archive script timed out.")]
+    TimedOut,
+    #[error("Archive script could not start.")]
+    Unavailable,
+    #[error("Archive script result could not be read.")]
+    Unreadable,
+    #[error("Archive script outcome was not recorded.")]
+    Interrupted,
 }
 
 pub fn ipc_error(e: &CoreError) -> String {

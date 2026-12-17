@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import type { ArchiveFailure } from "../bindings/ArchiveFailure";
 import type { DeletePreview } from "../bindings/DeletePreview";
 import type { LocalOnlyFiles } from "../bindings/LocalOnlyFiles";
 import { FakeApi } from "../ipc/fake";
@@ -291,21 +292,21 @@ test("a shared worktree stays with its other session", async () => {
 const archiveTitle = "Archive failed. Deletion is paused.";
 const archiveQuestion = "Delete without this archive?";
 const archiveError = "Archive script failed (exit code 9).";
-const archiveFailure = { job_id: "job-1", attempt: 1, error: archiveError };
+const archiveFailure: ArchiveFailure = { job_id: "job-1", attempt: 1, error: { kind: "exit_code", code: 9 }, delete_branch: false };
 
 function blockedArchive(existing = true) {
-  const waive = vi.fn<(jobId: string, attempt: number) => Promise<void>>();
-  const api = Object.assign(new FakeApi(), { deletionWaiveArchive: waive });
-  const preview = api.sessionDeletePreview.bind(api);
-  let failure: typeof archiveFailure | null = existing ? archiveFailure : null;
-  vi.spyOn(api, "sessionDeletePreview").mockImplementation(async id => ({
-    ...await preview(id), archive_failure: failure,
-  }));
-  if (!existing) vi.spyOn(api, "sessionDelete").mockImplementationOnce(async () => {
-    failure = archiveFailure;
-    throw new Error(`[archive_failed] ${archiveError}`);
-  });
-  return { api, waive, nextAttempt: () => { failure = { ...archiveFailure, attempt: 2 }; } };
+  const api = new FakeApi();
+  const waive = vi.spyOn(api, "deletionWaiveArchive");
+  if (existing) {
+    api.setDeletePreview(id, { archive_failure: archiveFailure });
+  } else {
+    const remove = api.sessionDelete.bind(api);
+    vi.spyOn(api, "sessionDelete").mockImplementationOnce(async (...args) => {
+      api.setDeletePreview(id, { archive_failure: archiveFailure });
+      return remove(...args);
+    });
+  }
+  return { api, waive, nextAttempt: () => api.setDeletePreview(id, { archive_failure: { ...archiveFailure, attempt: 2 } }) };
 }
 
 test("shows the archive error and keeps ordinary Delete blocked", async () => {
@@ -331,7 +332,7 @@ test("an archive failure after Delete shows the same block without closing the d
 
 test("requires a second confirmation of the exact archive waiver", async () => {
   const { api, waive } = blockedArchive();
-  const { user } = await open(api);
+  const { user, row } = await open(api);
   await user.click(await screen.findByRole("button", { name: archiveQuestion }));
   const dialog = screen.getByRole("dialog", { name: archiveQuestion });
   expect(dialog).toHaveAccessibleDescription("This waives only the failed archive shown here. The checkout will be removed.");
@@ -339,6 +340,7 @@ test("requires a second confirmation of the exact archive waiver", async () => {
   expect(waive).not.toHaveBeenCalled();
   await user.click(within(dialog).getByRole("button", { name: "Delete session" }));
   expect(waive).toHaveBeenCalledExactlyOnceWith("job-1", 1);
+  expect(row).not.toBeInTheDocument();
 });
 
 test("cancelling the second confirmation keeps Delete blocked", async () => {
@@ -355,13 +357,12 @@ test("cancelling the second confirmation keeps Delete blocked", async () => {
 
 test("a stale attempt is refused and the refreshed attempt needs its own confirmation", async () => {
   const { api, waive, nextAttempt } = blockedArchive();
-  waive.mockRejectedValueOnce(new Error("[session_changed_during_deletion] Archive attempt changed."));
   const { row, user } = await open(api);
   await user.click(await screen.findByRole("button", { name: archiveQuestion }));
   nextAttempt();
   await user.click(confirm());
   expect(waive).toHaveBeenCalledExactlyOnceWith("job-1", 1);
-  expect(await screen.findByText("Archive attempt changed.")).toBeVisible();
+  expect(await screen.findByText("session changed during deletion; preview again")).toBeVisible();
   expect(confirm()).toBeDisabled();
   expect(row).toBeVisible();
   await user.click(await screen.findByRole("button", { name: archiveQuestion }));

@@ -126,6 +126,10 @@ pub struct Core {
 }
 
 impl Core {
+    pub fn deletion_waive_archive(&self, job_id: &str, attempt: u32) -> Result<()> {
+        self.sessions.waive_archive(job_id, attempt)
+    }
+
     pub fn terminal_send_text(&self, id: &str, text: &str) -> Result<()> {
         self.send_terminal_attempt(id, text, None)
     }

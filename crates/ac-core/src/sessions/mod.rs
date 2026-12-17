@@ -1,4 +1,4 @@
-use crate::error::ErrorCode;
+use crate::error::{ArchiveError, ErrorCode};
 pub mod codex_thread;
 mod deletion;
 pub(crate) mod delivery;
@@ -25,9 +25,9 @@ use crate::events::{CoreEvent, EventSink};
 use crate::git::{self, worktree, worktree::PickedBranch};
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
-    AgentKind, BranchPlan, CreateSessionInput, DeletePreview, GitFileStatus, LocalOnlyFiles,
-    PermissionMode, Project, ProjectKind, Repo, Session, SessionMode, SessionPatch, SessionPeek,
-    SessionState, TeamRole, TranscriptItem, TranscriptPage, WorkStatus, Worktree,
+    AgentKind, ArchiveFailure, BranchPlan, CreateSessionInput, DeletePreview, GitFileStatus,
+    LocalOnlyFiles, PermissionMode, Project, ProjectKind, Repo, Session, SessionMode, SessionPatch,
+    SessionPeek, SessionState, TeamRole, TranscriptItem, TranscriptPage, WorkStatus, Worktree,
 };
 use crate::names::{branch_name, pick_creature, slugify, unique_worktree_path};
 use crate::projects::ProjectService;
@@ -1960,12 +1960,21 @@ impl SessionService {
     /// no longer read is `broken`, with an empty list: its delete leaves the folder on disk. A healthy one also lists its
     /// uncommitted changes (the first 20, with the total), from the same `git status` the delete's dirty check reads.
     pub fn delete_preview(&self, id: &str) -> Result<DeletePreview> {
+        // Wait for any in-flight archive before showing a failure the user can confirm.
+        let _reservation = self
+            .worktrees
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let session = self.get(id)?;
+        let preview = DeletePreview {
+            archive_failure: self.archive_failure(id)?,
+            ..DeletePreview::default()
+        };
         let Some(w) = &session.worktree else {
-            return Ok(DeletePreview::default());
+            return Ok(preview);
         };
         if self.worktree_is_shared(&session, w)? || self.remote_worktree_repo(&session)?.is_some() {
-            return Ok(DeletePreview::default());
+            return Ok(preview);
         }
         let path = Path::new(&w.path);
         let repo = self.worktree_repo(&session, w)?;
@@ -1973,11 +1982,11 @@ impl SessionService {
         if worktree::is_broken(repo_path, path)? {
             return Ok(DeletePreview {
                 broken: true,
-                ..DeletePreview::default()
+                ..preview
             });
         }
         if !path.exists() {
-            return Ok(DeletePreview::default());
+            return Ok(preview);
         }
         // the same `git status` the delete's dirty check reads, in Git's order
         let files = crate::git::status::status(path)?.files;
@@ -1990,6 +1999,7 @@ impl SessionService {
                 .map(|f| f.path.clone())
                 .collect(),
             uncommitted_total: u32::try_from(files.len()).unwrap_or(u32::MAX),
+            ..preview
         })
     }
 

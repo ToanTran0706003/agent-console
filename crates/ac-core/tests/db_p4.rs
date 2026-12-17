@@ -8,6 +8,7 @@ use rusqlite::{ffi, types::Value, Connection};
 // Migration file numbers skip 0016 and 0018.
 const THROUGH_0033: usize = 31;
 const THROUGH_0034: usize = 32;
+const THROUGH_0035: usize = 33;
 
 const SAVED: &str = r#"
     INSERT INTO projects(rowid,id,name,root_path,kind,color,hidden,sort,config_json,created_at) VALUES
@@ -86,11 +87,16 @@ fn saved_rows(conn: &Connection, rowid: bool) -> Vec<(&'static str, Vec<Vec<Valu
     .into_iter()
     .map(|table| {
         let rowid = if rowid { "rowid, " } else { "" };
+        let columns = if table == "deletion_journal" {
+            "id,session_id,delete_branch,stage,worktree_path,identity,registration,local_files,error"
+        } else {
+            "*"
+        };
         (
             table,
             rows(
                 conn,
-                &format!("SELECT {rowid}* FROM {table} ORDER BY rowid"),
+                &format!("SELECT {rowid}{columns} FROM {table} ORDER BY rowid"),
             ),
         )
     })
@@ -143,7 +149,14 @@ fn v33_preserves_local_and_mixed_rows() {
         rootless.is_ok(),
         "NULL local paths must be accepted: {rootless:?}"
     );
-    assert_eq!(version(&conn), THROUGH_0034);
+    assert_eq!(version(&conn), THROUGH_0035);
+    assert_eq!(
+        rows(
+            &conn,
+            "SELECT DISTINCT archive_attempt,archive_error,waived_attempt FROM deletion_journal"
+        ),
+        vec![vec![Value::Integer(0), Value::Null, Value::Null]]
+    );
     assert_eq!(
         rows(&conn, "SELECT count(*) FROM repos WHERE path IS NULL"),
         vec![vec![Value::Integer(2)]]
@@ -199,8 +212,8 @@ fn fresh_and_upgraded_schemas_match_with_only_local_paths_relaxed() {
             &format!("{column} TEXT"),
         );
     }
-    let upgraded = Db::open(&path).unwrap();
-    let fresh = Db::open_in_memory().unwrap();
+    let upgraded = Db::open_at_version(&path, THROUGH_0034);
+    let fresh = Db::open_at_version(&dir.path().join("fresh.db"), THROUGH_0034);
     let upgraded_schema = schema(&upgraded.conn());
     assert_eq!(upgraded_schema, schema(&fresh.conn()));
     assert_eq!(upgraded_schema.len(), expected.len());
