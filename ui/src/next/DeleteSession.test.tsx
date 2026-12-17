@@ -137,13 +137,20 @@ test("a clean worktree can be deleted without a local-files acknowledgement", as
   expect(calls(api)).toEqual([[id, false]]);
 });
 
-test("a changed local-only list revokes consent before deleting anything", async () => {
+test.each(["before confirmation", "during deletion"])("local-only files changing %s revoke consent", async timing => {
   const api = new FakeApi();
   api.setDeletePreview(id, { local_files: localFiles });
   const { row, user } = await open(api);
   await user.click(await screen.findByRole("checkbox", { name: "Delete these files too" }));
   const updated = { paths: [".env", "local.db", "other.db"], total: 3, complete: true };
-  api.setDeletePreview(id, { local_files: updated });
+  if (timing === "before confirmation") api.setDeletePreview(id, { local_files: updated });
+  else {
+    const remove = api.sessionDelete.bind(api);
+    vi.spyOn(api, "sessionDelete").mockImplementationOnce((...args) => {
+      api.setDeletePreview(id, { local_files: updated });
+      return remove(...args);
+    });
+  }
   await user.click(confirm());
   const dialog = within(screen.getByRole("dialog"));
   expect(await dialog.findByText("other.db")).toBeVisible();
@@ -151,10 +158,34 @@ test("a changed local-only list revokes consent before deleting anything", async
   expect(acknowledge()).not.toBeChecked();
   expect(confirm()).toBeDisabled();
   expect(row).toBeVisible();
-  expect(calls(api)).toEqual([]);
+  const refused = timing === "during deletion" ? [[id, false, localFiles]] : [];
+  expect(calls(api)).toEqual(refused);
+  expect(api.sessions.some(item => item.id === id)).toBe(true);
   await user.click(acknowledge());
   await user.click(confirm());
-  expect(calls(api)).toEqual([[id, false, updated]]);
+  expect(calls(api)).toEqual([...refused, [id, false, updated]]);
+});
+
+test("a cancelled preview cannot populate the next session's dialog", async () => {
+  const api = new FakeApi();
+  api.setDeletePreview(id, { local_files: localFiles });
+  api.setDeletePreview("s-a1", { local_files: { paths: ["only-current.env"], total: 1, complete: true } });
+  const preview = api.sessionDeletePreview.bind(api);
+  let answer!: () => void;
+  vi.spyOn(api, "sessionDeletePreview").mockImplementationOnce(target => new Promise(resolve => {
+    answer = () => resolve(preview(target));
+  }));
+  const { user } = await open(api);
+  await user.keyboard("{Escape}");
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Sửa lỗi đơn hàng" }));
+  await user.click(screen.getByRole("menuitem", { name: "Delete session" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(await dialog.findByText("only-current.env")).toBeVisible();
+  await act(async () => answer());
+  expect(dialog.getByText("only-current.env")).toBeVisible();
+  expect(dialog.queryByText("local.db")).toBeNull();
+  expect(confirm()).toBeDisabled();
+  expect(calls(api)).toEqual([]);
 });
 
 test("a dirty refusal invalidates the local-only acknowledgement", async () => {

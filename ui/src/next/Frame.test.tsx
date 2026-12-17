@@ -677,6 +677,10 @@ it("targets the sidebar row and the current Details and palette session, then se
   expect(button(second)).toHaveAttribute("aria-current", "true");
   await user.keyboard("{Escape}");
   expect(firstRow).toHaveFocus();
+  await user.keyboard("{Shift>}{F10}{/Shift}");
+  expect(screen.getByRole("menuitem", { name: "Delete session" })).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(firstRow).toHaveFocus();
 
   const details = within(screen.getByRole("complementary"));
   await user.click(details.getByRole("button", { name: "Delete session" }));
