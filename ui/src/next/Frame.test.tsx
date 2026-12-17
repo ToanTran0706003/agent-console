@@ -663,3 +663,35 @@ it("pairs the details state with the session list indicator", async () => {
   const details = within(screen.getByRole("complementary"));
   expect(details.getByText("Error").querySelector(".indicator")).toHaveAttribute("data-state", "error");
 });
+
+it("targets the sidebar row and the current Details and palette session, then selects a surviving tab", async () => {
+  const { api, user } = await setup();
+  const first = "Sửa lỗi đơn hàng";
+  const second = "Báo cáo doanh thu";
+  const firstRow = button(first);
+  fireEvent.contextMenu(firstRow);
+  expect(screen.queryByRole("menu")?.getAttribute("role")).toBe("menu");
+  await user.click(screen.getByRole("menuitem", { name: "Delete session" }));
+  const dialog = () => screen.getByRole("dialog", { name: "Delete session" });
+  expect(dialog()).toHaveAccessibleDescription(new RegExp(first));
+  expect(button(second)).toHaveAttribute("aria-current", "true");
+  await user.keyboard("{Escape}");
+  expect(firstRow).toHaveFocus();
+
+  const details = within(screen.getByRole("complementary"));
+  await user.click(details.getByRole("button", { name: "Delete session" }));
+  expect(dialog()).toHaveAccessibleDescription(new RegExp(second));
+  await user.keyboard("{Escape}");
+  await user.keyboard("{Control>}k{/Control}");
+  await user.type(screen.getByRole("combobox"), "delete session");
+  const action = screen.getAllByRole("option", { name: /^Delete session\b/ });
+  expect(action).toHaveLength(1);
+  await user.click(action[0]!);
+  expect(dialog()).toHaveAccessibleDescription(new RegExp(second));
+  const confirm = within(dialog()).getByRole("button", { name: "Delete session" });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  await user.click(confirm);
+  await waitFor(() => expect(firstRow).toHaveAttribute("aria-current", "true"));
+  expect(screen.queryByRole("button", { name: second })).not.toBeInTheDocument();
+  expect(api.calls.filter(call => call.name === "sessionDelete")).toEqual([{ name: "sessionDelete", args: ["s-a2", false] }]);
+});
