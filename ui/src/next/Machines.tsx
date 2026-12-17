@@ -1,6 +1,7 @@
 import { Icon } from "../ui/Icon";
 import { useEffect, useState } from "react";
 import type { Host } from "../bindings/Host";
+import type { Repo } from "../bindings/Repo";
 import { useApi } from "../ipc/context";
 import { describeError, type DescribedError } from "../ipc/errorText";
 import { useT } from "../i18n";
@@ -10,7 +11,7 @@ import { ErrorMessage } from "../ui/ErrorState";
 import { Modal } from "../ui/Modal";
 import { AgentConsent, SshAddForm } from "./SshAddForm";
 import { HostReadiness } from "./HostReadiness";
-import { ConfirmRepoLocation, validRepoPath } from "./RepoMapping";
+import { ConfirmRepoLocation, RepoRemovalButton, validRepoPath } from "./RepoMapping";
 import "./Machines.css";
 
 export function Machines({ close }: { close: () => void }) {
@@ -110,6 +111,7 @@ function Details({ host, prepare, removed, report }: { report: (state: string) =
   const api = useApi();
   const t = useT();
   const projects = useProjects(s => s.projects);
+  const hosts = useHosts(s => s.hosts);
   const repos = projects.flatMap(p => p.repos);
   const [root, setRoot] = useState(host.work_root ?? "");
   const [enabled, setEnabled] = useState(host.enabled);
@@ -120,6 +122,8 @@ function Details({ host, prepare, removed, report }: { report: (state: string) =
   const [savedPath, setSavedPath] = useState<string>();
   const [pathError, setPathError] = useState<DescribedError>();
   const [pathRead, reloadPath] = useState(0);
+  const [copyRead, reloadCopies] = useState(0);
+  const [otherCopies, setOtherCopies] = useState<{ repo: Repo; hosts: Host[]; state: "exists" | "last" | "failed" }>();
   const [unlinking, askUnlink] = useState(false);
   const [remember, setRemember] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -138,6 +142,24 @@ function Details({ host, prepare, removed, report }: { report: (state: string) =
     }, cause => { if (live) setPathError(describeError(cause)); });
     return () => { live = false; };
   }, [api, host.id, repoId, pathRead]);
+  useEffect(() => {
+    if (!selectedRepo || selectedRepo.path || !savedPath) return;
+    let live = true;
+    const reads = hosts.filter(item => item.kind !== "local" && item.id !== host.id)
+      .map(item => api.hostRepoPath(item.id, selectedRepo.id));
+    void Promise.allSettled(reads).then(results => {
+      if (!live) return;
+      const exists = results.some(result => result.status === "fulfilled" && !!result.value);
+      const failed = results.some(result => result.status === "rejected");
+      setOtherCopies({ repo: selectedRepo, hosts, state: exists ? "exists" : failed ? "failed" : "last" });
+    });
+    return () => { live = false; };
+  }, [api, copyRead, host.id, hosts, savedPath, selectedRepo]);
+  const other = otherCopies && otherCopies.repo === selectedRepo && otherCopies.hosts === hosts
+    ? otherCopies.state : undefined;
+  const unlinkReason = selectedRepo?.path || other === "exists" ? undefined : t(
+    other === "last" ? "error.code.last_location" : other === "failed" ? "next.frame.failed" : "next.frame.loading"
+  );
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -171,7 +193,12 @@ function Details({ host, prepare, removed, report }: { report: (state: string) =
       <label>{t("vm21.workFolder")}<input disabled={busy} value={root} onChange={e => setRoot(e.target.value)} /></label>
       <button className="primary machine-save" disabled={busy} aria-busy={busy} onClick={() => void run(save)}>{t("next.machine.save")}</button>
       {saved && <p role="status">{t("next.machine.saved")}</p>}
-      <label>{t("next.machine.repository")}<select disabled={busy} value={repoId ?? ""} onChange={e => setRepo(e.target.value)}>
+      <label>{t("next.machine.repository")}<select disabled={busy} value={repoId ?? ""} onChange={e => {
+        setPath(undefined);
+        setSavedPath(undefined);
+        setOtherCopies(undefined);
+        setRepo(e.target.value);
+      }}>
         <option value="">{t("vm21.selectOption")}</option>
         {repos.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
       </select></label>
@@ -182,7 +209,11 @@ function Details({ host, prepare, removed, report }: { report: (state: string) =
           {path === undefined && <button onClick={() => reloadPath(value => value + 1)}>{t("next.frame.retry")}</button>}
         </div>}
         <div className="machine-row machine-actions">
-          {savedPath && <button className="danger" disabled={busy} onClick={() => askUnlink(true)}>{t("next.projects.unlinkCopy")}</button>}
+          {savedPath && <RepoRemovalButton kind="unlinkCopy" disabled={busy} reason={unlinkReason} onClick={() => askUnlink(true)} />}
+          {savedPath && !selectedRepo.path && other === "failed" && <button onClick={() => {
+            setOtherCopies(undefined);
+            reloadCopies(value => value + 1);
+          }}>{t("next.frame.retry")}</button>}
           <button className="primary" disabled={busy || !host.enabled || !path || path.trim() === savedPath || !validRepoPath(path.trim())}
             aria-busy={busy} onClick={() => void savePath()}>{t(savedPath ? "common.save" : "next.projects.mapCopy")}</button>
         </div>

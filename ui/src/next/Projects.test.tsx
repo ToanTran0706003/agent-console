@@ -5,6 +5,9 @@ import { renderWithApi } from "../test/render";
 import App from "./App";
 
 const button = (name: string) => screen.getByRole("button", { name });
+async function copyRow(path: string) {
+  return within((await screen.findByText(path)).closest<HTMLElement>(".repo-mapping")!);
+}
 async function openProjects(user: ReturnType<typeof renderWithApi>["user"]) {
   await user.click(await screen.findByRole("button", { name: "Projects" }));
 }
@@ -120,12 +123,11 @@ it("registers WSL from Add project, edits and removes only the mapping", async (
   const edit = await screen.findByDisplayValue("/work/api");
   await user.type(edit, "-two");
   await user.click(button("Save"));
-  await screen.findByText("/work/api-two");
-  await user.click(button("Unlink copy"));
+  await user.click((await copyRow("/work/api-two")).getByRole("button", { name: "Unlink copy" }));
   const unlinkDialog = () => within(screen.getByRole("dialog", { name: "Unlink api?" }));
   await user.click(unlinkDialog().getByRole("button", { name: "Cancel" }));
   expect(await api.hostRepoPath("wsl:Ubuntu", "a-api")).toBe("/work/api-two");
-  await user.click(within(screen.getByRole("region", { name: "api" })).getByRole("button", { name: "Unlink copy" }));
+  await user.click((await copyRow("/work/api-two")).getByRole("button", { name: "Unlink copy" }));
   await user.click(unlinkDialog().getByRole("button", { name: "Unlink copy" }));
   await waitFor(async () => expect(await api.hostRepoPath("wsl:Ubuntu", "a-api")).toBeNull());
   expect(api.calls.some(c => c.name === "projectRemove")).toBe(false);
@@ -277,7 +279,7 @@ it("detach_is_not_unlink", async () => {
   await openProjects(user);
   const unlink = vi.spyOn(api, "hostSetRepoPath");
   const detach = vi.spyOn(api, "projectDetachRepo");
-  await user.click(await screen.findByRole("button", { name: "Unlink copy" }));
+  await user.click((await copyRow("/srv/api")).getByRole("button", { name: "Unlink copy" }));
   let confirm = within(await screen.findByRole("dialog", { name: "Unlink api?" }));
   expect(confirm.getByText("Ubuntu")).toBeVisible();
   expect(confirm.getByText("/srv/api")).toBeVisible();
@@ -297,6 +299,48 @@ it("detach_is_not_unlink", async () => {
   expect(unlink).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(screen.queryByRole("region", { name: "mobile" })).toBeNull());
   expect(screen.getByRole("region", { name: "api" })).toBeVisible();
+});
+
+it("uses one unlink label and explains why the only copy is disabled", async () => {
+  const { api, user } = await setup();
+  await api.hostSetRepoPath("wsl:Ubuntu", "a-api", "/srv/api");
+  await openProjects(user);
+  const mixed = within(await screen.findByRole("region", { name: "api" }));
+  await mixed.findByText("/srv/api");
+  const copies = mixed.getAllByRole("button", { name: "Unlink copy" });
+  expect(copies).toHaveLength(2);
+  for (const copy of copies) expect(copy).toBeEnabled();
+  const mobile = within(screen.getByRole("region", { name: "mobile" }));
+  const unlink = mobile.getByRole("button", { name: "Unlink copy" });
+  expect(unlink).toBeDisabled();
+  expect(unlink).toHaveAttribute("title", "A repository must keep at least one location");
+  expect(unlink).toHaveAccessibleDescription("A repository must keep at least one location");
+});
+
+it("explains why the only repository cannot be detached", async () => {
+  const { user } = await setup();
+  await openProjects(user);
+  const projects = within(screen.getByRole("dialog", { name: "Projects" }));
+  await user.click(projects.getByRole("button", { name: "Project B" }));
+  const repo = within(await projects.findByRole("region", { name: "project-b" }));
+  const detach = repo.getByRole("button", { name: "Detach repo" });
+  expect(detach).toBeDisabled();
+  expect(detach).toHaveAttribute("title", "You can only detach the last repository by removing the project");
+  expect(detach).toHaveAccessibleDescription("You can only detach the last repository by removing the project");
+});
+
+it("shows a new worktree refusal in the detach confirmation", async () => {
+  const { api, user } = await setup();
+  await openProjects(user);
+  const mobile = within(await screen.findByRole("region", { name: "mobile" }));
+  const detach = mobile.getByRole("button", { name: "Detach repo" });
+  await waitFor(() => expect(detach).toBeEnabled());
+  await user.click(detach);
+  const confirm = within(screen.getByRole("dialog", { name: "Detach mobile?" }));
+  vi.spyOn(api, "projectDetachRepo").mockRejectedValueOnce(new Error("[repository_in_use] A worktree was added"));
+  await user.click(confirm.getByRole("button", { name: "Detach repo" }));
+  expect(await confirm.findByRole("alert")).toHaveTextContent("A worktree or pending deletion uses this repository");
+  expect(api.seed.projects[0]!.repos.some(repo => repo.id === "a-mobile")).toBe(true);
 });
 
 it("ignores a late copy path after switching repositories", async () => {
@@ -331,10 +375,9 @@ it("reopens a remote project offline and manages its existing and attached repo 
   await openProjects(offline.user);
   const location = within((await screen.findByText("/srv/services")).closest<HTMLElement>(".repo-mapping")!);
   expect(location.queryByRole("button", { name: "Edit path" })).toBeNull();
-  await offline.user.click(location.getByRole("button", { name: "Unlink copy" }));
-  const lastCopy = within(screen.getByRole("dialog", { name: "Unlink services?" }));
-  await offline.user.click(lastCopy.getByRole("button", { name: "Unlink copy" }));
-  expect(await lastCopy.findByRole("alert")).toHaveTextContent("A repository must keep at least one location");
+  const lastCopy = location.getByRole("button", { name: "Unlink copy" });
+  expect(lastCopy).toBeDisabled();
+  expect(lastCopy).toHaveAccessibleDescription("A repository must keep at least one location");
   expect(await api.hostRepoPath("ssh:build-box", original.id)).toBe("/srv/services");
   offline.unmount();
 
@@ -368,7 +411,7 @@ it("reopens a remote project offline and manages its existing and attached repo 
   await services().findByText("C:/work/services");
   expect(api.seed.projects[0]!.repos[0]!.id).toBe(original.id);
 
-  await user.click(services().getByRole("button", { name: "Unlink copy" }));
+  await user.click((await copyRow("/srv/services-new")).getByRole("button", { name: "Unlink copy" }));
   await user.click(within(screen.getByRole("dialog", { name: "Unlink services?" })).getByRole("button", { name: "Unlink copy" }));
   await waitFor(() => expect(services().queryByText("/srv/services-new")).toBeNull());
   await user.click(worker().getByRole("button", { name: "Detach repo" }));

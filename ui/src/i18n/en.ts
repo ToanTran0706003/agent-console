@@ -188,7 +188,6 @@ export const en = {
   "next.projects.confirmUnlink": "Unlink {name}?",
   "next.projects.editPath": "Edit path",
   "next.projects.addLocalCopy": "Add Windows copy",
-  "next.projects.removeLocalCopy": "Unlink Windows copy",
   "next.projects.filesStay": "Files stay on disk.",
   "next.projects.detachScope": "This detaches the repo from the project and unlinks all its copies.",
   "next.projects.discardLocalOnly": "Discard is available only in local worktrees.",

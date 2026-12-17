@@ -11,7 +11,7 @@ import { Icon } from "../ui/Icon";
 import { Modal } from "../ui/Modal";
 import { AddProject } from "./AddProject";
 import { Machines } from "./Machines";
-import { ConfirmRepoLocation, remoteHost, RepoMapping, type Mapping } from "./RepoMapping";
+import { ConfirmRepoLocation, remoteHost, RepoMapping, RepoRemovalButton, type Mapping } from "./RepoMapping";
 import "./Projects.css";
 
 function Path({ path, label }: { path: string; label: string }) {
@@ -66,7 +66,7 @@ export function Projects({ initial, close }: { initial?: string; close: () => vo
 type Location = Mapping & { machine: string; enabled: boolean; local: boolean };
 type LocationEdit = { kind: "attachRepo" } | { kind: "mapCopy" | "addLocalCopy"; repo: string } | { kind: "editPath"; location: Location };
 type LocationRemoval = { kind: "detachRepo"; repo: Repo; locations: Location[] } |
-  { kind: "unlinkCopy" | "removeLocalCopy"; repo: Repo; location: Location };
+  { kind: "unlinkCopy"; repo: Repo; location: Location };
 
 function Editor({ project, busy, lock, revision }: {
   project: Project; busy: boolean; lock: (value: boolean) => void; revision: number;
@@ -88,7 +88,7 @@ function Editor({ project, busy, lock, revision }: {
     let live = true;
     setPaths(undefined);
     setFailed(false);
-    const reads = project.repos.flatMap(repo => hosts.filter(remoteHost).map(async host => {
+    const reads = project.repos.flatMap(repo => hosts.filter(host => host.kind !== "local").map(async host => {
       const path = await api.hostRepoPath(host.id, repo.id);
       return path ? [{ host: host.id, repo: repo.id, path }] : [];
     }));
@@ -133,7 +133,7 @@ function Editor({ project, busy, lock, revision }: {
   if (editing) {
     const mapping = editing.kind === "editPath" ? editing.location : undefined;
     const available = editing.kind === "attachRepo" ? hosts.filter(host => host.kind === "local" || remoteHost(host)) :
-      editing.kind === "addLocalCopy" || mapping?.local ? (local ? [local] : []) :
+      mapping ? hosts.filter(host => host.id === mapping.host) : editing.kind === "addLocalCopy" ? (local ? [local] : []) :
       remote.filter(host => editing.kind !== "mapCopy" || !paths?.some(path => path.host === host.id && path.repo === editing.repo));
     return <RepoMapping projects={[project]} hosts={available} mapping={mapping} action={editing.kind}
       repository={"repo" in editing ? editing.repo : undefined} setup={editing.kind === "mapCopy" ? () => openMachineSetup(true) : undefined}
@@ -150,29 +150,34 @@ function Editor({ project, busy, lock, revision }: {
     {(failed || error) ? <p role="alert">{t("next.frame.failed")}
       <button onClick={() => error ? void load(api).catch(() => undefined) : refreshLocations()}>{t("next.frame.retry")}</button>
     </p> : !paths && <p role="status">{t("next.frame.loading")}</p>}
-    {project.repos.map(repo => <section key={repo.id} aria-label={repo.name} className="machine-stack repo-row">
-      <div className="machine-row">
-        <strong title={repo.name}>{repo.name}</strong>
-        <div className="repo-actions">
-          {!repo.path && local?.enabled && <button disabled={busy} onClick={() => edit({ kind: "addLocalCopy", repo: repo.id })}>{t("next.projects.addLocalCopy")}</button>}
-          <button disabled={busy || !paths} onClick={() => edit({ kind: "mapCopy", repo: repo.id })}>{t("next.projects.mapCopy")}</button>
-          <button className="danger" disabled={busy || !paths} onClick={() => ask({ kind: "detachRepo", repo, locations: locationsFor(repo) })}>{t("next.projects.detachRepo")}</button>
+    {project.repos.map(repo => {
+      const locations = locationsFor(repo);
+      const detachReason = project.repos.length === 1 ? t("error.code.last_repository") : undefined;
+      const unlinkReason = paths && !error && locations.length === 1 ? t("error.code.last_location") : undefined;
+      return <section key={repo.id} aria-label={repo.name} className="machine-stack repo-row">
+        <div className="machine-row">
+          <strong title={repo.name}>{repo.name}</strong>
+          <div className="repo-actions">
+            {!repo.path && local?.enabled && <button disabled={busy} onClick={() => edit({ kind: "addLocalCopy", repo: repo.id })}>{t("next.projects.addLocalCopy")}</button>}
+            <button disabled={busy || !paths} onClick={() => edit({ kind: "mapCopy", repo: repo.id })}>{t("next.projects.mapCopy")}</button>
+            <RepoRemovalButton kind="detachRepo" disabled={busy || !paths || !!error} reason={detachReason}
+              onClick={() => ask({ kind: "detachRepo", repo, locations })} />
+          </div>
         </div>
-      </div>
-      {!repo.path && <small>{t("next.projects.noLocalCopy")}</small>}
-      {locationsFor(repo).map(location => <div className="repo-mapping" key={location.host}>
-        <Icon name="monitor" />
-        <strong title={location.machine}>{location.machine}</strong>
-        <div className="repo-actions">
-          {location.enabled ? <button disabled={busy} onClick={() => edit({ kind: "editPath", location })}>{t("next.projects.editPath")}</button> :
-            !location.local && <small>{t("next.machine.offline")}</small>}
-          <button className="danger" disabled={busy} onClick={() => ask({ kind: location.local ? "removeLocalCopy" : "unlinkCopy", repo, location })}>
-            {t(location.local ? "next.projects.removeLocalCopy" : "next.projects.unlinkCopy")}
-          </button>
-        </div>
-        <Path label="" path={location.path} />
-      </div>)}
-    </section>)}
+        {!repo.path && <small>{t("next.projects.noLocalCopy")}</small>}
+        {locations.map(location => <div className="repo-mapping" key={location.host}>
+          <Icon name="monitor" />
+          <strong title={location.machine}>{location.machine}</strong>
+          <div className="repo-actions">
+            {location.enabled ? <button disabled={busy} onClick={() => edit({ kind: "editPath", location })}>{t("next.projects.editPath")}</button> :
+              !location.local && <small>{t("next.machine.offline")}</small>}
+            <RepoRemovalButton kind="unlinkCopy" disabled={busy || !paths || !!error} reason={unlinkReason}
+              onClick={() => ask({ kind: "unlinkCopy", repo, location })} />
+          </div>
+          <Path label="" path={location.path} />
+        </div>)}
+      </section>;
+    })}
     <div className="machine-stack machine-danger">
       <p>{t("next.worktrees.kept")}</p>
       <button className="danger" disabled={busy} onClick={() => { fail(undefined); ask("project"); }}>{t("project.remove")}</button>
@@ -187,7 +192,7 @@ function Editor({ project, busy, lock, revision }: {
       locations={confirm.kind === "detachRepo" ? confirm.locations : [confirm.location]} cancel={() => ask(undefined)}
       change={async () => {
         if (confirm.kind === "detachRepo") await api.projectDetachRepo(project.id, confirm.repo.id);
-        else if (confirm.kind === "removeLocalCopy") await api.projectSetLocalRepoPath(project.id, confirm.repo.id, null);
+        else if (confirm.location.local) await api.projectSetLocalRepoPath(project.id, confirm.repo.id, null);
         else await api.hostSetRepoPath(confirm.location.host, confirm.repo.id, null);
         ask(undefined);
         refreshLocations();

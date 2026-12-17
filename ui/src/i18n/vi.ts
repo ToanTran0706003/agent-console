@@ -187,7 +187,6 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "next.projects.confirmUnlink": "Gỡ liên kết {name}?",
   "next.projects.editPath": "Sửa đường dẫn",
   "next.projects.addLocalCopy": "Thêm bản sao Windows",
-  "next.projects.removeLocalCopy": "Gỡ liên kết bản sao Windows",
   "next.projects.filesStay": "Các tệp vẫn nằm trên đĩa.",
   "next.projects.detachScope": "Thao tác này gỡ repo khỏi dự án và gỡ liên kết mọi bản sao.",
   "next.projects.remoteOnly": "Không có thư mục dự án trên máy này",

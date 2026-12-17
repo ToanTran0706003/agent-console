@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { Project } from "../bindings/Project";
 import type { Host } from "../bindings/Host";
 import { useApi } from "../ipc/context";
@@ -136,8 +136,22 @@ function PathField({ host, repo, initial, action, busy, lock, cancel, save }: {
   </form>;
 }
 
+type RepoRemoval = "detachRepo" | "unlinkCopy";
+
+export function RepoRemovalButton({ kind, disabled, reason, onClick }: {
+  kind: RepoRemoval; disabled?: boolean; reason?: string; onClick: () => void;
+}) {
+  const t = useT();
+  const reasonId = useId();
+  return <>
+    <button className="danger" disabled={disabled || !!reason} title={reason}
+      aria-describedby={reason ? reasonId : undefined} onClick={onClick}>{t(`next.projects.${kind}`)}</button>
+    {reason && <span hidden id={reasonId}>{reason}</span>}
+  </>;
+}
+
 export function ConfirmRepoLocation({ kind, name, locations, cancel, change }: {
-  kind: "detachRepo" | "unlinkCopy" | "removeLocalCopy"; name: string;
+  kind: RepoRemoval; name: string;
   locations: { machine: string; path: string }[]; cancel: () => void; change: () => Promise<void>;
 }) {
   const t = useT();
