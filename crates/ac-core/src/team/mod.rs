@@ -3253,10 +3253,14 @@ impl TeamService {
                 .find(|(_, id)| **id == session.id)
                 .and_then(|(handle, _)| handle.strip_prefix('w')?.parse().ok())
                 .or_else(|| title_number(&session.title, &lead.creature));
-            let Some(n) = n.filter(|n| seen.insert(*n)) else {
-                state = RosterState::Incomplete;
+            // A renamed worker still counts toward capacity even without an addressable handle.
+            let Some(n) = n else {
                 continue;
             };
+            if !seen.insert(n) {
+                state = RosterState::Incomplete;
+                continue;
+            }
             let handle = format!("w{n}");
             // A worker that has not been handed its task is still starting to the lead, whatever its terminal says
             // meanwhile: except that it needs the user (a Codex that never says idle shows its prompt, T27), which the
@@ -5735,6 +5739,60 @@ enabled = false
         core.pty.kill(id).unwrap();
     }
     #[test]
+    fn m38_unnumbered_member_does_not_block_team_writes() {
+        let (r, _) = counted_rig();
+        let team = &r.core.team;
+        let lead = &r.lead.id;
+        let mut settings = r.core.settings.get().unwrap().team;
+        settings.max_workers_per_session = 2;
+        r.core
+            .settings
+            .set(crate::model::SettingsPatch {
+                team: Some(settings),
+                ..Default::default()
+            })
+            .unwrap();
+
+        let worker = message_worker(&r);
+        let renamed = message_worker_n(&r, 2);
+        r.core.chat.test_successful_handle(&worker.id);
+        r.core.chat.test_successful_handle(&renamed.id);
+        let queued = queue_job(&r, "work after a slot frees").unwrap();
+        assert_eq!(queued["worker"], "w3");
+        assert_eq!(queued["status"], "queued");
+
+        r.core
+            .sessions
+            .update(
+                &renamed.id,
+                crate::model::SessionPatch {
+                    title: Some("Renamed worker".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        // Simulate handle lookup after restart, when only the stored titles remain.
+        team.lock().teams.get_mut(lead).unwrap().workers.clear();
+
+        team.send(lead, "w1", "keep working")
+            .expect("a renamed sibling must not block sending to w1");
+        assert_eq!(team.wait(lead, "w1", 0).unwrap()["state"], "running");
+        assert!(matches!(
+            team.wait(lead, "w2", 0),
+            Err(CoreError::Invalid(text)) if text == "no such worker: w2"
+        ));
+        assert_eq!(team.view(lead).unwrap().running, 2);
+        assert!(
+            team.pick_for(None).unwrap().is_none(),
+            "both slots are occupied"
+        );
+        assert_eq!(team.stop(lead, "w1").unwrap()["status"], "stopped");
+        assert_eq!(team.view(lead).unwrap().running, 1);
+        let (job, _held, _claim, _permits) = team.pick_for(None).unwrap().unwrap();
+        assert_eq!(job.handle(), "w3");
+    }
+
+    #[test]
     fn m38_roster_read_failure_is_not_empty_success() {
         let r = pending_rig();
         let team = &r.core.team;
@@ -5759,21 +5817,6 @@ enabled = false
         let handle = job["worker"].as_str().unwrap();
         let queued = pending(&r.core, lead, "worker");
         assert_eq!(queued.len(), 1);
-
-        r.core
-            .db
-            .conn()
-            .execute(
-                "UPDATE sessions SET title='unnumbered member' WHERE id=?1",
-                [&worker.id],
-            )
-            .unwrap();
-        assert_eq!(snapshot()["roster_state"], "incomplete");
-        assert_eq!(
-            team.wait(lead, "any", 0).unwrap()["roster_state"],
-            "incomplete"
-        );
-        assert_eq!(team.status(lead).unwrap()["roster_state"], "incomplete");
 
         // A BLOB in a TEXT column makes SQLite fail to decode this worker, while the lead still reads.
         r.core
@@ -6387,6 +6430,7 @@ enabled = false
         let team = &r.core.team;
         let lead = &r.lead.id;
         let worker = message_worker(&r);
+        let duplicate = message_worker_n(&r, 2);
         team.lock().teams.get_mut(lead).unwrap().workers.clear();
         queue_job(&r, "preserve this task").unwrap();
         let queued = pending(&r.core, lead, "worker");
@@ -6396,8 +6440,8 @@ enabled = false
             if phase == "picked" {
                 db.conn()
                     .execute(
-                        "UPDATE sessions SET title='unnumbered member' WHERE id=?1",
-                        [&worker.id],
+                        "UPDATE sessions SET title=?2 WHERE id=?1",
+                        [&duplicate.id, &worker.title],
                     )
                     .unwrap();
             }
@@ -6405,8 +6449,21 @@ enabled = false
         team.lock().starting.clear();
         assert!(team.drain_for(None).unwrap().is_empty());
         assert_eq!(pending(&r.core, lead, "worker"), queued);
-        assert_eq!(r.core.sessions.list().unwrap().len(), 2);
+        assert_eq!(r.core.sessions.list().unwrap().len(), 3);
         assert_eq!(team.view(lead).unwrap().queued.len(), 1);
+        assert_eq!(team.status(lead).unwrap()["roster_state"], "incomplete");
+        assert_eq!(
+            team.wait(lead, "w1", 0).unwrap()["roster_state"],
+            "incomplete"
+        );
+        assert!(matches!(
+            team.send(lead, "w1", "ambiguous target"),
+            Err(CoreError::Conflict(text)) if text == ROSTER_NOT_CURRENT
+        ));
+        assert!(matches!(
+            team.stop(lead, "w1"),
+            Err(CoreError::Conflict(text)) if text == ROSTER_NOT_CURRENT
+        ));
     }
 
     // S-UB-5
