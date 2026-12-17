@@ -56,7 +56,7 @@ function Controls({ session, tab, controls: c }: { session: Session; tab?: TabRe
       {c.stoppedDistro ? <><span>{t("wsl27.stopped", { name: c.stoppedDistro })}</span>
         <button disabled={c.startingDistro} onClick={c.startDistro}>{t("wsl27.start")}</button></> :
         tab && c.shellExit !== undefined ? <>
-          <span>{t("next.terminal.exited")}</span>
+          <span>{c.shellExit === null ? t("next.terminal.exited") : t("look10.exitedCode", { code: String(c.shellExit) })}</span>
           <button onClick={() => useUi.getState().closeFileTabs([tab.id])}>{t("term.close")}</button>
           <button onClick={c.restartShell}>{t("term.restart")}</button></> :
         n?.kind === "reconnect" ? <>
