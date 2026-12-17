@@ -829,6 +829,7 @@ export const en = {
   "terminal.tooMany": "Too many terminals open (limit {n}). Close one or raise the limit in Settings.",
   "m34.foreignLogon": `${APP_NAME} is already running in another Windows sign-in of this account`,
   "m34.hostUnavailable": "Could not connect to the terminal host",
+  "m34.historyGap": "Some terminal output is missing.",
   "m34.hostProtocolNewer": `The terminal host requires a newer version of ${APP_NAME}`,
   "m34.hostReplaced": `Another ${APP_NAME} window controls the terminals`,
   "terminal.restart": "Restart",

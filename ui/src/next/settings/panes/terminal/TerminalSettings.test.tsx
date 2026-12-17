@@ -282,7 +282,7 @@ test("kill all requires confirmation with count, allows cancel and refreshes wit
 // S-SE-3
 test("running terminal rows show program and the known session title including auxiliary shells", async () => {
   const api = new FakeApi();
-  api.ptyList = async () => [{ id: "s-run:shell", title: "pwsh.exe", pid: 42, started_at: "2026-11-19T00:00:00Z", hosted: false }];
+  api.ptyList = async () => [{ id: "s-run:shell", title: "pwsh.exe", pid: 42, started_at: "2026-11-19T00:00:00Z", hosted: false, unjobbed: false, history_error: false }];
   renderWithApi(<SettingsPage initialSection="terminal" />, api);
   act(() => useSessions.getState().upsert({ ...api.sessions.find(s => s.id === "s-run")!, title: "Fix build" }));
   expect(await screen.findByRole("cell", { name: "pwsh.exe · Fix build" })).toBeInTheDocument();

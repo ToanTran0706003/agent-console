@@ -6,8 +6,8 @@ use ac_core::{
     events::NullSink,
     host_client::{BindingPhase, HostBinding, HostBindings},
     model::{
-        AddMode, AddProjectInput, AgentKind, CreateSessionInput, Session, SessionMode,
-        SessionState, SettingsPatch, TabKind, TabTarget,
+        AddMode, AddProjectInput, AgentKind, CreateSessionInput, HostViewEvent, Session,
+        SessionMode, SessionState, SettingsPatch, TabKind, TabTarget,
     },
     pty::{PtyHooks, PtySpec},
     Core,
@@ -83,16 +83,35 @@ fn connection(mode: Fixture) -> (DuplexStream, thread::JoinHandle<Vec<Frame>>) {
                                 },
                             }
                         }
-                        Message::Subscribe { from_seq: 0 } => Message::Subscribed {
+                        Message::Subscribe { .. } => Message::Subscribed {
                             subscription: request.header.id,
                         },
                         _ => Message::Ok,
                     };
                     let sent = write_reply(&mut host, &request, message).await;
-                    requests.push(request);
                     if sent.is_err() {
+                        requests.push(request);
                         break;
                     }
+                    match request.header.message {
+                        Message::Subscribe { from_seq } if from_seq > 0 => {
+                            let output = ac_core::host_client::frame(
+                                request.header.terminal.as_deref(),
+                                request.header.epoch,
+                                Message::Output {
+                                    subscription: request.header.id,
+                                    seq: from_seq + 1,
+                                },
+                                vec![0xc3, 0xa9],
+                            );
+                            let (prefix, header) = encode(&output).unwrap();
+                            host.write_all(&prefix).await.unwrap();
+                            host.write_all(&header).await.unwrap();
+                            host.write_all(&output.body).await.unwrap();
+                        }
+                        _ => {}
+                    }
+                    requests.push(request);
                 }
                 requests
             })
@@ -437,5 +456,119 @@ fn m34_reattaches_chat_associated_tab_without_touching_orphan() {
             spec: None
         }
     ));
+    no_replay(&requests);
+}
+
+#[test]
+fn m34_host_view_validates_seq() {
+    let root = tempfile::tempdir().unwrap();
+    let (pipe, server) = connection(Fixture::Run);
+    let core = open(root.path(), Some(pipe));
+    enable(&core, true);
+    let session = launch(&core, root.path());
+    for invalid in ["", "01", " 1", "-1", "1.2", "18446744073709551616"] {
+        assert!(core
+            .host_view_open(&session.id, invalid, 80, 24, Box::new(|_| true))
+            .is_err());
+    }
+    let view = core
+        .host_view_open(&session.id, "0", 80, 24, Box::new(|_| true))
+        .unwrap();
+    assert!(core
+        .host_view_ack(&session.id, &view.subscription, "1")
+        .is_err());
+    assert!(core
+        .host_view_ack(&session.id, &view.subscription, "1e0")
+        .is_err());
+    assert!(core.host_view_detach(&session.id, " 1").is_err());
+    core.host_view_detach(&session.id, &view.subscription)
+        .unwrap();
+    drop(core);
+    let requests = server.join().unwrap();
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|request| matches!(request.header.message, Message::Subscribe { .. }))
+            .count(),
+        2
+    );
+    assert!(!requests
+        .iter()
+        .any(|request| matches!(request.header.message, Message::Ack { .. })));
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|request| matches!(request.header.message, Message::Unsubscribe { .. }))
+            .count(),
+        1
+    );
+    no_replay(&requests);
+}
+
+#[test]
+fn m34_host_view_routes_ack_and_detach() {
+    let root = tempfile::tempdir().unwrap();
+    let (pipe, server) = connection(Fixture::Run);
+    let core = open(root.path(), Some(pipe));
+    enable(&core, true);
+    let session = launch(&core, root.path());
+    let terminal = binding(&core, &session.id).terminal;
+    let subscribe = || {
+        let (send, receive) = std::sync::mpsc::channel();
+        let view = core
+            .host_view_open(
+                &session.id,
+                "9007199254740993",
+                80,
+                24,
+                Box::new(move |event| send.send(event).is_ok()),
+            )
+            .unwrap();
+        assert_eq!(view.terminal, terminal);
+        assert_eq!(
+            receive
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap(),
+            HostViewEvent::Output {
+                terminal: terminal.clone(),
+                subscription: view.subscription.clone(),
+                seq: "9007199254740994".into(),
+                bytes: vec![0xc3, 0xa9],
+            }
+        );
+        view
+    };
+    let first = subscribe();
+    let second = subscribe();
+    assert_ne!(first.subscription, second.subscription);
+    core.host_view_detach(&session.id, &first.subscription)
+        .unwrap();
+    core.host_view_ack(&session.id, &first.subscription, "9007199254740994")
+        .unwrap();
+    core.host_view_detach(&session.id, &first.subscription)
+        .unwrap();
+    core.host_view_ack(&session.id, &second.subscription, "9007199254740994")
+        .unwrap();
+    core.host_view_ack(&session.id, &second.subscription, "9007199254740994")
+        .unwrap();
+    core.host_view_detach(&session.id, &second.subscription)
+        .unwrap();
+    drop(core);
+    let requests = server.join().unwrap();
+    let ack = requests
+        .iter()
+        .filter_map(|request| match request.header.message {
+            Message::Ack { subscription, seq } => Some((subscription.to_string(), seq)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(ack, [(second.subscription, 9_007_199_254_740_994)]);
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|request| matches!(request.header.message, Message::Unsubscribe { .. }))
+            .count(),
+        2
+    );
     no_replay(&requests);
 }

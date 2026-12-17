@@ -8,6 +8,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import { create } from "zustand";
 import type { Account } from "../../bindings/Account";
 import type { Gpu } from "../../bindings/Gpu";
+import type { HostViewAttach } from "../../bindings/HostViewAttach";
+import type { HostViewEvent } from "../../bindings/HostViewEvent";
 import type { Session } from "../../bindings/Session";
 import type { TabRef } from "../../bindings/TabRef";
 import type { TerminalSettings } from "../../bindings/TerminalSettings";
@@ -144,6 +146,14 @@ const CLEAR_ARM_MS = 4000;
  */
 const ACK_UNITS = 64 * 1024;
 const ACK_IDLE_MS = 1000;
+const HOST_CREDIT = 512 * 1024;
+const HOST_SEQ_MAX = (1n << 64n) - 1n;
+function hostSeq(value: string): bigint {
+  if (!/^(0|[1-9]\d{0,19})$/.test(value)) throw new Error("Invalid terminal sequence");
+  const seq = BigInt(value);
+  if (seq > HOST_SEQ_MAX) throw new Error("Invalid terminal sequence");
+  return seq;
+}
 const SHELL_NON_INPUT_KEYS = new Set([
   "Alt", "AltGraph", "CapsLock", "Control", "Meta", "NumLock", "ScrollLock", "Shift",
   "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowUp", "End", "Home", "PageDown", "PageUp", "Tab",
@@ -323,6 +333,7 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
   const [clearArmed, setClearArmed] = useState(false);
   /** Why the last key write failed (S-RS-3), until a write succeeds; worded at render, in the current language. */
   const [inputError, setInputError] = useState<{ error: unknown } | null>(null);
+  const [hostReady, setHostReady] = useState(false);
   const t = useT();
   const api = useApi();
   const [block] = useSettingsBlock("terminal");
@@ -348,6 +359,8 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
     fit(): void;
     open(restart?: boolean): Promise<void>;
     reopen(): void;
+    visibility(hidden: boolean): void;
+    hosted(): boolean;
     find(query: string, previous?: boolean, incremental?: boolean): void;
     clearFind(): void;
     refreshFindTheme(): void;
@@ -394,6 +407,7 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
       ack: (subscription: number, units: number) => api.termAck(tabId, subscription, units),
       detach: (subscription: number) => api.termDetach(tabId, subscription),
     };
+    const hostKey = tabId !== undefined ? `tab:${tabId}` : session.mode === "chat" ? `${id}:shell` : id;
     /** A terminal tab's shell ended untouched and the tab stays, with "Terminal exited". */
     const ended = () => tabId !== undefined && Object.hasOwn(useShellExits.getState(), tabId);
     /** The distro of a terminal tab of a WSL session (M27-T08b), whose refused open means the distro is not running. */
@@ -513,6 +527,199 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
     // not know yet: the loss of an open's own backlog can come before the open's answer.
     let subscription: number | null = null;
     const lostBefore = new Set<number>();
+    type HostScreen = { terminal: string; parsed: bigint; queued: bigint; complete: boolean };
+    let screen: HostScreen | undefined;
+    let usingHost = false;
+    let hostCanWrite = false;
+    let hostEnded = false;
+    let closeHosted: (() => void) | undefined;
+    let hostLost: ((view: HostViewAttach) => void) | undefined;
+    let retriedStream = false;
+    let queuedWrites = 0;
+    let drained = Promise.resolve();
+    let finishWrites: () => void;
+    const readyHost = (ready: boolean) => {
+      hostCanWrite = ready;
+      if (live) setHostReady(ready);
+    };
+    readyHost(false);
+
+    const hostWrite = (data: string | Uint8Array, after: () => void) => {
+      if (queuedWrites++ === 0) drained = new Promise<void>(resolve => { finishWrites = resolve; });
+      term.write(data, () => {
+        if (live) after();
+        if (--queuedWrites === 0) finishWrites();
+      });
+    };
+
+    const openHosted = async (token: number, cols: number, rows: number) => {
+      usingHost = true;
+      hostEnded = false;
+      if (subscription !== null) {
+        void pty.detach(subscription).catch(() => {});
+        subscription = null;
+      }
+      const currentView = () => live && !isHidden.current && token === openToken.current;
+      await drained;
+      if (!currentView()) return;
+      const retained = screen?.complete && screen.parsed < HOST_SEQ_MAX ? screen : undefined;
+
+      const subscribe = async (from: bigint, previous?: HostScreen): Promise<void> => {
+        let closed = false;
+        let identity: HostViewAttach | undefined;
+        let gapTimer: number | undefined;
+        let needSnapshot = from === 0n;
+        let snapshot: { end: bigint; bytes: number; received: number } | undefined;
+        let early: HostViewEvent[] = [];
+        let earlyBytes = 0;
+        let overflow = false;
+        let earlyLoss: HostViewAttach | undefined;
+        const current = () => currentView() && !closed;
+        const detach = () => {
+          if (closed) return;
+          closed = true;
+          readyHost(false);
+          early = [];
+          window.clearTimeout(gapTimer);
+          if (identity) void api.hostViewDetach(hostKey, identity.subscription).catch(() => {});
+          if (!screen?.complete) screen = undefined;
+        };
+        closeHosted = detach;
+        const recover = () => {
+          if (!current()) return;
+          detach();
+          if (retriedStream) {
+            lastOpen = undefined;
+            setOpenProblem({ title: translate.current("m34.hostUnavailable") });
+          } else {
+            retriedStream = true;
+            reopen();
+          }
+        };
+        hostLost = lost => {
+          if (!identity) earlyLoss = lost;
+          else if (identity.terminal === lost.terminal && identity.subscription === lost.subscription) recover();
+        };
+
+        const consume = (event: HostViewEvent) => {
+          if (!current() || hostEnded || !identity
+              || event.terminal !== identity.terminal || event.subscription !== identity.subscription) return;
+          try {
+            switch (event.type) {
+              case "data_gap":
+                if (hostSeq(event.from_seq) > hostSeq(event.to_seq)) throw new Error();
+                if (screen) screen.complete = false;
+                readyHost(false);
+                snapshot = undefined;
+                needSnapshot = true;
+                flash(translate.current("m34.historyGap"));
+                window.clearTimeout(gapTimer);
+                // An expired view sends a final gap without a snapshot.
+                gapTimer = window.setTimeout(recover, ACK_IDLE_MS);
+                break;
+              case "snapshot_begin": {
+                const start = hostSeq(event.from_seq);
+                const end = hostSeq(event.to_seq);
+                if (!needSnapshot || snapshot || start === 0n || BigInt(event.bytes) !== end - start + 1n) throw new Error();
+                window.clearTimeout(gapTimer);
+                const target = { terminal: event.terminal, parsed: start - 1n, queued: start - 1n, complete: false };
+                screen = target;
+                snapshot = { end, bytes: event.bytes, received: 0 };
+                hostWrite("", () => { if (target === screen) term.reset(); });
+                break;
+              }
+              case "snapshot_end": {
+                const target = screen;
+                if (!target || !snapshot || snapshot.end !== hostSeq(event.to_seq)
+                    || target.queued !== snapshot.end || snapshot.received !== snapshot.bytes) throw new Error();
+                snapshot = undefined;
+                needSnapshot = false;
+                hostWrite("", () => {
+                  if (target === screen && current()) {
+                    target.complete = true;
+                    retriedStream = false;
+                    readyHost(!hostEnded);
+                  }
+                });
+                break;
+              }
+              case "snapshot_chunk":
+              case "output": {
+                const target = screen;
+                const end = hostSeq(event.seq);
+                const start = end - BigInt(event.bytes.length) + 1n;
+                if (!target || start < 1n || !event.bytes.length || event.bytes.length > 65536) throw new Error();
+                if (event.type === "snapshot_chunk") {
+                  if (!snapshot || start !== target.queued + 1n || end > snapshot.end) throw new Error();
+                  snapshot.received += event.bytes.length;
+                } else {
+                  if (needSnapshot || start > target.queued + 1n) throw new Error();
+                  if (end <= target.queued) break;
+                }
+                const overlap = start <= target.queued ? Number(target.queued - start + 1n) : 0;
+                target.queued = end;
+                hostWrite(Uint8Array.from(event.bytes.slice(overlap)), () => {
+                  if (target !== screen) return;
+                  target.parsed = end;
+                  if (!current() || !identity || hostEnded) return;
+                  void api.hostViewAck(hostKey, identity.subscription, event.seq).catch(() => {
+                    if (!hostEnded && target === screen) recover();
+                  });
+                });
+                break;
+              }
+              case "exit":
+                hostEnded = true;
+                readyHost(false);
+                window.clearTimeout(gapTimer);
+                hostWrite("", detach);
+                break;
+            }
+          } catch {
+            if (screen) screen.complete = false;
+            recover();
+          }
+        };
+        try {
+          const attach = await api.hostViewOpen(hostKey, from.toString(), cols, rows, event => {
+            if (!current()) return;
+            if (identity) consume(event);
+            else if (!overflow) {
+              if (event.type === "snapshot_chunk" || event.type === "output") earlyBytes += event.bytes.length;
+              overflow = earlyBytes > HOST_CREDIT || early.length >= 64;
+              if (!overflow) early.push(event);
+            }
+          });
+          if (!current()) {
+            void api.hostViewDetach(hostKey, attach.subscription).catch(() => {});
+            return;
+          }
+          identity = attach;
+          if (previous && previous.terminal !== attach.terminal) {
+            screen = undefined;
+            detach();
+            return subscribe(0n);
+          }
+          if (previous) readyHost(true);
+          if (overflow) {
+            if (screen) screen.complete = false;
+            recover();
+          } else {
+            for (const event of early) consume(event);
+          }
+          early = [];
+          if (earlyLoss) hostLost?.(earlyLoss);
+        } catch (error) {
+          const retryFresh = current() && from !== 0n;
+          if (retryFresh) screen = undefined;
+          detach();
+          if (retryFresh) return subscribe(0n);
+          throw error;
+        }
+      };
+      if (retained) await subscribe(retained.parsed + 1n, retained);
+      else await subscribe(0n);
+    };
     // What the last tmux scroll reported (S-UB-12): copy mode is left before a key goes in; on the alternate screen the
     // wheel goes to the program. ponytail: learnt from the scroll reply only; a key resets it, so the next wheel asks again.
     let inCopy = false;
@@ -559,7 +766,8 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
     const write = (data: string) => {
       const intent = pendingIntent;
       pendingIntent = undefined;
-      if (!data || !live || ended() || acceptsInput.current === false || terminalInputBlocked(session.host_id)) return;
+      if (!data || !live || ended() || acceptsInput.current === false
+          || (usingHost && !hostCanWrite) || terminalInputBlocked(session.host_id)) return;
       alternate = false;
       const generation = tabId === undefined ? undefined : shellGeneration(tabId);
       const userInput = intent !== undefined && intent.generation === generation
@@ -575,6 +783,8 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
       // Share an in-flight or successful open for this generation. A failed open can be retried.
       if (!restart && lastOpen?.generation === generation) return lastOpen.result;
       const token = ++openToken.current;
+      closeHosted?.();
+      if (restart) screen = undefined;
       let firstChunk = true;
       let cols = term.cols;
       let rows = term.rows;
@@ -601,10 +811,20 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
         }
       };
       const result = openChain
-        .then(() => {
+        .then(async () => {
           if (!live) return;
           ({ cols, rows } = term);
-          return pty.open(cols, rows, data => {
+          const listedPty = async () => (await api.ptyList().catch(() => [])).find(info => info.id === hostKey);
+          const listed = session.host_id === "local" && !restart ? await listedPty() : undefined;
+          if (!restart && (listed?.hosted || (!listed && usingHost))) {
+            await openHosted(token, cols, rows);
+            return { hosted: true as const };
+          }
+          const compat = session.host_id === "local" && (current.current.keep_terminals_running || usingHost);
+          let choosing = compat;
+          let rawView = false;
+          const backlog: string[] = [];
+          const writeChunk = (data: string) => {
             if (!live || token !== openToken.current) return;
             if (firstChunk) {
               firstChunk = false;
@@ -617,7 +837,22 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
               firstSuccessfulOpen = Math.min(firstSuccessfulOpen, token);
             }
             term.write(data, () => onParsed(data.length));
+          };
+          const attach = await pty.open(cols, rows, data => {
+            if (rawView) return;
+            if (choosing) backlog.push(data);
+            else writeChunk(data);
           }, restart);
+          if (compat && attach.subscription !== null && (await listedPty())?.hosted) {
+            rawView = true;
+            await pty.detach(attach.subscription).catch(() => {});
+            await openHosted(token, cols, rows);
+            return { hosted: true as const };
+          }
+          usingHost = false;
+          choosing = false;
+          for (const data of backlog) writeChunk(data);
+          return attach;
         })
         .then(
           attach => {
@@ -625,6 +860,13 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
             // The core gives the pty the size it was opened with when the open ends, and a resize sent before then finds no pty:
             // a fit that changed the grid meanwhile (a renderer swap, a resized window) is told again now, once.
             if (live && (term.cols !== cols || term.rows !== rows)) void pty.resize(term.cols, term.rows).catch(() => {});
+            if (attach && "hosted" in attach) {
+              if (live && token === openToken.current) {
+                setOpenProblem(null);
+                setStoppedDistro(null);
+              }
+              return;
+            }
             const got = attach?.subscription ?? null;
             // S-RS-4: an answer for a view that went, or that a newer open of this view replaced, ends its subscription
             // (the core ends it only if no newer view's replaced it)
@@ -724,7 +966,17 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
         if (live && latest === request) unavailable(mode);
       }
     };
-    attached.current = { term, open, reopen, find, clearFind, refreshFindTheme, setGpu, fit: refit };
+    const visibility = (hidden: boolean) => {
+      if (!usingHost || hostEnded) return;
+      if (hidden) {
+        ++openToken.current;
+        closeHosted?.();
+        lastOpen = undefined;
+      } else {
+        reopen();
+      }
+    };
+    attached.current = { term, open, reopen, visibility, hosted: () => usingHost, find, clearFind, refreshFindTheme, setGpu, fit: refit };
     void setGpu(current.current.gpu);
     const contrastChanged = () => void setGpu(current.current.gpu);
     contrast.addEventListener("change", contrastChanged);
@@ -784,11 +1036,22 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
     // resync has no reason to draw again (S-TM-3: an open never starts it; its line has Wake or Restart for that).
     // A terminal tab's shell runs until its end is told (M27-T02): one kept after its end waits for Restart.
     const reopenRunning = () => { if (tabId !== undefined ? !ended() : runs(previousState.current)) reopen(); };
-    const offLost = api.on("pty-lost", ({ subscription: lost }) => {
+    const offLost = api.on("pty-lost", event => {
+      if ("key" in event) {
+        if (event.key === hostKey) hostLost?.(event);
+        return;
+      }
+      const lost = event.subscription;
       if (lost === subscription) reopenRunning();
       else lostBefore.add(lost);
     });
-    const offResync = api.on("window-resync", reopenRunning);
+    const offResync = api.on("window-resync", () => {
+      if (usingHost) {
+        if (!hostEnded && !isHidden.current) reopen();
+      } else {
+        reopenRunning();
+      }
+    });
     const pasteText = (text: string) => {
       if (text) noteShellIntent();
       term.paste(text);
@@ -897,6 +1160,7 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
 
     return () => {
       live = false;
+      closeHosted?.();
       files.dispose();
       attached.current = null;
       offLost();
@@ -925,6 +1189,7 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
   }, [api, id, tabId]);
 
   useEffect(() => {
+    if (hidden !== wasHidden.current) attached.current?.visibility(hidden);
     if (!hidden && wasHidden.current) {
       attached.current?.fit();
       if (acceptsInput.current !== false) attached.current?.term.focus();
@@ -961,10 +1226,10 @@ export function TerminalView({ session, tab, hidden = false, active, renderContr
     const term = attached.current?.term;
     if (!term) return;
     // a terminal tab's shell is not the session's: only its own end stops the keys (M27-T02)
-    const offline = !tab && session.state === "disconnected";
+    const offline = !tab && session.state === "disconnected" && !hostReady;
     term.options.disableStdin = offline || shellExit !== undefined;
-    if (offline) term.write("\x1b[?25l");
-  }, [id, session.state, tab, shellExit]);
+    if (offline && !attached.current?.hosted()) term.write("\x1b[?25l");
+  }, [id, session.state, tab, shellExit, hostReady]);
 
   useLayoutEffect(() => {
     if (findOpen && !isHidden.current) findInput.current?.focus();

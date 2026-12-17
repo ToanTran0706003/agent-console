@@ -81,7 +81,7 @@ test.each(["vi", "en"] as const)("%s uses the shared terminal date-time format",
   i18n.setLanguage(language);
   const api = new FakeApi();
   vi.spyOn(api, "ptyList").mockResolvedValue([{ id: "terminal", title: "Terminal", pid: 123,
-    started_at: "2026-11-18T09:05:00", hosted: false }]);
+    started_at: "2026-11-18T09:05:00", hosted: false, unjobbed: false, history_error: false }]);
   renderWithApi(<SettingsPage initialSection="terminal" />, api);
   const time = await screen.findByText("18/11/2026 09:05");
   expect(time.tagName).toBe("TIME");

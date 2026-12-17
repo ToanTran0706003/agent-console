@@ -1076,6 +1076,70 @@ impl Core {
         self.pty.runs_work(&sessions::terminal::tab_key(tab_id))
     }
 
+    pub fn host_view_open(
+        &self,
+        key: &str,
+        from_seq: &str,
+        cols: u16,
+        rows: u16,
+        on_data: Box<dyn Fn(model::HostViewEvent) -> bool + Send>,
+    ) -> Result<model::HostViewAttach> {
+        self.host_view_open_with_loss(key, from_seq, cols, rows, on_data, Box::new(|_| {}))
+    }
+
+    pub fn host_view_open_with_loss(
+        &self,
+        key: &str,
+        from_seq: &str,
+        cols: u16,
+        rows: u16,
+        on_data: Box<dyn Fn(model::HostViewEvent) -> bool + Send>,
+        on_lost: Box<dyn FnOnce(model::HostViewAttach) + Send>,
+    ) -> Result<model::HostViewAttach> {
+        let from_seq = host_client::view::seq(from_seq)?;
+        let adopt = !self.pty.is_alive(key)
+            && !self.pty.exit_verified(key)
+            && self.pty.has_host_binding(key)?;
+        let session = if let Some(tab_id) = key.strip_prefix("tab:") {
+            let (owner, _) = tabs::terminal(&self.db, tab_id)?;
+            if adopt {
+                let session = self.sessions.get(&owner)?;
+                self.terminal.reattach_hosted_tab(
+                    tab_id,
+                    &session,
+                    Arc::downgrade(&self.sessions.event_sink()),
+                )?;
+            }
+            None
+        } else {
+            let session = self
+                .sessions
+                .get(key.strip_suffix(":shell").unwrap_or(key))?;
+            if sessions::terminal::terminal_key(&session) != key || session.host_id != "local" {
+                return Err(host_client::unavailable());
+            }
+            if adopt {
+                self.terminal.reattach_hosted(key, &session)?;
+            }
+            Some(session)
+        };
+        let view = self
+            .pty
+            .host_view_open(key, from_seq, cols, rows, on_data, on_lost)?;
+        if let Some(session) = session.as_ref() {
+            self.terminal.route_hosted_session(key, session);
+        }
+        Ok(view)
+    }
+
+    pub fn host_view_ack(&self, key: &str, subscription: &str, seq: &str) -> Result<()> {
+        self.pty.host_views.ack(key, subscription, seq)
+    }
+
+    pub fn host_view_detach(&self, key: &str, subscription: &str) -> Result<()> {
+        self.pty.host_views.detach(key, subscription)
+    }
+
     pub fn shutdown(&self) {
         self.cancel_checks(None);
         self.terminal.begin_shutdown();

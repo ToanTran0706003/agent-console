@@ -1,6 +1,8 @@
 use crate::error::ErrorCode;
+use crate::host_client::view::{HostViews, ViewLost, ViewOutput};
 use crate::host_client::{self, BindingPhase, HostBinding, HostBindings, HostClient, HostPaths};
 use crate::hosts::maintenance::OperationPermit;
+use crate::model::HostViewAttach;
 use crate::sessions::input_guard::Delivery;
 use crate::{CoreError, Result};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
@@ -142,6 +144,10 @@ pub struct PtyInfo {
     pub title: Option<String>,
     #[serde(default)]
     pub hosted: bool,
+    #[serde(default)]
+    pub unjobbed: bool,
+    #[serde(default)]
+    pub history_error: bool,
 }
 
 /// What `pty_open` gives the view (S-RS-4): the number of its subscription to the terminal's output, which
@@ -961,6 +967,7 @@ pub struct PtyManager {
     host: OnceLock<HostConfig>,
     shutting_down: AtomicBool,
     recovering: Mutex<Option<StartupRecovery>>,
+    pub(crate) host_views: HostViews,
     /// The number the next view's subscription gets: unique for the app's life, so an old view's detach or loss never
     /// names a newer view.
     next_subscription: AtomicU32,
@@ -1010,6 +1017,7 @@ impl PtyManager {
             host: OnceLock::new(),
             shutting_down: AtomicBool::new(false),
             recovering: Mutex::new(None),
+            host_views: HostViews::default(),
             next_subscription: AtomicU32::new(1),
             #[cfg(test)]
             before_spawn: Mutex::new(None),
@@ -1029,6 +1037,7 @@ impl PtyManager {
             host: OnceLock::new(),
             shutting_down: AtomicBool::new(false),
             recovering: Mutex::new(None),
+            host_views: HostViews::default(),
             next_subscription: AtomicU32::new(1),
             #[cfg(test)]
             before_spawn: Mutex::new(None),
@@ -1213,6 +1222,8 @@ impl PtyManager {
                 started_at: chrono::Utc::now().to_rfc3339(),
                 title,
                 hosted: true,
+                unjobbed: info.unjobbed,
+                history_error: info.history_error,
             },
             backing: PtyBacking::Hosted(host.clone()),
             writer: Mutex::new(Some(Input::start(InputSink::Hosted(host.clone()), ()))),
@@ -1488,6 +1499,8 @@ impl PtyManager {
                 started_at: chrono::Utc::now().to_rfc3339(),
                 title: Some(spec.program),
                 hosted: false,
+                unjobbed: false,
+                history_error: false,
             },
             backing: PtyBacking::Local(LocalPty {
                 master: Mutex::new(Some(pair.master)),
@@ -1898,6 +1911,33 @@ impl PtyManager {
         *input = Some(Input::spawn(sink, own));
     }
 
+    pub(crate) fn host_view_open(
+        &self,
+        key: &str,
+        from_seq: u64,
+        cols: u16,
+        rows: u16,
+        on_data: ViewOutput,
+        on_lost: ViewLost,
+    ) -> Result<HostViewAttach> {
+        if self.shutting_down.load(Ordering::Acquire) {
+            return Err(host_client::unavailable());
+        }
+        let entry = self.entry(key)?;
+        let host = entry.hosted().ok_or_else(host_client::unavailable)?;
+        if entry.alive.load(Ordering::Acquire) {
+            host_client::expect_ok(host.send(Message::Resize { cols, rows })?)?;
+        }
+        self.host_views.open(
+            key,
+            host.client.clone(),
+            &host.terminal,
+            from_seq,
+            on_data,
+            on_lost,
+        )
+    }
+
     pub fn resize(&self, key: &str, cols: u16, rows: u16) -> Result<()> {
         let entry = self.entry(key)?;
         let local = match &entry.backing {
@@ -2112,6 +2152,7 @@ impl PtyManager {
         if self.shutting_down.swap(true, Ordering::AcqRel) {
             return;
         }
+        self.host_views.close();
         let entries = {
             let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
             entries.retain(|_, slot| !matches!(slot, Slot::Starting(_)));

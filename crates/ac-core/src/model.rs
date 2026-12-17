@@ -967,6 +967,55 @@ pub struct PtyChunk {
     pub data: String,
 }
 
+/// Raw hosted terminal output. Each sequence and subscription is a decimal u64.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum HostViewEvent {
+    SnapshotBegin {
+        terminal: String,
+        subscription: String,
+        from_seq: String,
+        to_seq: String,
+        bytes: u32,
+    },
+    SnapshotChunk {
+        terminal: String,
+        subscription: String,
+        seq: String,
+        bytes: Vec<u8>,
+    },
+    SnapshotEnd {
+        terminal: String,
+        subscription: String,
+        to_seq: String,
+    },
+    Output {
+        terminal: String,
+        subscription: String,
+        seq: String,
+        bytes: Vec<u8>,
+    },
+    DataGap {
+        terminal: String,
+        subscription: String,
+        from_seq: String,
+        to_seq: String,
+    },
+    Exit {
+        terminal: String,
+        subscription: String,
+        code: Option<i32>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct HostViewAttach {
+    pub terminal: String,
+    pub subscription: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]

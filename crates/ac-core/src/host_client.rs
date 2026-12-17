@@ -1,6 +1,7 @@
 mod bindings;
 mod discovery;
 mod recovery;
+pub(crate) mod view;
 
 pub use bindings::{BindingPhase, HostBinding, HostBindings};
 pub use recovery::HostedRecovery;

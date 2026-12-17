@@ -1,7 +1,10 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ac_core::model::PtyChunk;
-use ac_core::pty::{PtyAttach, PtyInfo};
+use ac_core::{
+    model::{HostViewAttach, HostViewEvent},
+    pty::{PtyAttach, PtyInfo},
+};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter};
 
@@ -108,6 +111,58 @@ fn pty_lost(app: &AppHandle, subscription: u32) {
         // out of step until that or its next mount. Retry here if that is ever seen.
         tracing::warn!(%error, subscription, "could not emit pty-lost");
     }
+}
+
+#[tauri::command]
+pub async fn host_view_open(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    key: String,
+    from_seq: String,
+    cols: u16,
+    rows: u16,
+    on_data: Channel<HostViewEvent>,
+) -> Result<HostViewAttach, String> {
+    let core = state::core(&app)?;
+    blocking(move || {
+        core.host_view_open_with_loss(
+            &key,
+            &from_seq,
+            cols,
+            rows,
+            Box::new(move |event| on_data.send(event).is_ok()),
+            Box::new({
+                let key = key.clone();
+                move |view| {
+                    let _ = window.emit_to(window.label(), "pty-lost", serde_json::json!({
+                        "key": key, "terminal": view.terminal, "subscription": view.subscription,
+                    }));
+                }
+            }),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn host_view_ack(
+    app: AppHandle,
+    key: String,
+    subscription: String,
+    seq: String,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.host_view_ack(&key, &subscription, &seq)).await
+}
+
+#[tauri::command]
+pub async fn host_view_detach(
+    app: AppHandle,
+    key: String,
+    subscription: String,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.host_view_detach(&key, &subscription)).await
 }
 
 /// The view went (S-RS-4): its subscription ends, never a newer view's of the same session. Through the input route

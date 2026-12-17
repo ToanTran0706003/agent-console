@@ -1481,15 +1481,19 @@ impl TerminalRuntime {
             self.pty.adopt_hosted(key, PtyHooks::none())?
         };
         if outcome == HostedRecovery::Attached {
-            self.routes.lock().unwrap().insert(
-                session.id.clone(),
-                InputRoute {
-                    key: key.to_owned(),
-                    hosts: vec![session.host_id.clone()],
-                },
-            );
+            self.route_hosted_session(key, session);
         }
         Ok(outcome)
+    }
+
+    pub(crate) fn route_hosted_session(&self, key: &str, session: &Session) {
+        self.routes.lock().unwrap().insert(
+            session.id.clone(),
+            InputRoute {
+                key: key.to_owned(),
+                hosts: vec![session.host_id.clone()],
+            },
+        );
     }
 
     fn tab_hooks(tab_id: &str, sink: std::sync::Weak<dyn EventSink>) -> PtyHooks {

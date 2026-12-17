@@ -153,7 +153,9 @@ test("fake_pty_detach_and_lost", async () => {
   await api.ptyWrite(id, "<a>\r");
   expect(newer.join("")).toContain("<a>");
   const lost: number[] = [];
-  api.on("pty-lost", ({ subscription }) => lost.push(subscription));
+  api.on("pty-lost", ({ subscription }) => {
+    if (typeof subscription === "number") lost.push(subscription);
+  });
   api.losePty(id);
   expect(lost).toEqual([second.subscription]);
   // the view that lost it gets nothing more; the pty runs on for the next open

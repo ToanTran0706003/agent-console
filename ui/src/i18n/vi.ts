@@ -815,6 +815,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "terminal.tooMany": "Đã mở quá nhiều terminal (giới hạn {n}). Hãy đóng bớt hoặc tăng giới hạn trong Cài đặt.",
   "m34.foreignLogon": `${APP_NAME} đang chạy ở một phiên đăng nhập Windows khác của tài khoản này`,
   "m34.hostUnavailable": "Không thể kết nối với tiến trình quản lý terminal",
+  "m34.historyGap": "Thiếu một phần dữ liệu đầu ra của terminal.",
   "m34.hostProtocolNewer": `Tiến trình quản lý terminal yêu cầu phiên bản ${APP_NAME} mới hơn`,
   "m34.hostReplaced": `Một cửa sổ ${APP_NAME} khác đang điều khiển các terminal`,
   "terminal.restart": "Khởi động lại",
