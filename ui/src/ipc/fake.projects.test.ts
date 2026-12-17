@@ -210,8 +210,9 @@ test("projectRemove drops the project and announces the list", async () => {
   const api = new FakeApi();
   const seen = vi.fn();
   api.on("projects-changed", seen);
-  await api.projectRemove("b");
+  const { token } = await api.projectRemovePreview("b");
+  await api.projectRemove("b", token);
   expect((await api.projectsList()).map(x => x.id)).toEqual(["a", "c"]);
   expect(seen).toHaveBeenCalledOnce();
-  await expect(api.projectRemove("b")).rejects.toThrow("not found");
+  await expect(api.projectRemove("b", token)).rejects.toThrow("not found");
 });

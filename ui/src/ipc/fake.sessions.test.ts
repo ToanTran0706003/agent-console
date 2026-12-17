@@ -33,7 +33,8 @@ test("FakeApi create → list → delete round trip and failNext", async () => {
   expect(s.state).toBe("starting");
   api.failNext("sessionCreate", "branch already exists");
   await expect(api.sessionCreate({ project_id: "a" } as CreateSessionInput)).rejects.toThrow("branch already exists");
-  expect(await api.sessionDelete(s.id, true)).toBe(true);
+  expect(await api.sessionDelete(s.id, true)).toBe(false);
+  expect(await api.sessionsList()).toHaveLength(before);
 });
 
 test("fake_create_in_an_existing_worktree_shares_it", async () => {
@@ -57,7 +58,8 @@ test("fake_create_in_an_existing_worktree_shares_it", async () => {
   )));
   expect(await api.sessionDelete(first.id, true)).toBe(false);
   expect((await api.sessionsList()).find(s => s.id === joining.id)?.worktree).toEqual(first.worktree);
-  expect(await api.sessionDelete(joining.id, true)).toBe(true);
+  expect(await api.sessionDelete(joining.id, true)).toBe(false);
+  expect((await api.sessionsList()).some(s => s.id === joining.id)).toBe(false);
 });
 
 test("FakeApi refuses to join a team worker's worktree", async () => {
@@ -246,7 +248,7 @@ test("removing a project drops its sessions, as the core's foreign keys do, with
   const api = new FakeApi();
   const gone = vi.fn();
   api.on("session-removed", gone);
-  await api.projectRemove("b");
+  await api.projectRemove("b", (await api.projectRemovePreview("b")).token);
   expect(api.sessions.some(s => s.project_id === "b")).toBe(false);
   expect(api.sessions.some(s => s.project_id === "a")).toBe(true);
   expect(gone).not.toHaveBeenCalled();

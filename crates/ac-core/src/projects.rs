@@ -504,9 +504,19 @@ impl ProjectService {
     /// Removes the project from the app: the row goes and the foreign keys take its repos, worktrees,
     /// sessions, transcripts and queues with it. Nothing on disk is touched.
     pub fn remove(&self, id: &str) -> Result<()> {
-        let lost_changed: bool = {
+        let lost_changed = self.remove_with(id, |_| Ok(()))?;
+        self.announce_removal(lost_changed)
+    }
+
+    pub(crate) fn remove_with(
+        &self,
+        id: &str,
+        prepare: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<()>,
+    ) -> Result<bool> {
+        let lost_changed = {
             let mut conn = self.db.conn();
-            let tx = conn.transaction()?;
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            prepare(&tx)?;
             let lost_changed = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM sessions WHERE lost_reason IS NOT NULL
                    AND (project_id=?1 OR team_lead_id IN (SELECT id FROM sessions WHERE project_id=?1)))",
@@ -520,6 +530,10 @@ impl ProjectService {
             tx.commit()?;
             lost_changed
         };
+        Ok(lost_changed)
+    }
+
+    pub(crate) fn announce_removal(&self, lost_changed: bool) -> Result<()> {
         if lost_changed {
             self.sink.emit(CoreEvent::LostChanged);
         }

@@ -36,6 +36,7 @@ pub mod orca_import;
 pub mod pgclient;
 pub mod power;
 pub mod proc;
+mod project_removal;
 pub mod projects;
 pub mod pty;
 pub mod recovery;
@@ -127,7 +128,11 @@ pub struct Core {
 }
 
 impl Core {
-    pub fn deletion_waive_archive(&self, job_id: &str, attempt: u32) -> Result<()> {
+    pub fn deletion_waive_archive(
+        &self,
+        job_id: &str,
+        attempt: u32,
+    ) -> Result<model::SessionDeleteResult> {
         self.sessions.waive_archive(job_id, attempt)
     }
 
@@ -554,6 +559,7 @@ impl Core {
             sink,
             switch_ask: Mutex::new(None),
         };
+        core.resume_project_removals();
         if let Err(error) = core.sync_orca_accounts() {
             tracing::warn!("could not sync Orca accounts: {error}");
         }
@@ -614,45 +620,6 @@ impl Core {
     ) -> Result<()> {
         self.hosts.set_repo_path(repo_id, host_id, path)?;
         self.projects.announce()?;
-        Ok(())
-    }
-
-    /// Remove only project metadata, ending its processes and releasing session memory first.
-    pub fn remove_project(&self, id: &str) -> Result<()> {
-        let _reservation = self
-            .sessions
-            .worktrees
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.projects.get(id)?;
-        let sessions: Vec<_> = self
-            .sessions
-            .list()?
-            .into_iter()
-            .filter(|s| s.project_id == id)
-            .collect();
-        for session in &sessions {
-            if self.sessions.remote_worktree_repo(session)?.is_some() {
-                return Err(CoreError::Invalid(
-                    "Delete owned remote sessions before removing the project".into(),
-                ));
-            }
-        }
-        for session in &sessions {
-            if session.mode == SessionMode::Chat && self.chat.is_running(&session.id) {
-                self.chat.sleep(&session.id)?;
-            } else if session.mode == SessionMode::Terminal && self.terminal.is_running(&session.id)
-            {
-                self.sleep_session(&session.id)?;
-            }
-        }
-        self.projects.remove(id)?;
-        for session in sessions {
-            self.chat.forget(&session.id);
-            self.pty
-                .forget(&sessions::terminal::terminal_key(&session))?;
-            self.sessions.forget_removed(&session)?;
-        }
         Ok(())
     }
 

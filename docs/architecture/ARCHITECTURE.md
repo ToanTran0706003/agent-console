@@ -398,7 +398,8 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `project_clone` | `url, dest_dir` | `Project` | M1 |
 | `project_create` | `name, parent_dir` | `Project` | M1 |
 | `project_update` | `id, patch: ProjectPatch { name?, color?, hidden?, sort?, config? }` | `Project` | M1 |
-| `project_remove` | `id` | `()` (DB only, never touches disk) | M1 |
+| `project_remove_preview` | `id` | `ProjectRemovalPreview` (review token and affected session, queue and transcript counts) | M33-T15 |
+| `project_remove` | `id`, `token` | `ProjectRemovalResult` (commits reviewed rows before stopping runtimes; preserves repository folders) | M33-T15 |
 | `project_dir_list` | `project_id: String, rel_dir: String` (`""` = project root) | `Vec<FileEntry { name, path, kind: dir\|file, ignored }>`; same ordering and traversal guard as `files_list`, rooted at the project folder; unknown project is an error | S-SE-5 (repo.25a) |
 | `repo_branches` | `repo_id` | `Vec<String>` (local + remote-tracking, default first) | M2 |
 | `session_branch_plan` | `input: CreateSessionInput` | `Option<BranchPlan { branch, exists, checked_out_at: Option<String>, free_name, local_branch: Option<String> }>` (what `session_create` would do about the branch; `None` when there is nothing to decide; S-CW-10) | M2 |
@@ -420,8 +421,9 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `sessions_list` | – | `Vec<Session>` | M2 |
 | `session_create` | `input: CreateSessionInput` | `Session` | M2 |
 | `session_update` | `id, patch: SessionPatch` | `Session` | M2 |
-| `session_delete` | `id, delete_branch: bool, local_files: Option<LocalOnlyFiles>` | `bool` (whether the branch was deleted). `local_files` is the list the user saw and ticked; without it, or when the list changed, a worktree with local-only files is refused (`worktree_has_local_files`, S-SB-7) | M2, M32 |
-| `session_delete_preview` | `id` | `DeletePreview { local_files, broken, uncommitted, uncommitted_total }` (what the delete dialog shows: the worktree's `LocalOnlyFiles { paths, total, complete }`, empty when the worktree stays, is remote or is gone; `broken` when Git can no longer read the worktree, whose delete then removes only the session and leaves the folder; `uncommitted` the first 20 paths of the `git status` the delete's dirty check reads, in Git's order, and `uncommitted_total` their count, none when the worktree stays, is remote, is broken or is gone; S-SB-7) | M32 |
+| `session_delete` | `id, delete_branch: bool, local_files: Option<LocalOnlyFiles>, expected_proof: Option<BranchMergeProof>` | `SessionDeleteResult { branch_deleted, branch_kept }`. The reviewed proof is required for branch deletion. A worktree with local-only files is refused (`worktree_has_local_files`, S-SB-7) when `local_files` is absent or changed. | M2, M32, M33 |
+| `session_delete_preview` | `id` | `DeletePreview { local_files, broken, uncommitted, uncommitted_total, archive_failure?, branch_proof? }`. `local_files` lists worktree files Git would discard, `broken` indicates the worktree folder will stay, and up to 20 uncommitted paths are listed in Git order. `BranchMergeProof { target, base, result, branch_tip }` records the target ref, first parent, merge commit and source tip. | M32, M33 |
+| `deletion_waive_archive` | `job_id, attempt` | `SessionDeleteResult`. Completes a confirmed archive waiver, retaining the reviewed branch proof in the journal. | M33 |
 | `session_open` | `id` | `Vec<TranscriptItem>` (marks seen, focuses) | M2 |
 | `session_mark_read` / `session_mark_unread` | `id` | `()` | M2 |
 | `session_focus` | `id: Option<String>` | `()` (the session on screen; events for it stay read) | M2 |
@@ -514,7 +516,7 @@ Before merge, a security reviewer must sign the method/current-name checks, head
 ## 8. Rules that cut across everything
 
 1. Never write to a user's repository except through an explicit user action: create worktree, delete worktree, stage/unstage/discard/commit. No automatic commits, ever.
-2. Removing a project or session from the app never deletes folders, except `session_delete`, which runs `git worktree remove` only after the user saw what Git would not keep (local-only files, S-SB-7), never for a worktree Git can no longer read (its folder stays), and `git branch -d` only when `delete_branch` is true and the branch is fully merged; otherwise it keeps the branch and says so. A branch that does not exist locally is not reported as kept.
+2. Session deletion can run `git worktree remove` after the user reviews any local-only files Git would discard (S-SB-7). Unreadable worktree folders stay. Branch deletion requires a reviewed merge proof, an unchecked-out source and a ref transaction that verifies the target OID and matches the expected source tip. A retained branch comes with a reason. Project removal preserves repository and worktree folders.
 3. Every spawned agent or helper process gets `cwd` = the session's worktree path and the environment of `accounts::agent_env`: the launch settings, then the selected account's `CLAUDE_CONFIG_DIR` / `CODEX_HOME` last (S-AC-2). Shells get `shell_wrappers::shell_env` and the `claude` / `codex` wrappers.
 4. On Windows spawn with `CREATE_NO_WINDOW` (no console flashes).
 5. On app exit, shut down every agent handle and PTY (kill the process tree).
@@ -559,8 +561,7 @@ These are binding and override anything above that disagrees. They came from wri
 |---|---|
 | `session_mark_read(id)` | M2 |
 | `session_focus(id)` | M2 |
-| `session_delete` → `bool` (whether the branch was deleted) | M2 |
-| `session_delete(id, delete_branch, local_files: Option<LocalOnlyFiles>)`, `session_delete_preview(id)` → `DeletePreview` | M32 |
+| `session_delete(id, delete_branch, local_files, expected_proof)` → `SessionDeleteResult`, `session_delete_preview(id)` → `DeletePreview` | M2, M32, M33 |
 | `open_in_editor` | M2-T08 (moved from M7) |
 | `session_stop` stops the **running turn** (interrupt) and keeps the process | M4 |
 | `session_sleep` / `session_wake` | M4 |

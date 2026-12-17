@@ -400,7 +400,7 @@ The Windows regression holds a tracked file open. Git unregisters the checkout a
 
 ## M33-T15 — Preview project removal; commit before stopping work
 
-- [ ] Done after lead review.
+- [x] Implementation and focused checks complete. Lead review requested.
 
 **Why:** `projects.rs:303-324` cascades rows; `commands/projects.rs:72-74` calls Core removal. Do not stop work on preflight/commit failure.
 **Files:** Modify `crates/ac-core/src/lib.rs:563` (remove_project), `crates/ac-core/src/projects.rs:303-324`, `crates/ac-core/src/model.rs`, `crates/ac-core/src/db/mod.rs`, `src-tauri/src/commands/projects.rs:72-74`, `src-tauri/src/commands/mod.rs`, `ui/src/ipc/api.ts`, `ui/src/ipc/tauri.ts`, `ui/src/ipc/fake.ts`, `ui/src/features/sidebar/ProjectMenu.tsx:60-66`, `ui/src/features/sidebar/Sidebar.test.tsx`, `ui/src/i18n/vi.ts`, `ui/src/i18n/en.ts`. Modify `crates/ac-core/tests/chat_runtime.rs:391` for the changed remove_project signature. Create `crates/ac-core/src/project_removal.rs`, `crates/ac-core/src/db/migrations/0035_project_removal.sql`, `crates/ac-core/tests/project_removal.rs`.
@@ -415,7 +415,7 @@ The Windows regression holds a tracked file open. Git unregisters the checkout a
 
 ## M33-T16 — Delete a branch only with preview-bound tip and merge proof
 
-- [ ] Done after lead review.
+- [x] Implementation and focused checks complete. Lead review requested.
 
 **Why:** `git/worktree.rs:700-715` provides plain `branch -d` and tip-CAS deletion; the former alone does not prove the intended merge.
 **Files:** Modify `crates/ac-core/src/git/worktree.rs:700-730`, T02 `crates/ac-core/src/sessions/deletion.rs`, `sessions/mod.rs:1870-2115`, `crates/ac-core/src/model.rs`, `crates/ac-core/src/db/mod.rs`, `src-tauri/src/commands/sessions.rs`, `ui/src/ipc/api.ts`, `ui/src/ipc/tauri.ts`, `ui/src/ipc/fake.ts`, `ui/src/features/sidebar/DeleteSessionDialog.tsx`, `ui/src/i18n/vi.ts`, `ui/src/i18n/en.ts`. Create `crates/ac-core/src/db/migrations/0036_delete_branch_proof.sql`, `crates/ac-core/tests/delete_branch_proof.rs`.

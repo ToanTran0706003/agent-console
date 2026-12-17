@@ -388,7 +388,15 @@ async fn remove_project_stops_agents_emits_removals_and_keeps_worktrees() {
         assert!(t.core.pty.is_alive(&terminal.id));
         terminal
     };
-    t.core.remove_project(&t.session.project_id).unwrap();
+    let preview = t
+        .core
+        .project_remove_preview(&t.session.project_id)
+        .unwrap();
+    let removed = t
+        .core
+        .remove_project(&t.session.project_id, &preview.token)
+        .unwrap();
+    assert!(!removed.cleanup_pending);
     assert!(!t.core.chat.is_running(&t.session.id));
     assert!(t.core.chat.commands(&t.session.id).is_empty());
     assert!(matches!(

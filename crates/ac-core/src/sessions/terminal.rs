@@ -3842,6 +3842,39 @@ impl TerminalRuntime {
         self.end_tab_shells(keys)
     }
 
+    pub(crate) fn with_project_removal_locks<T>(
+        &self,
+        keys: &[String],
+        commit: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let operations: Vec<_> = keys.iter().map(|key| self.operation(key)).collect();
+        let _guards = operations
+            .iter()
+            .map(|operation| operation.try_lock())
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|_| CoreError::Conflict("Project terminal operation pending".into()))?;
+        commit()
+    }
+
+    pub(crate) fn stop_removed_project_terminal(
+        &self,
+        key: &str,
+        captured: Option<&crate::pty::PtyInfo>,
+    ) -> Result<()> {
+        let operation = self.operation(key);
+        let _guard = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(current) = self.pty.list().into_iter().find(|pty| pty.id == key) {
+            if !captured
+                .is_some_and(|pty| pty.pid == current.pid && pty.started_at == current.started_at)
+            {
+                return Err(CoreError::Conflict(
+                    "Project terminal instance changed".into(),
+                ));
+            }
+        }
+        self.end_tab_shell(key)
+    }
+
     fn end_tab_shells(&self, keys: Vec<String>) -> Result<()> {
         let mut error = None;
         for key in keys {

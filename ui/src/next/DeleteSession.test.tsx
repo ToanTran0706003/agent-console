@@ -9,6 +9,7 @@ import { renderWithApi } from "../test/render";
 import App from "./App";
 
 const id = "s-a3";
+const branchProof = { target: "refs/heads/main", base: "a".repeat(40), result: "b".repeat(40), branch_tip: "c".repeat(40) };
 const localFiles: LocalOnlyFiles = { paths: [".env", "local.db"], total: 2, complete: true };
 const changes = ["README.md", ...Array.from({ length: 19 }, (_, i) => `f${String(i).padStart(2, "0")}.txt`)];
 const confirm = (name = "Delete session") => within(screen.getByRole("dialog")).getByRole("button", { name });
@@ -31,7 +32,7 @@ async function open(api: FakeApi, target = id) {
 
 test("waits for the target preview and confirms the branch and local-only files exactly once", async () => {
   const api = new FakeApi();
-  api.setDeletePreview(id, { local_files: localFiles });
+  api.setDeletePreview(id, { local_files: localFiles, branch_proof: branchProof });
   const preview = api.sessionDeletePreview.bind(api);
   let answer!: () => void;
   vi.spyOn(api, "sessionDeletePreview").mockImplementationOnce(() => new Promise(resolve => {
@@ -55,18 +56,30 @@ test("waits for the target preview and confirms the branch and local-only files 
   await user.click(acknowledge());
   expect(confirm()).toBeEnabled();
 
-  const remove = api.sessionDelete.bind(api);
+  const remove = api.sessionDeleteReviewed.bind(api);
   let complete!: () => void;
-  const spy = vi.spyOn(api, "sessionDelete").mockImplementationOnce((...args) => new Promise(resolve => {
+  const spy = vi.spyOn(api, "sessionDeleteReviewed").mockImplementationOnce((...args) => new Promise(resolve => {
     complete = () => resolve(remove(...args));
   }));
   await user.dblClick(confirm());
-  expect(spy).toHaveBeenCalledExactlyOnceWith(id, true, localFiles);
+  expect(spy).toHaveBeenCalledExactlyOnceWith(id, true, localFiles, branchProof);
   expect(confirm("Cancel")).toBeDisabled();
   await user.keyboard("{Escape}");
   expect(dialog).toBeVisible();
   await act(async () => complete());
   expect(dialog).not.toBeInTheDocument();
+  expect(api.sessions).not.toContain(session);
+});
+
+test("reports the branch was kept when the source tip changes after review", async () => {
+  const api = new FakeApi();
+  api.setDeletePreview(id, { branch_proof: branchProof });
+  const { session, user } = await open(api);
+  await user.click(await screen.findByRole("checkbox", { name: `Also delete branch ${session.worktree!.branch} if merged` }));
+  api.setDeletePreview(id, { branch_proof: { ...branchProof, branch_tip: "d".repeat(40) } });
+  await user.click(confirm());
+  expect(await screen.findByText("Session deleted; branch kept: The branch changed since preview.")).toBeVisible();
+  expect(calls(api)).toEqual([[id, true, undefined, branchProof]]);
   expect(api.sessions).not.toContain(session);
 });
 
@@ -100,8 +113,8 @@ test("shows a dirty refusal in the dialog, names the first five paths and refres
   expect(dialog.queryByRole("checkbox", { name: "Delete these files too" })).toBeNull();
   expect(confirm()).toBeEnabled();
 
-  const remove = api.sessionDelete.bind(api);
-  vi.spyOn(api, "sessionDelete").mockImplementationOnce(async (...args) => {
+  const remove = api.sessionDeleteReviewed.bind(api);
+  vi.spyOn(api, "sessionDeleteReviewed").mockImplementationOnce(async (...args) => {
     try { return await remove(...args); }
     finally { api.setDeletePreview(id, { uncommitted: ["README.md"], uncommitted_total: 1 }); }
   });
@@ -146,8 +159,8 @@ test.each(["before confirmation", "during deletion"])("local-only files changing
   const updated = { paths: [".env", "local.db", "other.db"], total: 3, complete: true };
   if (timing === "before confirmation") api.setDeletePreview(id, { local_files: updated });
   else {
-    const remove = api.sessionDelete.bind(api);
-    vi.spyOn(api, "sessionDelete").mockImplementationOnce((...args) => {
+    const remove = api.sessionDeleteReviewed.bind(api);
+    vi.spyOn(api, "sessionDeleteReviewed").mockImplementationOnce((...args) => {
       api.setDeletePreview(id, { local_files: updated });
       return remove(...args);
     });
@@ -194,8 +207,8 @@ test("a dirty refusal invalidates the local-only acknowledgement", async () => {
   api.setDeletePreview(id, { local_files: localFiles });
   const { user } = await open(api);
   await user.click(await screen.findByRole("checkbox", { name: "Delete these files too" }));
-  const remove = api.sessionDelete.bind(api);
-  vi.spyOn(api, "sessionDelete").mockImplementationOnce((...args) => {
+  const remove = api.sessionDeleteReviewed.bind(api);
+  vi.spyOn(api, "sessionDeleteReviewed").mockImplementationOnce((...args) => {
     api.setDeletePreview(id, { local_files: localFiles, uncommitted: ["notes.txt"], uncommitted_total: 1 });
     return remove(...args);
   });
@@ -315,9 +328,9 @@ test("shows leftover cleanup from a reopened dialog and retries deletion once", 
 test("keeps Delete available when Git just left the checkout behind", async () => {
   const api = new FakeApi();
   const path = api.sessions.find(item => item.id === id)!.worktree!.path;
-  const remove = api.sessionDelete.bind(api);
+  const remove = api.sessionDeleteReviewed.bind(api);
   api.failNext("sessionDelete", `[worktree_cleanup_pending] ${path}`);
-  vi.spyOn(api, "sessionDelete").mockImplementationOnce((...args) => {
+  vi.spyOn(api, "sessionDeleteReviewed").mockImplementationOnce((...args) => {
     vi.spyOn(api, "sessionDeletePreview").mockRejectedValue(new Error(`[worktree_cleanup_pending] ${path}`));
     return remove(...args);
   });
@@ -337,8 +350,8 @@ function blockedArchive(existing = true) {
   if (existing) {
     api.setDeletePreview(id, { archive_failure: archiveFailure });
   } else {
-    const remove = api.sessionDelete.bind(api);
-    vi.spyOn(api, "sessionDelete").mockImplementationOnce(async (...args) => {
+    const remove = api.sessionDeleteReviewed.bind(api);
+    vi.spyOn(api, "sessionDeleteReviewed").mockImplementationOnce(async (...args) => {
       api.setDeletePreview(id, { archive_failure: archiveFailure });
       return remove(...args);
     });

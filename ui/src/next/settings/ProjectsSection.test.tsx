@@ -16,7 +16,7 @@ beforeEach(() => setLanguage("en"));
 it("removed_project_not_in_settings", async () => {
   const { api } = renderWithApi(<Page />);
   expect(await screen.findByRole("button", { name: "Project B" })).toBeInTheDocument();
-  await act(() => api.projectRemove("b"));
+  await act(async () => { await api.projectRemove("b", (await api.projectRemovePreview("b")).token); });
   expect(screen.queryByRole("button", { name: "Project B" })).toBeNull();
 });
 it("shows_backend_error_inline", async () => {
@@ -44,7 +44,7 @@ it("hidden projects stay listed and selected removal falls back", async () => {
   await screen.findByRole("button", { name: "Project A" });
   await act(() => api.projectUpdate("b", { hidden: true }));
   await user.click(screen.getByRole("button", { name: "Project B (hidden)" }));
-  await act(() => api.projectRemove("b"));
+  await act(async () => { await api.projectRemove("b", (await api.projectRemovePreview("b")).token); });
   expect(screen.getByRole("button", { name: "Project A" })).toHaveAttribute("aria-current", "page");
 });
 // S-LG-1

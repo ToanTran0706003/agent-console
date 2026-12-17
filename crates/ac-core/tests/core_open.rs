@@ -160,8 +160,8 @@ fn opens_a_version_six_database_without_reapplying_migrations() {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        // One per registered migration: 0036_composer_drafts is the 34th (0016 and 0018 were never used).
-        assert_eq!(version, 34);
+        // One per registered migration: 0038_delete_branch_proof is the 36th (0016 and 0018 were never used).
+        assert_eq!(version, 36);
         // S-SE-13: upgrading old sessions leaves the unknown creation base nullable.
         let base_columns: i64 = conn
             .query_row(

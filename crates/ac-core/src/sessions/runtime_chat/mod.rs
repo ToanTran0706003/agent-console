@@ -2058,6 +2058,60 @@ impl ChatRuntime {
         state.active.then(|| state.generation.clone())
     }
 
+    pub(crate) fn with_project_removal_locks<T>(
+        &self,
+        ids: &[String],
+        commit: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        let agents: Vec<_> = ids.iter().map(|id| self.agent(id)).collect();
+        let _operations = agents
+            .iter()
+            .map(|agent| agent.operation.try_lock())
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|_| CoreError::Conflict("Project chat operation pending".into()))?;
+        commit()
+    }
+
+    pub(crate) fn project_removal_generation(&self, id: &str) -> Option<String> {
+        let agent = self.existing_agent(id)?;
+        let state = agent.state.lock().unwrap_or_else(PoisonError::into_inner);
+        Some(state.generation.clone())
+    }
+
+    pub(crate) fn stop_removed_project_chat(
+        &self,
+        id: &str,
+        generation: Option<&str>,
+    ) -> Result<()> {
+        let Some(agent) = self.existing_agent(id) else {
+            return Ok(());
+        };
+        let _operation = agent
+            .operation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let current = self.project_removal_generation(id);
+        {
+            let mut handle = agent.handle.lock().unwrap_or_else(PoisonError::into_inner);
+            if current.as_deref() != generation {
+                return Err(CoreError::Conflict("Project chat instance changed".into()));
+            }
+            if handle
+                .as_mut()
+                .is_some_and(|process| !process.shutdown_verified())
+            {
+                return Err(CoreError::Conflict("Project chat exit unverified".into()));
+            }
+            handle.take();
+        }
+        agent
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .active = false;
+        Ok(())
+    }
+
     pub(crate) fn stop_for_switch(&self, id: &str, generation: &str) -> Result<()> {
         let agent = self.agent(id);
         let _operation = lock_within(&agent.operation, Duration::from_secs(10))

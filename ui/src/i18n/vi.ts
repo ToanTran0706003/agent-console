@@ -786,6 +786,11 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "m33.startedNotRecorded": "Đã chạy nhưng chưa ghi nhận",
   "m33.startedNotRecordedDetail": "Agent đã chạy nhưng chưa lưu được kết quả khôi phục. Mở terminal để kiểm tra.",
   "m33.closeFailed": "Chưa dừng được terminal này. Tab vẫn mở để bạn thử lại.",
+  "m33.projectRemovalLoss": "Bỏ {sessions} phiên, {messages} tin nhắn đang chờ và {items} mục hội thoại? Giữ nguyên thư mục mã nguồn.",
+  "m33.projectCleanupPending": "Đã bỏ dự án, đang chờ dọn dẹp",
+  "m33.branchKept": "Đã xoá phiên; giữ lại nhánh: {reason}",
+  "m33.branchChanged": "Nhánh đã đổi từ lúc xem trước.",
+  "m33.mergeUnproved": "Chưa xác minh được lần hợp nhất dự kiến.",
 
   "m33.loadBeforeSave": "Chưa đọc được dữ liệu đã lưu. Chỉ lưu thay đổi sau khi đọc dữ liệu thành công.",
   "m33.retryLoad": "Thử đọc lại",

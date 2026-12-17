@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Host } from "../bindings/Host";
 import type { Project } from "../bindings/Project";
+import type { ProjectRemovalPreview } from "../bindings/ProjectRemovalPreview";
 import { workspaceKey } from "../features/sidebar/worktreeGroups";
 import { useT } from "../i18n";
 import type { Api } from "../ipc/api";
@@ -8,6 +9,7 @@ import { useApi } from "../ipc/context";
 import { describeError, type DescribedError } from "../ipc/errorText";
 import { useProjects } from "../state/projects";
 import { Modal } from "../ui/Modal";
+import { flash } from "../ui/flash";
 import type { WriteLock } from "./Projects";
 
 type Workspace = {
@@ -17,13 +19,17 @@ type Workspace = {
   terminals: string[];
 };
 type Machine = { id: string; workspaces: Workspace[] };
+type Review = { machines: Machine[]; preview: ProjectRemovalPreview };
 
-async function readReview(api: Api, id: string, kind: Project["kind"]): Promise<Machine[]> {
-  const [sessions, tabs] = await Promise.all([api.sessionsList(), api.tabsGet()]);
+async function readReview(api: Api, id: string, kind: Project["kind"]): Promise<Review> {
+  const [sessions, tabs, preview] = await Promise.all([api.sessionsList(), api.tabsGet(), api.projectRemovePreview(id)]);
   const workspaces = new Map(tabs.workspaces.map(workspace => [workspace.key, workspace.tabs]));
   const folderIds = new Set(kind === "folder" ? [id] : []);
   const affected = sessions.filter(session => session.project_id === id);
   const sessionIds = new Set(affected.map(session => session.id));
+  if (sessionIds.size !== preview.session_ids.length || preview.session_ids.some(session => !sessionIds.has(session))) {
+    throw new Error("Project removal review changed while reading");
+  }
   // Keep the review stable when only the API list order changes.
   affected.sort((a, b) => a.id.localeCompare(b.id));
   const machines = new Map<string, Machine>();
@@ -44,7 +50,7 @@ async function readReview(api: Api, id: string, kind: Project["kind"]): Promise<
     }
     workspace.sessions.push({ id: session.id, title: session.title });
   }
-  return [...machines.values()];
+  return { machines: [...machines.values()], preview };
 }
 
 export function RemoveProject({ project, hosts, write, close }: {
@@ -55,7 +61,7 @@ export function RemoveProject({ project, hosts, write, close }: {
   const { id, kind, name } = project;
   const activeId = useRef<string | undefined>(undefined);
   const cancel = useRef<HTMLButtonElement>(null);
-  const [review, setReview] = useState<Machine[]>();
+  const [review, setReview] = useState<Review>();
   const [loading, setLoading] = useState(true);
   const [attempt, retry] = useState(0);
   const [readFailed, setReadFailed] = useState(false);
@@ -69,8 +75,8 @@ export function RemoveProject({ project, hosts, write, close }: {
   }, [id]);
 
   useLayoutEffect(() => {
-    if (changed) cancel.current?.focus();
-  }, [changed]);
+    if (changed && !write.busy) cancel.current?.focus();
+  }, [changed, write.busy]);
 
   useEffect(() => {
     let live = true;
@@ -86,29 +92,41 @@ export function RemoveProject({ project, hosts, write, close }: {
     if (!review || !current() || !write.lock(true)) return;
     setChanged(false);
     setFailure(undefined);
-    try {
-      let latest: Machine[];
+    async function reread() {
       try {
-        latest = await readReview(api, id, kind);
+        return await readReview(api, id, kind);
       } catch {
         if (current()) {
           setReview(undefined);
           setReadFailed(true);
         }
-        return;
       }
-      if (!current()) return;
-      if (JSON.stringify(latest) !== JSON.stringify(review)) {
+    }
+    try {
+      const latest = await reread();
+      if (!latest || !current()) return;
+      if (latest.preview.token !== review.preview.token || JSON.stringify(latest.machines) !== JSON.stringify(review.machines)) {
         setReview(latest);
         setChanged(true);
         return;
       }
       setRemoving(true);
-      // shortcut: the UI recheck has a race with the write, close it when the API supports conditional removal.
-      await api.projectRemove(id);
+      const result = await api.projectRemove(id, review.preview.token);
+      if (result.cleanup_pending) flash(t("m33.projectCleanupPending"));
       if (activeId.current === id) close();
     } catch (cause) {
-      if (current()) setFailure(describeError(cause));
+      if (!current()) return;
+      const error = describeError(cause);
+      if (error.code === "session_changed_during_deletion") {
+        setRemoving(false);
+        const latest = await reread();
+        if (latest && current()) {
+          setReview(latest);
+          setChanged(true);
+        }
+      } else {
+        setFailure(error);
+      }
     } finally {
       if (activeId.current === id) setRemoving(false);
       write.lock(false);
@@ -121,8 +139,12 @@ export function RemoveProject({ project, hosts, write, close }: {
     retry(attempt => attempt + 1);
   }
 
+  const description = review ? t("m33.projectRemovalLoss", {
+    sessions: review.preview.session_ids.length, messages: review.preview.queued_messages,
+    items: review.preview.transcript_items,
+  }) : t("next.projects.removeDescription");
   return <Modal size="confirm" title={t("next.projects.removeTitle", { name })}
-    description={t("next.projects.removeDescription")} onClose={close} closeDisabled={write.busy}
+    description={description} onClose={close} closeDisabled={write.busy}
     footer={<>
       <button type="button" className="btn btn-ghost" ref={cancel} autoFocus disabled={write.busy} onClick={close}>{t("common.cancel")}</button>
       {readFailed
@@ -136,9 +158,9 @@ export function RemoveProject({ project, hosts, write, close }: {
       {changed && <p className="project-removal-changed" role="alert">{t("next.projects.removeChanged")}</p>}
       {readFailed && <p role="alert">{t("next.projects.removeReadFailed")}</p>}
       {failure && <div role="alert"><strong>{failure.title}</strong>{failure.detail && <p>{failure.detail}</p>}</div>}
-      {review?.length === 0 && <p>{t("next.projects.removeEmpty")}</p>}
-      {!!review?.length && <ul className="project-removal-machines" tabIndex={0}>
-        {review.map(machine => <li key={machine.id}>
+      {review?.machines.length === 0 && <p>{t("next.projects.removeEmpty")}</p>}
+      {!!review?.machines.length && <ul className="project-removal-machines" tabIndex={0}>
+        {review.machines.map(machine => <li key={machine.id}>
           <strong>{machine.id === "local" ? t("next.machine.local") : hosts.find(host => host.id === machine.id)?.name ?? machine.id}</strong>
           <ul className="project-removal-workspaces">
             {machine.workspaces.map(workspace => <li key={workspace.key}>

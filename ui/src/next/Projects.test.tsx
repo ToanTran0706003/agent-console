@@ -185,14 +185,14 @@ it("edits by id through refresh and requires explicit removal with a safe cancel
   ]));
   await user.click(button("Remove project"));
   const dialog = await screen.findByRole("dialog", { name: "Remove “Renamed”?" });
-  expect(dialog).toHaveAccessibleDescription(/folders.*disk/i);
+  expect(dialog).toHaveAccessibleDescription(/repository folders stay|folders stay on disk/i);
   expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
   await user.keyboard("{Enter}");
   expect(api.calls.some(c => c.name === "projectRemove")).toBe(false);
   expect(button("Remove project")).toHaveFocus();
   await user.click(button("Remove project"));
   await user.click(await within(screen.getByRole("dialog")).findByRole("button", { name: "Remove project" }));
-  await waitFor(() => expect(api.calls.filter(c => c.name === "projectRemove")).toEqual([{ name: "projectRemove", args: ["b"] }]));
+  await waitFor(() => expect(api.calls.filter(c => c.name === "projectRemove")).toEqual([{ name: "projectRemove", args: ["b", expect.any(String)] }]));
   expect(api.calls.some(c => c.name === "sessionDelete" || c.name === "cleanupRun")).toBe(false);
 });
 
@@ -226,7 +226,7 @@ it("reviews a project with no sessions", async () => {
   const { review, confirm } = await removalReview(user);
   expect(review.getByText("This project has no sessions.")).toBeVisible();
   await user.click(confirm());
-  expect(api.calls.filter(call => call.name === "projectRemove")).toEqual([{ name: "projectRemove", args: ["a"] }]);
+  expect(api.calls.filter(call => call.name === "projectRemove")).toEqual([{ name: "projectRemove", args: ["a", expect.any(String)] }]);
 });
 
 it("groups checkouts and sessions by machine, including sessions without a worktree", async () => {
@@ -258,7 +258,7 @@ it("groups checkouts and sessions by machine, including sessions without a workt
   expect(review.queryByText("1 terminal tab will close")).toBeNull();
 });
 
-it.each(["sessionsList", "tabsGet"] as const)("requires a fresh review after %s fails", async method => {
+it.each(["sessionsList", "tabsGet", "projectRemovePreview"] as const)("requires a fresh review after %s fails", async method => {
   const { api, user } = await setup();
   const { review, confirm } = await removalReview(user);
   api.failNext(method, "[io] Review unavailable");
@@ -270,7 +270,7 @@ it.each(["sessionsList", "tabsGet"] as const)("requires a fresh review after %s 
   await waitFor(() => expect(confirm()).toBeEnabled());
   expect(api.calls.filter(call => call.name === "projectRemove")).toHaveLength(0);
   await user.click(confirm());
-  expect(api.calls.filter(call => call.name === "projectRemove")).toEqual([{ name: "projectRemove", args: ["a"] }]);
+  expect(api.calls.filter(call => call.name === "projectRemove")).toEqual([{ name: "projectRemove", args: ["a", expect.any(String)] }]);
 });
 
 it("blocks changed session membership even when the count stays the same", async () => {
@@ -285,7 +285,7 @@ it("blocks changed session membership even when the count stays the same", async
   expect(review.queryByText(removed.title)).toBeNull();
   expect(api.calls.filter(call => call.name === "projectRemove")).toHaveLength(0);
   await user.click(confirm());
-  expect(api.calls.filter(call => call.name === "projectRemove")).toEqual([{ name: "projectRemove", args: ["a"] }]);
+  expect(api.calls.filter(call => call.name === "projectRemove")).toEqual([{ name: "projectRemove", args: ["a", expect.any(String)] }]);
 });
 
 it("only submits one removal while confirmation is pending", async () => {
@@ -304,7 +304,7 @@ it("only submits one removal while confirmation is pending", async () => {
   await user.keyboard("{Escape}");
   expect(screen.getByRole("dialog")).toBeVisible();
   await act(async () => release());
-  expect(api.calls.filter(call => call.name === "projectRemove")).toEqual([{ name: "projectRemove", args: ["a"] }]);
+  expect(api.calls.filter(call => call.name === "projectRemove")).toEqual([{ name: "projectRemove", args: ["a", expect.any(String)] }]);
 });
 
 it("shows a backend refusal and retries removal of the reviewed project", async () => {
@@ -317,8 +317,44 @@ it("shows a backend refusal and retries removal of the reviewed project", async 
   await user.click(confirm());
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(api.calls.filter(call => call.name === "projectRemove")).toEqual([
-    { name: "projectRemove", args: ["a"] }, { name: "projectRemove", args: ["a"] },
+    { name: "projectRemove", args: ["a", expect.any(String)] }, { name: "projectRemove", args: ["a", expect.any(String)] },
   ]);
+});
+
+it("shows the loss counts and asks again if chat arrives while sending the token", async () => {
+  const { api, user } = await setup();
+  const count = api.seed.sessions.filter(session => session.project_id === "a").length;
+  api.seed.transcripts = { "s-a1": [{ seq: 1, at: "", event: { type: "notice", text: "reviewed" } }] };
+  const { review, confirm } = await removalReview(user);
+  expect(review.getByText(`Remove ${count} sessions, 0 queued messages and 1 chat items? Repository folders stay.`)).toBeVisible();
+  const remove = api.projectRemove.bind(api);
+  const writes = vi.spyOn(api, "projectRemove").mockImplementationOnce(async (id, token) => {
+    api.seed.transcripts["s-a1"]!.push({ seq: 2, at: "", event: { type: "notice", text: "new work" } });
+    return remove(id, token);
+  });
+  await user.click(confirm());
+  expect(await review.findByRole("alert")).toHaveTextContent("The review changed.");
+  expect(review.getByText(`Remove ${count} sessions, 0 queued messages and 2 chat items? Repository folders stay.`)).toBeVisible();
+  expect(review.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  expect(writes).toHaveBeenCalledTimes(1);
+  expect(api.seed.projects.some(project => project.id === "a")).toBe(true);
+  await user.click(confirm());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(writes).toHaveBeenCalledTimes(2);
+  expect(writes.mock.calls[0]?.[1]).not.toBe(writes.mock.calls[1]?.[1]);
+});
+
+it("reports committed removal with cleanup pending", async () => {
+  const { api, user } = await setup();
+  const remove = api.projectRemove.bind(api);
+  vi.spyOn(api, "projectRemove").mockImplementationOnce(async (id, token) => {
+    await remove(id, token);
+    return { cleanup_pending: true };
+  });
+  const { confirm } = await removalReview(user);
+  await user.click(confirm());
+  expect(await screen.findByText("Removed, cleanup pending")).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 it("drops a pending confirmation if the reviewed project disappears", async () => {

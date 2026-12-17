@@ -9,8 +9,10 @@ enum DeleteStage {
     RowsRemoved,
 }
 
+#[derive(Clone, Copy)]
 enum DeleteMode<'a> {
-    Request,
+    Internal,
+    Reviewed(Option<&'a BranchMergeProof>),
     Replay,
     WaiveArchive { job_id: &'a str, attempt: u32 },
 }
@@ -19,6 +21,7 @@ struct DeletionJob {
     id: String,
     session_id: String,
     delete_branch: bool,
+    branch_proof: Option<BranchMergeProof>,
     stage: DeleteStage,
     worktree_path: PathBuf,
     error: Option<String>,
@@ -72,7 +75,7 @@ impl SessionService {
             .conn()
             .query_row(
                 "SELECT id,delete_branch,stage,worktree_path,error,identity,registration, \
-                        archive_attempt,archive_error,waived_attempt \
+                        archive_attempt,archive_error,waived_attempt,branch_proof \
              FROM deletion_journal WHERE session_id=?1 AND stage!='RowsRemoved'",
                 [id],
                 |r| {
@@ -96,6 +99,9 @@ impl SessionService {
                             id: r.get(0)?,
                             session_id: id.into(),
                             delete_branch: r.get(1)?,
+                            branch_proof: r
+                                .get::<_, Option<String>>(10)?
+                                .and_then(|value| serde_json::from_str(&value).ok()),
                             stage,
                             worktree_path: PathBuf::from(r.get::<_, String>(3)?),
                             error: r.get(4)?,
@@ -136,7 +142,7 @@ impl SessionService {
         Ok(())
     }
 
-    pub(crate) fn waive_archive(&self, job_id: &str, attempt: u32) -> Result<()> {
+    pub(crate) fn waive_archive(&self, job_id: &str, attempt: u32) -> Result<SessionDeleteResult> {
         let session_id: String = self
             .db
             .conn()
@@ -153,8 +159,7 @@ impl SessionService {
             None,
             LocalFilesRule::Refuse,
             DeleteMode::WaiveArchive { job_id, attempt },
-        )?;
-        Ok(())
+        )
     }
 
     fn record_archive_waiver(
@@ -378,10 +383,9 @@ impl SessionService {
         &self,
         job: &DeletionJob,
         session: &Session,
-        delete_branch: bool,
         registration: &str,
         cleanup: Option<&worktree::CleanupAttempt>,
-    ) -> Result<bool> {
+    ) -> Result<()> {
         let w = session.worktree.as_ref().ok_or_else(changed)?;
         let project = self.projects.get(&session.project_id)?;
         let repo = project
@@ -391,21 +395,17 @@ impl SessionService {
             .ok_or_else(changed)?;
         if let Some(remote_repo) = self.remote_worktree_repo(session)? {
             if registration.is_empty() {
-                return Ok(false);
+                return Ok(());
             }
             let host = crate::hosts::HostService::new(self.db.clone()).get(&session.host_id)?;
             let runner = git::Runner::Host(host);
-            let removed = runner.worktree_operation(
+            runner.worktree_operation(
                 &remote_repo,
                 &w.path,
                 Some(registration),
                 &mut |program, argv| runner.capture(program, argv),
             )?;
-            return Ok(delete_branch
-                && removed == "removed"
-                && runner
-                    .run_git(Path::new(&remote_repo), &["branch", "-d", &w.branch])
-                    .is_ok());
+            return Ok(());
         }
         let repo_path = repo.local_path()?;
         let path = Path::new(&w.path);
@@ -451,26 +451,65 @@ impl SessionService {
                 return Err(error.into());
             }
         }
-        let mut branch_deleted = false;
-        if delete_branch {
-            // A branch that does not exist locally (a row from before S-CW-10 names `origin/x`) is not kept:
-            // there is nothing to keep, so the window does not say "Branch kept".
-            let deleted = worktree::local_branch_exists(repo_path, &w.branch).and_then(|exists| {
-                if exists {
-                    worktree::delete_branch(repo_path, &w.branch)
-                } else {
-                    Ok(true)
-                }
-            });
-            branch_deleted = match deleted {
-                Ok(deleted) => deleted,
-                Err(error) => {
+        Ok(())
+    }
+
+    fn finish_branch_removal(
+        &self,
+        job: &DeletionJob,
+        session: &Session,
+        checkout_removed: bool,
+        internal_merge_check: bool,
+    ) -> SessionDeleteResult {
+        let Some(w) = session.worktree.as_ref().filter(|_| job.delete_branch) else {
+            return SessionDeleteResult::default();
+        };
+        let remove = || {
+            use BranchKeptReason::{BranchChanged, MergeUnproved};
+            if !checkout_removed || !matches!(self.remote_worktree_repo(session), Ok(None)) {
+                return Err(MergeUnproved);
+            }
+            let repo = self.worktree_repo(session, w).map_err(|_| MergeUnproved)?;
+            let path = repo.local_path().map_err(|_| MergeUnproved)?;
+            // Pre-S-CW-10 rows can refer to a remote-tracking branch with no local ref.
+            if !worktree::local_branch_exists(path, &w.branch).map_err(|_| MergeUnproved)? {
+                return Ok(());
+            }
+            if internal_merge_check && w.branch != repo.default_branch {
+                let deleted = worktree::delete_branch(path, &w.branch).map_err(|error| {
                     tracing::warn!(id = %session.id, branch = %w.branch, %error, "worktree removed; branch deletion failed");
-                    false
-                }
+                    MergeUnproved
+                })?;
+                return deleted.then_some(()).ok_or(MergeUnproved);
+            }
+            let proof = job.branch_proof.as_ref().ok_or(MergeUnproved)?;
+            let tip_changed = || {
+                worktree::local_branch_tip(path, &w.branch).as_ref().ok() != Some(&proof.branch_tip)
             };
+            if tip_changed() {
+                return Err(BranchChanged);
+            }
+            let verified = worktree::branch_merge_proof(path, &w.branch, &repo.default_branch);
+            if verified.as_ref() != Some(proof)
+                || !matches!(worktree::checked_out_at(path, &w.branch), Ok(None))
+            {
+                return Err(MergeUnproved);
+            }
+            if let Err(error) = worktree::delete_merged_branch_if_at(path, &w.branch, proof) {
+                tracing::warn!(id = %session.id, branch = %w.branch, %error, "worktree removed; branch deletion failed");
+                return Err(if tip_changed() {
+                    BranchChanged
+                } else {
+                    MergeUnproved
+                });
+            }
+            Ok(())
+        };
+        let branch_kept = remove().err();
+        SessionDeleteResult {
+            branch_deleted: branch_kept.is_none(),
+            branch_kept,
         }
-        Ok(branch_deleted)
     }
 
     pub(super) fn delete_inner(
@@ -480,7 +519,24 @@ impl SessionService {
         check: Option<&DeleteCheck<'_>>,
         local_files: LocalFilesRule<'_>,
     ) -> Result<bool> {
-        self.run_delete(id, delete_branch, check, local_files, DeleteMode::Request)
+        self.run_delete(id, delete_branch, check, local_files, DeleteMode::Internal)
+            .map(|result| result.branch_deleted)
+    }
+
+    pub fn delete_reviewed(
+        &self,
+        id: &str,
+        delete_branch: bool,
+        shown: Option<&LocalOnlyFiles>,
+        proof: Option<&BranchMergeProof>,
+    ) -> Result<SessionDeleteResult> {
+        self.run_delete(
+            id,
+            delete_branch,
+            None,
+            shown.map_or(LocalFilesRule::Refuse, LocalFilesRule::Shown),
+            DeleteMode::Reviewed(proof),
+        )
     }
 
     fn delete_checkout(
@@ -489,11 +545,11 @@ impl SessionService {
         delete_branch: bool,
         check: Option<&DeleteCheck<'_>>,
         local_files: LocalFilesRule<'_>,
-        replay: bool,
+        mode: DeleteMode<'_>,
         stop: &mut dyn FnMut(bool) -> Result<()>,
-    ) -> Result<bool> {
+    ) -> Result<SessionDeleteResult> {
         let id = session.id.as_str();
-        let mut branch_deleted = false;
+        let replay = matches!(mode, DeleteMode::Replay);
         let fresh = self.get(id)?;
         if fresh.worktree != session.worktree
             || fresh.host_id != session.host_id
@@ -515,6 +571,13 @@ impl SessionService {
             _ => false,
         };
         let target = self.inspect_delete(&fresh, delete_branch, local_files, pending_cleanup)?;
+        // Only a fresh internal deletion can use Git's usual merge check.
+        let internal_merge_check = matches!(mode, DeleteMode::Internal)
+            && prior.is_none()
+            && target
+                .registration
+                .as_deref()
+                .is_some_and(|value| !value.is_empty());
         let path = session.worktree.as_ref().map_or("", |w| w.path.as_str());
         let choice = match local_files {
             LocalFilesRule::Refuse => "Refuse".into(),
@@ -566,28 +629,45 @@ impl SessionService {
             }
             if !replay {
                 job.delete_branch &= delete_branch;
+                if let DeleteMode::Reviewed(expected) = mode {
+                    if job.branch_proof.as_ref() != expected || !job.delete_branch {
+                        job.branch_proof = None;
+                    }
+                }
                 // A previous stop only proves that the previous run ended.
                 let update = if matches!(job.stage, DeleteStage::Checked | DeleteStage::Stopped)
                     && self.runtime.is_running(id)
                 {
                     job.stage = DeleteStage::Checked;
-                    "UPDATE deletion_journal SET local_files=?1,delete_branch=?2,stage='Checked',error=NULL WHERE id=?3"
+                    "UPDATE deletion_journal SET local_files=?1,delete_branch=?2,branch_proof=?3,stage='Checked',error=NULL WHERE id=?4"
                 } else {
-                    "UPDATE deletion_journal SET local_files=?1,delete_branch=?2 WHERE id=?3"
+                    "UPDATE deletion_journal SET local_files=?1,delete_branch=?2,branch_proof=?3 WHERE id=?4"
                 };
+                let proof = job
+                    .branch_proof
+                    .as_ref()
+                    .map(|value| serde_json::json!(value).to_string());
                 self.db
                     .conn()
-                    .execute(update, params![choice, job.delete_branch, job.id])?;
+                    .execute(update, params![choice, job.delete_branch, proof, job.id])?;
             }
             job
         } else {
             if replay {
                 return Err(changed());
             }
+            let branch_proof = match mode {
+                DeleteMode::Reviewed(proof) if delete_branch => proof.cloned(),
+                _ => None,
+            };
+            let proof = branch_proof
+                .as_ref()
+                .map(|value| serde_json::json!(value).to_string());
             let job = DeletionJob {
                 id: new_id(),
                 session_id: id.into(),
                 delete_branch,
+                branch_proof,
                 stage: DeleteStage::Checked,
                 worktree_path: path.into(),
                 error: None,
@@ -598,9 +678,9 @@ impl SessionService {
             };
             self.db.conn().execute(
                     "INSERT INTO deletion_journal(id,session_id,delete_branch,stage,worktree_path,\
-                     identity,registration,local_files,error) VALUES(?1,?2,?3,'Checked',?4,?5,?6,?7,?8)",
+                     identity,registration,local_files,error,branch_proof) VALUES(?1,?2,?3,'Checked',?4,?5,?6,?7,?8,?9)",
                     params![job.id, job.session_id, job.delete_branch, path, target.identity,
-                            target.registration, choice, job.error],
+                            target.registration, choice, job.error, proof],
                 )?;
             job
         };
@@ -633,17 +713,10 @@ impl SessionService {
             }
             if pending_cleanup {
                 let cleanup = job.cleanup_attempt.as_ref().ok_or_else(changed)?;
-                branch_deleted = self.remove_files(
-                    &job,
-                    &fresh,
-                    !replay && job.delete_branch,
-                    "",
-                    Some(cleanup),
-                )?;
+                self.remove_files(&job, &fresh, "", Some(cleanup))?;
             } else if let Some(registration) = &now.registration {
                 if !(replay || stopped && registration.is_empty()) {
-                    branch_deleted =
-                        self.remove_files(&job, &fresh, job.delete_branch, registration, None)?;
+                    self.remove_files(&job, &fresh, registration, None)?;
                 }
             }
             self.db.conn().execute(
@@ -651,7 +724,12 @@ impl SessionService {
                 [&job.id],
             )?;
         }
-        Ok(branch_deleted)
+        Ok(self.finish_branch_removal(
+            &job,
+            session,
+            target.registration.is_some() || pending_cleanup,
+            internal_merge_check,
+        ))
     }
 
     fn run_delete(
@@ -661,7 +739,7 @@ impl SessionService {
         check: Option<&DeleteCheck<'_>>,
         local_files: LocalFilesRule<'_>,
         mode: DeleteMode<'_>,
-    ) -> Result<bool> {
+    ) -> Result<SessionDeleteResult> {
         let reservation = self
             .worktrees
             .lock()
@@ -681,13 +759,12 @@ impl SessionService {
             }
             _ => (delete_branch, local_files),
         };
-        let replay = matches!(mode, DeleteMode::Replay);
-        let mut branch_deleted = false;
+        let mut delete_result = SessionDeleteResult::default();
         let mut orphaned_workers = Vec::new();
         let mut lost_changed = false;
         let result = self.runtime.with_delete_lock(id, &mut |stop| {
-            branch_deleted = self.delete_checkout(
-                &session, delete_branch, check, local_files, replay, stop,
+            delete_result = self.delete_checkout(
+                &session, delete_branch, check, local_files, mode, stop,
             )?;
             queries::delete_transcript_in_batches(&self.db, id)?;
             {
@@ -727,6 +804,6 @@ impl SessionService {
             self.sink.emit(CoreEvent::LostChanged);
         }
         self.forget_removed(&session)?;
-        Ok(branch_deleted)
+        Ok(delete_result)
     }
 }

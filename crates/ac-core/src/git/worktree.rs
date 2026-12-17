@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use super::{run_git, GitError};
+use crate::model::BranchMergeProof;
 
 const ADD_REMOTE_WORKTREE: &str = r#"
     trusted_work_root "$1" || exit 97
@@ -1099,12 +1100,85 @@ pub fn delete_branch(repo: &Path, branch: &str) -> Result<bool, GitError> {
 }
 
 pub fn delete_branch_if_at(repo: &Path, branch: &str, commit: &str) -> Result<(), GitError> {
+    delete_branch_at(repo, branch, commit, None)
+}
+
+fn delete_branch_at(
+    repo: &Path,
+    branch: &str,
+    commit: &str,
+    merge: Option<&BranchMergeProof>,
+) -> Result<(), GitError> {
     super::validate_ref_argument(branch)?;
-    run_git(
+    let source = format!("refs/heads/{branch}");
+    if let Some(merge) = merge {
+        // The merge target and source tip must still match when Git locks the refs.
+        let commands = format!(
+            "start\nverify {} {}\noption no-deref\ndelete {source} {commit}\nprepare\ncommit\n",
+            merge.target, merge.result,
+        );
+        return super::run_git_stdin(repo, &["update-ref", "--stdin"], &commands).map(|_| ());
+    }
+    run_git(repo, &["update-ref", "-d", &source, commit]).map(|_| ())
+}
+
+pub(crate) fn local_branch_tip(repo: &Path, branch: &str) -> Result<String, GitError> {
+    let reference = format!("refs/heads/{branch}");
+    run_git(repo, &["check-ref-format", &reference])?;
+    run_git(repo, &["show-ref", "--hash", "--verify", &reference]).map(|tip| tip.trim().to_owned())
+}
+
+pub(crate) fn branch_merge_proof(
+    repo: &Path,
+    branch: &str,
+    target_branch: &str,
+) -> Option<BranchMergeProof> {
+    if branch == target_branch {
+        return None;
+    }
+    let branch_tip = local_branch_tip(repo, branch).ok()?;
+    let result = local_branch_tip(repo, target_branch).ok()?;
+    let commit = run_git(
         repo,
-        &["update-ref", "-d", &format!("refs/heads/{branch}"), commit],
+        &["--no-replace-objects", "cat-file", "commit", &result],
     )
-    .map(|_| ())
+    .ok()?;
+    let mut parents = commit
+        .lines()
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| line.strip_prefix("parent "));
+    let base = parents.next()?.to_owned();
+    // A two-parent merge identifies both the previous target and the reviewed source directly.
+    if parents.next()? != branch_tip || parents.next().is_some() {
+        return None;
+    }
+    for ancestor in [&base, &branch_tip] {
+        run_git(
+            repo,
+            &[
+                "--no-replace-objects",
+                "merge-base",
+                "--is-ancestor",
+                ancestor,
+                &result,
+            ],
+        )
+        .ok()?;
+    }
+    Some(BranchMergeProof {
+        target: format!("refs/heads/{target_branch}"),
+        base,
+        result,
+        branch_tip,
+    })
+}
+
+pub(crate) fn delete_merged_branch_if_at(
+    repo: &Path,
+    branch: &str,
+    verified: &BranchMergeProof,
+) -> Result<(), GitError> {
+    delete_branch_at(repo, branch, &verified.branch_tip, Some(verified))
 }
 
 /// The worktree (the main one included) that has `branch` checked out, as an OS path: git refuses a second one on it.
@@ -1196,6 +1270,31 @@ pub(crate) fn list_branches_with_runner(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reviewed_delete_cas_keeps_a_source_moved_after_validation() {
+        use super::{branch_merge_proof, delete_merged_branch_if_at, local_branch_tip, run_git};
+        let repo = crate::testing::TestRepo::new();
+        run_git(&repo.path, &["switch", "-c", "source"]).unwrap();
+        run_git(&repo.path, &["commit", "--allow-empty", "-m", "source"]).unwrap();
+        run_git(&repo.path, &["switch", "main"]).unwrap();
+        run_git(&repo.path, &["merge", "--no-ff", "-m", "merged", "source"]).unwrap();
+        let verified = branch_merge_proof(&repo.path, "source", "main").unwrap();
+        assert!(branch_merge_proof(&repo.path, "main", "main").is_none());
+        let moved_tip = local_branch_tip(&repo.path, "main").unwrap();
+        run_git(
+            &repo.path,
+            &[
+                "update-ref",
+                "refs/heads/source",
+                &moved_tip,
+                &verified.branch_tip,
+            ],
+        )
+        .unwrap();
+        assert!(delete_merged_branch_if_at(&repo.path, "source", &verified).is_err());
+        assert_eq!(local_branch_tip(&repo.path, "source").unwrap(), moved_tip);
+    }
+
     #[test]
     fn removes_only_the_stale_registration_when_the_worktree_parent_is_missing() {
         let repo = crate::testing::TestRepo::new();

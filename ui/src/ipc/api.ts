@@ -31,6 +31,8 @@ import type { AppInfo } from "../bindings/AppInfo";
 import type { RunningWork } from "../bindings/RunningWork";
 import type { BranchPlan } from "../bindings/BranchPlan";
 import type { DeletePreview } from "../bindings/DeletePreview";
+import type { BranchMergeProof } from "../bindings/BranchMergeProof";
+import type { SessionDeleteResult } from "../bindings/SessionDeleteResult";
 import type { LocalOnlyFiles } from "../bindings/LocalOnlyFiles";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
@@ -46,6 +48,8 @@ import type { ListeningPort } from "../bindings/ListeningPort";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Preflight } from "../bindings/Preflight";
 import type { Project } from "../bindings/Project";
+import type { ProjectRemovalPreview } from "../bindings/ProjectRemovalPreview";
+import type { ProjectRemovalResult } from "../bindings/ProjectRemovalResult";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { Provider } from "../bindings/Provider";
 import type { QueuedMessage } from "../bindings/QueuedMessage";
@@ -233,7 +237,8 @@ export interface Api {
   /** Rename, recolour, hide or change the settings of a project. Rejects (nothing applied) on a taken name or an unknown colour. */
   projectUpdate(id: string, patch: ProjectPatch): Promise<Project>;
   /** Removes the project from the app, with its sessions. The folders stay on disk. */
-  projectRemove(id: string): Promise<void>;
+  projectRemovePreview(id: string): Promise<ProjectRemovalPreview>;
+  projectRemove(id: string, token: string): Promise<ProjectRemovalResult>;
   monitorSnapshot(): Promise<HostSnapshot[]>;
   monitorHistory(hostId: string): Promise<Sample[]>;
   /** What each running session's whole process tree uses now (S-VM-4). A session with no process in a job is not listed. */
@@ -307,9 +312,10 @@ export interface Api {
    * S-SB-7: a worktree with local-only files is refused (`worktree_has_local_files`) unless `localFiles` is the list the user saw and ticked, and it is unchanged.
    */
   sessionDelete(id: string, deleteBranch: boolean, localFiles?: LocalOnlyFiles): Promise<boolean>;
+  sessionDeleteReviewed(id: string, deleteBranch: boolean, localFiles?: LocalOnlyFiles, expectedProof?: BranchMergeProof): Promise<SessionDeleteResult>;
   /** S-SB-7: what the delete dialog shows before the user confirms: the worktree's local-only files. Empty when the worktree stays or is remote. */
   sessionDeletePreview(id: string): Promise<DeletePreview>;
-  deletionWaiveArchive(jobId: string, attempt: number): Promise<void>;
+  deletionWaiveArchive(jobId: string, attempt: number): Promise<SessionDeleteResult>;
   /** The newest transcript page, extended to include unresolved requests. Marks the session read and focuses it. */
   sessionOpen(id: string, limit?: number): Promise<TranscriptPage>;
   /** Transcript rows strictly before the cursor, or the newest page when the cursor is null. */
