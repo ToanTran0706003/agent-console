@@ -1,8 +1,11 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { setLanguage } from "../i18n";
 import { previewFake } from "../ipc/preview";
+import { useUi } from "../state/ui";
 import { renderWithApi } from "../test/render";
 import App from "./App";
+import { SettingsPage } from "./Settings";
 
 const button = (name: string) => screen.getByRole("button", { name });
 async function copyRow(path: string) {
@@ -10,6 +13,12 @@ async function copyRow(path: string) {
 }
 async function openProjects(user: ReturnType<typeof renderWithApi>["user"]) {
   await user.click(await screen.findByRole("button", { name: "Projects" }));
+  return within(await screen.findByRole("region", { name: "Projects" }));
+}
+async function openRepository(user: ReturnType<typeof renderWithApi>["user"], name = "Project A") {
+  const overview = await openProjects(user);
+  await user.click(await overview.findByRole("button", { name }));
+  return within(await screen.findByRole("region", { name }));
 }
 
 async function setup(empty = false) {
@@ -23,6 +32,78 @@ async function setup(empty = false) {
   await screen.findByRole("navigation", { name: "Projects" });
   return view;
 }
+it("manage_opens_overview", async () => {
+  const { user } = await setup();
+  act(() => useUi.getState().openSession("s-wait"));
+  const overview = await openProjects(user);
+  expect(overview.getByRole("button", { name: "Project A" })).toBeVisible();
+  const row = overview.getByRole("button", { name: "Project B" });
+  expect(overview.queryByLabelText("Name")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  row.focus();
+  await user.keyboard("{Enter}");
+  const repository = within(await screen.findByRole("region", { name: "Project B" }));
+  expect(useUi.getState().settingsSection).toBe("repo-b");
+  expect(repository.getByLabelText("Name")).toHaveValue("Project B");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(within(screen.getByRole("navigation", { name: "Settings breadcrumb" })).getByRole("button", { name: "Projects" }));
+  expect(await within(await screen.findByRole("region", { name: "Projects" })).findByRole("button", { name: "Project B" })).toHaveFocus();
+  await user.click(button("Back to app"));
+  await waitFor(() => expect(button("Projects")).toHaveFocus());
+});
+it("returns missing and stale repository targets to the overview without editing another project", async () => {
+  const { api, user } = await setup();
+  act(() => useUi.getState().openSettings("repo-missing"));
+  const overview = within(await screen.findByRole("region", { name: "Projects" }));
+  expect(overview.queryByLabelText("Name")).toBeNull();
+  await user.click(await overview.findByRole("button", { name: "Project B" }));
+  expect(await screen.findByDisplayValue("Project B")).toBeVisible();
+  act(() => api.emit("projects-changed", api.seed.projects.filter(project => project.id !== "b")));
+  expect(await screen.findByRole("region", { name: "Projects" })).toBeVisible();
+  expect(screen.queryByLabelText("Name")).toBeNull();
+  expect(api.calls.some(call => call.name === "projectUpdate" || call.name === "projectRemove")).toBe(false);
+});
+it("keeps the legacy Projects settings route", async () => {
+  const api = previewFake("machines");
+  api.seed.settings.language = "en";
+  renderWithApi(<SettingsPage initialSection="projects" />, api);
+  act(() => setLanguage("en"));
+  expect(await screen.findByDisplayValue("Project A")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Add project" })).toBeNull();
+});
+it("returns from empty Add and keeps the direct Add action", async () => {
+  const { user } = await setup(true);
+  await user.keyboard("{Control>}k{/Control}add project{Enter}");
+  expect(await screen.findByRole("dialog", { name: "Add a project" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("region", { name: "Projects" })).toBeNull();
+  const overview = await openProjects(user);
+  expect(overview.getByText("No projects added yet.")).toBeVisible();
+  const add = overview.getByRole("button", { name: "Add project" });
+  await user.click(add);
+  expect(await screen.findByRole("dialog", { name: "Add a project" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(add).toHaveFocus();
+});
+it("shares the repository write lock between settings fields, locations and navigation", async () => {
+  const { api, user } = await setup();
+  const repository = await openRepository(user);
+  const update = api.projectUpdate.bind(api);
+  let release!: () => void;
+  vi.spyOn(api, "projectUpdate").mockImplementationOnce(async (id, patch) => {
+    await new Promise<void>(resolve => { release = resolve; });
+    return update(id, patch);
+  });
+  const attach = repository.getByRole("button", { name: "Attach repo" });
+  const name = repository.getByLabelText("Name");
+  await user.type(name, " renamed{Enter}");
+  await waitFor(() => expect(attach).toBeDisabled());
+  expect(repository.getByRole("button", { name: "Remove project" })).toBeDisabled();
+  expect(button("Back to app")).toBeDisabled();
+  await act(async () => release());
+  expect(await screen.findByRole("heading", { name: "Project A renamed" })).toBeVisible();
+  expect(attach).toBeEnabled();
+});
 
 it("starts with Ctrl+N, adds a project and selects it in the same session dialog", async () => {
   const { api, user } = await setup(true);
@@ -47,32 +128,28 @@ it("shows the missing local folder while keeping the remote mapping visible", as
   for (const repo of project.repos) repo.path = null;
   await api.hostSetRepoPath("wsl:Ubuntu", "a-api", "/srv/project/api");
   const { user } = renderWithApi(<App />, api);
-  await openProjects(user);
-  const form = within(screen.getByRole("dialog"));
-  expect(await form.findAllByText("No local project folder")).toHaveLength(2);
+  const form = await openRepository(user);
+  expect(form.getByText("No local project folder")).toBeVisible();
   expect(form.getByText("Repositories")).toBeVisible();
   expect(await form.findByText("/srv/project/api")).toBeVisible();
 });
 it("edits by id through refresh and requires explicit removal with a safe cancel", async () => {
   const { api, user } = await setup();
-  await openProjects(user);
-  expect(within(screen.getByRole("dialog")).getByRole("button", { pressed: true })).toHaveFocus();
-  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Project B" }));
+  await openRepository(user, "Project B");
   act(() => api.emit("projects-changed", [...api.seed.projects].reverse()));
   const name = screen.getByLabelText("Name");
   expect(name).toHaveValue("Project B");
-  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   await user.type(name, " discard");
-  await user.click(button("Cancel"));
+  await user.keyboard("{Escape}");
   expect(name).toHaveValue("Project B");
   await user.clear(name);
   await user.type(name, "Renamed");
-  await user.click(button("Save"));
+  await user.keyboard("{Enter}");
   await waitFor(() => expect(api.calls.filter(c => c.name === "projectUpdate")).toEqual([
     { name: "projectUpdate", args: ["b", { name: "Renamed" }] },
   ]));
   await user.click(button("Remove project"));
-  expect(screen.getByRole("dialog")).toHaveTextContent(/files.*disk/i);
+  expect(await screen.findByRole("region", { name: "Renamed" })).toHaveTextContent(/files.*disk/i);
   expect(button("Cancel")).toHaveFocus();
   await user.keyboard("{Enter}");
   expect(api.calls.some(c => c.name === "projectRemove")).toBe(false);
@@ -85,6 +162,8 @@ it("edits by id through refresh and requires explicit removal with a safe cancel
 it("opens Projects from the palette, rejects relative paths and registers the selected remote repository", async () => {
   const { api, user } = await setup();
   await user.keyboard("{Control>}k{/Control}projects{Enter}");
+  const overview = within(await screen.findByRole("region", { name: "Projects" }));
+  await user.click(await overview.findByRole("button", { name: "Project A" }));
   const repo = within(await screen.findByRole("region", { name: "api" }));
   const map = repo.getByRole("button", { name: "Map copy" });
   await waitFor(() => expect(map).toBeEnabled());
@@ -150,20 +229,20 @@ it("recovers a failed project list and offers an action for an empty folder", as
   const sidebar = within(await screen.findByRole("navigation", { name: "Projects" }));
   expect(await sidebar.findByTitle(/load the workspace/)).toBeVisible();
   expect(sidebar.getByRole("button", { name: "Retry" })).toHaveClass("btn-ghost");
-  await openProjects(user);
-  const form = within(screen.getByRole("dialog"));
+  const form = await openProjects(user);
   expect(form.getByRole("button", { name: "Retry" })).toHaveFocus();
   expect(form.getByRole("alert").querySelector("details")).toHaveTextContent("offline");
   await user.click(form.getByRole("button", { name: "Retry" }));
-  await form.findByText("This folder has no Git.");
   expect(form.queryByRole("button", { name: "Register on a machine" })).toBeNull();
   expect(form.getByRole("button", { name: "Add project" })).toBeEnabled();
+  await user.click(await form.findByRole("button", { name: "Project A" }));
+  expect(await screen.findByText("This folder has no Git.")).toBeVisible();
 });
 
 it("discards a late path read after changing repositories", async () => {
   const { api, user } = await setup();
   await openProjects(user);
-  await screen.findByText("mobile");
+  await screen.findByRole("region", { name: "Projects" });
   let release!: (path: string) => void;
   vi.spyOn(api, "hostRepoPath").mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
   await user.click(button("Add project"));
@@ -276,7 +355,7 @@ it("detach_is_not_unlink", async () => {
   api.seed.sessions = [];
   await api.hostSetRepoPath("wsl:Ubuntu", "a-api", "/srv/api");
   const { user } = renderWithApi(<App />, api);
-  await openProjects(user);
+  await openRepository(user);
   const unlink = vi.spyOn(api, "hostSetRepoPath");
   const detach = vi.spyOn(api, "projectDetachRepo");
   await user.click((await copyRow("/srv/api")).getByRole("button", { name: "Unlink copy" }));
@@ -304,7 +383,7 @@ it("detach_is_not_unlink", async () => {
 it("uses one unlink label and explains why the only copy is disabled", async () => {
   const { api, user } = await setup();
   await api.hostSetRepoPath("wsl:Ubuntu", "a-api", "/srv/api");
-  await openProjects(user);
+  await openRepository(user);
   const mixed = within(await screen.findByRole("region", { name: "api" }));
   await mixed.findByText("/srv/api");
   const copies = mixed.getAllByRole("button", { name: "Unlink copy" });
@@ -319,9 +398,7 @@ it("uses one unlink label and explains why the only copy is disabled", async () 
 
 it("explains why the only repository cannot be detached", async () => {
   const { user } = await setup();
-  await openProjects(user);
-  const projects = within(screen.getByRole("dialog", { name: "Projects" }));
-  await user.click(projects.getByRole("button", { name: "Project B" }));
+  const projects = await openRepository(user, "Project B");
   const repo = within(await projects.findByRole("region", { name: "project-b" }));
   const detach = repo.getByRole("button", { name: "Detach repo" });
   expect(detach).toBeDisabled();
@@ -331,7 +408,7 @@ it("explains why the only repository cannot be detached", async () => {
 
 it("shows a new worktree refusal in the detach confirmation", async () => {
   const { api, user } = await setup();
-  await openProjects(user);
+  await openRepository(user);
   const mobile = within(await screen.findByRole("region", { name: "mobile" }));
   const detach = mobile.getByRole("button", { name: "Detach repo" });
   await waitFor(() => expect(detach).toBeEnabled());
@@ -345,7 +422,7 @@ it("shows a new worktree refusal in the detach confirmation", async () => {
 
 it("ignores a late copy path after switching repositories", async () => {
   const { api, user } = await setup();
-  await openProjects(user);
+  await openRepository(user);
   const apiRepo = within(await screen.findByRole("region", { name: "api" }));
   const map = apiRepo.getByRole("button", { name: "Map copy" });
   await waitFor(() => expect(map).toBeEnabled());
@@ -372,7 +449,7 @@ it("reopens a remote project offline and manages its existing and attached repo 
   const original = project.repos[0]!;
   await api.hostUpdate("ssh:build-box", { enabled: false });
   const offline = renderWithApi(<App />, api);
-  await openProjects(offline.user);
+  await openRepository(offline.user, "Remote services");
   const location = within((await screen.findByText("/srv/services")).closest<HTMLElement>(".repo-mapping")!);
   expect(location.queryByRole("button", { name: "Edit path" })).toBeNull();
   const lastCopy = location.getByRole("button", { name: "Unlink copy" });
@@ -383,7 +460,7 @@ it("reopens a remote project offline and manages its existing and attached repo 
 
   await api.hostUpdate("ssh:build-box", { enabled: true });
   const { user } = renderWithApi(<App />, api);
-  await openProjects(user);
+  await openRepository(user, "Remote services");
   const services = () => within(screen.getByRole("region", { name: "services" }));
   await user.click(await services().findByRole("button", { name: "Edit path" }));
   const path = await screen.findByDisplayValue("/srv/services");
