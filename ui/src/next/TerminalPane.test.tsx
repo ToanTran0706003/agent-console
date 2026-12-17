@@ -51,7 +51,9 @@ it.each([
   await api.tabsOpen({ kind: "session", session_id: "s-a1", target: null });
   const open = vi.spyOn(api, "termOpen");
   const { user } = renderWithApi(<App />, api);
-  await user.click(await screen.findByRole("button", { name: "New terminal" }));
+  await screen.findByRole("tab", { name: "Sửa lỗi đơn hàng" });
+  await user.click(screen.getByRole("button", { name: "New tab" }));
+  await user.click(screen.getByRole("menuitem", { name: "New terminal" }));
   await user.click(await screen.findByRole("button", { name: "Open shell" }));
   await waitFor(() => expect(open).toHaveBeenCalled());
   const [tabId] = open.mock.calls[0]!;
