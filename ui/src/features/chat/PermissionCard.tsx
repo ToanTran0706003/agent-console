@@ -194,8 +194,10 @@ export function PermissionCard(props: RequestCardPlacement & { sessionId: string
         meta={<Countdown deadline={ask.deadline} startedAt={request.at} labelKey="perm.countdown" />}
         actions={<>
           <button type="button" data-permission-action="allow" className={`btn btn-sm perm-allow ${armedType === "allow" ? "btn-outline perm-armed" : "btn-default"}`} disabled={busy} onClick={e => answer({ type: "allow" }, e.currentTarget)}>
-            <span className="perm-label"><span aria-hidden="true" className="perm-sizer">{t("perm.allowAgain")}</span><span>{armedType === "allow" ? t("perm.allowAgain") : plan !== null ? t("plan.approve") : t("perm.allow")}</span></span>
-            {" "}<kbd className="kbd">A</kbd>
+            <span className="perm-label">
+              <span aria-hidden={armedType === "allow"}>{t(plan !== null ? "plan.approve" : "perm.allow")}{" "}<kbd className="kbd">A</kbd></span>
+              <span aria-hidden={armedType !== "allow"}>{t("perm.allowAgain")}{" "}<kbd className="kbd">A</kbd></span>
+            </span>
           </button>
           {(ask.choices ?? []).filter(d => d.type === "allow_always" || d.type === "allow_for_session" || d.type === "allow_with_execpolicy").map(d => (
             <button key={d.type} type="button" className={`btn btn-sm ${armedType === d.type ? "btn-outline perm-armed" : "btn-ghost"}`} disabled={busy} onClick={e => answer(d, e.currentTarget)}><span className="perm-label"><span aria-hidden="true" className="perm-sizer">{t("perm.allowAgain")}</span><span>{armedType === d.type ? t("perm.allowAgain") : t(`perm.${d.type}`)}</span><span aria-hidden="true" className="perm-sizer">{t(`perm.${d.type}`)}</span></span></button>

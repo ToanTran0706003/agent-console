@@ -54,6 +54,12 @@ body[data-ui="next"] .request-card-detail .ask-opt {
 }
 body[data-ui="next"] .request-card-detail .ask-opt:hover:enabled { background: var(--surface-hover); }
 body[data-ui="next"] .request-card-detail .ask-opt[aria-pressed="true"] { border-color: var(--ink); }
+body[data-ui="next"] .request-card-detail .ask-opt b > .i {
+  width: 12px; height: auto; visibility: visible; border: 1px solid currentColor; border-radius: 50%;
+}
+body[data-ui="next"] .request-card-detail .ask-q:has(> .ask-hint) .ask-opt b > .i { border-radius: var(--radius-control); }
+body[data-ui="next"] .request-card-detail .ask-opt[aria-pressed="false"] b > .i { stroke: transparent; }
+body[data-ui="next"] .request-card-detail .ask-opt > span { margin-inline-start: 16px; white-space: normal; }
 body[data-ui="next"] .request-card-detail :is(.perm-risk, .perm-reason) { margin: 0 12px 8px; }
 body[data-ui="next"] .permcard .request-card-actions {
   margin-block-start: 12px; padding: 0 12px; gap: 8px; border: 0; background: transparent;
