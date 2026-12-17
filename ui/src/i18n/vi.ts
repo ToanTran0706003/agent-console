@@ -730,6 +730,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "m33.ended": "Yêu cầu này đã kết thúc",
   "m33.deleteIncomplete": "Chưa xoá xong. Phiên của bạn vẫn được giữ lại. Kiểm tra lỗi rồi thử xoá lại.",
   "m33.archiveFailed": "Lưu trữ thất bại. Đã tạm dừng xoá.",
+  "m33.leftoverPending": "Chưa dọn xong thư mục làm việc. Phiên vẫn được giữ để bạn thử lại.",
   "m33.archiveWaive": "Xoá mà không có bản lưu trữ này?",
   "m33.archiveWaiveDetail": "Chỉ bỏ qua lần lưu trữ thất bại đang hiển thị. Thư mục làm việc sẽ bị xoá.",
   "m33.archiveExit": "Tập lệnh lưu trữ thất bại (mã thoát {code}).",

@@ -164,6 +164,177 @@ fn stage(core: &Core) -> String {
         .unwrap()
 }
 
+#[cfg(windows)]
+fn lock_tracked_file(session: &Session) -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .open(Path::new(&session.cwd).join("README.md"))
+        .unwrap()
+}
+
+#[cfg(windows)]
+#[test]
+fn m33_leftover_failure_keeps_session() {
+    let repo = TestRepo::new();
+    let (core, _, session) = fixture(&repo);
+    core.db
+        .conn()
+        .execute(
+            "INSERT INTO transcript(session_id,seq,at,event_json) VALUES(?1,1,'now','{}')",
+            [&session.id],
+        )
+        .unwrap();
+    let locked = lock_tracked_file(&session);
+
+    let error = core.sessions.delete(&session.id, false).unwrap_err();
+    assert!(Path::new(&session.cwd).join("README.md").is_file());
+    let listed = run_git(&repo.path, &["worktree", "list", "--porcelain"]).unwrap();
+    assert_eq!(
+        listed
+            .lines()
+            .filter(|line| line.starts_with("worktree "))
+            .count(),
+        1
+    );
+    assert_eq!(core.sessions.get(&session.id).unwrap(), session);
+    assert_eq!(stage(&core), "Stopped");
+    let (recorded_error, transcript): (String, String) = core.db.conn().query_row(
+        "SELECT error, event_json FROM deletion_journal JOIN transcript USING(session_id) WHERE session_id=?1",
+        [&session.id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).unwrap();
+    assert_eq!(transcript, "{}");
+    assert_eq!(recorded_error, error.to_string());
+    assert_eq!(
+        error.code(),
+        ac_core::error::ErrorCode::WorktreeCleanupPending
+    );
+    drop(locked);
+}
+
+#[cfg(windows)]
+#[test]
+fn m33_leftover_retry_after_releasing_file() {
+    let repo = TestRepo::new();
+    let (core, _, session) = fixture(&repo);
+    let locked = lock_tracked_file(&session);
+    assert!(core.sessions.delete(&session.id, false).is_err());
+    drop(locked);
+    core.sessions.delete(&session.id, false).unwrap();
+    assert_eq!(stage(&core), "RowsRemoved");
+    assert!(!Path::new(&session.cwd).exists());
+    assert!(core.sessions.get(&session.id).is_err());
+}
+
+#[cfg(windows)]
+#[test]
+fn m33_leftover_retry_after_manual_cleanup() {
+    let repo = TestRepo::new();
+    let (core, _, session) = fixture(&repo);
+    let locked = lock_tracked_file(&session);
+    assert!(core.sessions.delete(&session.id, false).is_err());
+    drop(locked);
+    std::fs::remove_dir_all(&session.cwd).unwrap();
+
+    core.sessions.delete(&session.id, false).unwrap();
+    assert_eq!(stage(&core), "RowsRemoved");
+    assert!(core.sessions.get(&session.id).is_err());
+}
+
+#[cfg(windows)]
+#[test]
+fn m33_leftover_replaced_checkout_is_kept() {
+    for linked in [false, true] {
+        let repo = TestRepo::new();
+        let (core, rt, session) = fixture(&repo);
+        let locked = lock_tracked_file(&session);
+        assert!(core.sessions.delete(&session.id, false).is_err());
+        drop(locked);
+        let path = Path::new(&session.cwd);
+        std::fs::rename(path, path.with_extension("original")).unwrap();
+        if linked {
+            run_git(
+                &repo.path,
+                &["worktree", "add", "--detach", &session.cwd, "HEAD"],
+            )
+            .unwrap();
+        } else {
+            std::fs::create_dir(path).unwrap();
+        }
+        std::fs::write(path.join("notes.txt"), "keep").unwrap();
+        drop(core);
+
+        let core = open(&repo, &rt);
+        let error = core.sessions.delete(&session.id, false).unwrap_err();
+        assert_eq!(
+            error.code(),
+            ac_core::error::ErrorCode::WorktreeCleanupPending
+        );
+        assert_eq!(stage(&core), "Stopped");
+        assert_eq!(
+            core.sessions.get(&session.id).unwrap().worktree,
+            session.worktree
+        );
+        assert_eq!(
+            std::fs::read_to_string(path.join("notes.txt")).unwrap(),
+            "keep"
+        );
+        assert_eq!(path.join(".git").is_file(), linked);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn m33_leftover_preview_and_replay_after_restart() {
+    use ac_core::error::ErrorCode;
+
+    let repo = TestRepo::new();
+    let (core, rt, session) = fixture(&repo);
+    let locked = lock_tracked_file(&session);
+    assert!(core.sessions.delete(&session.id, false).is_err());
+    drop(core);
+
+    let core = open(&repo, &rt);
+    let error = core.sessions.delete_preview(&session.id).unwrap_err();
+    assert_eq!(error.code(), ErrorCode::WorktreeCleanupPending);
+    assert_eq!(error.to_string(), session.cwd);
+    assert_eq!(stage(&core), "Stopped");
+    assert!(core.sessions.get(&session.id).is_ok());
+    drop(locked);
+    drop(core);
+
+    let core = open(&repo, &rt);
+    assert!(!Path::new(&session.cwd).exists());
+    assert_eq!(stage(&core), "RowsRemoved");
+    assert!(core.sessions.get(&session.id).is_err());
+}
+
+#[cfg(windows)]
+#[test]
+fn m33_leftover_retry_keeps_a_nested_repository() {
+    let repo = TestRepo::new();
+    let (core, _, session) = fixture(&repo);
+    let locked = lock_tracked_file(&session);
+    assert!(core.sessions.delete(&session.id, false).is_err());
+    drop(locked);
+    let nested = Path::new(&session.cwd).join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    run_git(&nested, &["init", "--bare"]).unwrap();
+
+    let error = core.sessions.delete(&session.id, false).unwrap_err();
+    assert_eq!(
+        error.code(),
+        ac_core::error::ErrorCode::WorktreeCleanupPending
+    );
+    assert_eq!(stage(&core), "Stopped");
+    assert!(core.sessions.get(&session.id).is_ok());
+    assert!(nested.join("HEAD").is_file());
+}
+
 #[test]
 fn m33_delete_resume_missing_path() {
     for fail in ["FilesRemoved", "RowsRemoved"] {

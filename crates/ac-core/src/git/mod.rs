@@ -4,7 +4,7 @@ pub mod status;
 pub mod worktree;
 
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -375,6 +375,8 @@ pub enum GitError {
     ChangesRefreshFailed(Box<GitError>),
     #[error("Git refs must not start with '-'")]
     RefStartsWithDash,
+    #[error("worktree cleanup pending at {path}: {source}")]
+    LeftoverCleanup { path: PathBuf, source: io::Error },
     #[error("{detail}")]
     BranchRefused {
         code: crate::error::ErrorCode,
@@ -394,6 +396,7 @@ impl GitError {
             Self::RemoteIndexWriteUncertain => ErrorCode::RemoteIndexWriteUncertain,
             Self::ChangesRefreshFailed(_) => ErrorCode::GitChangesRefreshFailed,
             Self::RefStartsWithDash => ErrorCode::GitRefStartsWithDash,
+            Self::LeftoverCleanup { .. } => ErrorCode::WorktreeCleanupPending,
             Self::BranchRefused { code, .. } => *code,
             Self::Failed { .. } | Self::Invalid(_) => ErrorCode::Git,
         }

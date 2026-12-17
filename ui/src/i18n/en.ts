@@ -743,6 +743,7 @@ export const en = {
   "m33.ended": "This request has ended",
   "m33.deleteIncomplete": "Deletion did not finish. Your session is kept. Retry deletion after checking the error.",
   "m33.archiveFailed": "Archive failed. Deletion is paused.",
+  "m33.leftoverPending": "Checkout cleanup failed. The session is kept so you can retry.",
   "m33.archiveWaive": "Delete without this archive?",
   "m33.archiveWaiveDetail": "This waives only the failed archive shown here. The checkout will be removed.",
   "m33.archiveExit": "Archive script failed (exit code {code}).",
