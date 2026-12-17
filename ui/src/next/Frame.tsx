@@ -247,8 +247,15 @@ export function Frame() {
   }, []);
   const nav = useNav();
   const current = useUi(s => s.currentSessionId);
+  const tabSessionId = useTabs(s => {
+    const workspace = s.workspaces.find(w => w.key === s.current);
+    return workspace?.tabs.find(tab => tab.id === workspace.active)?.session_id;
+  });
+  // A rejected close can restore the active tab after the navigation selection has cleared.
+  const sidebarSessionId = tabSessionId ?? current;
   const sessions = useSessions(s => s.byId);
   const selected = current ? sessions[current] : undefined;
+  const sidebarSession = sidebarSessionId ? sessions[sidebarSessionId] : undefined;
   const hosts = useHosts(s => s.hosts);
   const rows = Object.values(sessions);
   const [deleting, setDeleting] = useState<string>();
@@ -456,14 +463,14 @@ export function Frame() {
       returnFocusOnTab onClose={() => setRailMenu(undefined)}
       items={menuActions.map(action => ({ kind: "item", id: action.id, label: action.label,
         icon: action.icon, onSelect: action.run }))} />}
-    <WorkspaceList active={list === "projects"} start={start} search={search} pendingCreation={pendingCreation}
+    <WorkspaceList active={list === "projects"} currentId={sidebarSessionId} start={start} search={search} pendingCreation={pendingCreation}
       pendingCurrent={!!pendingCreation && pendingCreation.target.workspace === workspace} revealPending={revealPending}
       openProjectSettings={(projectId, anchor) => {
         openedFromProjects.current = true;
         projectSettingsOpener.current = anchor;
         useUi.getState().openSettingsTarget({ pane: `repo-${projectId}` });
       }} actions={sessionListActions} />
-    <ActivityInbox active={list === "activity"} actions={sessionListActions} />
+    <ActivityInbox active={list === "activity"} currentId={sidebarSessionId} actions={sessionListActions} />
     {outerPanels.seam("left", t("next.frame.resizeWorkspaceSidebar"))}
     <main><Pane finding={finding} closeFind={() => find(undefined)} tabActions={tabActions} start={start}
       focusedTarget={focusedTarget} pendingCreation={pendingCreation} created={created} onCreatedFocus={() => setCreated(undefined)}
@@ -487,9 +494,9 @@ export function Frame() {
             onClick={() => selectPanel(id)}><Icon name={icon} /></button>
         </Tooltip>)}
       </div>
-      {!selected ? <p className="right-panel-empty">{t(rows.length ? "next.frame.empty" : "sidebar.noSessions")}</p>
-        : panel === "files" ? <FilesView key={selected.id} sessionId={selected.id} />
-        : selected.worktree ? <ChangesView stagedFirst key={selected.id} sessionId={selected.id} />
+      {!sidebarSession ? <p className="right-panel-empty">{t(rows.length ? "next.frame.empty" : "sidebar.noSessions")}</p>
+        : panel === "files" ? <FilesView key={sidebarSession.id} sessionId={sidebarSession.id} />
+        : sidebarSession.worktree ? <ChangesView stagedFirst key={sidebarSession.id} sessionId={sidebarSession.id} />
         : <p className="right-panel-empty">{t("next.frame.noWorktree")}</p>}
     </aside>}
     {inspectTarget && <SessionDetails key={inspectTarget.id} session={inspectTarget} close={() => setInspecting(undefined)} />}

@@ -810,6 +810,26 @@ it("uses the quiet rule until the separator is hovered or dragged", () => {
   expect(css).toMatch(/\.seam:hover,\s*[^{}]*\.seam:active\s*\{\s*background: var\(--mute\)/);
 });
 
+it("restores the right panel and workspace highlight when closing the only tab fails", async () => {
+  const api = previewFake("workspaces");
+  api.seed.settings.language = "en";
+  await api.tabsOpen({ kind: "session", session_id: "s-a2", target: null });
+  vi.spyOn(api, "tabsClose").mockRejectedValueOnce(new Error("offline"));
+  const { user } = renderWithApi(<App />, api);
+  const name = "Báo cáo doanh thu";
+  const tab = await screen.findByRole("tab", { name, selected: true });
+  await waitFor(() => expect(button(name)).toHaveAttribute("aria-current", "true"));
+  act(() => tab.focus());
+  await user.keyboard("{Delete}");
+  expect(await screen.findByRole("tab", { name, selected: true })).toBeVisible();
+  expect(api.tabsClose).toHaveBeenCalledTimes(1);
+  expect(useUi.getState().currentSessionId).toBeNull();
+  const sidebar = within(screen.getByRole("navigation", { name: "Projects" }));
+  expect(sidebar.getByRole("button", { name })).toHaveAttribute("aria-current", "true");
+  const panel = within(screen.getByRole("complementary"));
+  expect(panel.getByRole("region", { name: "Files" })).toBeVisible();
+});
+
 it("right_panel_is_activity_navigation (S-DT-7)", async () => {
   const { user } = await setup();
   const panel = within(screen.getByRole("complementary"));

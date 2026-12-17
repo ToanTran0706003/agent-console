@@ -8,10 +8,10 @@ import { listId, useSessionRows, useWorkspaceStatus, type SessionListActions } f
 const activityStates = ["needs_permission", "waiting_input", "error", "working"] as const;
 type ActivityState = typeof activityStates[number];
 
-export function ActivityInbox({ active, actions }: { active: boolean; actions: SessionListActions }) {
+export function ActivityInbox({ active, currentId, actions }: { active: boolean; currentId: string | null; actions: SessionListActions }) {
   const t = useT();
   const { projects, sessions, status, refresh } = useWorkspaceStatus();
-  const { nav, row, popup } = useSessionRows(actions, active);
+  const { nav, row, popup } = useSessionRows(actions, active, currentId);
   const [filter, setFilter] = useState<ActivityState | "all">("all");
   const [filterOpen, setFilterOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);

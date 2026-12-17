@@ -7,7 +7,6 @@ import { useApi } from "../ipc/context";
 import { useHosts } from "../state/hosts";
 import { useProjects } from "../state/projects";
 import { useSessions } from "../state/sessions";
-import { useUi } from "../state/ui";
 import { composing } from "../ui/hotkeys";
 import { Icon } from "../ui/Icon";
 import { Menu } from "../ui/Menu";
@@ -24,9 +23,8 @@ export type SessionListActions = {
   sessionActions: (session: Session) => Action[];
 };
 
-export function useSessionRows({ onSelect, sessionActions }: SessionListActions, active: boolean, pendingCurrent = false) {
+export function useSessionRows({ onSelect, sessionActions }: SessionListActions, active: boolean, current: string | null, pendingCurrent = false) {
   const t = useT();
-  const current = useUi(s => s.currentSessionId);
   const sessions = useSessions(s => s.byId);
   const nav = useRef<HTMLElement>(null);
   const focused = useRef<string>(undefined);
@@ -113,17 +111,17 @@ export function useWorkspaceStatus() {
 
 const workspaceGroups = ["none", "project"] as const;
 
-export function WorkspaceList({ active, start, search, actions, pendingCreation, pendingCurrent,
+export function WorkspaceList({ active, currentId, start, search, actions, pendingCreation, pendingCurrent,
   revealPending, openProjectSettings }: {
   active: boolean; start: Action; search: Action; pendingCreation?: PendingCreation;
+  currentId: string | null;
   actions: SessionListActions;
   pendingCurrent: boolean; revealPending: () => void;
   openProjectSettings: (projectId: string, anchor: HTMLButtonElement) => void;
 }) {
   const t = useT();
   const { projects, sessions, hosts, status, refresh } = useWorkspaceStatus();
-  const current = useUi(s => s.currentSessionId);
-  const { nav, row, popup } = useSessionRows(actions, active, pendingCurrent);
+  const { nav, row, popup } = useSessionRows(actions, active, currentId, pendingCurrent);
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const [collapsedCards, setCollapsedCards] = useState<string[]>([]);
   const [groupBy, setGroupBy] = useState<typeof workspaceGroups[number]>("project");
@@ -183,7 +181,7 @@ export function WorkspaceList({ active, start, search, actions, pendingCreation,
       [t(worktree ? "details.worktree" : "next.frame.folderPath"), worktree?.path ?? project.root_path],
     ];
     return <div key={key} className="workspace-card" role="group" aria-label={title ?? first.title}
-      data-current={members.some(session => session.id === current)}>
+      data-current={members.some(session => session.id === currentId)}>
       {title && <Tooltip side="right" content={<div className="workspace-facts">
         {facts.map(([name, value]) => value && <div key={name}><strong>{name}</strong><span>{value}</span></div>)}
       </div>}>
