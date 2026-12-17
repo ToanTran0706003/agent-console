@@ -43,7 +43,7 @@ export function picturesOf(items: TranscriptItem[], cwd: string | undefined): st
 }
 
 /** Draws the shown picture into a PNG, for the clipboard. */
-async function pngOf(url: string): Promise<Blob> {
+export async function pngOf(url: string): Promise<Blob> {
   const img = new Image();
   img.src = url;
   await img.decode();

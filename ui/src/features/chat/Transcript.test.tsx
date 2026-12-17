@@ -348,7 +348,7 @@ test("jump to latest appears when scrolled up", async () => {
   geometry(list);
   list.scrollTop = 0;
   fireEvent.scroll(list);
-  expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull(); // nothing new yet
+  expect(screen.getByRole("button", { name: "Jump to latest" })).toBeVisible();
   act(() => api.emit("transcript-appended", { session_id: "s-run", item: textItem("m:0", "b") }));
   const pill = screen.getByRole("button", { name: "1 new message" });
   expect(list.scrollTop).toBe(0); // the reader is left where they were

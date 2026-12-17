@@ -95,8 +95,8 @@ describe("S-SE-7 Chat consumers", () => {
         { seq: 4, at: "t", event: { type: "tool_finished", id: "tool", ok: true, output_preview: "done" } },
       ]));
       const divider = screen.getByRole("separator", { name: "New" });
-      expect(divider.previousElementSibling?.firstElementChild).toHaveClass("tr-tools");
-      expect(divider.nextElementSibling?.firstElementChild).toHaveClass("tr-tools");
+      expect(divider.previousElementSibling?.firstElementChild).toHaveClass("transcript-tools");
+      expect(divider.nextElementSibling?.firstElementChild).toHaveClass("transcript-tools");
     } finally { unmount(); off(); }
   });
 
