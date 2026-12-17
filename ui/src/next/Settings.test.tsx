@@ -1,10 +1,12 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Profiler } from "react";
 import { expect, it, vi } from "vitest";
 import { setLanguage } from "../i18n";
 import { FakeApi } from "../ipc/fake";
 import { previewFake } from "../ipc/preview";
 import { useUi } from "../state/ui";
 import { renderWithApi } from "../test/render";
+import { Flash } from "../ui/flash";
 import App from "./App";
 import { SettingsPage } from "./Settings";
 
@@ -16,6 +18,132 @@ async function ready(api = new FakeApi()) {
   await screen.findByRole("heading", { name: "General" });
   return view;
 }
+it("pending_search_blocks_stale_selection", async () => {
+  const api = new FakeApi();
+  api.seed.settings.language = "en";
+  const sample = api.seed.projects[0]!;
+  api.seed.projects = Array.from({ length: 53 }, (_, i) => ({
+    ...sample, id: `search-project-${i}`, name: `Needle ${i}`, sort: i,
+  }));
+  api.seed.sessions = [];
+  setLanguage("en");
+  let pending: { busy: string | null; disabled: boolean; active: string | null; announcement: string | null } | undefined;
+  const inspectPending = () => {
+    const search = screen.queryByRole<HTMLInputElement>("combobox", { name: "Search settings" });
+    if (search?.value !== "Needle" || pending) return;
+    const list = screen.getByRole("listbox");
+    const stale = within(list).queryByRole<HTMLButtonElement>("option", { name: "Terminal" });
+    if (!stale) return;
+    pending = {
+      busy: list.getAttribute("aria-busy"), disabled: stale.disabled,
+      active: search.getAttribute("aria-activedescendant"), announcement: screen.queryByText(/more matches/)
+        ?.textContent ?? null,
+    };
+    stale.click();
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  };
+  renderWithApi(<Profiler id="settings-search" onRender={inspectPending}><SettingsPage next /></Profiler>, api);
+  await screen.findByRole("heading", { name: "General" });
+  await screen.findByRole("button", { name: "Project settings 53" });
+  const search = screen.getByRole("combobox", { name: "Search settings" });
+  fireEvent.change(search, { target: { value: "Terminal" } });
+  fireEvent.keyDown(search, { key: "ArrowDown" });
+  expect(search).toHaveAttribute("aria-activedescendant");
+  fireEvent.change(search, { target: { value: "Needle" } });
+  expect(pending).toEqual({ busy: "true", disabled: true, active: null, announcement: null });
+  expect(screen.getByRole("heading", { name: "General" })).toBeVisible();
+  const list = screen.getByRole("listbox");
+  expect(list).toHaveAttribute("aria-busy", "false");
+  expect(within(list).getAllByRole("option")).toHaveLength(50);
+  expect(screen.getByText("3 more matches. Keep typing to narrow your search.")).toHaveAttribute("role", "status");
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(await screen.findByRole("heading", { name: "Needle 0" })).toBeVisible();
+});
+it("tabs from Back to the skip button and focuses settings content", async () => {
+  const api = new FakeApi();
+  api.seed.settings.language = "en";
+  const { user } = await ready(api);
+  const back = screen.getByRole("button", { name: "Back to app" });
+  back.focus();
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Skip to settings content" })).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("heading", { name: "General" }).closest(".settings-content")).toHaveFocus();
+});
+it("clears search first and resets the Shortcuts Escape hint after 2200 ms or a route change", async () => {
+  setLanguage("en");
+  const close = vi.fn();
+  const settings = (section: string) => <><SettingsPage next initialSection={section} onClose={() => close()} /><Flash /></>;
+  const view = renderWithApi(settings("shortcuts"));
+  await screen.findByRole("heading", { name: "Shortcuts" });
+  const search = screen.getByRole("combobox", { name: "Search settings" });
+  const hint = "Press Esc again to exit settings.";
+  const escape = () => fireEvent.keyDown(search, { key: "Escape" });
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  try {
+    fireEvent.change(search, { target: { value: "Terminal" } });
+    escape();
+    expect(search).toHaveValue("");
+    expect(search).toHaveFocus();
+    expect(screen.queryByText(hint)).toBeNull();
+    escape();
+    expect(screen.getByText(hint).closest('[role="status"]')).toBeVisible();
+    expect(close).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(2201));
+    expect(screen.queryByText(hint)).toBeNull();
+    escape();
+    expect(screen.getByText(hint)).toBeVisible();
+    expect(close).not.toHaveBeenCalled();
+
+    view.rerender(settings("general"));
+    expect(screen.queryByText(hint)).toBeNull();
+    view.rerender(settings("shortcuts"));
+    escape();
+    expect(close).not.toHaveBeenCalled();
+    view.rerender(settings("shortcuts"));
+    act(() => vi.advanceTimersByTime(2199));
+    escape();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(hint)).toBeNull();
+
+    view.rerender(settings("general"));
+    escape();
+    expect(close).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it("does not arm Shortcuts Escape while an overlay, recorder or IME owns the key", async () => {
+  setLanguage("en");
+  const close = vi.fn();
+  const { container } = renderWithApi(<><SettingsPage next initialSection="shortcuts" onClose={close} /><Flash /></>);
+  const record = await screen.findByRole("button", { name: "Change shortcut for Jump to sessions, projects and settings" });
+  const hint = "Press Esc again to exit settings.";
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  try {
+    const overlay = document.createElement("div");
+    overlay.setAttribute("role", "dialog");
+    container.append(overlay);
+    fireEvent.keyDown(overlay, { key: "Escape" });
+    expect(screen.queryByText(hint)).toBeNull();
+    overlay.remove();
+    fireEvent.click(record);
+    expect(record).toHaveAttribute("aria-pressed", "true");
+    fireEvent.keyDown(record, { key: "Escape" });
+    expect(record).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByText(hint)).toBeNull();
+    fireEvent.keyDown(record, { key: "Escape", isComposing: true });
+    expect(screen.queryByText(hint)).toBeNull();
+    fireEvent.keyDown(record, { key: "Escape" });
+    expect(screen.getByText(hint)).toBeVisible();
+    fireEvent.keyDown(record, { key: "Escape", repeat: true });
+    expect(close).not.toHaveBeenCalled();
+    fireEvent.keyDown(record, { key: "Escape" });
+    expect(close).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 it("gives Data and Network a different icon from General", async () => {
   await ready();

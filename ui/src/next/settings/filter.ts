@@ -72,12 +72,20 @@ function score(value: string, query: string, base: number): number {
   return text === query ? base : text.startsWith(query) ? base - 50 : text.includes(query) ? base - 100 : 0;
 }
 
-export function searchSettings(query: string, index: SettingsSearchItem[]): SettingsSearchResult[] {
+function rankSettings(query: string, index: SettingsSearchItem[]): SettingsSearchResult[] {
   const q = fold(capSettingsQuery(query).trim());
-  if (!q) return index.filter(item => item.kind === "pane").slice(0, 50).map(item => ({ ...item, score: 0 }));
+  if (!q) return index.filter(item => item.kind === "pane").map(item => ({ ...item, score: 0 }));
   return index.map(item => ({ ...item, score: Math.max(
     score(item.title, q, item.kind === "pane" ? 900 : 700),
     score(item.description, q, 500),
     ...item.keywords.map(keyword => score(keyword, q, 300)),
-  ) })).filter(item => item.score > 0).sort((a, b) => b.score - a.score || a.title.localeCompare(b.title) || a.id.localeCompare(b.id)).slice(0, 50);
+  ) })).filter(item => item.score > 0).sort((a, b) => b.score - a.score || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+}
+export function searchSettingsWithRemaining(query: string, index: SettingsSearchItem[]) {
+  const ranked = rankSettings(query, index);
+  const results = ranked.slice(0, 50);
+  return { results, remaining: ranked.length - results.length };
+}
+export function searchSettings(query: string, index: SettingsSearchItem[]): SettingsSearchResult[] {
+  return searchSettingsWithRemaining(query, index).results;
 }
