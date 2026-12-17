@@ -4,6 +4,34 @@ import { FakeApi } from "../ipc/fake";
 const workspace = (): DbWorkspace => ({ version: 1, currentConnectionId: "db-production", selectedDatabase: {},
   tabs: [{ kind: "query", id: "q", connectionId: "db-production", database: "banhang", number: 1, sql: "select 1" }],
   activeTabId: "q", recent: {}, panelWidth: 280 });
+
+test("a rejected database workspace read blocks writes and removes", () => {
+  const key = DB_WORKSPACE_KEY;
+  const original = JSON.stringify(workspace());
+  localStorage.setItem(key, original);
+  localStorage.setItem("ac.db.panelWidth", "312");
+  localStorage.setItem(`${key}.trimmed`, "1");
+  const read = Storage.prototype.getItem;
+  const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function(this: Storage, item) {
+    if (item === key) throw new DOMException("denied", "SecurityError");
+    return read.call(this, item);
+  });
+  const set = vi.spyOn(Storage.prototype, "setItem");
+  const remove = vi.spyOn(Storage.prototype, "removeItem");
+  try {
+    useDbWorkspace.getState().initialize(new FakeApi().seed.dbConnections);
+    useDbWorkspace.getState().update(w => ({ ...w, panelWidth: 300 }));
+    flushDbWorkspace();
+    expect({ writes: set.mock.calls, removes: remove.mock.calls }).toEqual({ writes: [], removes: [] });
+    expect(read.call(localStorage, key)).toBe(original);
+  } finally {
+    get.mockRestore();
+    set.mockRestore();
+    remove.mockRestore();
+    localStorage.clear();
+    useDbWorkspace.setState({ initialized: false, workspace: workspace() });
+  }
+});
 // S-DB-10
 test("persistable_drops_rows_and_error_detail", () => {
   const w = workspace();

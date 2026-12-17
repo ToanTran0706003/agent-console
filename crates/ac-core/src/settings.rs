@@ -1025,6 +1025,68 @@ mod tests {
         assert_default_blocks(&saved);
     }
 
+    #[test]
+    fn m33_settings_failed_load_cannot_save() {
+        let (svc, db, sink) = service();
+        db.conn()
+            .execute("INSERT INTO settings VALUES ('terminal', '{broken')", [])
+            .unwrap();
+        let raw = || -> String {
+            db.conn()
+                .query_row(
+                    "SELECT value_json FROM settings WHERE key = 'terminal'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        let result = svc.set(SettingsPatch {
+            terminal: Some(Default::default()),
+            language: Some(Language::En),
+            ..Default::default()
+        });
+        assert!(
+            result.is_err(),
+            "replacement of an unreadable block succeeded"
+        );
+        assert_eq!(raw(), "{broken");
+        assert_eq!(keys(&db), ["terminal"]);
+        assert!(sink.events().is_empty());
+
+        let saved = svc
+            .set(SettingsPatch {
+                language: Some(Language::En),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(saved.language, Language::En);
+        assert_eq!(raw(), "{broken");
+
+        db.conn()
+            .execute(
+                "UPDATE settings SET value_json = x'0102' WHERE key = 'terminal'",
+                [],
+            )
+            .unwrap();
+        assert!(svc.get().is_err());
+        assert!(svc
+            .set(SettingsPatch {
+                language: Some(Language::Vi),
+                ..Default::default()
+            })
+            .is_err());
+        assert_eq!(
+            db.conn()
+                .query_row(
+                    "SELECT value_json FROM settings WHERE key = 'language'",
+                    [],
+                    |r| r.get::<_, String>(0),
+                )
+                .unwrap(),
+            "\"en\""
+        );
+    }
+
     // S-SE-9
     #[test]
     fn settings_blocks_notifications_patch_round_trips_a_non_default_block() {

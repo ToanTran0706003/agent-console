@@ -105,6 +105,16 @@ test("closing_the_last_tab_leaves_no_workspace_open", async () => {
 });
 
 // S-SH-4 (M28-T07): start-up reads every workspace and reopens the open one at its active tab; reading writes nothing
+test("a rejected tabs read blocks tab mutations", async () => {
+  await api.tabsOpen(target("s-a1"));
+  const before = writes();
+  api.tabsGet = async () => { throw new Error("read failed"); };
+  await store().load(api);
+  store().open("s-run");
+  await settle();
+  expect(writes()).toEqual(before);
+});
+
 test("load_reopens_the_open_workspace_at_its_active_tab", async () => {
   shareWorkspace(api, ["s-a1", "s-a2", "s-a3"]);
   for (const id of ["s-run", "s-a1", "s-a2", "s-a3", "s-a2"]) await api.tabsOpen(target(id));

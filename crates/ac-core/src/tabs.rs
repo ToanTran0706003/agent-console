@@ -657,6 +657,34 @@ mod tests {
         assert_eq!(count(&db, "SELECT count(*) FROM open_workspaces"), 1);
     }
 
+    #[test]
+    fn m33_tabs_failed_load_cannot_be_closed() {
+        let db = fixture();
+        let id = add(&db, file_tab("a", "x.rs"));
+        db.conn()
+            .execute(
+                "UPDATE workspace_tabs SET target = x'0102' WHERE id = ?1",
+                [&id],
+            )
+            .unwrap();
+        assert!(get(&db).is_err());
+        assert!(close(&db, &[id]).is_err(), "unreadable tab was removed");
+        assert_eq!(
+            count(
+                &db,
+                "SELECT count(*) FROM workspace_tabs WHERE target = x'0102'"
+            ),
+            1
+        );
+        assert_eq!(
+            count(
+                &db,
+                "SELECT count(*) FROM open_workspaces WHERE is_current = 1"
+            ),
+            1
+        );
+    }
+
     // S-SH-7: pin goes to the end of the pinned tabs, unpin to the start of the others, inside the tab's workspace
     #[test]
     fn pin_keeps_pinned_tabs_first_in_their_workspace() {
