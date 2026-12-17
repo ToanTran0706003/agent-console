@@ -44,7 +44,7 @@ test("project removal cascades repository host mappings without removing other p
   for (const p of [project, other]) {
     for (const repo of p.repos) await api.hostSetRepoPath(host.id, repo.id, "/srv/" + repo.id);
   }
-  await api.projectRemove(project.id);
+  await api.projectRemove(project.id, (await api.projectRemovePreview(project.id)).token);
   for (const repo of project.repos) expect(await api.hostRepoPath(host.id, repo.id)).toBeNull();
   for (const repo of other.repos) expect(await api.hostRepoPath(host.id, repo.id)).toBe("/srv/" + repo.id);
 });

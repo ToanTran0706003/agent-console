@@ -117,7 +117,7 @@ test("a project that disappears takes its sessions out of the store (the core dr
   await useSessions.getState().load(api);
   const off = wireStores(api);
   expect(Object.values(useSessions.getState().byId).some(s => s.project_id === "b")).toBe(true);
-  await api.projectRemove("b");
+  await api.projectRemove("b", (await api.projectRemovePreview("b")).token);
   expect(Object.values(useSessions.getState().byId).some(s => s.project_id === "b")).toBe(false);
   expect(Object.values(useSessions.getState().byId).some(s => s.project_id === "a")).toBe(true);
   off();

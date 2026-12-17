@@ -49,6 +49,8 @@ import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { PermissionMode } from "../bindings/PermissionMode";
 import type { Preflight } from "../bindings/Preflight";
 import type { Project } from "../bindings/Project";
+import type { ProjectRemovalPreview } from "../bindings/ProjectRemovalPreview";
+import type { ProjectRemovalResult } from "../bindings/ProjectRemovalResult";
 import type { Repo } from "../bindings/Repo";
 import type { ProjectKind } from "../bindings/ProjectKind";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
@@ -1844,10 +1846,33 @@ export class FakeApi implements Api {
     return structuredClone(project);
   }
 
-  /** The project's sessions go with it, as the core's foreign keys drop them (and, like the core, it says nothing about them). */
-  async projectRemove(id: string): Promise<void> {
-    this.log("projectRemove", id);
+  private projectRemovalReview(id: string): ProjectRemovalPreview {
+    this.projectById(id);
+    const session_ids = this.seed.sessions.filter(session => session.project_id === id).map(session => session.id).sort();
+    const queued = session_ids.flatMap(sessionId => (this.queues.get(sessionId) ?? []).map(row => row.id)).sort();
+    const transcript = session_ids.flatMap(sessionId => (this.seed.transcripts[sessionId] ?? [])
+      .map(row => [sessionId, row.seq] as const));
+    const tabs = this.tabRows.filter(tab => tab.kind === "terminal" && session_ids.includes(tab.session_id))
+      .map(tab => tab.id).sort();
+    return {
+      token: JSON.stringify([id, session_ids, queued, transcript, tabs]),
+      session_ids, queued_messages: queued.length, transcript_items: transcript.length,
+    };
+  }
+  async projectRemovePreview(id: string): Promise<ProjectRemovalPreview> {
+    this.log("projectRemovePreview", id);
+    return this.projectRemovalReview(id);
+  }
+  async projectRemove(id: string, token: string): Promise<ProjectRemovalResult> {
+    this.log("projectRemove", id, token);
     const project = this.projectById(id);
+    if (this.projectRemovalReview(id).token !== token) {
+      throw new Error("[session_changed_during_deletion] Project removal preview changed");
+    }
+    if (this.seed.sessions.some(session => session.project_id === id && session.worktree
+      && this.sessionWorktreeRepos.has(session.worktree.id))) {
+      throw new Error("[invalid] Delete owned remote sessions before removing the project");
+    }
     for (const mappings of this.remoteRepoPaths.values()) {
       for (const repo of project.repos) mappings.delete(repo.id);
     }
@@ -1855,6 +1880,8 @@ export class FakeApi implements Api {
     const lostCount = this.seed.lostEntries.length;
     for (const session of this.seed.sessions) {
       if (session.project_id === id) {
+        this.queues.delete(session.id);
+        delete this.seed.transcripts[session.id];
         this.teamBudgets.delete(session.id);
         this.removedWorkerTokens.delete(session.id);
         this.seed.lostEntries = this.seed.lostEntries.filter(e => e.sessionId !== session.id);
@@ -1864,6 +1891,7 @@ export class FakeApi implements Api {
     this.seed.sessions.splice(0, this.seed.sessions.length, ...this.seed.sessions.filter(s => s.project_id !== id));
     this.emit("projects-changed", structuredClone(this.seed.projects));
     if (this.seed.lostEntries.length !== lostCount) this.emit("lost-changed", null);
+    return { cleanup_pending: false };
   }
 
   async sessionsList(): Promise<Session[]> {

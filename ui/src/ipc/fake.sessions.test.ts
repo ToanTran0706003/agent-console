@@ -246,7 +246,7 @@ test("removing a project drops its sessions, as the core's foreign keys do, with
   const api = new FakeApi();
   const gone = vi.fn();
   api.on("session-removed", gone);
-  await api.projectRemove("b");
+  await api.projectRemove("b", (await api.projectRemovePreview("b")).token);
   expect(api.sessions.some(s => s.project_id === "b")).toBe(false);
   expect(api.sessions.some(s => s.project_id === "a")).toBe(true);
   expect(gone).not.toHaveBeenCalled();

@@ -63,7 +63,8 @@ export function ProjectMenu(props: { project: Project; anchor?: HTMLElement; onC
       icon: "trash",
       danger: true,
       confirmLabel: t("project.removeConfirm"),
-      onSelect: () => void api.projectRemove(project.id).catch(failed),
+      onSelect: () => void api.projectRemovePreview(project.id)
+        .then(preview => api.projectRemove(project.id, preview.token)).catch(failed),
     },
   ];
 

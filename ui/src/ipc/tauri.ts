@@ -50,6 +50,8 @@ import type { ListeningPort } from "../bindings/ListeningPort";
 import type { PermissionDecision } from "../bindings/PermissionDecision";
 import type { Preflight } from "../bindings/Preflight";
 import type { Project } from "../bindings/Project";
+import type { ProjectRemovalPreview } from "../bindings/ProjectRemovalPreview";
+import type { ProjectRemovalResult } from "../bindings/ProjectRemovalResult";
 import type { ProjectPatch } from "../bindings/ProjectPatch";
 import type { Provider } from "../bindings/Provider";
 import type { PtyChunk } from "../bindings/PtyChunk";
@@ -339,8 +341,11 @@ export class TauriApi implements Api {
     return invoke<Project>("project_update", { id, patch });
   }
 
-  projectRemove(id: string): Promise<void> {
-    return invoke<void>("project_remove", { id });
+  projectRemovePreview(id: string): Promise<ProjectRemovalPreview> {
+    return invoke<ProjectRemovalPreview>("project_remove_preview", { id });
+  }
+  projectRemove(id: string, token: string): Promise<ProjectRemovalResult> {
+    return invoke<ProjectRemovalResult>("project_remove", { id, token });
   }
 
   hostsList(): Promise<Host[]> {

@@ -398,7 +398,8 @@ Protocol details and the exact commands are in [PROTOCOLS.md](PROTOCOLS.md).
 | `project_clone` | `url, dest_dir` | `Project` | M1 |
 | `project_create` | `name, parent_dir` | `Project` | M1 |
 | `project_update` | `id, patch: ProjectPatch { name?, color?, hidden?, sort?, config? }` | `Project` | M1 |
-| `project_remove` | `id` | `()` (DB only, never touches disk) | M1 |
+| `project_remove_preview` | `id` | `ProjectRemovalPreview` (review token and affected session, queue and transcript counts) | M33-T15 |
+| `project_remove` | `id`, `token` | `ProjectRemovalResult` (commits reviewed rows before stopping runtimes; preserves repository folders) | M33-T15 |
 | `project_dir_list` | `project_id: String, rel_dir: String` (`""` = project root) | `Vec<FileEntry { name, path, kind: dir\|file, ignored }>`; same ordering and traversal guard as `files_list`, rooted at the project folder; unknown project is an error | S-SE-5 (repo.25a) |
 | `repo_branches` | `repo_id` | `Vec<String>` (local + remote-tracking, default first) | M2 |
 | `session_branch_plan` | `input: CreateSessionInput` | `Option<BranchPlan { branch, exists, checked_out_at: Option<String>, free_name, local_branch: Option<String> }>` (what `session_create` would do about the branch; `None` when there is nothing to decide; S-CW-10) | M2 |

@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import App from "../../app/App";
@@ -40,7 +40,7 @@ test("remove needs two clicks", async () => {
   await userEvent.click(screen.getByRole("menuitem", { name: "Gỡ dự án" }));
   expect(api.calls.some(c => c.name === "projectRemove")).toBe(false);
   await userEvent.click(screen.getByRole("menuitem", { name: /Bấm lần nữa để gỡ/ }));
-  expect(api.calls.some(c => c.name === "projectRemove")).toBe(true);
+  await waitFor(() => expect(api.calls.some(c => c.name === "projectRemove")).toBe(true));
 });
 
 // S-SB-2

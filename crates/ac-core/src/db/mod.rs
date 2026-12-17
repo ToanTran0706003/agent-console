@@ -182,6 +182,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/0034_optional_local_paths.sql")),
         M::up(include_str!("migrations/0035_archive_waiver.sql")),
         M::up(include_str!("migrations/0036_composer_drafts.sql")),
+        M::up(include_str!("migrations/0037_project_removal.sql")),
     ])
 }
 

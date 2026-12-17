@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
 use ac_core::model::{
-    AddProjectInput, AddRemoteProjectInput, AttachRepoInput, Project, ProjectPatch, ScanResult,
+    AddProjectInput, AddRemoteProjectInput, AttachRepoInput, Project, ProjectPatch,
+    ProjectRemovalPreview, ProjectRemovalResult, ScanResult,
 };
 use tauri::AppHandle;
 
@@ -110,9 +111,22 @@ pub async fn project_update(
 }
 
 #[tauri::command]
-pub async fn project_remove(app: AppHandle, id: String) -> Result<(), String> {
+pub async fn project_remove_preview(
+    app: AppHandle,
+    id: String,
+) -> Result<ProjectRemovalPreview, String> {
     let core = state::core(&app)?;
-    blocking(move || core.remove_project(&id)).await
+    blocking(move || core.project_remove_preview(&id)).await
+}
+
+#[tauri::command]
+pub async fn project_remove(
+    app: AppHandle,
+    id: String,
+    token: String,
+) -> Result<ProjectRemovalResult, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.remove_project(&id, &token)).await
 }
 
 #[tauri::command]

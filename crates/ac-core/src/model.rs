@@ -263,6 +263,21 @@ impl Project {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ProjectRemovalPreview {
+    pub token: String,
+    pub session_ids: Vec<String>,
+    pub queued_messages: u32,
+    pub transcript_items: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ProjectRemovalResult {
+    pub cleanup_pending: bool,
+}
+
 /// How a scanned folder becomes projects: one repo, one group of repos, one project per repo,
 /// or a plain folder without Git.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
