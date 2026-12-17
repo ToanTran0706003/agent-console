@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use ac_core::git::{diff, status, GitError, Runner};
-use ac_core::model::GitStatus;
+use ac_core::model::{CommitResult, CommitReview, GitStatus};
 use tauri::AppHandle;
 
 use super::{blocking, ipc_error};
@@ -87,25 +87,38 @@ pub async fn git_discard(
     .await
 }
 
-/// Commits what is staged. Never pushes (ARCHITECTURE §8.1).
+/// Commits the reviewed staged tree and returns Git's commit identity (ARCHITECTURE §8.1).
 #[tauri::command]
 pub async fn git_commit(
     app: AppHandle,
     session_id: String,
     message: String,
-) -> Result<GitStatus, String> {
+    review: CommitReview,
+) -> Result<CommitResult, String> {
     change(app, session_id, move |runner, worktree| {
-        diff::commit_with_runner(runner, Path::new(worktree), &message)
+        diff::commit_reviewed_with_runner(runner, Path::new(worktree), &message, &review)
     })
     .await
 }
 
-/// Runs one change in the session's worktree, then answers with the fresh status so the UI never has to merge one.
-async fn change(
+#[tauri::command]
+pub async fn git_commit_undo(
     app: AppHandle,
     session_id: String,
-    run: impl FnOnce(&Runner, &str) -> Result<GitStatus, GitError> + Send + 'static,
-) -> Result<GitStatus, String> {
+    commit: String,
+    review: CommitReview,
+) -> Result<(), String> {
+    change(app, session_id, move |runner, worktree| {
+        diff::undo_reviewed_commit_with_runner(runner, Path::new(worktree), &commit, &review)
+    })
+    .await
+}
+
+async fn change<T: Send + 'static>(
+    app: AppHandle,
+    session_id: String,
+    run: impl FnOnce(&Runner, &str) -> Result<T, GitError> + Send + 'static,
+) -> Result<T, String> {
     let core = state::core(&app)?;
     blocking(move || core.sessions.change_git_worktree(&session_id, run)).await
 }
