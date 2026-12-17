@@ -157,7 +157,7 @@ export function ConfirmRepoLocation({ kind, name, locations, cancel, change }: {
   const t = useT();
   const [busy, lock] = useState(false);
   const [error, fail] = useState<ReturnType<typeof describeError>>();
-  async function confirm() {
+  async function submitRemoval() {
     if (busy) return;
     lock(true);
     fail(undefined);
@@ -169,7 +169,7 @@ export function ConfirmRepoLocation({ kind, name, locations, cancel, change }: {
   return <Modal size="confirm" title={t(detach ? "next.projects.confirmDetach" : "next.projects.confirmUnlink", { name })}
     onClose={cancel} closeDisabled={busy} footer={<>
       <button type="button" autoFocus className="btn btn-ghost" disabled={busy} onClick={cancel}>{t("common.cancel")}</button>
-      <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy} onClick={() => void confirm()}>{t(`next.projects.${kind}`)}</button>
+      <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy} onClick={() => void submitRemoval()}>{t(`next.projects.${kind}`)}</button>
     </>}>
     <div className="repo-confirm">
       {detach && <p>{t("next.projects.detachScope")}</p>}
