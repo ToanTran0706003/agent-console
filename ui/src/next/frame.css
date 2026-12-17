@@ -370,6 +370,53 @@ body[data-ui="next"] .modal-head, body[data-ui="next"] .modal-footer { display: 
 body[data-ui="next"] .modal-footer { margin-top: 16px; justify-content: end; }
 body[data-ui="next"] .modal-footer button { height: 32px; background: var(--selection); }
 body[data-ui="next"] .modal-footer .btn-destructive { background: var(--removed); color: var(--frame); }
+body[data-ui="next"] .workspace-delete-menu {
+  z-index: var(--layer-menu);
+  width: 200px;
+  padding: 4px;
+  background: var(--pop);
+  border-color: var(--rule);
+  border-radius: var(--radius-container);
+}
+body[data-ui="next"] .workspace-delete-menu .menu-item { height: 32px; justify-content: start; }
+body[data-ui="next"] .workspace-delete-menu .menu-item:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+body[data-ui="next"] .modal:has(.delete-session) { gap: 12px; max-width: calc(100% - 32px); }
+body[data-ui="next"] .modal:has(.delete-session) > .modal-description {
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  color: var(--ink);
+  font-size: var(--body-size);
+  line-height: var(--body-line);
+}
+body[data-ui="next"] .modal:has(.delete-session) .modal-footer { margin-top: 0; }
+body[data-ui="next"] .modal:has(.delete-session) .modal-footer button:not(:disabled):hover { background: var(--raised); }
+body[data-ui="next"] .modal:has(.delete-session) .modal-footer .btn-destructive:not(:disabled):hover {
+  background: color-mix(in srgb, var(--removed) 90%, var(--ink));
+}
+body[data-ui="next"] .modal:has(.delete-session) .modal-footer .btn-destructive:not(:disabled):active {
+  background: color-mix(in srgb, var(--removed) 80%, var(--ink));
+}
+body[data-ui="next"] .delete-session { display: grid; gap: 12px; color: var(--soft); }
+body[data-ui="next"] .delete-session p { margin: 0; overflow-wrap: anywhere; }
+body[data-ui="next"] .delete-session-loss,
+body[data-ui="next"] .delete-session-error { display: grid; gap: 4px; padding: 8px 12px; border: 1px solid var(--rule); border-radius: var(--radius-control); }
+body[data-ui="next"] .delete-session-loss { background: var(--panel); }
+body[data-ui="next"] .delete-session-files {
+  max-block-size: 164px;
+  overflow: auto;
+  margin: 0;
+  padding: 0 0 0 12px;
+  font-family: var(--code-family);
+  list-style: disc;
+}
+body[data-ui="next"] .delete-session-files bdi { display: block; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+body[data-ui="next"] .delete-session-option { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+body[data-ui="next"] .delete-session-option input { flex: none; }
+body[data-ui="next"] .delete-session-option > span { overflow-wrap: anywhere; }
+body[data-ui="next"] .delete-session-error { color: var(--removed); }
+body[data-ui="next"] .delete-session-error button { justify-self: start; }
 body[data-ui="next"] .flash-stack { bottom: 36px; left: 50%; transform: translateX(-50%); z-index: var(--layer-notice); }
 body[data-ui="next"] .flash { overflow-wrap: anywhere; }
 @keyframes drop-in { from { opacity: 0; } }

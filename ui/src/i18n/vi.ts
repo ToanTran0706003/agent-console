@@ -286,6 +286,10 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "next.frame.retry": "Thử lại",
   "next.frame.unavailable": "Màn hình này chưa khả dụng",
   "next.frame.status": "{n} phiên",
+
+  "next.delete.pending": "Đang xoá…",
+  "next.delete.changed": "Worktree đã thay đổi. Kiểm tra lại trước khi xoá.",
+
   "next.pane.tabs": "Các thẻ trong ngăn",
   "next.pane.close": "Đóng {title}",
   "next.pane.splitRight": "Chia sang phải",
