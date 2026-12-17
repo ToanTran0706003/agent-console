@@ -4,6 +4,7 @@ import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { SidebarPrefs } from "../bindings/SidebarPrefs";
 import { t } from "../i18n";
 import type { Api } from "../ipc/api";
+import { isTerminalHostForeignLogon } from "../ipc/errorText";
 import { resetters } from "./registry";
 
 export const UI_SCALES: readonly number[] = [80, 90, 100, 110, 125, 150];
@@ -70,8 +71,9 @@ export function withSettingsLoadGate(api: Api): Api {
   const settingsGet: Api["settingsGet"] = async () => {
     const scope = generation;
     try { return await api.settingsGet(); }
-    catch {
+    catch (error) {
       if (scope === generation) useSettings.setState({ loadState: "error" });
+      if (isTerminalHostForeignLogon(error)) throw error;
       throw new Error(t("m33.loadBeforeSave"));
     }
   };

@@ -1050,14 +1050,22 @@ impl PtyManager {
                 .iter()
                 .any(|program| name.eq_ignore_ascii_case(program))
         });
-        let enabled = match &self.settings {
-            Some(settings) if self.host.get().is_some() && !remote => {
-                settings.get()?.terminal.keep_terminals_running
-            }
+        let config = self.host.get().filter(|_| !remote);
+        let enabled = match (&self.settings, config) {
+            (Some(settings), Some(_)) => settings.get()?.terminal.keep_terminals_running,
             _ => false,
         };
         match (enabled, end_mode) {
-            (false, _) => self.open(key, spec, hooks),
+            (false, _) => {
+                if let Some(config) = config {
+                    self.forget_ended_host(key)?;
+                    // A lost create reply can leave a live process under this key.
+                    if config.bindings.get(key)?.is_some() {
+                        return Err(host_client::unavailable());
+                    }
+                }
+                self.open(key, spec, hooks)
+            }
             (true, EndMode::CloseInput) => self.open_hosted_checked(key, spec, hooks, &|| Ok(())),
             (true, EndMode::ShellExit) => self.open_hosted(key, spec, hooks, end_mode, &|| Ok(())),
         }
@@ -1083,12 +1091,7 @@ impl PtyManager {
     ) -> Result<()> {
         let config = self.host.get().ok_or_else(host_client::unavailable)?;
         valid()?;
-        if self
-            .entry(key)
-            .is_ok_and(|entry| entry.info.hosted && entry.exit_verified.load(Ordering::Acquire))
-        {
-            self.forget(key)?;
-        }
+        self.forget_ended_host(key)?;
         let reservation = self.reserve_restore(key)?;
         let client = {
             let mut cached = config.client.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1172,6 +1175,16 @@ impl PtyManager {
                 }
             }
         });
+        Ok(())
+    }
+
+    fn forget_ended_host(&self, key: &str) -> Result<()> {
+        if self
+            .entry(key)
+            .is_ok_and(|entry| entry.info.hosted && entry.exit_verified.load(Ordering::Acquire))
+        {
+            self.forget(key)?;
+        }
         Ok(())
     }
 

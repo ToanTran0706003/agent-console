@@ -40,6 +40,7 @@ export const SETTINGS_BLOCK_DEFAULTS: Pick<Settings,
   team: { max_workers_per_session: 4, max_workers_global: 8, min_free_ram_mb: 1536, min_free_disk_gb: 5, token_budget: 0 },
   background: { file: "", source_name: "", animated: false, width: 0, height: 0, bytes: 0, fit: "cover", dim: 40, blur: false, paused: false, pause_inactive: true, panel_transparency: 0 },
   terminal: {
+    keep_terminals_running: false,
     select_without_shift: true,
     font_size: 13, font_family: "JetBrains Mono", font_weight: 400, font_weight_bold: 700,
     line_height: 1.2, defaults_version: 1, cursor_style: "block", cursor_blink: false, scrollback: 10000, scroll_sensitivity: 1,

@@ -442,6 +442,21 @@ test("an unhosted terminal pane keeps the typed draft and disables submission", 
   expect(box).toHaveValue("ls -la");
 });
 
+test("a hosted terminal card sends through the guarded route and keeps refused input", async () => {
+  const api = new FakeApi();
+  api.sessions.find(s => s.id === "s-sleep")!.state = "waiting_input";
+  vi.spyOn(api, "ptyList").mockResolvedValue([{ id: "s-sleep", title: null, pid: 42, started_at: "", hosted: true }]);
+  const send = vi.spyOn(api, "terminalSendText").mockRejectedValue(new Error("[input_refused_prompt] refused"));
+  const { user } = await renderGrid(api);
+  const pane = within(paneOf(await panes(), "s-sleep"));
+  const box = pane.getByRole("textbox");
+  await waitFor(() => expect(box).not.toHaveAttribute("aria-disabled", "true"));
+  await user.type(box, "yes{Enter}");
+  await waitFor(() => expect(send).toHaveBeenCalledExactlyOnceWith("s-sleep", "yes"));
+  expect(box).toHaveValue("yes");
+  expect(api.calls.some(c => c.name === "ptyWrite")).toBe(false);
+});
+
 // User 21/11/2026: a terminal pane and a chat pane side by side must have the same shape: the reply box's row holds an
 // "Open terminal" button of the same size, and a pane with nothing to show has no empty block above it.
 test("a terminal session has an Open terminal button in the reply row and no empty preview block", async () => {

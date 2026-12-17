@@ -117,6 +117,52 @@ async fn send_frame(pipe: &mut DuplexStream, frame: Frame) {
 }
 
 #[test]
+fn m34_opt_out_cannot_replace_a_pending_host_binding() {
+    use crate::events::NullSink;
+    use crate::pty::{PtyHooks, PtyManager, PtySpec};
+    use crate::settings::SettingsService;
+
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let bindings = Arc::new(HostBindings::new(db.clone()));
+    let epoch = bindings.reserve_epoch(0).unwrap();
+    bindings.accept(epoch, Arc::new(AtomicBool::new(true)));
+    let reserved = binding(epoch);
+    bindings.put(&reserved).unwrap();
+    let pty = PtyManager::with_settings(Arc::new(SettingsService::new(db, Arc::new(NullSink))));
+    pty.configure_host(
+        super::HostPaths {
+            binary: root.path().join("unused-host.exe"),
+            root: root.path().to_owned(),
+        },
+        bindings.clone(),
+    )
+    .unwrap();
+    let error = pty
+        .open_local(
+            &reserved.key,
+            PtySpec {
+                program: root
+                    .path()
+                    .join("unused-shell.exe")
+                    .to_string_lossy()
+                    .into_owned(),
+                args: vec![],
+                cwd: root.path().to_owned(),
+                env: vec![],
+                env_remove: vec![],
+                cols: 80,
+                rows: 24,
+            },
+            PtyHooks::none(),
+            EndMode::ShellExit,
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), crate::error::ErrorCode::HostUnavailable);
+    assert_eq!(bindings.get(&reserved.key).unwrap(), Some(reserved));
+}
+
+#[test]
 fn m34_hosted_backend_keeps_environment_and_bridges_packets() {
     use super::{read_frame, HostPaths};
     use crate::events::NullSink;

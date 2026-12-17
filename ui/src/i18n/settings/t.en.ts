@@ -1,3 +1,5 @@
+import { APP_NAME } from "../../app/constants";
+
 // --- T terminal, spawn environment, proxy ---
 export default {
   "settings.t.missingShell": "Not installed. Install {name} to use it.",
@@ -68,6 +70,8 @@ export default {
   "settings.t.shell.cmd": "Command Prompt",
   "settings.t.shell.git_bash": "Git Bash",
   "settings.t.shell.custom": "Custom",
+  "m34.keepTerminalsRunning": `Keep terminals running after ${APP_NAME} closes`,
+  "m34.keepTerminalsRunningDescription": "Applies to new local terminals.",
   "settings.t.running": "Running terminals",
   "settings.t.refresh": "Refresh terminals",
   "settings.t.title": "Title",

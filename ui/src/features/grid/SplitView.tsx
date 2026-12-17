@@ -150,6 +150,18 @@ export function SplitView() {
   }, [all, filter, hostId, errorsFirst]);
   const visible = shown.slice(0, limit);
   const peeks = usePeeks(visible.map(s => s.id));
+  const terminalKey = visible.filter(s => s.mode === "terminal" && s.host_id === "local" && RUNNING.has(s.state))
+    .map(s => `${s.id}:${s.state}:${s.updated_at}`).join("|");
+  const [hosted, setHosted] = useState<{ key: string; ids: Set<string> }>();
+  useEffect(() => {
+    setHosted(undefined);
+    if (!terminalKey) return;
+    let live = true;
+    void api.ptyList().then(list => {
+      if (live) setHosted({ key: terminalKey, ids: new Set(list.filter(pty => pty.hosted).map(pty => pty.id)) });
+    }, () => undefined);
+    return () => { live = false; };
+  }, [api, terminalKey]);
   useLayoutEffect(() => {
     if (target) useUi.setState({ gridTarget: null });
   }, [target]);
@@ -251,6 +263,7 @@ export function SplitView() {
               key={s.id}
               session={s}
               peek={peeks[s.id]}
+              hosted={hosted?.key === terminalKey && hosted.ids.has(s.id)}
               team={sessionsReady && s.team?.role === "lead" ? teamCounts(all, s.id, requests) : undefined}
               selected={i === index}
               onSelect={() => select(i)}
