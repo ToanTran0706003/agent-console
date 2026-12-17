@@ -321,7 +321,8 @@ mod windows {
         },
         Security::{
             Authorization::{
-                ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo,
+                ConvertSecurityDescriptorToStringSecurityDescriptorW,
+                ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo,
                 SDDL_REVISION_1, SE_FILE_OBJECT,
             },
             DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, SECURITY_ATTRIBUTES,
@@ -445,7 +446,7 @@ mod windows {
             descriptor
         }
 
-        pub fn assert_private(&self, sid: &str) {
+        fn sddl(&self) -> String {
             let mut string = null_mut();
             let mut len = 0;
             let result = unsafe {
@@ -459,11 +460,32 @@ mod windows {
             };
             assert_ne!(result, 0, "could not format object ACL");
             let _allocation = Self(string.cast());
-            let sddl =
-                String::from_utf16(unsafe { std::slice::from_raw_parts(string, len as usize - 1) })
-                    .unwrap();
+            String::from_utf16(unsafe { std::slice::from_raw_parts(string, len as usize - 1) })
+                .unwrap()
+        }
+
+        pub fn assert_private(&self, sid: &str) {
+            // Windows can render an account SID as an SDDL alias on this machine.
+            let expected = format!("O:{sid}D:P(A;;GA;;;{sid})")
+                .encode_utf16()
+                .chain([0])
+                .collect::<Vec<_>>();
+            let mut descriptor = Self(null_mut());
+            let result = unsafe {
+                ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                    expected.as_ptr(),
+                    SDDL_REVISION_1,
+                    &mut descriptor.0,
+                    null_mut(),
+                )
+            };
+            assert_ne!(result, 0, "could not normalize the expected SDDL");
+            let expected = descriptor.sddl();
+            let (expected_owner, expected_dacl) = expected.split_once("D:").unwrap();
+            let trustee = expected_dacl.rsplit_once(';').unwrap().1;
+            let sddl = self.sddl();
             let (owner, dacl) = sddl.split_once("D:").unwrap();
-            assert_eq!(owner, format!("O:{sid}"));
+            assert_eq!(owner, expected_owner);
             assert!(dacl.starts_with('P'), "DACL must be protected");
             assert_eq!(
                 dacl.matches('(').count(),
@@ -471,7 +493,7 @@ mod windows {
                 "DACL must grant a single principal"
             );
             assert!(dacl.contains("(A;"));
-            assert!(dacl.ends_with(&format!(";{sid})")));
+            assert_eq!(dacl.rsplit_once(';').unwrap().1, trustee);
         }
     }
 
