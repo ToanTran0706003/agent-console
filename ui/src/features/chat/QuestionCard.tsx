@@ -6,6 +6,7 @@ import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { DeadlineError } from "../../ipc/deadline";
 import { useSessions } from "../../state/sessions";
+import { RequestCardSections, type RequestCardPlacement } from "../../next/RequestCardSections";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { StateGlyph } from "../../ui/StateGlyph";
@@ -38,11 +39,11 @@ function Ask(props: { question: AskQuestion; draft: QuestionDraft; busy: boolean
   const toggleOther = () => onChange({ ...draft, otherOn: !draft.otherOn, picked: q.multi_select ? draft.picked : [] });
   const typing = draft.otherOn || typedOnly(q);
   return (
-    <fieldset className="ask-q" disabled={busy}>
-      <legend>
+    <fieldset className="ask-q" disabled={busy} aria-label={props.index === 0 ? q.question : undefined}>
+      {props.index !== 0 && <legend>
         {q.header ? <span className="ask-chip">{q.header}</span> : null}
         <span className="ask-text">{q.question}</span>
-      </legend>
+      </legend>}
       {q.multi_select ? <span className="ask-hint">{t("ask.multi")}</span> : null}
       {q.options.length > 0 ? (
         <div className="ask-opts">
@@ -98,8 +99,8 @@ function Answered(props: { resolved: Extract<TranscriptItem["event"], { type: "q
  * user's own, Answer (once every question has one) and Skip, and the time left before the core skips it on its own (it
  * only shows the clock: the core decides). A and D, the permission keys, do nothing here. Once answered it is one line.
  */
-export function QuestionCard(props: { sessionId: string; request: TranscriptItem; resolved?: TranscriptItem }) {
-  const { sessionId, request, resolved } = props;
+export function QuestionCard(props: RequestCardPlacement & { sessionId: string; request: TranscriptItem; resolved?: TranscriptItem }) {
+  const { sessionId, request, resolved, dockToggle, inHistory } = props;
   const t = useT();
   const api = useApi();
   const agent = useSessions(s => s.byId[sessionId]?.agent);
@@ -134,25 +135,25 @@ export function QuestionCard(props: { sessionId: string; request: TranscriptItem
       .finally(() => entry.state.setState({ busy: false }));
   };
   const name = t("ask.needs", { agent: t(`agent.${agent ?? "claude"}`) });
+  const first = ask.questions[0];
   return (
     <div className="permcard askcard" role="group" tabIndex={-1} data-request-id={ask.request_id} aria-label={name}>
-      <div className="ph">
-        <StateGlyph visual="attention" size={12} />
-        <b>{name}</b>
-        <Countdown deadline={ask.deadline} startedAt={request.at} labelKey="ask.countdown" />
-      </div>
-      {ask.questions.map((q, i) => (
-        <Ask key={i} question={q} draft={draftAt(i)} busy={busy} entry={entry} index={i}
-          onChange={d => entry.state.setState(state => ({ answers: ask.questions.map((_, j) => j === i ? d : (state.answers[j] ?? EMPTY)) }))} />
-      ))}
-      <div className="acts">
-        <button type="button" className="btn btn-default btn-sm" disabled={busy || !complete} onClick={e => send(answers, e.currentTarget)}>
-          {t("ask.submit")}
-        </button>
-        <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={e => send(null, e.currentTarget)}>
-          {t("ask.skip")}
-        </button>
-      </div>
+      <RequestCardSections dockToggle={dockToggle} inHistory={inHistory}
+        title={<>{first?.header && <span className="ask-chip">{first.header}</span>}{first?.question || name}</>}
+        meta={<Countdown deadline={ask.deadline} startedAt={request.at} labelKey="ask.countdown" />}
+        actions={<>
+          <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={e => send(null, e.currentTarget)}>
+            {t("ask.skip")}
+          </button>
+          <button type="button" className="btn btn-default btn-sm" disabled={busy || !complete} onClick={e => send(answers, e.currentTarget)}>
+            {t("ask.submit")}
+          </button>
+        </>}>
+        {ask.questions.map((q, i) => (
+          <Ask key={i} question={q} draft={draftAt(i)} busy={busy} entry={entry} index={i}
+            onChange={d => entry.state.setState(state => ({ answers: ask.questions.map((_, j) => j === i ? d : (state.answers[j] ?? EMPTY)) }))} />
+        ))}
+      </RequestCardSections>
     </div>
   );
 }

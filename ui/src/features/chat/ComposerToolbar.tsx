@@ -47,10 +47,11 @@ function Toolbar({ session, attach, send }: { session: Session; attach?: ReactNo
         : hasContext && available >= pinned + modelWidth! + moreWidth! + gap ? 1 : 2;
       setOverflow(previous => open && (hasContext || previous === 2) ? Math.max(previous, next) : next);
     };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
     observer.observe(bar);
     items.forEach(item => observer.observe(item));
-    measure();
     return () => observer.disconnect();
   }, [hasContext, open]);
 

@@ -259,6 +259,8 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "next.chat.collapseRequest": "Thu gọn yêu cầu",
   "next.composer.moreControls": "Thêm điều khiển trò chuyện",
   "next.chat.expandRequest": "Hiện đầy đủ yêu cầu",
+  "next.chat.collapseHistoryRequest": "Thu gọn yêu cầu trong lịch sử",
+  "next.chat.expandHistoryRequest": "Hiện đầy đủ yêu cầu trong lịch sử",
   "next.chat.starting": "Hãy chờ agent khởi chạy.",
   "next.chat.terminal_session": "Đây là phiên terminal.",
   "next.chat.team_member": "Thành viên nhóm không thể đổi agent.",

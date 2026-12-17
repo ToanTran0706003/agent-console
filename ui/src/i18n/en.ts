@@ -260,6 +260,8 @@ export const en = {
   "next.chat.collapseRequest": "Collapse request",
   "next.composer.moreControls": "More chat controls",
   "next.chat.expandRequest": "Expand request",
+  "next.chat.collapseHistoryRequest": "Collapse request in history",
+  "next.chat.expandHistoryRequest": "Expand request in history",
   "next.chat.starting": "Wait for the agent to start.",
   "next.chat.terminal_session": "This is a terminal session.",
   "next.chat.team_member": "A team member cannot switch agents.",

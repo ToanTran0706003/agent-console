@@ -583,7 +583,7 @@ test("a request leaves unclaimed focus alone and replaces the preceding request 
   expect(document.body).toHaveFocus();
   await user.click(within(card).getByRole("textbox", { name: /lý do/i }));
   lateAsk(api, 101, "late-2");
-  const dock = within(screen.getByRole("button", { name: "Thu gọn yêu cầu" }).parentElement!);
+  const dock = within(screen.getByRole("button", { name: "Thu gọn yêu cầu" }).closest(".chat-request-dock")!);
   const replacement = dock.getByRole("group", { name: /cần quyền chạy Bash/ });
   expect(replacement).toHaveAttribute("data-request-id", "late-2");
   expect(replacement).toHaveFocus();
