@@ -2,12 +2,15 @@ import { Icon } from "../ui/Icon";
 import { useEffect, useState } from "react";
 import type { Host } from "../bindings/Host";
 import { useApi } from "../ipc/context";
+import { describeError, type DescribedError } from "../ipc/errorText";
 import { useT } from "../i18n";
 import { useHosts } from "../state/hosts";
 import { useProjects } from "../state/projects";
+import { ErrorMessage } from "../ui/ErrorState";
 import { Modal } from "../ui/Modal";
 import { AgentConsent, SshAddForm } from "./SshAddForm";
 import { HostReadiness } from "./HostReadiness";
+import { ConfirmRepoLocation, validRepoPath } from "./RepoMapping";
 import "./Machines.css";
 
 export function Machines({ close }: { close: () => void }) {
@@ -111,7 +114,13 @@ function Details({ host, prepare, removed, report }: { report: (state: string) =
   const [root, setRoot] = useState(host.work_root ?? "");
   const [enabled, setEnabled] = useState(host.enabled);
   const [repo, setRepo] = useState("");
+  const selectedRepo = repos.find(item => item.id === repo);
+  const repoId = selectedRepo?.id;
   const [path, setPath] = useState<string>();
+  const [savedPath, setSavedPath] = useState<string>();
+  const [pathError, setPathError] = useState<DescribedError>();
+  const [pathRead, reloadPath] = useState(0);
+  const [unlinking, askUnlink] = useState(false);
   const [remember, setRemember] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -119,12 +128,16 @@ function Details({ host, prepare, removed, report }: { report: (state: string) =
   const [saved, setSaved] = useState(false);
   const direct = host.kind === "ssh" && !host.target;
   useEffect(() => {
-    if (!repo) return;
+    if (!repoId) return;
     let live = true;
-    void api.hostRepoPath(host.id, repo).then(value => { if (live) setPath(value ?? ""); },
-      () => { if (live) { setRepo(""); setError(t("next.machine.failed")); } });
+    setPath(undefined);
+    setSavedPath(undefined);
+    setPathError(undefined);
+    void api.hostRepoPath(host.id, repoId).then(value => {
+      if (live) { setPath(value ?? ""); setSavedPath(value ?? ""); }
+    }, cause => { if (live) setPathError(describeError(cause)); });
     return () => { live = false; };
-  }, [api, host.id, repo, t]);
+  }, [api, host.id, repoId, pathRead]);
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -136,9 +149,18 @@ function Details({ host, prepare, removed, report }: { report: (state: string) =
   async function save() {
     const updated = await api.hostUpdate(host.id, { work_root: root.trim() || null, enabled });
     useHosts.setState(s => ({ hosts: s.hosts.map(h => h.id === host.id ? updated : h) }));
-    if (repo && path !== undefined) await api.hostSetRepoPath(host.id, repo, path.trim() || null);
     report(updated.work_root ? "notChecked" : "attention");
     setSaved(true);
+  }
+  async function savePath() {
+    if (!repoId || busy || !path || !validRepoPath(path.trim())) return;
+    setBusy(true);
+    setPathError(undefined);
+    try {
+      await api.hostSetRepoPath(host.id, repoId, path.trim());
+      reloadPath(value => value + 1);
+    } catch (cause) { setPathError(describeError(cause)); }
+    finally { setBusy(false); }
   }
   return <div className="machine-stack" onChange={() => setSaved(false)}>
     {host.kind === "local" ? <><strong className="machine-name" title={host.name}>{host.name}</strong>{t("next.machine.local")}</> : <>
@@ -147,13 +169,30 @@ function Details({ host, prepare, removed, report }: { report: (state: string) =
       <p>{t("vm21.kind." + host.kind)}</p>
       <label><input type="checkbox" disabled={busy} checked={enabled} onChange={e => setEnabled(e.target.checked)} />{t("next.machine.enabled")}</label>
       <label>{t("vm21.workFolder")}<input disabled={busy} value={root} onChange={e => setRoot(e.target.value)} /></label>
-      <label>{t("next.machine.repository")}<select disabled={busy} value={repo} onChange={e => { setRepo(e.target.value); setPath(undefined); }}>
+      <button className="primary machine-save" disabled={busy} aria-busy={busy} onClick={() => void run(save)}>{t("next.machine.save")}</button>
+      {saved && <p role="status">{t("next.machine.saved")}</p>}
+      <label>{t("next.machine.repository")}<select disabled={busy} value={repoId ?? ""} onChange={e => setRepo(e.target.value)}>
         <option value="">{t("vm21.selectOption")}</option>
         {repos.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
       </select></label>
-      {repo && <label>{t("next.machine.path")}<input disabled={path === undefined || busy} value={path ?? ""} onChange={e => setPath(e.target.value)} /></label>}
-      <button className="primary machine-save" disabled={busy || (!!repo && path === undefined)} aria-busy={busy} onClick={() => void run(save)}>{t("next.machine.save")}</button>
-      {saved && <p role="status">{t("next.machine.saved")}</p>}
+      {selectedRepo && <>
+        <label>{t("next.machine.path")}<input disabled={path === undefined || busy || !host.enabled} value={path ?? ""} onChange={e => setPath(e.target.value)} /></label>
+        {path === undefined && !pathError && <p role="status">{t("next.frame.loading")}</p>}
+        {pathError && <div role="alert"><ErrorMessage error={pathError} />
+          {path === undefined && <button onClick={() => reloadPath(value => value + 1)}>{t("next.frame.retry")}</button>}
+        </div>}
+        <div className="machine-row machine-actions">
+          {savedPath && <button className="danger" disabled={busy} onClick={() => askUnlink(true)}>{t("next.projects.unlinkCopy")}</button>}
+          <button className="primary" disabled={busy || !host.enabled || !path || path.trim() === savedPath || !validRepoPath(path.trim())}
+            aria-busy={busy} onClick={() => void savePath()}>{t(savedPath ? "common.save" : "next.projects.mapCopy")}</button>
+        </div>
+      </>}
+      {selectedRepo && savedPath && unlinking && <ConfirmRepoLocation kind="unlinkCopy" name={selectedRepo.name}
+        locations={[{ machine: host.name, path: savedPath }]} cancel={() => askUnlink(false)} change={async () => {
+          await api.hostSetRepoPath(host.id, selectedRepo.id, null);
+          askUnlink(false);
+          reloadPath(value => value + 1);
+        }} />}
       {direct && <><p>{t("next.machine.directEditorUnavailable")}</p>
           <AgentConsent value={remember} change={setRemember} />
           <button disabled={busy} onClick={() => void run(async () => {

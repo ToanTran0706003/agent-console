@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { renderWithApi } from "../test/render";
 import { previewFake } from "../ipc/preview";
@@ -39,6 +39,23 @@ it("edits the selected host and requires explicit removal", async () => {
   await user.click(button("Remove host"));
   await user.click(button("Remove host"));
   expect(screen.queryByRole("button", { name: "build-box" })).toBeNull();
+});
+
+it("keeps the repo copy when saving machine settings and confirms unlink separately", async () => {
+  const { user, api } = await setup();
+  await api.hostSetRepoPath("ssh:build-box", "a-api", "/srv/api");
+  await user.click(button("build-box"));
+  await user.selectOptions(screen.getByLabelText("Repository"), "a-api");
+  const path = await screen.findByDisplayValue("/srv/api");
+  await user.clear(path);
+  await user.click(button("Save changes"));
+  expect(await api.hostRepoPath("ssh:build-box", "a-api")).toBe("/srv/api");
+  await user.click(button("Unlink copy"));
+  const confirm = within(screen.getByRole("dialog", { name: "Unlink api?" }));
+  expect(confirm.getByText("build-box")).toBeVisible();
+  expect(confirm.getByText("/srv/api")).toBeVisible();
+  await user.click(confirm.getByRole("button", { name: "Unlink copy" }));
+  expect(await api.hostRepoPath("ssh:build-box", "a-api")).toBeNull();
 });
 
 it("filters machines and groups all actions with their selected host", async () => {
