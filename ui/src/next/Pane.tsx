@@ -22,6 +22,12 @@ import type { Action } from "./shortcuts";
 import { ProviderMark } from "./ProviderMark";
 
 const empty = reconcile(undefined, [], null);
+function removeEmptyPane(node: Node, key: string): Node | null {
+  if ("ids" in node) return node.key === key ? null : node;
+  const first = removeEmptyPane(node.first, key);
+  const second = removeEmptyPane(node.second, key);
+  return first && second ? { ...node, first, second } : first ?? second;
+}
 
 export type CreationTarget = { workspace: string | null; leaf: string; sessionId?: string };
 export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarget, pendingCreation, created, onCreatedFocus }: {
@@ -42,6 +48,7 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
   const [saved, setSaved] = useState<{ workspace?: Workspace; layouts: Map<string, Layout> }>({ layouts: new Map() });
   const drag = useRef<{ id: string; workspace: string } | null>(null);
   const [anchor, setAnchor] = useState<HTMLButtonElement>();
+  const [paneMenu, setPaneMenu] = useState<{ key: string; anchor: HTMLButtonElement }>();
   const [over, setOver] = useState<string | null>(null);
   const tabs = workspace?.tabs ?? [];
   const ids = tabs.map(tab => tab.id);
@@ -98,6 +105,7 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
   useLayoutEffect(() => {
     drag.current = null;
     setOver(null);
+    setPaneMenu(undefined);
   }, [workspace?.key]);
 
   function diffTitle(tab: TabRef) {
@@ -112,12 +120,16 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
     if (tab && (workspace?.active !== id || layout.focus !== item.key)) useUi.getState().openTab(tab);
     else if (layout.focus !== item.key) commit({ tree: layout.tree, focus: item.key });
   }
-  function close(tab: TabRef) {
-    if (tab.pinned) return;
+  function close(...targets: TabRef[]) {
+    const closable = targets.filter(tab => !tab.pinned);
+    if (!closable.length) return;
     restoreFocus.current = true;
-    if (tab.kind === "session") useUi.getState().closeTab(tab.session_id);
-    else if (tab.kind === "terminal") closeTerminals([tab.id]);
-    else useUi.getState().closeFileTabs([tab.id]);
+    const sessionIds = closable.filter(tab => tab.kind === "session").map(tab => tab.session_id);
+    const terminalIds = closable.filter(tab => tab.kind === "terminal").map(tab => tab.id);
+    const fileIds = closable.filter(tab => tab.kind === "file" || tab.kind === "diff").map(tab => tab.id);
+    if (sessionIds.length) useUi.getState().closeTabs(sessionIds);
+    if (terminalIds.length) closeTerminals(terminalIds);
+    if (fileIds.length) useUi.getState().closeFileTabs(fileIds);
   }
   function transfer(id: string, target: string, before?: string) {
     const tab = tabs.find(tab => tab.id === id);
@@ -160,6 +172,16 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
   }
   const pinTab = (tab: TabRef) => useTabs.getState().pin(tab.id, !tab.pinned);
   const nextPane = (node: Leaf) => items[(items.indexOf(node) + 1) % items.length]!;
+  function closePane(node: Leaf) {
+    if (node.ids.length) {
+      close(...tabs.filter(tab => node.ids.includes(tab.id)));
+      return;
+    }
+    const tree = removeEmptyPane(layout.tree, node.key);
+    if (!tree) return;
+    restoreFocus.current = true;
+    commit(reconcile({ tree, focus: layout.focus }, ids, workspace?.active ?? null));
+  }
   const focused = items.find(item => item.key === layout.focus)!;
   const selected = tabs.find(tab => tab.id === focused.active);
   const workspaceTab = tabs.find(tab => tab.id === workspace?.active);
@@ -185,6 +207,15 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
       reason: selected && !selected.pinned ? undefined : unavailable, run: () => selected && close(selected) },
   ];
 
+  const tabIndex = focused.ids.indexOf(selected?.id ?? "");
+  const closeActions: Action[] = [
+    { id: "close-others", label: t("next.pane.closeOthers"), ids: focused.ids.filter(id => id !== selected?.id) },
+    { id: "close-left", label: t("next.pane.closeLeft"), ids: focused.ids.slice(0, tabIndex) },
+    { id: "close-right", label: t("next.pane.closeRight"), ids: focused.ids.slice(tabIndex + 1) },
+  ].map(({ id, label, ids }) => {
+    const targets = tabs.filter(tab => ids.includes(tab.id) && !tab.pinned);
+    return { id, label, reason: selected && targets.length ? undefined : unavailable, run: () => close(...targets) };
+  });
   function renderNode(node: Node): React.ReactNode {
     if ("first" in node) {
       const remainder = 1 - node.fraction;
@@ -197,7 +228,9 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
     const active = tabs.find(tab => tab.id === node.active);
     const preview = active && active.kind !== "session" ? viewerOf(active) : null;
     const session = active && sessions[active.session_id];
-    const next = nextPane(node);
+    const paneMenuLabel = t("next.pane.actions");
+    const menuOpen = paneMenu?.key === node.key;
+    const canClosePane = items.length > 1 && !tabs.some(tab => node.ids.includes(tab.id) && tab.pinned) && node !== pendingLeaf;
     const terminal = active && (active.kind === "terminal" || (active.kind === "session" && session?.mode === "terminal"));
     return <section className="pane" key={node.key} data-focused={layout.focus === node.key}
       data-over={over === node.key} onDragOver={event => {
@@ -221,7 +254,6 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
             const owner = sessions[tab.session_id];
             const title = tab.kind === "session" ? owner?.title ?? t("next.frame.loading")
               : tab.kind === "terminal" ? t("create.modeTerminal") + " " + tab.target : tab.kind === "diff" ? diffTitle(tab) : tab.target ?? t("next.frame.unavailable");
-            const pin = t(tab.pinned ? "session.unpin" : "session.pin") + " " + title;
             return <div key={id} className="tab" data-tab={id} data-active={id === node.active}>
               <button role="tab" aria-selected={id === node.active} aria-label={title} title={tab.kind === "diff" ? title + "\n" + tabPath(tab) : title}
                 tabIndex={id === node.active ? 0 : -1} draggable aria-keyshortcuts="Control+Shift+ArrowLeft Control+Shift+ArrowRight Delete"
@@ -243,11 +275,8 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
                 }}
                 onKeyDown={event => tabKey(event, tab, node)}>
                 {owner && <ProviderMark agent={owner.agent} />}<span>{title}</span>
+                {tab.pinned && <Icon name="pin" size={12} />}
               </button>
-              <button className="tab-action" title={pin} aria-pressed={tab.pinned}
-                onClick={() => pinTab(tab)}><Icon name="pin" size={12} /></button>
-              {items.length > 1 && <button className="tab-action" title={t("next.pane.move", { title })}
-                onClick={() => transfer(id, next.key)}><Icon name="chevr" size={12} /></button>}
               {!tab.pinned && <button className="tab-action tab-close" title={t("next.pane.close", { title })}
                 onClick={() => close(tab)}><Icon name="x" size={12} /></button>}
             </div>;
@@ -255,13 +284,28 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
         </div>
         <NewTabTrigger key={workspace?.key} actions={() => tabActions(session ?? workspaceSession, targetFor(node, session))}
           focusLeaf={() => activate(node)} />
-        {splits.map(({ axis, label, run }) => <button key={axis} disabled={!active}
-          title={label} onClick={node === focused ? run : () => splitPane(node, axis)}>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
-            <rect x="1.5" y="1.5" width="13" height="13" rx="1" />
-            <path d={axis === "right" ? "M8 2v12" : "M2 8h12"} />
-          </svg>
-        </button>)}
+        <button type="button" className="strip-pane-actions" title={paneMenuLabel}
+          aria-haspopup="menu" aria-expanded={menuOpen}
+          onClick={event => setPaneMenu(menuOpen ? undefined : { key: node.key, anchor: event.currentTarget })}
+          onKeyDown={event => {
+            if (composing(event)) {
+              if (event.key === "Enter" || event.key === " ") event.preventDefault();
+            } else if (event.key === "ArrowDown") {
+              event.preventDefault();
+              setPaneMenu({ key: node.key, anchor: event.currentTarget });
+            }
+          }}><Icon name="dots" size={14} /></button>
+        {menuOpen && <Menu label={paneMenuLabel} anchor={paneMenu.anchor} onClose={() => setPaneMenu(undefined)}
+          className="workspace-session-menu" align="end" returnFocusOnTab showClippedLabels items={[
+            ...splits.map(({ id, axis, label }): MenuItem => ({
+              kind: "item", id, label, disabled: !active, onSelect: () => splitPane(node, axis),
+            })),
+            { kind: "sep" },
+            { kind: "item", id: "move-pane", label: t("next.actions.move"), icon: "chevr",
+              disabled: !active || items.length < 2, onSelect: () => active && transfer(active.id, nextPane(node).key) },
+            { kind: "item", id: "close-pane", label: t("next.pane.closePane"), icon: "x",
+              disabled: !canClosePane, onSelect: () => closePane(node) },
+          ]} />}
       </div>
       <div className="pane-body" hidden={pendingLeaf === node} data-terminal={terminal && pendingLeaf !== node ? active.id : undefined}
         role="tabpanel" aria-label={t("next.pane.activate")} tabIndex={0}
@@ -292,7 +336,7 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
   return <div className="tree" ref={root}>{renderNode(layout.tree)}
     <TerminalTabs root={root} visible={items.filter(item => item !== pendingLeaf).map(item => item.active)}
       focused={selected?.id} />
-    <Actions items={frame.concat(paneActions)} active={selected} workspace={workspace} anchor={anchor} closeMenu={() => setAnchor(undefined)} />
+    <Actions items={frame.concat(paneActions)} closeActions={closeActions} active={selected} workspace={workspace} anchor={anchor} closeMenu={() => setAnchor(undefined)} />
   </div>;
 }
 
@@ -312,7 +356,8 @@ function NewTabTrigger({ actions, focusLeaf }: {
       kind: "item", id: action.id, label: action.label, icon: action.icon,
       disabled: !!action.reason, description: action.reason, onSelect,
     });
-    rows.push(row(terminal, () => { focusLeaf(); terminal.run(); }), { kind: "sep" }, ...agents.map(action => row(action)));
+    rows.push(row(terminal, () => { focusLeaf(); terminal.run(); }), { kind: "sep" },
+      { kind: "head", label: t("next.pane.agents") }, ...agents.map(action => row(action)));
   }
   return <>
     <button ref={anchor} type="button" className="strip-new-tab" title={label} aria-label={label}

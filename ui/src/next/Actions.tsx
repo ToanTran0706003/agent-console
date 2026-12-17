@@ -38,10 +38,10 @@ function currentSession() {
   return id ? useSessions.getState().byId[id] : undefined;
 }
 
-const tabMenu = ["rename", "pin-tab", "split-right", "split-down", "move-pane", "move-tab-left", "move-tab-right", "close-tab", "reopen-tab"];
+const tabMenu = ["rename", "pin-tab", "move-pane", "move-tab-left", "move-tab-right", "close-tab", "close-others", "close-left", "close-right", "reopen-tab"];
 
-export function Actions({ items, active, workspace, anchor, closeMenu }: {
-  items: Action[]; active?: TabRef; workspace?: Workspace; anchor?: HTMLButtonElement; closeMenu: () => void;
+export function Actions({ items, closeActions, active, workspace, anchor, closeMenu }: {
+  items: Action[]; closeActions: Action[]; active?: TabRef; workspace?: Workspace; anchor?: HTMLButtonElement; closeMenu: () => void;
 }) {
   const t = useT();
   const api = useApi();
@@ -115,9 +115,9 @@ export function Actions({ items, active, workspace, anchor, closeMenu }: {
 
   return <>
     {actions.filter(action => !action.reason && (defaultCombo(action.id, action.slot) || bindings?.[action.id]?.length)).map(action => <Shortcut key={action.id + ":" + action.slot} action={action} palette={open} />)}
-    {anchor && <Menu label={t("titlebar.commands")} className="tab-commands" anchor={anchor} onClose={closeMenu} returnFocusOnTab
+    {anchor && <Menu label={t("titlebar.commands")} className="tab-commands workspace-session-menu" anchor={anchor} onClose={closeMenu} returnFocusOnTab showClippedLabels
       items={tabMenu.map(id => {
-        const action = actions.find(item => item.id === id)!;
+        const action = actions.find(item => item.id === id) ?? closeActions.find(item => item.id === id)!;
         return { kind: "item", id, label: action.label, icon: action.icon, disabled: !!action.reason,
           kbd: binding(id, bindings ?? {}).keys.map(displayCombo).join(" / "), onSelect: action.run };
       })} />}
