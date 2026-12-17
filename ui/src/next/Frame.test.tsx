@@ -181,9 +181,9 @@ it("rail_survives_list_toggle", async () => {
   expect(rail.queryByRole("button", { name: "More" })).not.toBeInTheDocument();
   const projects = rail.getByRole("button", { name: "Projects" });
   expect(projects).toHaveAttribute("title", "Projects");
-  expect(projects).toHaveAttribute("aria-pressed", "false");
   await user.click(projects);
-  expect(projects).toHaveAttribute("aria-pressed", "true");
+  expect(await screen.findByRole("region", { name: "Projects" })).toBeVisible();
+  expect(screen.queryByRole("navigation", { name: "Destinations" })).toBeNull();
 });
 
 it("folds destinations into More only while the rail is too short", async () => {
@@ -214,6 +214,14 @@ it("folds destinations into More only while the rail is too short", async () => 
     act(() => resizeRail!());
     expect(screen.queryByRole("menu", { name: "More" })).not.toBeInTheDocument();
     expect(rail.getByRole("button", { name: "Projects" })).toHaveAttribute("tabindex", "0");
+    height = 183;
+    act(() => resizeRail!());
+    const more = rail.getByRole("button", { name: "More" });
+    await user.click(more);
+    await user.click(screen.getByRole("menuitem", { name: "Projects" }));
+    expect(await screen.findByRole("region", { name: "Projects" })).toBeVisible();
+    await user.click(button("Back to app"));
+    await waitFor(() => expect(more).toHaveFocus());
   } finally {
     vi.stubGlobal("ResizeObserver", original);
   }

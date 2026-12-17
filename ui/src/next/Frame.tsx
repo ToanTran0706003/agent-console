@@ -23,7 +23,6 @@ import type { AgentKind } from "../bindings/AgentKind";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { Session } from "../bindings/Session";
 import { AddProject } from "./AddProject";
-import { Projects } from "./Projects";
 import { Machines } from "./Machines";
 import { Handoff } from "./Handoff";
 import { composing, useHotkey } from "../ui/hotkeys";
@@ -224,6 +223,8 @@ export function Frame() {
   const toolbar = useRef<HTMLDivElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const accountsButton = useRef<HTMLButtonElement>(null);
+  const projectsButton = useRef<HTMLButtonElement>(null);
+  const openedFromProjects = useRef(false);
   useEffect(() => {
     const rail = toolbar.current!;
     const observer = new ResizeObserver(() => {
@@ -283,11 +284,19 @@ export function Frame() {
   const settings: Action = { id: "settings", label: t("sidebar.settings"), icon: "gear", run: () => useUi.getState().openSettings() };
   function closeSettings() {
     useUi.getState().closeSettings();
-    requestAnimationFrame(() => accountsButton.current?.focus());
+    const returnToProjects = openedFromProjects.current;
+    openedFromProjects.current = false;
+    requestAnimationFrame(() => {
+      const opener = returnToProjects ? projectsButton.current ?? moreButton.current : null;
+      (opener ?? accountsButton.current)?.focus();
+    });
   }
-  const [projectDialog, showProjects] = useState<"add" | "manage">();
-  const add: Action = { id: "add-project", label: t("sidebar.addProject"), icon: "folder", run: () => showProjects("add") };
-  const manage: Action = { id: "projects", label: t("next.frame.projects"), icon: "folder", run: () => showProjects("manage") };
+  const [addingProject, showAddProject] = useState(false);
+  const add: Action = { id: "add-project", label: t("sidebar.addProject"), icon: "folder", run: () => showAddProject(true) };
+  const manage: Action = { id: "projects", label: t("next.frame.projects"), icon: "folder", run: () => {
+    openedFromProjects.current = true;
+    useUi.getState().openSettings("projects");
+  } };
   const [showMachines, setMachines] = useState(false);
   const [creation, setCreation] = useState<CreationDraft>();
   const [created, setCreated] = useState<{ id: string; target: CreationTarget }>();
@@ -362,7 +371,7 @@ export function Frame() {
   const more: Action = { id: "more", label: t("next.frame.more"), icon: "dots", run: () => toggleRailMenu("more") };
   const accountMenu: Action = { ...accounts, run: () => toggleRailMenu("accounts") };
   const destinations = [
-    { action: manage, pressed: projectDialog === "manage" },
+    { action: manage },
     { action: machines, pressed: showMachines },
   ];
   const pinnedCount = 3; // Workspaces, Activity, and Accounts.
@@ -410,7 +419,7 @@ export function Frame() {
     </header>
     <nav className="destination-rail" aria-label={t("next.frame.destinations")}>
       <div ref={toolbar} role="toolbar" aria-label={t("next.frame.destinations")} aria-orientation="vertical" onKeyDown={moveRailFocus}>
-        {railEntries.map(({ action, expanded, controls, pressed, anchor }) => <button key={action.id} ref={anchor}
+        {railEntries.map(({ action, expanded, controls, pressed, anchor }) => <button key={action.id} ref={action === manage ? projectsButton : anchor}
           title={action.label} aria-label={action.label} aria-expanded={expanded} aria-controls={controls} aria-pressed={pressed}
           aria-haspopup={anchor ? "menu" : undefined} tabIndex={tabStop === action.id ? 0 : -1}
           className={action === accountMenu ? "rail-account" : undefined}
@@ -450,8 +459,7 @@ export function Frame() {
     </aside>}
     {chat && handoff === chat.id && <Handoff key={chat.id} session={chat} close={() => switchTo(undefined)} />}
     <Accounts manage={manageAccounts} closeManage={() => setManageAccounts(false)} />
-    {projectDialog === "add" && <AddProject onDone={() => showProjects(undefined)} onClose={() => showProjects(undefined)} />}
-    {projectDialog === "manage" && <Projects initial={selected?.project_id} close={() => showProjects(undefined)} />}
+    {addingProject && <AddProject onDone={() => showAddProject(false)} onClose={() => showAddProject(false)} />}
     {creation && <NewSession initial={creation.agent} selected={creation.session} creating={!!pendingCreation}
       create={input => submitDraft(creation, input)} close={() => { if (!inFlight.current) setCreation(undefined); }} />}
     {shell && <ShellPicker id={shell} close={() => pickShell(undefined)} />}

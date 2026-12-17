@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useEffect, useState, type ReactNode } from "react";
 import type { Project } from "../bindings/Project";
 import type { Repo } from "../bindings/Repo";
 import { useT } from "../i18n";
@@ -8,75 +8,86 @@ import { useHosts } from "../state/hosts";
 import { useProjects } from "../state/projects";
 import { ErrorMessage } from "../ui/ErrorState";
 import { Icon } from "../ui/Icon";
-import { Modal } from "../ui/Modal";
 import { AddProject } from "./AddProject";
 import { Machines } from "./Machines";
 import { ConfirmRepoLocation, remoteHost, RepoMapping, RepoRemovalButton, type Mapping } from "./RepoMapping";
+import { SettingsGroup } from "./settings/primitives/SettingsGroup";
+import type { SettingsPane } from "./settingsSections";
 import "./Projects.css";
 
-function Path({ path, label }: { path: string; label: string }) {
-  return <span className="project-path">{label}<code title={path}><bdi>{path}</bdi></code></span>;
+function Path({ path, label, id }: { path: string; label?: string; id?: string }) {
+  return <span className="project-path" id={id}>{label}<code title={path}><bdi>{path}</bdi></code></span>;
 }
 
-export function Projects({ initial, close }: { initial?: string; close: () => void }) {
+export function ProjectsOverview({ panes, onOpen }: { panes: SettingsPane[]; onOpen: (id: string) => void }) {
   const t = useT();
   const api = useApi();
-  const { projects, loading, error, load } = useProjects();
-  const [id, select] = useState(initial ?? projects[0]?.id);
-  const project = projects.find(p => p.id === id) ?? projects[0];
-  const [busy, lock] = useState(false);
+  const { projects, loading, loaded, error, load } = useProjects();
   const [adding, add] = useState(false);
-  const [revision, reload] = useState(0);
+  const [createdId, setCreatedId] = useState<string>();
+  const projectsById = new Map(projects.map(project => [project.id, project]));
+  useEffect(() => {
+    if (createdId && projects.some(project => project.id === createdId)) onOpen(`repo-${createdId}`);
+  }, [createdId, onOpen, projects]);
   return <>
-    <Modal variant="palette" title={t("next.frame.projects")} onClose={close} closeDisabled={busy}>
-      <div className="machines machine-stack projects">
-        <div className="machine-row">
-          <h2>{t("next.frame.projects")}</h2>
-          <button className="primary" disabled={busy} onClick={() => add(true)}>{t("sidebar.addProject")}</button>
-          <button disabled={busy} onClick={close}>{t("common.close")}</button>
-        </div>
-        {loading && <p role="status">{t("next.frame.loading")}</p>}
+      <div className="projects-overview">
+        <button data-project-add className="btn btn-default" type="button" onClick={() => { setCreatedId(undefined); add(true); }}>{t("sidebar.addProject")}</button>
+        {!loaded && !error && <p role="status">{t("next.frame.loading")}</p>}
         {error && <div className="startup-error" role="alert">
-          <h1>{t("next.frame.failed")}</h1>
           <ErrorMessage error={describeError(error.cause)} />
-          <button autoFocus={!project} className="primary" disabled={loading} onClick={() => void load(api).catch(() => undefined)}>{t("next.frame.retry")}</button>
+          <button autoFocus={!projects.length} data-project-retry className="btn btn-default" disabled={loading} onClick={() => void load(api).catch(() => undefined)}>{t("next.frame.retry")}</button>
         </div>}
-        {!loading && !error && !project && <p>{t("next.create.empty")}</p>}
-        <div className="machine-columns">
-          <div className="machine-stack projects-list">
-            {projects.map(p => <button key={p.id} autoFocus={p.id === project?.id} aria-label={p.name} aria-pressed={p.id === project?.id}
-              disabled={busy} onClick={() => select(p.id)}>
-              <strong title={p.name}>{p.name}</strong>
-              {p.root_path ? <Path label={t("next.worktrees.folder")} path={p.root_path} /> : <small>{t("next.projects.remoteOnly")}</small>}
-              <small>{t("next.worktrees.count", { n: p.repos.length })}{p.hidden && " · " + t("next.worktrees.hidden")}</small>
-            </button>)}
-          </div>
-          {project && <Editor key={project.id} project={project} busy={busy} lock={lock} revision={revision} />}
-        </div>
+        {loaded && !loading && !error && !projects.length && <p className="settings-description">{t("settings.nav.noProjects")}</p>}
+        {!!projects.length && <ul className="projects-list">
+          {panes.flatMap(pane => {
+            const project = pane.projectId ? projectsById.get(pane.projectId) : undefined;
+            if (!project) return [];
+            const pathId = `project-path-${pane.id}`;
+            const summaryId = `project-summary-${pane.id}`;
+            return <li key={pane.id}>
+              <button id={`project-row-${pane.id}`} type="button" className="btn project-overview-row" aria-label={pane.title}
+                aria-describedby={`${pathId} ${summaryId}`}
+                onClick={() => onOpen(pane.id)}>
+                <span className="mono" data-project-swatch={pane.monogram?.color} aria-hidden="true">{pane.monogram?.letter}</span>
+                <span className="project-overview-label">
+                  <strong title={pane.title}>{pane.title}</strong>
+                  {project.root_path ? <Path id={pathId} path={project.root_path} /> : <small id={pathId}>{t("next.projects.remoteOnly")}</small>}
+                </span>
+                <small id={summaryId} className="project-overview-summary">{t("next.worktrees.count", { n: project.repos.length })}</small>
+                <Icon name="chevr" />
+              </button>
+            </li>;
+          })}
+        </ul>}
       </div>
-    </Modal>
     {adding && <AddProject onClose={() => add(false)} onDone={added => {
-      select(added[0]?.id);
-      reload(value => value + 1);
       add(false);
+      const project = added[0];
+      if (!project) return;
+      setCreatedId(project.id);
+      // The native event can reach Settings after the Add command resolves.
+      if (!useProjects.getState().projects.some(item => item.id === project.id)) void load(api).catch(() => undefined);
     }} />}
   </>;
 }
+
+type WriteLock = { busy: boolean; lock: (busy: boolean) => boolean };
+export const ProjectWriteLock = createContext<WriteLock | null>(null);
 
 type Location = Mapping & { machine: string; enabled: boolean; local: boolean };
 type LocationEdit = { kind: "attachRepo" } | { kind: "mapCopy" | "addLocalCopy"; repo: string } | { kind: "editPath"; location: Location };
 type LocationRemoval = { kind: "detachRepo"; repo: Repo; locations: Location[] } |
   { kind: "unlinkCopy"; repo: Repo; location: Location };
 
-function Editor({ project, busy, lock, revision }: {
-  project: Project; busy: boolean; lock: (value: boolean) => void; revision: number;
+export function ProjectEditor({ project, write, identity, configuration }: {
+  project: Project; write: WriteLock; identity: ReactNode; configuration: ReactNode;
 }) {
   const api = useApi();
   const t = useT();
+  const { busy, lock } = write;
   const { hosts, error, load } = useHosts();
   const local = hosts.find(host => host.kind === "local");
   const remote = hosts.filter(remoteHost);
-  const [name, rename] = useState(project.name);
   const [editing, edit] = useState<LocationEdit>();
   const [confirm, ask] = useState<LocationRemoval | "project">();
   const [machineSetup, openMachineSetup] = useState(false);
@@ -94,14 +105,12 @@ function Editor({ project, busy, lock, revision }: {
     }));
     void Promise.all(reads).then(rows => { if (live) setPaths(rows.flat()); }, () => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, [api, hosts, project.repos, attempt, revision]);
-  async function save() {
-    if (busy) return;
-    lock(true);
+  }, [api, hosts, project.repos, attempt]);
+  async function remove() {
+    if (!lock(true)) return;
     fail(undefined);
     try {
-      if (confirm === "project") await api.projectRemove(project.id);
-      else rename((await api.projectUpdate(project.id, { name: name.trim() })).name);
+      await api.projectRemove(project.id);
       ask(undefined);
     } catch (cause) { fail(describeError(cause)); }
     finally { lock(false); }
@@ -119,37 +128,26 @@ function Editor({ project, busy, lock, revision }: {
     return locations;
   }
   const alert = failure && <div role="alert"><ErrorMessage error={failure} /></div>;
-  if (confirm === "project") return <div className="machine-stack">
-    <p>{t("next.worktrees.remove", { name: project.name })}</p>
-    {alert}
-    <div className="machine-row machine-actions">
-      <button autoFocus disabled={busy} onClick={() => { ask(undefined); fail(undefined); }}>{t("common.cancel")}</button>
-      <button className="danger" disabled={busy} aria-busy={busy} onClick={() => void save()}>
-        {t("project.remove")}
-      </button>
-    </div>
-  </div>;
-  if (machineSetup) return <Machines close={() => openMachineSetup(false)} />;
+  let mappingForm: ReactNode;
   if (editing) {
     const mapping = editing.kind === "editPath" ? editing.location : undefined;
     const available = editing.kind === "attachRepo" ? hosts.filter(host => host.kind === "local" || remoteHost(host)) :
       mapping ? hosts.filter(host => host.id === mapping.host) : editing.kind === "addLocalCopy" ? (local ? [local] : []) :
       remote.filter(host => editing.kind !== "mapCopy" || !paths?.some(path => path.host === host.id && path.repo === editing.repo));
-    return <RepoMapping projects={[project]} hosts={available} mapping={mapping} action={editing.kind}
+    mappingForm = <RepoMapping projects={[project]} hosts={available} mapping={mapping} action={editing.kind}
       repository={"repo" in editing ? editing.repo : undefined} setup={editing.kind === "mapCopy" ? () => openMachineSetup(true) : undefined}
       cancel={() => edit(undefined)} done={() => { edit(undefined); refreshLocations(); }} busy={busy} lock={lock} />;
   }
-  return <div className="machine-stack project-editor">
-    <label>{t("settings.projects.name")}<input title={name} value={name} disabled={busy} onChange={e => rename(e.target.value)} /></label>
+  const projectLocations = mappingForm ?? <>
     {project.root_path ? <Path label={t("next.worktrees.folder")} path={project.root_path} /> : <small>{t("next.projects.remoteOnly")}</small>}
     <div className="machine-row">
       <strong>{t("next.worktrees.found")}</strong>
       {project.kind !== "folder" && <button disabled={busy} onClick={() => edit({ kind: "attachRepo" })}>{t("next.projects.attachRepo")}</button>}
     </div>
     {!project.repos.length && <p>{t("addProject.noGit")}</p>}
-    {(failed || error) ? <p role="alert">{t("next.frame.failed")}
-      <button onClick={() => error ? void load(api).catch(() => undefined) : refreshLocations()}>{t("next.frame.retry")}</button>
-    </p> : !paths && <p role="status">{t("next.frame.loading")}</p>}
+    {(failed || error) ? <div className="machine-row" role="alert"><span>{t("next.projects.locationsFailed")}</span>
+      <button autoFocus onClick={() => error ? void load(api).catch(() => undefined) : refreshLocations()}>{t("next.frame.retry")}</button>
+    </div> : !paths && <p role="status">{t("next.frame.loading")}</p>}
     {project.repos.map(repo => {
       const locations = locationsFor(repo);
       const detachReason = project.repos.length === 1 ? t("error.code.last_repository") : undefined;
@@ -174,28 +172,44 @@ function Editor({ project, busy, lock, revision }: {
             <RepoRemovalButton kind="unlinkCopy" disabled={busy || !paths || !!error} reason={unlinkReason}
               onClick={() => ask({ kind: "unlinkCopy", repo, location })} />
           </div>
-          <Path label="" path={location.path} />
+          <Path path={location.path} />
         </div>)}
       </section>;
     })}
-    <div className="machine-stack machine-danger">
-      <p>{t("next.worktrees.kept")}</p>
-      <button className="danger" disabled={busy} onClick={() => { fail(undefined); ask("project"); }}>{t("project.remove")}</button>
-    </div>
-    {alert}
-    {name !== project.name && <div className="machine-row machine-actions project-save">
-      <button disabled={busy} onClick={() => { rename(project.name); fail(undefined); }}>{t("common.cancel")}</button>
-      <button className="primary" disabled={busy || !name.trim() || name.trim() === project.name} aria-busy={busy}
-        onClick={() => void save()}>{t("common.save")}</button>
-    </div>}
-    {confirm && <ConfirmRepoLocation kind={confirm.kind} name={confirm.repo.name}
+  </>;
+  return <>
+    {identity}
+    <SettingsGroup title={t("next.projects.locations")}>
+      <div className="machines machine-stack projects project-editor">{projectLocations}</div>
+    </SettingsGroup>
+    {configuration}
+    <SettingsGroup title={t("next.projects.removal")}>
+      <div className="machines machine-stack projects project-editor">
+        {confirm === "project" ? <>
+          <p>{t("next.worktrees.remove", { name: project.name })}</p>
+          {alert}
+          <div className="machine-row machine-actions">
+            <button autoFocus disabled={busy} onClick={() => { ask(undefined); fail(undefined); }}>{t("common.cancel")}</button>
+            <button className="danger" disabled={busy} aria-busy={busy} onClick={() => void remove()}>{t("project.remove")}</button>
+          </div>
+        </> : <>
+          <p>{t("next.worktrees.kept")}</p>
+          <button className="danger" disabled={busy} onClick={() => { fail(undefined); ask("project"); }}>{t("project.remove")}</button>
+        </>}
+      </div>
+    </SettingsGroup>
+    {machineSetup && <Machines close={() => openMachineSetup(false)} />}
+    {confirm && confirm !== "project" && <ConfirmRepoLocation kind={confirm.kind} name={confirm.repo.name}
       locations={confirm.kind === "detachRepo" ? confirm.locations : [confirm.location]} cancel={() => ask(undefined)}
       change={async () => {
-        if (confirm.kind === "detachRepo") await api.projectDetachRepo(project.id, confirm.repo.id);
-        else if (confirm.location.local) await api.projectSetLocalRepoPath(project.id, confirm.repo.id, null);
-        else await api.hostSetRepoPath(confirm.location.host, confirm.repo.id, null);
-        ask(undefined);
-        refreshLocations();
+        if (!lock(true)) return;
+        try {
+          if (confirm.kind === "detachRepo") await api.projectDetachRepo(project.id, confirm.repo.id);
+          else if (confirm.location.local) await api.projectSetLocalRepoPath(project.id, confirm.repo.id, null);
+          else await api.hostSetRepoPath(confirm.location.host, confirm.repo.id, null);
+          ask(undefined);
+          refreshLocations();
+        } finally { lock(false); }
       }} />}
-  </div>;
+  </>;
 }

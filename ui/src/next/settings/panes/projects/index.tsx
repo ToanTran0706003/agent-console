@@ -15,6 +15,7 @@ import { PROJECT_COLOR_CHOICES, projectDisplayColor, projectSwatchName } from ".
 import { Field } from "../../Field";
 import { Switch } from "../../../../ui/Switch";
 import { Tooltip } from "../../../../ui/Tooltip";
+import { ProjectEditor, ProjectWriteLock } from "../../../Projects";
 import { TextControl, type SectionProps } from "../../../SettingsFields";
 import { TicketRow } from "./ticket";
 import { IconRow, WorkflowFields } from "./workflow";
@@ -26,15 +27,17 @@ import "./projects.css";
 export function ProjectsSection({ visible, projectId }: SectionProps) {
   const api = useApi();
   const projects = useProjects(s => s.projects);
+  const nextUi = useContext(SettingsWriteMode);
   const [template, setTemplate] = useState<string | null>(null);
   const [error, setError] = useState<string | DescribedError>("");
   useEffect(() => {
     let live = true;
-    if (!useProjects.getState().loaded) useProjects.getState().load(api).catch(e => { if (live) setError(describeError(e)); });
+    if (!nextUi && !useProjects.getState().loaded) useProjects.getState().load(api).catch(e => { if (live) setError(describeError(e)); });
     api.appInfo().then(i => { if (live) setTemplate(i.default_ledger_template); }, e => { if (live) setError(describeError(e)); });
     return () => { live = false; };
-  }, [api]);
-  const project = projects.find(p => p.id === projectId) ?? projects[0];
+  }, [api, nextUi]);
+  const selected = projects.find(p => p.id === projectId);
+  const project = nextUi ? selected : selected ?? projects[0];
   return <>
     {error && <div role="alert"><ErrorMessage error={error} /></div>}
     {project && <div id="settings-project-panel" className="g2-settings"><ProjectFields key={project.id} project={project} template={template} visible={visible} /></div>}
@@ -47,20 +50,27 @@ function ProjectFields({ project: p, template, visible }: SectionProps & { proje
   const ledgerModel = useSourceControlWriter();
   const [errors, setErrors] = useState<Record<string, string | DescribedError>>({});
   const nextUi = useContext(SettingsWriteMode);
+  const projectWrite = useContext(ProjectWriteLock);
   const writeError = useSettingsWriteError();
   const queue = useRef(Promise.resolve());
   const [customPrefix, setCustomPrefix] = useState(typeof p.config.branch_prefix === "object");
   const prefixRevision = useRef(0);
   const save = (id: string, patch: ProjectPatch | ((latest: Project) => ProjectPatch)) => {
-    const result = queue.current.then(async () => {
+    const write = async () => {
       try {
-        const latest = useProjects.getState().projects.find(project => project.id === p.id) ?? p;
+        const latest = useProjects.getState().projects.find(project => project.id === p.id);
+        if (nextUi && !latest) return false;
         if (nextUi) requireSettingsOnline();
-        const updated = await api.projectUpdate(p.id, typeof patch === "function" ? patch(latest) : patch);
+        const updated = await api.projectUpdate(p.id, typeof patch === "function" ? patch(latest ?? p) : patch);
         useProjects.getState().setAll(useProjects.getState().projects.map(project => project.id === updated.id ? updated : project));
         setErrors(e => ({ ...e, [id]: "" })); return true;
       } catch (e) { setErrors(old => ({ ...old, [id]: writeError(e) })); return false; }
-    });
+    };
+    if (projectWrite) {
+      if (!projectWrite.lock(true)) return Promise.resolve(false);
+      return write().finally(() => projectWrite.lock(false));
+    }
+    const result = queue.current.then(write);
     queue.current = result.then(() => {});
     return result;
   };
@@ -73,14 +83,19 @@ function ProjectFields({ project: p, template, visible }: SectionProps & { proje
   const ledger = p.config.ledger;
   /** The pressed choice is the colour the sidebar draws; an old stored colour stays stored until one is chosen. */
   const shownColor = projectDisplayColor(p.color);
-  return <>
-    <SettingsGroup title={t("settings.g2.identity")}>
-    {visible("projects.name") && <Field id="projects.name" label={t("settings.projects.name")} description={t("settings.g2.nameDescription")} error={errors["projects.name"]}><TextControl id="projects.name" value={p.name} save={name => save("projects.name", { name })} /></Field>}
+  const saveName = (name: string) => {
+    const value = projectWrite ? name.trim() : name;
+    return projectWrite && !value ? Promise.resolve(false) : save("projects.name", { name: value });
+  };
+  const identity = <>
+    {visible("projects.name") && <Field id="projects.name" label={t("settings.projects.name")} description={t("settings.g2.nameDescription")} error={errors["projects.name"]}><TextControl id="projects.name" value={p.name} save={saveName} /></Field>}
     {visible("projects.color") && <Field id="projects.color" label={t("settings.projects.color")} description={t("settings.g2.colorDescription")} error={errors["projects.color"]}><div id="projects.color" role="group" aria-label={t("settings.projects.color")} className="settings-swatches">{PROJECT_COLOR_CHOICES.map((color, i) => {
       const label = color ? t("project.color", { n: i }) : t("settings.look18.noColor");
       return <Tooltip key={color || "none"} content={label}><button type="button" className={`btn btn-outline btn-icon-xs settings-swatch${color ? "" : " settings-swatch-none"}`} aria-label={label} aria-pressed={color === shownColor} data-project-swatch={projectSwatchName(color)} onClick={() => void save("projects.color", { color })} /></Tooltip>;
     })}</div></Field>}
     {visible("projects.icon") && <IconRow project={p} errors={errors} save={workflow} />}
+  </>;
+  const branchFields = <>
     {visible("projects.prefix") && <Field id="projects.prefix" label={t("settings.projects.prefix")} description={t("settings.g2.projectPrefixDescription")} error={errors["projects.prefix"]}>
       <select id="projects.prefix" className="select" value={customPrefix ? "custom" : typeof p.config.branch_prefix === "string" ? p.config.branch_prefix : "custom"} onChange={e => { prefixRevision.current++; const next = e.target.value; setCustomPrefix(next === "custom"); if (next !== "custom") void config("projects.prefix", { branch_prefix: next as "none" | "git_username" }); }}>
         <option value="git_username">{t("settings.g2.username")}</option><option value="custom">{t("settings.g2.custom")}</option><option value="none">{t("settings.g2.none")}</option>
@@ -94,7 +109,8 @@ function ProjectFields({ project: p, template, visible }: SectionProps & { proje
       }} />}
     </Field>}
     {visible("projects.ticket") && <TicketRow pattern={p.config.ticket_pattern} error={errors["projects.ticket"]} save={ticket_pattern => config("projects.ticket", { ticket_pattern })} />}
-    </SettingsGroup>
+  </>;
+  const workflowAndLedger = <>
     <WorkflowFields project={p} errors={errors} save={workflow} />
     <SettingsGroup title={t("settings.look18.ledger")}>
     {visible("source_control.ledger_model") && <TextRow id="source_control.ledger_model" label={t("settings.g1.ledgerModel")} description={t("settings.look14.ledgerModelDescription")}
@@ -106,6 +122,23 @@ function ProjectFields({ project: p, template, visible }: SectionProps & { proje
     </>}
     </SettingsGroup>
   </>;
+  if (!projectWrite) return <>
+    <SettingsGroup title={t("settings.g2.identity")}>{identity}{branchFields}</SettingsGroup>
+    {workflowAndLedger}
+  </>;
+  return <ProjectEditor project={p} write={projectWrite}
+    identity={<fieldset className="project-fields" disabled={projectWrite.busy}>
+      <SettingsGroup title={t("settings.g2.identity")}>{identity}</SettingsGroup>
+    </fieldset>}
+    configuration={<fieldset className="project-fields" disabled={projectWrite.busy}>
+      <SettingsGroup title={t("settings.g2.branchNames")}>{branchFields}</SettingsGroup>
+      {workflowAndLedger}
+      <SettingsGroup title={t("next.projects.sidebar")}>
+        <Field id="projects.hidden" label={t("project.hide")} error={errors["projects.hidden"]}>
+          <Switch id="projects.hidden" checked={p.hidden} onCheckedChange={hidden => void save("projects.hidden", { hidden })} />
+        </Field>
+      </SettingsGroup>
+    </fieldset>} />;
 }
 
 export const pane = {
