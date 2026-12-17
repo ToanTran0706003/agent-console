@@ -11,7 +11,8 @@ enum DeleteStage {
 
 #[derive(Clone, Copy)]
 enum DeleteMode<'a> {
-    Request(Option<&'a BranchMergeProof>),
+    Internal,
+    Reviewed(Option<&'a BranchMergeProof>),
     Replay,
     WaiveArchive { job_id: &'a str, attempt: u32 },
 }
@@ -458,6 +459,7 @@ impl SessionService {
         job: &DeletionJob,
         session: &Session,
         checkout_removed: bool,
+        internal_merge_check: bool,
     ) -> SessionDeleteResult {
         let Some(w) = session.worktree.as_ref().filter(|_| job.delete_branch) else {
             return SessionDeleteResult::default();
@@ -472,6 +474,13 @@ impl SessionService {
             // Pre-S-CW-10 rows can refer to a remote-tracking branch with no local ref.
             if !worktree::local_branch_exists(path, &w.branch).map_err(|_| MergeUnproved)? {
                 return Ok(());
+            }
+            if internal_merge_check && w.branch != repo.default_branch {
+                let deleted = worktree::delete_branch(path, &w.branch).map_err(|error| {
+                    tracing::warn!(id = %session.id, branch = %w.branch, %error, "worktree removed; branch deletion failed");
+                    MergeUnproved
+                })?;
+                return deleted.then_some(()).ok_or(MergeUnproved);
             }
             let proof = job.branch_proof.as_ref().ok_or(MergeUnproved)?;
             let tip_changed = || {
@@ -510,14 +519,8 @@ impl SessionService {
         check: Option<&DeleteCheck<'_>>,
         local_files: LocalFilesRule<'_>,
     ) -> Result<bool> {
-        self.run_delete(
-            id,
-            delete_branch,
-            check,
-            local_files,
-            DeleteMode::Request(None),
-        )
-        .map(|result| result.branch_deleted)
+        self.run_delete(id, delete_branch, check, local_files, DeleteMode::Internal)
+            .map(|result| result.branch_deleted)
     }
 
     pub fn delete_reviewed(
@@ -532,7 +535,7 @@ impl SessionService {
             delete_branch,
             None,
             shown.map_or(LocalFilesRule::Refuse, LocalFilesRule::Shown),
-            DeleteMode::Request(proof),
+            DeleteMode::Reviewed(proof),
         )
     }
 
@@ -568,6 +571,13 @@ impl SessionService {
             _ => false,
         };
         let target = self.inspect_delete(&fresh, delete_branch, local_files, pending_cleanup)?;
+        // Only a fresh internal deletion can use Git's usual merge check.
+        let internal_merge_check = matches!(mode, DeleteMode::Internal)
+            && prior.is_none()
+            && target
+                .registration
+                .as_deref()
+                .is_some_and(|value| !value.is_empty());
         let path = session.worktree.as_ref().map_or("", |w| w.path.as_str());
         let choice = match local_files {
             LocalFilesRule::Refuse => "Refuse".into(),
@@ -619,7 +629,7 @@ impl SessionService {
             }
             if !replay {
                 job.delete_branch &= delete_branch;
-                if let DeleteMode::Request(expected) = mode {
+                if let DeleteMode::Reviewed(expected) = mode {
                     if job.branch_proof.as_ref() != expected || !job.delete_branch {
                         job.branch_proof = None;
                     }
@@ -647,7 +657,7 @@ impl SessionService {
                 return Err(changed());
             }
             let branch_proof = match mode {
-                DeleteMode::Request(proof) if delete_branch => proof.cloned(),
+                DeleteMode::Reviewed(proof) if delete_branch => proof.cloned(),
                 _ => None,
             };
             let proof = branch_proof
@@ -718,6 +728,7 @@ impl SessionService {
             &job,
             session,
             target.registration.is_some() || pending_cleanup,
+            internal_merge_check,
         ))
     }
 

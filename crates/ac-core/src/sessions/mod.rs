@@ -3487,7 +3487,7 @@ mod shared_worktree_tests {
             "branch must survive the first delete"
         );
         assert!(Path::new(&w.path).is_dir());
-        assert!(!f.core.sessions.delete("other", true).unwrap());
+        assert!(f.core.sessions.delete("other", true).unwrap());
         assert!(!Path::new(&w.path).exists());
         assert!(!f.worktree_exists(w));
     }
