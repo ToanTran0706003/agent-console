@@ -389,7 +389,7 @@ test("retry_reloads_only_that_store", async () => {
 
   const retry = screen.queryByRole("button", { name: "Thử lại" });
   expect(retry, "a failed project list should offer a local retry").toBeInTheDocument();
-  expect(retry).toHaveFocus();
+  await waitFor(() => expect(retry).toHaveFocus());
   await user.click(retry!);
 
   expect(await screen.findByRole("button", { name: "Tạo phiên mới cho Project A" })).toBeVisible();
