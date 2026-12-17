@@ -21,6 +21,89 @@ function railPrompt(seq: number, text: string): TranscriptItem {
   return { seq, at: new Date().toISOString(), event: { type: "user_message", text, attachments: [], steered: false } };
 }
 
+it("recall_only_at_empty_visual_edge", async () => {
+  const api = previewFake("workspaces");
+  api.seed.transcripts["s-wait"] = [railPrompt(1, "Earlier prompt"), railPrompt(2, "Latest prompt")];
+  const other = api.seed.sessions.find(s => s.id === "s-perm")!;
+  other.host_id = "local";
+  api.seed.transcripts[other.id] = [railPrompt(1, "Other session prompt")];
+  const { user } = await openChat(api);
+  const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /Message/ });
+  await screen.findByText("Latest prompt");
+  await user.click(box);
+
+  for (const modifier of ["ctrlKey", "metaKey", "altKey", "shiftKey"]) {
+    expect(fireEvent.keyDown(box, { key: "ArrowUp", [modifier]: true })).toBe(true);
+    expect(box).toHaveValue("");
+  }
+  fireEvent.compositionStart(box);
+  expect(fireEvent.keyDown(box, { key: "ArrowUp" })).toBe(true);
+  expect(box).toHaveValue("");
+  fireEvent.compositionEnd(box);
+  vi.spyOn(api, "pickFiles").mockResolvedValueOnce(["C:/demo/notes.txt"]);
+  await user.click(screen.getByRole("button", { name: "Attach files" }));
+  const remove = await screen.findByRole("button", { name: "Remove notes.txt" });
+  await user.click(box);
+  expect(fireEvent.keyDown(box, { key: "ArrowUp" })).toBe(true);
+  expect(box).toHaveValue("");
+  await user.click(remove);
+  await user.click(box);
+
+  await user.keyboard("{ArrowUp}");
+  expect(box).toHaveValue("Latest prompt");
+  box.setSelectionRange(3, 6);
+  expect(fireEvent.keyDown(box, { key: "ArrowUp" })).toBe(true);
+  expect(box).toHaveValue("Latest prompt");
+  box.setSelectionRange(0, 0);
+  await user.keyboard("{ArrowUp}");
+  expect(box).toHaveValue("Earlier prompt");
+  await user.keyboard("{ArrowDown}");
+  expect(box).toHaveValue("Latest prompt");
+  await user.keyboard("{ArrowDown}");
+  expect(box).toHaveValue("");
+
+  await user.keyboard("{ArrowUp}");
+  await user.type(box, " edited");
+  expect(fireEvent.keyDown(box, { key: "ArrowDown" })).toBe(true);
+  expect(box).toHaveValue("Latest prompt edited");
+  fireEvent.change(box, { target: { value: "First line\nSecond line" } });
+  expect(fireEvent.keyDown(box, { key: "ArrowUp" })).toBe(true);
+  expect(box).toHaveValue("First line\nSecond line");
+
+  fireEvent.change(box, { target: { value: "@" } });
+  fireEvent.select(box);
+  expect(screen.getByRole("listbox")).toBeVisible();
+  await user.keyboard("{ArrowUp}{ArrowDown}");
+  expect(box).toHaveValue("@");
+
+  await user.click(screen.getByRole("button", { name: other.title }));
+  await screen.findByText("Other session prompt");
+  const otherBox = await screen.findByRole("textbox", { name: /Message/ });
+  await user.click(otherBox);
+  await user.keyboard("{ArrowUp}{ArrowUp}");
+  expect(otherBox).toHaveValue("Other session prompt");
+  expect(api.calls.some(c => c.name === "sessionSend" || c.name === "sessionQueueSendNow")).toBe(false);
+});
+
+it("uses native arrow movement inside recalled multiline text", async () => {
+  const api = previewFake("workspaces");
+  const latest = "First line\nLast line";
+  api.seed.transcripts["s-wait"] = [railPrompt(1, "Earlier prompt"), railPrompt(2, latest)];
+  const { user } = await openChat(api);
+  await screen.findByRole("button", { name: /First line/ });
+  const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /Message/ });
+  await user.click(box);
+  await user.keyboard("{ArrowUp}");
+  expect(box).toHaveValue(latest);
+  expect(fireEvent.keyDown(box, { key: "ArrowUp" })).toBe(true);
+  expect(box).toHaveValue(latest);
+  box.setSelectionRange(0, 0);
+  expect(fireEvent.keyDown(box, { key: "ArrowDown" })).toBe(true);
+  expect(box).toHaveValue(latest);
+  await user.keyboard("{ArrowUp}");
+  expect(box).toHaveValue("Earlier prompt");
+});
+
 it("rail_jump_survives_prepend", async () => {
   const api = previewFake("workspaces");
   api.seed.transcripts["s-wait"] = [railPrompt(1, "Earlier prompt"), railPrompt(2, "Target prompt"), railPrompt(3, "Latest prompt")];
