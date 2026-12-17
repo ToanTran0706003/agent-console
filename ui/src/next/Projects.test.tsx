@@ -44,12 +44,29 @@ it("manage_opens_overview", async () => {
   await user.keyboard("{Enter}");
   const repository = within(await screen.findByRole("region", { name: "Project B" }));
   expect(useUi.getState().settingsSection).toBe("repo-b");
+  expect(repository.getByRole("heading", { name: "Project B" })).toHaveFocus();
   expect(repository.getByLabelText("Name")).toHaveValue("Project B");
   expect(screen.queryByRole("dialog")).toBeNull();
   await user.click(within(screen.getByRole("navigation", { name: "Settings breadcrumb" })).getByRole("button", { name: "Projects" }));
   expect(await within(await screen.findByRole("region", { name: "Projects" })).findByRole("button", { name: "Project B" })).toHaveFocus();
   await user.click(button("Back to app"));
   await waitFor(() => expect(button("Projects")).toHaveFocus());
+});
+it("finds a repository by path and keeps its settings in page order", async () => {
+  const { api, user } = await setup();
+  await openProjects(user);
+  await user.type(screen.getByRole("combobox", { name: "Search settings" }), api.seed.projects[1]!.root_path!);
+  expect(await screen.findByRole("option", { name: "Project B" })).toBeVisible();
+  await user.keyboard("{ArrowDown}{Enter}");
+  const repository = within(await screen.findByRole("region", { name: "Project B" }));
+  expect(repository.getAllByRole("heading", { level: 3 }).map(heading => heading.textContent)).toEqual([
+    "Project", "Locations", "Branch names", "Worktrees", "Scripts", "Sharing and trust", "Ledger", "Sidebar", "Removal",
+  ]);
+  const hidden = repository.getByRole("switch", { name: "Hide from sidebar" });
+  expect(hidden).not.toBeChecked();
+  await user.click(hidden);
+  await waitFor(() => expect(hidden).toBeChecked());
+  expect(api.calls.filter(call => call.name === "projectUpdate")).toEqual([{ name: "projectUpdate", args: ["b", { hidden: true }] }]);
 });
 it("returns missing and stale repository targets to the overview without editing another project", async () => {
   const { api, user } = await setup();
@@ -84,6 +101,23 @@ it("returns from empty Add and keeps the direct Add action", async () => {
   expect(await screen.findByRole("dialog", { name: "Add a project" })).toBeVisible();
   await user.keyboard("{Escape}");
   expect(add).toHaveFocus();
+});
+it("opens the added repository when the project list event is delayed", async () => {
+  const { api, user } = await setup(true);
+  const project = previewFake("machines").seed.projects[1]!;
+  api.nextFolder = "C:/fresh";
+  api.seed.scans[api.nextFolder] = { kind: "repo", path: api.nextFolder, name: "fresh",
+    repos: [{ name: "fresh", path: api.nextFolder, default_branch: "main" }] };
+  vi.spyOn(api, "projectAdd").mockImplementationOnce(async () => {
+    api.seed.projects = [project];
+    return [project];
+  });
+  const overview = await openProjects(user);
+  await user.click(overview.getByRole("button", { name: "Add project" }));
+  await user.click(await screen.findByRole("button", { name: /Browse folder/i }));
+  const repository = within(await screen.findByRole("region", { name: "Project B" }));
+  expect(repository.getByLabelText("Name")).toHaveValue("Project B");
+  expect(useUi.getState().settingsSection).toBe("repo-b");
 });
 it("shares the repository write lock between settings fields, locations and navigation", async () => {
   const { api, user } = await setup();

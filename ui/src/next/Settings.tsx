@@ -14,7 +14,8 @@ import { Tooltip } from "../ui/Tooltip";
 import { composing, isLocalEscape, matchesHotkey, resolveCombo } from "../ui/hotkeys";
 import "../ui/primitives.css";
 import { capSettingsQuery, searchSettings, settingsIndexFor, settingsPanesFor } from "./settings/filter";
-import { settingsRegistry, type SettingsRegistry } from "./settingsSections";
+import { nextSettingsRegistry, settingsRegistry, type SettingsRegistry } from "./settingsSections";
+import { ProjectWriteLock, ProjectsOverview } from "./Projects";
 import { SettingsGroup } from "./settings/primitives/SettingsGroup";
 import { SettingsNav } from "./settings/SettingsNav";
 import { scrollWithin } from "./settings/scrollWithin";
@@ -27,7 +28,7 @@ export const SETTINGS_TARGET_HIGHLIGHT_MS = 3000;
 const searchAction = shortcutActions.find(action => action.id === "settings.search")!;
 const searchCombo = searchAction.defaults[0]!;
 
-export function SettingsPage({ initialSection, registry = settingsRegistry, next = false, openMachines, openAccounts, onClose }: {
+export function SettingsPage({ initialSection, next = false, registry = next ? nextSettingsRegistry : settingsRegistry, openMachines, openAccounts, onClose }: {
   initialSection?: string; registry?: SettingsRegistry; next?: boolean;
   openMachines?: () => void; openAccounts?: () => void; onClose?: () => void;
 }) {
@@ -45,11 +46,20 @@ export function SettingsPage({ initialSection, registry = settingsRegistry, next
   const [jump, setJump] = useState<SettingsTarget | null>(null);
   const [errors, setErrors] = useState<Record<string, string | DescribedError>>({});
   const [loadError, setLoadError] = useState<string | DescribedError>("");
+  const [projectBusy, setProjectBusy] = useState(false);
+  const projectWrite = useRef(false);
+  const projectFocus = useRef<{ pane: string; row?: string } | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const search = useRef<HTMLInputElement>(null), content = useRef<HTMLDivElement>(null);
   const listId = useId();
   const panes = settingsPanesFor(language, projects, registry);
-  const resolved = section === "projects" || (section.startsWith("repo-") && !panes.some(p => p.id === section)) ? panes.find(p => p.projectId)?.id ?? section : section;
+  const hasOverview = next && registry.projectOverview;
+  const missingRepo = section.startsWith("repo-") && !panes.some(p => p.id === section);
+  const resolved = next ? (missingRepo && hasOverview ? "projects" : section) :
+    section === "projects" || missingRepo ? panes.find(p => p.projectId)?.id ?? section : section;
   const pane = panes.find(p => p.id === resolved) ?? panes.find(p => p.id === "general") ?? panes[0];
+  const isOverview = hasOverview && pane?.id === "projects";
+  const repoPane = hasOverview && pane?.projectId ? pane : undefined;
   const deferredQuery = useDeferredValue(query);
   const results = searchSettings(deferredQuery, settingsIndexFor(language, panes, registry));
   const close = onClose ?? useUi.getState().closeSettings;
@@ -62,21 +72,40 @@ export function SettingsPage({ initialSection, registry = settingsRegistry, next
 
   useEffect(() => { if (initialSection) setSection(initialSection); }, [initialSection]);
   useEffect(() => {
-    if (!target) return;
+    if (!target || projectBusy) return;
     setSection(target.pane);
     setJump(target);
     useUi.setState({ settingsTarget: null });
-  }, [target]);
+  }, [target, projectBusy]);
+  useEffect(() => {
+    if (!hasOverview || !projectsLoaded || !missingRepo) return;
+    setSection("projects");
+    setJump(null);
+    useUi.setState({ settingsSection: "projects" });
+    heading.current?.focus();
+  }, [hasOverview, projectsLoaded, missingRepo]);
+  useEffect(() => {
+    const focus = projectFocus.current;
+    if (!focus || pane?.id !== focus.pane || !heading.current) return;
+    projectFocus.current = null;
+    const row = focus.row ? document.getElementById(`project-row-${focus.row}`) : null;
+    (row ?? heading.current).focus();
+  }, [pane?.id, settings !== null]);
   useEffect(() => {
     let live = true;
     const state = useSettings.getState();
     if (!state.settings && state.loadState === "loading") {
       void state.load(api).catch(e => { if (live) setLoadError(describeError(e)); });
     }
-    if (!useProjects.getState().loaded) useProjects.getState().load(api).catch(e => { if (live) setLoadError(describeError(e)); });
+    const projectState = useProjects.getState();
+    if (!projectState.loaded) {
+      if (hasOverview) {
+        if (!projectState.loading && !projectState.error) void projectState.load(api).catch(() => undefined);
+      } else void projectState.load(api).catch(e => { if (live) setLoadError(describeError(e)); });
+    }
     if (!initialSection && (next || !useUi.getState().settingsTarget)) search.current?.focus();
     return () => { live = false; };
-  }, [api, initialSection, next]);
+  }, [api, initialSection, next, hasOverview]);
   useEffect(() => {
     const keydown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || composing(e) || isLocalEscape(e) || anyOpen() || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [data-settings-key-recorder="armed"], [data-key-recorder-armed="true"]')) return;
@@ -85,6 +114,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry, next
       } else if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
+        if (projectWrite.current) return;
         if (query) { setQuery(""); setActiveResult(-1); search.current?.focus(); }
         else close();
       }
@@ -97,7 +127,14 @@ export function SettingsPage({ initialSection, registry = settingsRegistry, next
   useEffect(() => {
     const root = content.current;
     if (!jump || !root || !settings || pane?.id !== (jump.pane === "projects" ? resolved : jump.pane)) return;
-    if (!jump.sectionId) { root.scrollTo?.({ top: 0 }); return; }
+    if (!jump.sectionId) {
+      root.scrollTo?.({ top: 0 });
+      if (hasOverview && (pane?.projectId || resolved === "projects")) {
+        const retry = root.querySelector<HTMLButtonElement>("[data-project-retry]:enabled");
+        (retry ?? heading.current)?.focus();
+      }
+      return;
+    }
     let highlighted: HTMLElement | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let frame: number | undefined;
@@ -123,12 +160,27 @@ export function SettingsPage({ initialSection, registry = settingsRegistry, next
     if (!find()) observer.observe(root, { subtree: true, childList: true });
     const timeout = setTimeout(() => observer.disconnect(), 5000);
     return () => { observer.disconnect(); clearTimeout(timeout); clearTimeout(timer); if (frame !== undefined) cancelAnimationFrame(frame); highlighted?.classList.remove("settings-target-highlight"); };
-  }, [jump, settings !== null, pane?.id, resolved]);
+  }, [jump, settings !== null, pane?.id, resolved, hasOverview]);
 
   const navigate = (next: string) => {
+    if (projectWrite.current) return;
     setSection(next); setQuery(""); setActiveResult(-1); setJump(null);
     useUi.setState({ settingsSection: next });
     content.current?.scrollTo?.({ top: 0 });
+  };
+  const openRepository = (id: string) => {
+    projectFocus.current = { pane: id };
+    navigate(id);
+  };
+  const backToProjects = (row: string) => {
+    projectFocus.current = { pane: "projects", row };
+    navigate("projects");
+  };
+  const lockProject = (busy: boolean) => {
+    if (busy && projectWrite.current) return false;
+    projectWrite.current = busy;
+    setProjectBusy(busy);
+    return true;
   };
   // the pane name only when it says something the row title does not (CEO 00:22: no "Terminal / Terminal")
   const paneTitle = (id: string) => { const p = panes.find(x => x.id === id)!; return p.title ?? t(p.titleKey); };
@@ -149,12 +201,14 @@ export function SettingsPage({ initialSection, registry = settingsRegistry, next
   const Component = pane?.Component;
   const pref = settings ? { next, settings, errors, save, visible: () => true, projectId: pane?.projectId } : null;
   const link = next && (pane?.id === "accounts" ? openAccounts : pane?.id === "hosts" ? openMachines : null);
+  const navigation = <SettingsNav next={next} section={pane?.id ?? section} panes={panes} onSelect={navigate}
+    noProjects={projectsLoaded && !projects.length && registry.panes.some(p => p.id === "projects")} />;
   return <div className={next ? "settings-page settings-view-shell next-settings" : "settings-page settings-view-shell"}>
     <aside className="settings-sidebar">
-      <div className="settings-back"><button className="btn btn-ghost btn-sm" type="button" onClick={close}><Icon name="chevl" />{t("settings.back")}</button></div>
+      <div className="settings-back"><button className="btn btn-ghost btn-sm" type="button" disabled={projectBusy} onClick={close}><Icon name="chevl" />{t("settings.back")}</button></div>
       <div className="settings-search">
         <Icon name="search" />
-        <input ref={search} className="input" type="text" role="combobox" aria-label={t(next ? "next.settings.find" : "settings.search")} placeholder={t(next ? "next.settings.find" : "settings.search")} aria-autocomplete="list" aria-expanded={!!query} aria-controls={query ? listId : undefined} aria-activedescendant={query && results[activeResult] ? `${listId}-${activeResult}` : undefined}
+        <input ref={search} className="input" type="text" role="combobox" disabled={projectBusy} aria-label={t(next ? "next.settings.find" : "settings.search")} placeholder={t(next ? "next.settings.find" : "settings.search")} aria-autocomplete="list" aria-expanded={!!query} aria-controls={query ? listId : undefined} aria-activedescendant={query && results[activeResult] ? `${listId}-${activeResult}` : undefined}
           value={query} onChange={e => { setQuery(capSettingsQuery(e.target.value)); setActiveResult(-1); }} onKeyDown={e => {
             if (composing(e) || !query) return;
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -170,12 +224,14 @@ export function SettingsPage({ initialSection, registry = settingsRegistry, next
       {query ? <div className="settings-search-results" id={listId} role="listbox" aria-label={t("settings.searchResults")}>
         {results.map((result, i) => <button type="button" className="settings-search-result" role="option" key={result.id} id={`${listId}-${i}`} aria-selected={i === activeResult} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setActiveResult(i)} onClick={() => pick(i)}><Icon name={result.icon} /><span><b>{result.title}</b>{paneTitle(result.pane) !== result.title && <small>{paneTitle(result.pane)}</small>}</span></button>)}
         {!results.length && deferredQuery === query && <p role="status" className="settings-description">{t("settings.noMatches")}</p>}
-      </div> : <SettingsNav next={next} section={pane?.id ?? section} panes={panes} onSelect={navigate} noProjects={projectsLoaded && !projects.length && registry.panes.some(p => p.id === "projects")} />}
+      </div> : hasOverview ? <fieldset className="project-fields" disabled={projectBusy}>{navigation}</fieldset> : navigation}
     </aside>
     <div className="settings-main">
       {/* App.tsx leaves the title bar out while Settings is open, and the window has no native frame: this header is the frame (S-SH-1) */}
       <header className="settings-header" data-tauri-drag-region="deep">
-        <nav aria-label={t("settings.breadcrumb")}><span>{t("sidebar.settings")}</span><span aria-hidden="true">/</span><span aria-current="page">{pane?.title ?? (pane ? t(pane.titleKey) : "")}</span></nav>
+        <nav aria-label={t("settings.breadcrumb")}><span>{t("sidebar.settings")}</span><span aria-hidden="true">/</span>
+          {repoPane && <><button type="button" className="btn btn-ghost btn-sm project-breadcrumb" disabled={projectBusy} onClick={() => backToProjects(repoPane.id)}>{t("settings.section.projects")}</button><span aria-hidden="true">/</span></>}
+          <span aria-current="page">{pane?.title ?? (pane ? t(pane.titleKey) : "")}</span></nav>
         <div className="settings-header-actions">
           {!next && <><Tooltip content={t("settings.close")}><button className="btn btn-ghost btn-icon-sm" aria-label={t("settings.close")} type="button" onClick={close}><Icon name="x" /></button></Tooltip>
           <span className="settings-header-sep" aria-hidden="true" /></>}
@@ -187,12 +243,15 @@ export function SettingsPage({ initialSection, registry = settingsRegistry, next
           {loadError && <div role="alert" className="settings-error"><ErrorMessage error={loadError} /></div>}
           {!settings && settingsLoading && !loadError && <p className="settings-description">{t("settings.loading")}</p>}
           {pane && Component && pref && <section aria-labelledby={`settings-${pane.id}`}>
-            <header className="settings-pane-heading"><h2 id={`settings-${pane.id}`}>{pane.title ?? t(pane.id === "accounts" ? "accounts.pageTitle" : pane.titleKey)}</h2><p className="settings-description">{t(pane.descKey)}</p></header>
+            <header className="settings-pane-heading"><h2 ref={heading} tabIndex={isOverview || repoPane ? -1 : undefined} id={`settings-${pane.id}`}>{pane.title ?? t(pane.id === "accounts" ? "accounts.pageTitle" : pane.titleKey)}</h2>
+              {!isOverview && !repoPane && <p className="settings-description">{t(pane.descKey)}</p>}</header>
             {link && <button className="settings-destination" type="button" onClick={link}><Icon name="external-link" size={14} />{t(pane.id === "hosts" ? "next.settings.openMachines" : "next.settings.openAccounts")}</button>}
-            <SettingsWriteMode.Provider value={next}>
-              {createElement(Component, Object.assign({ key: pane.id }, pref))}
-              {registry.contributions.filter(c => c.pane === (pane.projectId ? "projects" : pane.id)).map((contribution, i) => <SettingsGroup key={`${contribution.group}-${i}`} title={t(contribution.group)}>{createElement(contribution.Rows, pref)}</SettingsGroup>)}
-            </SettingsWriteMode.Provider>
+            {isOverview ? <ProjectsOverview panes={panes} onOpen={openRepository} /> : <SettingsWriteMode.Provider value={next}>
+              <ProjectWriteLock.Provider value={repoPane ? { busy: projectBusy, lock: lockProject } : null}>
+                {createElement(Component, Object.assign({ key: pane.id }, pref))}
+                {registry.contributions.filter(c => c.pane === (pane.projectId ? "projects" : pane.id)).map((contribution, i) => <SettingsGroup key={`${contribution.group}-${i}`} title={t(contribution.group)}>{createElement(contribution.Rows, pref)}</SettingsGroup>)}
+              </ProjectWriteLock.Provider>
+            </SettingsWriteMode.Provider>}
           </section>}
         </div>
       </div>
