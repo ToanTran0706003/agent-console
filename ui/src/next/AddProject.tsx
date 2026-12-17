@@ -123,11 +123,13 @@ export function AddProject(props: { onDone: (projects: Project[], machine?: stri
         <p className="ap-sub">{t("addProject.startSub")}</p>
         <div className="ap-opts">
           <Option icon="folder" title={t("addProject.browse")} text={t("addProject.browseDesc")} disabled={busy} autoFocus onClick={() => void browse()} />
+        </div>
+        <div className="ap-opts">
+          <Option icon="download" title={t("addProject.clone")} text={t("addProject.cloneDesc")} disabled={busy} onClick={() => goTo("clone")} />
           <Option icon="server" title={t("next.projects.addRemote")} text={t("next.projects.addRemoteDesc")} disabled={busy} onClick={() => {
             if (!hostId && enabledHosts[0]) selectHost(enabledHosts[0].id);
             goTo("remoteAdd");
           }} />
-          <Option icon="download" title={t("addProject.clone")} text={t("addProject.cloneDesc")} disabled={busy} onClick={() => goTo("clone")} />
           <Option icon="plus" title={t("addProject.create")} text={t("addProject.createDesc")} disabled={busy} onClick={() => goTo("create")} />
           {!!projects.length && hosts.some(h => h.enabled) && <Option icon="server" title={t("next.worktrees.register")}
             text={t("next.worktrees.remote")} disabled={busy} onClick={() => goTo("remote")} />}
