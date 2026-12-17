@@ -2600,6 +2600,7 @@ fn g2_linked_paths_and_archive_before_remove() {
             ..Default::default()
         })
         .unwrap();
-    core.sessions.delete(&s.id, false).unwrap();
-    assert!(!Path::new(&s.cwd).exists());
+    assert!(core.sessions.delete(&s.id, false).is_err());
+    assert!(Path::new(&s.cwd).exists());
+    assert!(core.sessions.get(&s.id).is_ok());
 }

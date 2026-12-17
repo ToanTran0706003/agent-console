@@ -287,3 +287,84 @@ test("a shared worktree stays with its other session", async () => {
   expect(calls(api)).toEqual([[session.id, false]]);
   expect(api.sessions.some(item => item.id === "s-run")).toBe(true);
 });
+
+const archiveTitle = "Archive failed. Deletion is paused.";
+const archiveQuestion = "Delete without this archive?";
+const archiveError = "Archive script failed (exit code 9).";
+const archiveFailure = { job_id: "job-1", attempt: 1, error: archiveError };
+
+function blockedArchive(existing = true) {
+  const waive = vi.fn<(jobId: string, attempt: number) => Promise<void>>();
+  const api = Object.assign(new FakeApi(), { deletionWaiveArchive: waive });
+  const preview = api.sessionDeletePreview.bind(api);
+  let failure: typeof archiveFailure | null = existing ? archiveFailure : null;
+  vi.spyOn(api, "sessionDeletePreview").mockImplementation(async id => ({
+    ...await preview(id), archive_failure: failure,
+  }));
+  if (!existing) vi.spyOn(api, "sessionDelete").mockImplementationOnce(async () => {
+    failure = archiveFailure;
+    throw new Error(`[archive_failed] ${archiveError}`);
+  });
+  return { api, waive, nextAttempt: () => { failure = { ...archiveFailure, attempt: 2 }; } };
+}
+
+test("shows the archive error and keeps ordinary Delete blocked", async () => {
+  const { api } = blockedArchive();
+  const { row } = await open(api);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(archiveTitle);
+  expect(alert).toHaveTextContent(archiveError);
+  expect(confirm()).toBeDisabled();
+  expect(row).toBeVisible();
+  expect(calls(api)).toEqual([]);
+});
+
+test("an archive failure after Delete shows the same block without closing the dialog", async () => {
+  const { api } = blockedArchive(false);
+  const { user, row } = await open(api);
+  await waitFor(() => expect(confirm()).toBeEnabled());
+  await user.click(confirm());
+  expect(await screen.findByText(archiveTitle)).toBeVisible();
+  expect(confirm()).toBeDisabled();
+  expect(row).toBeVisible();
+});
+
+test("requires a second confirmation of the exact archive waiver", async () => {
+  const { api, waive } = blockedArchive();
+  const { user } = await open(api);
+  await user.click(await screen.findByRole("button", { name: archiveQuestion }));
+  const dialog = screen.getByRole("dialog", { name: archiveQuestion });
+  expect(dialog).toHaveAccessibleDescription("This waives only the failed archive shown here. The checkout will be removed.");
+  expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+  expect(waive).not.toHaveBeenCalled();
+  await user.click(within(dialog).getByRole("button", { name: "Delete session" }));
+  expect(waive).toHaveBeenCalledExactlyOnceWith("job-1", 1);
+});
+
+test("cancelling the second confirmation keeps Delete blocked", async () => {
+  const { api, waive } = blockedArchive();
+  const { user } = await open(api);
+  await user.click(await screen.findByRole("button", { name: archiveQuestion }));
+  const dialog = screen.getByRole("dialog", { name: archiveQuestion });
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(await screen.findByText(archiveTitle)).toBeVisible();
+  expect(confirm()).toBeDisabled();
+  expect(waive).not.toHaveBeenCalled();
+  expect(calls(api)).toEqual([]);
+});
+
+test("a stale attempt is refused and the refreshed attempt needs its own confirmation", async () => {
+  const { api, waive, nextAttempt } = blockedArchive();
+  waive.mockRejectedValueOnce(new Error("[session_changed_during_deletion] Archive attempt changed."));
+  const { row, user } = await open(api);
+  await user.click(await screen.findByRole("button", { name: archiveQuestion }));
+  nextAttempt();
+  await user.click(confirm());
+  expect(waive).toHaveBeenCalledExactlyOnceWith("job-1", 1);
+  expect(await screen.findByText("Archive attempt changed.")).toBeVisible();
+  expect(confirm()).toBeDisabled();
+  expect(row).toBeVisible();
+  await user.click(await screen.findByRole("button", { name: archiveQuestion }));
+  await user.click(confirm());
+  expect(waive).toHaveBeenLastCalledWith("job-1", 2);
+});
