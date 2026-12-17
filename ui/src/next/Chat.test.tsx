@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import type { AskQuestion } from "../bindings/AskQuestion";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import { previewFake } from "../ipc/preview";
@@ -660,6 +660,37 @@ it("keeps expanded tool and subagent groups while their counts update", async ()
   expect(tasks).toHaveAttribute("aria-expanded", "false");
   await user.click(tasks);
   expect(screen.getByRole("button", { name: /agent-one/ })).toBeVisible();
+});
+
+it("navigates the focused transcript media viewer and returns to its opener", async () => {
+  const api = previewFake("workspaces");
+  const paths = ["C:\\w\\r10-first.png", "C:\\w\\r10-second.png"];
+  let made = 0;
+  const urls = vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:r10-${++made}`);
+  onTestFinished(() => urls.mockRestore());
+  for (const path of paths) api.chatImages.set(path, { mime: "image/png", data: "iVBORw0KGgo=", size: 8 });
+  api.seed.transcripts["s-wait"] = [{
+    seq: 1, at: "2026-11-25T09:00:00Z",
+    event: { type: "user_message", text: "Compare these pictures", attachments: paths, steered: false },
+  }];
+  const { user } = await openChat(api);
+  await screen.findByRole("img", { name: "r10-second.png" });
+  const opener = screen.getByRole("button", { name: "Open r10-first.png" });
+  await user.click(opener);
+  const dialog = await screen.findByRole("dialog", { name: "r10-first.png" });
+  const actions = within(dialog).getByRole("toolbar", { name: "Picture actions" });
+  expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  expect(within(actions).getByLabelText("Position")).toHaveTextContent("1 / 2");
+  await user.keyboard("{ArrowRight}");
+  expect(dialog).toHaveAccessibleName("r10-second.png");
+  expect(within(actions).getByLabelText("Position")).toHaveTextContent("2 / 2");
+  await user.click(within(actions).getByRole("button", { name: "Open with default app" }));
+  await user.click(within(actions).getByRole("button", { name: "Show in folder" }));
+  expect(api.calls).toContainEqual({ name: "openFile", args: ["s-wait", paths[1]] });
+  expect(api.calls).toContainEqual({ name: "revealFile", args: ["s-wait", paths[1]] });
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(opener).toHaveFocus();
 });
 
 it("handoff_preview_matches_target", async () => {

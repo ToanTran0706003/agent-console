@@ -266,6 +266,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "m39b.transcript.toolCall": "{n} lượt gọi công cụ",
   "m39b.transcript.toolCalls": "{n} lượt gọi công cụ",
   "m39b.transcript.fileChanges": "Tệp đã thay đổi",
+  "m39b.transcript.mediaActions": "Thao tác với ảnh",
   "next.chat.rail": "Tin nhắn của bạn",
   "next.chat.railMessage": "Tin nhắn {index}/{count}: {text}",
   "next.chat.switched": "Đã đổi từ {from} sang {to}",

@@ -267,6 +267,7 @@ export const en = {
   "m39b.transcript.toolCall": "{n} tool call",
   "m39b.transcript.toolCalls": "{n} tool calls",
   "m39b.transcript.fileChanges": "File changes",
+  "m39b.transcript.mediaActions": "Picture actions",
   "next.chat.rail": "Your messages",
   "next.chat.railMessage": "Message {index} of {count}: {text}",
   "next.chat.switched": "Switched from {from} to {to}",

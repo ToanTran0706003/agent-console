@@ -21,7 +21,7 @@ import { StallNotice } from "../features/chat/StallNotice";
 import { ChatEmptyState, Transcript } from "./Transcript";
 import "../features/chat/chat.css";
 import "./Chat.css";
-import { ImageViewerDialog } from "../features/chat/images/ImageViewerDialog";
+import { TranscriptMediaViewer } from "./TranscriptMediaViewer";
 
 /** After the card takes the cursor, how long an A or D is still taken for a letter of the message the user was about to type (ms). */
 const GRACE_MS = 600;
@@ -192,7 +192,7 @@ export function ChatView(props: { active?: boolean; sessionId?: string; composer
         ) : null}
         {session.mode !== "chat" && !shownViewer ? props.dock : null}
       </div>
-      <ImageViewerDialog sessionId={session.id} />
+      <TranscriptMediaViewer sessionId={session.id} active={active} />
     </section>
   );
 }

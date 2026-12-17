@@ -441,7 +441,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number; deliv
     if (saved?.applied) keepAnchor();
     if (following.current && !findOrigin.current) {
       moveScroll(list, list.scrollHeight - list.clientHeight);
-      setShowJump(false);
+      if (showJump) setShowJump(false);
       if (behind !== null) setBehind(null);
     } else {
       setShowJump(list.scrollHeight - list.clientHeight - list.scrollTop > JUMP_DISTANCE);
@@ -555,7 +555,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number; deliv
       moveScroll(list, list.scrollTop + rect.top - viewport.top);
     }
     if (typeof Highlight === "undefined" || !CSS.highlights) return;
-    const body = row.querySelector(".bubble") ?? row;
+    const body = row.querySelector(".bub") ?? row;
     const pattern = findPattern(query);
     const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
     let seen = 0;
