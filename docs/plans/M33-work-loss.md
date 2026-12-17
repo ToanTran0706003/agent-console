@@ -172,7 +172,7 @@ Update `crates/ac-core/tests/core_open.rs` to expect 30 registered migrations af
 
 ## M33-T04 — Save draft text and attachment selections in SQLite
 
-- [ ] Done after lead review.
+- [x] Done after lead review.
 
 **Why:** `state/unsent.ts:26-46,59-98` saves text only, debounces 500 ms, and suppresses storage errors.
 

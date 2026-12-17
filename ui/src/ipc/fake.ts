@@ -4,6 +4,8 @@ import type { SshCheck } from "../bindings/SshCheck";
 import type { SshProblem } from "../bindings/SshProblem";
 import type { DeliveryRow } from "../bindings/DeliveryRow";
 import type { DeliveryItem } from "../bindings/DeliveryItem";
+import type { ComposerDraft } from "../bindings/ComposerDraft";
+import type { DraftKind } from "../bindings/DraftKind";
 import type { ChatImage } from "../bindings/ChatImage";
 import type { StorageInfo } from "../bindings/StorageInfo";
 import type { CompactResult } from "../bindings/CompactResult";
@@ -2048,6 +2050,7 @@ export class FakeApi implements Api {
       }
     }
     this.seed.sessions.splice(this.seed.sessions.indexOf(session), 1);
+    this.drafts.session.delete(id);
     this.deletePreviews.delete(id);
     // its tabs go with it, and the shells of its terminal tabs end (M27-T01)
     this.liveTabs();
@@ -2864,6 +2867,35 @@ export class FakeApi implements Api {
     if (!row) throw new Error("delivery unavailable");
     this.deliveries = this.deliveries.filter(r => r !== row);
     this.emit("delivery-changed", { session_id: row.item.session_id });
+  }
+  private drafts = { session: new Map<string, ComposerDraft>(), db: new Map<string, ComposerDraft>() };
+  async draftGet(kind: DraftKind, sessionId: string): Promise<ComposerDraft | null> {
+    this.log("draftGet", kind, sessionId);
+    return structuredClone(this.drafts[kind].get(sessionId) ?? null);
+  }
+  async draftPut(draft: ComposerDraft): Promise<ComposerDraft> {
+    this.log("draftPut", draft.kind, draft.session_id, draft.revision);
+    const drafts = this.drafts[draft.kind];
+    const current = drafts.get(draft.session_id);
+    if (current && (current.revision > draft.revision || (current.revision === draft.revision &&
+      (current.text !== draft.text || JSON.stringify(current.attachments) !== JSON.stringify(draft.attachments))))) {
+      throw new Error("[conflict] The draft has a newer or different revision");
+    }
+    drafts.set(draft.session_id, structuredClone(draft));
+    return structuredClone(draft);
+  }
+  async draftRemove(kind: DraftKind, sessionId: string, revision: number): Promise<void> {
+    this.log("draftRemove", kind, sessionId, revision);
+    const current = this.drafts[kind].get(sessionId);
+    if (current && current.revision !== revision) throw new Error("[conflict] The draft has a newer or different revision");
+    this.drafts[kind].delete(sessionId);
+  }
+  async draftFlushComplete(): Promise<void> {
+    this.log("draftFlushComplete");
+  }
+  async draftAttachmentsMissing(kind: DraftKind, sessionId: string): Promise<string[]> {
+    this.log("draftAttachmentsMissing", kind, sessionId);
+    return this.drafts[kind].get(sessionId)?.attachments.filter(path => /^[\\/]{2}/.test(path) || this.chatImagesGone.has(path)) ?? [];
   }
 
   async terminalSendText(id: string, text: string): Promise<void> {

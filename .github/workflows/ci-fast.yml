@@ -1,6 +1,8 @@
-name: CI Fast (shadow)
+name: CI Fast
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
 permissions:
   contents: read
 concurrency:

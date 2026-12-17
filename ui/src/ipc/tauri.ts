@@ -4,6 +4,8 @@ import type { SshCheck } from "../bindings/SshCheck";
 import type { SshProblem } from "../bindings/SshProblem";
 import type { DeliveryRow } from "../bindings/DeliveryRow";
 import type { DeliveryItem } from "../bindings/DeliveryItem";
+import type { ComposerDraft } from "../bindings/ComposerDraft";
+import type { DraftKind } from "../bindings/DraftKind";
 import type { WindowEvent } from "../bindings/WindowEvent";
 import type { ChatImage } from "../bindings/ChatImage";
 import type { StorageInfo } from "../bindings/StorageInfo";
@@ -14,7 +16,7 @@ import type { SpawnRequest } from "../bindings/SpawnRequest";
 // The only file that imports @tauri-apps/* (AGENTS.md). Tauri command *argument* keys are camelCase
 // here; the payload field names inside them stay snake_case (ARCHITECTURE §9).
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -107,7 +109,7 @@ import type { SwitchResult } from "../bindings/SwitchResult";
 import type { SwitchTarget } from "../bindings/SwitchTarget";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
 
-export const DIRECT_EVENTS = ["window-resync", "ui-ping", "window-visible", "pty-lost", "app://quit-requested", "open-session"] as const;
+export const DIRECT_EVENTS = ["window-resync", "ui-ping", "window-visible", "pty-lost", "app://quit-requested", "app://draft-flush-requested", "open-session"] as const;
 
 export class TauriApi implements Api {
   // M13-T16: kept apart from the SSH-key commands.
@@ -605,6 +607,21 @@ export class TauriApi implements Api {
   }
   deliveryDiscard(id: string): Promise<void> {
     return invoke<void>("delivery_discard", { id });
+  }
+  draftGet(kind: DraftKind, sessionId: string): Promise<ComposerDraft | null> {
+    return invoke("draft_get", { kind, sessionId });
+  }
+  draftPut(draft: ComposerDraft): Promise<ComposerDraft> {
+    return invoke("draft_put", { draft });
+  }
+  draftRemove(kind: DraftKind, sessionId: string, revision: number): Promise<void> {
+    return invoke("draft_remove", { kind, sessionId, revision });
+  }
+  draftAttachmentsMissing(kind: DraftKind, sessionId: string): Promise<string[]> {
+    return invoke("draft_attachments_missing", { kind, sessionId });
+  }
+  draftFlushComplete(): Promise<void> {
+    return emit("app://draft-flush-complete");
   }
 
   terminalSendText(id: string, text: string): Promise<void> {

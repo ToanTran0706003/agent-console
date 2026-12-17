@@ -1,8 +1,9 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { setLanguage } from "../i18n";
-import { useUnsent } from "../state/unsent";
+import type { FakeApi } from "../ipc/fake";
+import { hydrateDraft, useUnsent } from "../state/unsent";
 import { renderWithApi } from "../test/render";
 import { Flash, useFlash } from "../ui/flash";
 import { installGlobalErrorHandlers, UI_ERROR_TOAST_EVERY_MS } from "./globalErrors";
@@ -10,23 +11,36 @@ import { reloadWindow } from "./reload";
 
 let off: (() => void) | undefined;
 let target: Window;
+let api: FakeApi;
 beforeEach(() => {
   setLanguage("en");
-  renderWithApi(createElement(Flash));
+  api = renderWithApi(createElement(Flash)).api;
   target = new EventTarget() as Window;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => { off?.(); off = undefined; vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 // S-RS-20
-test("reload_saves_drafts_first", () => {
+test("reload_saves_drafts_first", async () => {
+  await hydrateDraft(api, "s-run");
   useUnsent.getState().set("s-run", { text: "last edit before reload", attachments: [] });
-  expect(localStorage.getItem("ac.unsent.v1") ?? "").not.toContain("last edit before reload");
-  const reload = vi.fn(() => {
-    expect(JSON.parse(localStorage.getItem("ac.unsent.v1")!).state.bySession["s-run"].text).toBe("last edit before reload");
-  });
-  reloadWindow(reload);
+  expect(await api.draftGet("session", "s-run")).toBeNull();
+  const reload = vi.fn(() => api.draftGet("session", "s-run"));
+  const reloading = reloadWindow(reload);
+  expect(reload).not.toHaveBeenCalled();
+  await reloading;
   expect(reload).toHaveBeenCalledOnce();
+  expect(await reload.mock.results[0]?.value).toMatchObject({ text: "last edit before reload" });
+});
+test("reload keeps the window and editing text when the save fails", async () => {
+  await hydrateDraft(api, "s-run");
+  useUnsent.getState().set("s-run", { text: "keep this draft" });
+  api.failNext("draftPut", "disk full");
+  const reload = vi.fn();
+  await reloadWindow(reload);
+  expect(reload).not.toHaveBeenCalled();
+  expect(useUnsent.getState().bySession["s-run"]).toMatchObject({ text: "keep this draft" });
+  expect(useUnsent.getState().saveErrors["s-run"]).toBe(true);
 });
 
 // S-RS-21, S-RS-20
@@ -45,8 +59,8 @@ test("uncaught_error_shows_one_toast_with_reload", async () => {
   expect(reload).not.toHaveBeenCalled();
   useUnsent.getState().set("s-run", { text: "toast reload draft" });
   fireEvent.click(screen.getByRole("button", { name: "Reload window" }));
-  expect(reload).toHaveBeenCalledOnce();
-  expect(localStorage.getItem("ac.unsent.v1")).toContain("toast reload draft");
+  await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  expect(await api.draftGet("session", "s-run")).toMatchObject({ text: "toast reload draft" });
   expect(console.error).toHaveBeenCalledWith(expect.any(String), error);
 });
 

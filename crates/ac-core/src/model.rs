@@ -1725,6 +1725,24 @@ pub struct DeliveryRow {
     pub retry: DeliveryRetry,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DraftKind {
+    Session,
+    Db,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ComposerDraft {
+    pub kind: DraftKind,
+    pub session_id: String,
+    pub text: String,
+    pub attachments: Vec<String>,
+    pub revision: u32,
+}
+
 #[derive(Clone, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[serde(deny_unknown_fields)]
