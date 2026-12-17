@@ -18,7 +18,7 @@ body[data-ui="next"] .chat .chat-request-dock {
   margin: 4px auto 8px; max-block-size: 50%; overflow: auto;
 }
 body[data-ui="next"] .chat-request-dock[data-expanded="true"] .permcard { margin: 0; border-radius: var(--radius-container); }
-body[data-ui="next"] .chat-request-dock[data-expanded="true"] .ph { padding-inline-end: calc(var(--button-height) + 8px); }
+body[data-ui="next"] .chat-request-dock[data-expanded="true"] .ph::after { content: ""; flex: none; inline-size: 28px; }
 body[data-ui="next"] .chat-request-dock[data-expanded="true"] .perm-risk { margin-inline: 16px; }
 body[data-ui="next"] .chat-request-dock[data-expanded="true"] .chat-request-toggle { position: absolute; top: 8px; right: 4px; }
 body[data-ui="next"] .chat-request-dock[data-expanded="false"] {
