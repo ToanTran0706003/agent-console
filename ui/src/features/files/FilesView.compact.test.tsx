@@ -119,7 +119,7 @@ test("when the folder changes under it the merge follows: a new sibling of the m
 test("Collapse all is a button with a name and a tooltip at the top of the tree", async () => {
   const { user } = await renderFiles();
   const button = screen.getByRole("button", { name: "Thu gọn tất cả" });
-  expect(within(button.closest("header")!).getByRole("searchbox", { name: "Lọc theo tên" })).toBeInTheDocument();
+  expect(within(button.closest("header")!).getByRole("button", { name: "Tìm tệp" })).toBeInTheDocument();
   expect(button.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   await user.hover(button);
   expect(await screen.findByRole("tooltip")).toHaveTextContent("Thu gọn tất cả");

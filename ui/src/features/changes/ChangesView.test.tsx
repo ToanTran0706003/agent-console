@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { setLanguage } from "../../i18n";
 import type { GitFileStatus } from "../../bindings/GitFileStatus";
 import { FakeApi } from "../../ipc/fake";
 import { useUi } from "../../state/ui";
@@ -21,6 +22,52 @@ function fakeWithStatus(files: GitFileStatus[] = [file("a.txt", "M", "M"), file(
 }
 
 const calls = (api: FakeApi, name: string) => api.calls.filter(c => c.name === name);
+async function refreshChanges(user: ReturnType<typeof renderWithApi>["user"]) {
+  await user.click(screen.getByRole("button", { name: "Thao tác Git khác" }));
+  await user.click(screen.getByRole("menuitem", { name: "Làm mới" }));
+}
+
+test("changes_header_follows_orca_order", async () => {
+  setLanguage("en");
+  const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
+  const branch = await screen.findByLabelText("demo/toi-uu");
+  const header = within(branch.closest("header")!);
+  expect(header.getAllByRole("button")).toEqual([
+    header.getByRole("button", { name: "Filter paths" }),
+    header.getByRole("button", { name: "View as tree" }),
+    header.getByRole("button", { name: "More source control actions" }),
+  ]);
+  expect(branch.compareDocumentPosition(header.getByRole("button", { name: "Filter paths" })))
+    .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(header.queryByRole("button", { name: "Refresh" })).toBeNull();
+  const before = calls(api, "gitStatus").length;
+  await user.click(header.getByRole("button", { name: "More source control actions" }));
+  await user.click(screen.getByRole("menuitem", { name: "Refresh" }));
+  expect(calls(api, "gitStatus")).toHaveLength(before + 1);
+});
+
+test("the Changes tree uses the existing paths, scope and reviewed discard", async () => {
+  setLanguage("en");
+  const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus([
+    file("src/b.txt", ".", "M"), file("n.txt", "?", "?"),
+  ]));
+  await screen.findByRole("group", { name: "Changes" });
+  await user.click(screen.getByRole("button", { name: "View as tree" }));
+  const tree = within(screen.getByRole("tree", { name: "Changes" }));
+  const folder = tree.getByRole("treeitem", { name: "src" });
+  expect(folder).toHaveAttribute("aria-expanded", "true");
+  await user.click(folder);
+  expect(tree.queryByRole("treeitem", { name: /^b.txt/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Filter paths" }));
+  await user.type(screen.getByRole("searchbox", { name: "Filter paths" }), "B.TXT");
+  expect(screen.getByText("Uncommitted")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Stage all changes" })).toBeNull();
+  const match = tree.getByRole("treeitem", { name: /^b.txt/ });
+  fireEvent.contextMenu(match);
+  await user.click(screen.getByRole("menuitem", { name: "Discard changes in src/b.txt" }));
+  expect(await screen.findByRole("alertdialog", { name: "Discard changes?" })).toHaveTextContent("src/b.txt");
+  expect(calls(api, "gitDiscard")).toHaveLength(0);
+});
 
 function fakeRemoteWorktree() {
   const api = fakeWithStatus();
@@ -53,7 +100,6 @@ test("an unknown remote commit keeps the draft and blocks another write until re
   act(() => useSessions.getState().upsert(session));
   const box = await screen.findByRole("textbox", { name: "Nội dung commit" });
   const commit = screen.getByRole("button", { name: /^commit$/i });
-  const refresh = screen.getByRole("button", { name: "Làm mới" });
   await user.type(box, "keep this draft");
   const initialReads = calls(api, "gitStatus").length;
   api.failNext("gitCommit", "[remote_commit_uncertain] git: Remote commit outcome is uncertain");
@@ -66,9 +112,9 @@ test("an unknown remote commit keeps the draft and blocks another write until re
   expect(calls(api, "gitStatus")).toHaveLength(initialReads);
 
   api.failNext("gitStatus", "[remote_git_operation_refused] git: unavailable");
-  await user.click(refresh);
+  await refreshChanges(user);
   expect(commit).toBeDisabled();
-  await user.click(refresh);
+  await refreshChanges(user);
   await waitFor(() => expect(commit).toBeEnabled());
   expect(box).toHaveValue("keep this draft");
   expect(calls(api, "gitCommit")).toHaveLength(1);
@@ -173,7 +219,7 @@ test("shows_clean_state", async () => {
 test("P5 changes uses primitives and screen-reader status text", async () => {
   const { container } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
   await screen.findByRole("group", { name: /^thay đổi/i });
-  expect(screen.getByRole("button", { name: "Làm mới" })).toHaveClass("btn", "btn-ghost", "btn-icon-xs");
+  expect(screen.getByRole("button", { name: "Thao tác Git khác" })).toHaveClass("btn", "btn-ghost", "btn-icon-xs");
   expect(screen.getByRole("button", { name: "Stage b.txt" })).toHaveClass("btn", "btn-ghost", "btn-icon-xs");
   expect(screen.getByRole("button", { name: "Commit" })).toHaveClass("btn", "btn-default", "btn-sm");
   expect(screen.getByRole("textbox", { name: "Nội dung commit" })).toHaveClass("textarea");
@@ -187,7 +233,7 @@ test("the refresh button asks for the status again", async () => {
   const { api, user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
   await screen.findByRole("group", { name: /staged|đã stage/i });
   const before = calls(api, "gitStatus").length;
-  await user.click(screen.getByRole("button", { name: "Làm mới" }));
+  await refreshChanges(user);
   expect(calls(api, "gitStatus")).toHaveLength(before + 1);
 });
 
@@ -410,13 +456,13 @@ test("unmounting cancels the pending refresh and the subscription", async () => 
 });
 
 test("English labels", async () => {
-  const { setLanguage } = await import("../../i18n");
   setLanguage("en");
-  renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
+  const { user } = renderWithApi(<ChangesView sessionId={SID} />, fakeWithStatus());
   expect(await screen.findByRole("group", { name: "Staged" })).toBeInTheDocument();
   expect(screen.getByRole("group", { name: "Changes" })).toBeInTheDocument();
   expect(screen.getByRole("group", { name: "Untracked" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "More source control actions" }));
+  expect(screen.getByRole("menuitem", { name: "Refresh" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Discard changes in b.txt" })).toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Commit message" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Copy git command" })).toBeInTheDocument();

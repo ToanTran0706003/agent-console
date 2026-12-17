@@ -85,6 +85,10 @@ const calls = (api: FakeApi, name: string) => api.calls.filter(c => c.name === n
 const listed = (api: FakeApi) => calls(api, "filesList").map(c => c.args[1]);
 const item = (name: string | RegExp) => screen.getByRole("treeitem", { name });
 const names = () => screen.queryAllByRole("treeitem").map(e => e.querySelector(".fl-name")?.textContent);
+async function openSearch(user: Awaited<ReturnType<typeof renderFiles>>["user"]) {
+  await user.click(screen.getByRole("button", { name: "Tìm tệp" }));
+  return screen.getByRole("searchbox", { name: "Lọc theo tên" });
+}
 
 // S-SE-8
 test("ignored files and folders hide live when off and reappear dimmed when on without reloading", async () => {
@@ -121,10 +125,30 @@ test("ignored entries are dimmed by default and remain available to open", async
   expect(useUi.getState().viewer).toEqual({ kind: "file", sessionId: SID, path: "build.log" });
 });
 
+test("Files overflow uses the existing Git-ignored setting and local root editor action", async () => {
+  const api = new FakeApi();
+  vi.spyOn(api, "filesList").mockResolvedValue([
+    { name: "build.log", path: "build.log", kind: "file", ignored: true },
+  ]);
+  const { user } = await renderFiles(api);
+  const ignoredFile = await screen.findByRole("treeitem", { name: /build\.log/ });
+  const more = screen.getByRole("button", { name: "Thao tác khác với tệp" });
+  await user.click(more);
+  const menu = within(screen.getByRole("menu", { name: "Thao tác khác với tệp" }));
+  const ignored = menu.getByRole("menuitemradio", { name: "Hiện tệp bị Git bỏ qua" });
+  expect(ignored).toHaveAttribute("aria-checked", "true");
+  await user.click(ignored);
+  await waitFor(() => expect(ignoredFile).not.toBeInTheDocument());
+  expect(api.seed.settings.appearance.show_git_ignored).toBe(false);
+  await user.click(more);
+  await user.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: /VS Code/ }));
+  expect(calls(api, "openInEditor").at(-1)?.args).toEqual([useSessions.getState().byId[SID]?.cwd]);
+});
+
 // S-DT-4, S-DT-5: P5 filter primitive, 12px indentation and non-colour git state.
 test("P5 files uses compact filter and accessible git letters", async () => {
   const { container, user } = await renderFiles();
-  expect(screen.getByRole("searchbox", { name: "Lọc theo tên" })).toHaveClass("input", "input-compact");
+  expect(await openSearch(user)).toHaveClass("input", "input-compact");
   await user.click(await screen.findByRole("treeitem", { name: "src" }));
   expect(await screen.findByRole("treeitem", { name: "queries" })).toHaveStyle({ paddingLeft: "min(20px, 50%)" });
   await user.click(item("queries"));
@@ -135,8 +159,8 @@ test("P5 files uses compact filter and accessible git letters", async () => {
 
 // S-VI-9, S-DT-4 (M20-T20): the filter's icon is drawn on the field's first 28 px, so the field's own padding must be the rule that wins over the primitive's
 test("files_filter_keeps_its_text_clear_of_its_icon", async () => {
-  await renderFiles();
-  const field = screen.getByRole("searchbox", { name: "Lọc theo tên" });
+  const { user } = await renderFiles();
+  const field = await openSearch(user);
   expect(field.parentElement).toHaveClass("fl-search");
   expect(field.previousElementSibling).toHaveClass("i");
   const rules = (css: string) => [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, list, body]) => ({ selectors: list!.split(",").map(s => s.trim()), body: body! }));
@@ -244,7 +268,7 @@ test("S-GL-12 a failed file search retries the current query", async () => {
   const { api, user } = await renderFiles();
   await screen.findByRole("treeitem", { name: /README\.md/ });
   api.failNext("filesFind", "[io] search index is locked");
-  await user.type(screen.getByRole("searchbox", { name: "Lọc theo tên" }), "orders");
+  await user.type(await openSearch(user), "orders");
   const alert = within(await screen.findByRole("alert"));
   expect(alert.getByRole("heading", { name: "Không tìm kiếm được tệp" })).toBeInTheDocument();
   await user.click(alert.getByRole("button", { name: "Thử lại" }));
@@ -330,10 +354,29 @@ test("the colours follow the worktree: a file staged and then committed loses it
 });
 
 // S-DT-5
+test("files_search_results_are_separate_from_tree", async () => {
+  const { user } = await renderFiles();
+  await user.click(await screen.findByRole("treeitem", { name: "src" }));
+  await screen.findByRole("treeitem", { name: "queries" });
+  const navigation = screen.getByRole("tree");
+  const box = await openSearch(user);
+  await user.type(box, "orders");
+  const results = within(await screen.findByRole("region", { name: "Kết quả tìm tệp" }));
+  expect(await results.findByRole("treeitem", { name: /orders\.sql/ })).toBeVisible();
+  expect(navigation).toBeInTheDocument();
+  expect(navigation).not.toBeVisible();
+  await user.clear(box);
+  expect(screen.getByRole("tree")).toBe(navigation);
+  expect(item("src")).toHaveAttribute("aria-expanded", "true");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(screen.getByRole("button", { name: "Tìm tệp" })).toHaveFocus();
+});
+// S-DT-5
 test("the filter box shows the matches from the whole folder as a tree, folders open, after a short pause in typing", async () => {
   const { api, user } = await renderFiles();
   await screen.findByRole("treeitem", { name: /README\.md/ });
-  await user.type(screen.getByRole("searchbox", { name: "Lọc theo tên" }), "queries");
+  await user.type(await openSearch(user), "queries");
   expect(await screen.findByRole("treeitem", { name: /orders\.sql/ })).toHaveAttribute("aria-level", "3");
   expect(names()).toEqual(["src", "queries", "orders.sql", "report.sql"]);
   expect(item("src")).toHaveAttribute("aria-expanded", "true");
@@ -344,7 +387,7 @@ test("the filter box shows the matches from the whole folder as a tree, folders 
 // S-DT-5
 test("the colours show in the matches too; an open file is still marked", async () => {
   const { user } = await renderFiles();
-  await user.type(await screen.findByRole("searchbox", { name: "Lọc theo tên" }), "orders");
+  await user.type(await openSearch(user), "orders");
   expect(await screen.findByRole("treeitem", { name: /orders\.sql/ })).toHaveClass("mod");
   await user.click(item(/orders\.sql/));
   expect(item(/orders\.sql/)).toHaveAttribute("aria-selected", "true");
@@ -355,7 +398,7 @@ test("no match says so, a long list says it was cut, and clearing the box brings
   const { api, user } = await renderFiles();
   await user.click(await screen.findByRole("treeitem", { name: "src" }));
   await screen.findByRole("treeitem", { name: "queries" });
-  const box = screen.getByRole("searchbox", { name: "Lọc theo tên" });
+  const box = await openSearch(user);
   await user.type(box, "zzz");
   expect(await screen.findByText("Không có tệp nào khớp")).toBeInTheDocument();
   await user.clear(box);
@@ -528,6 +571,7 @@ test("English labels", async () => {
   const menu = screen.getByRole("menu", { name: "File actions" });
   expect(within(menu).getAllByRole("menuitem").map(e => e.textContent)).toEqual(["Copy path", "Open in VS Code"]);
   await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Search files" }));
   await user.type(screen.getByRole("searchbox", { name: "Filter by name" }), "zzz");
   expect(await screen.findByText("No file matches")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Clear filter" }));
