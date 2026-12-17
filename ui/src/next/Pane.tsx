@@ -112,12 +112,16 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
     if (tab && (workspace?.active !== id || layout.focus !== item.key)) useUi.getState().openTab(tab);
     else if (layout.focus !== item.key) commit({ tree: layout.tree, focus: item.key });
   }
-  function close(tab: TabRef) {
-    if (tab.pinned) return;
+  function close(...targets: TabRef[]) {
+    const closable = targets.filter(tab => !tab.pinned);
+    if (!closable.length) return;
     restoreFocus.current = true;
-    if (tab.kind === "session") useUi.getState().closeTab(tab.session_id);
-    else if (tab.kind === "terminal") closeTerminals([tab.id]);
-    else useUi.getState().closeFileTabs([tab.id]);
+    const sessionIds = closable.filter(tab => tab.kind === "session").map(tab => tab.session_id);
+    const terminalIds = closable.filter(tab => tab.kind === "terminal").map(tab => tab.id);
+    const fileIds = closable.filter(tab => tab.kind === "file" || tab.kind === "diff").map(tab => tab.id);
+    if (sessionIds.length) useUi.getState().closeTabs(sessionIds);
+    if (terminalIds.length) closeTerminals(terminalIds);
+    if (fileIds.length) useUi.getState().closeFileTabs(fileIds);
   }
   function transfer(id: string, target: string, before?: string) {
     const tab = tabs.find(tab => tab.id === id);
@@ -185,6 +189,15 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
       reason: selected && !selected.pinned ? undefined : unavailable, run: () => selected && close(selected) },
   ];
 
+  const tabIndex = focused.ids.indexOf(selected?.id ?? "");
+  const closeActions: Action[] = [
+    { id: "close-others", label: t("next.pane.closeOthers"), ids: focused.ids.filter(id => id !== selected?.id) },
+    { id: "close-left", label: t("next.pane.closeLeft"), ids: focused.ids.slice(0, tabIndex) },
+    { id: "close-right", label: t("next.pane.closeRight"), ids: focused.ids.slice(tabIndex + 1) },
+  ].map(({ id, label, ids }) => {
+    const targets = tabs.filter(tab => ids.includes(tab.id) && !tab.pinned);
+    return { id, label, reason: selected && targets.length ? undefined : unavailable, run: () => close(...targets) };
+  });
   function renderNode(node: Node): React.ReactNode {
     if ("first" in node) {
       const remainder = 1 - node.fraction;
@@ -221,7 +234,6 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
             const owner = sessions[tab.session_id];
             const title = tab.kind === "session" ? owner?.title ?? t("next.frame.loading")
               : tab.kind === "terminal" ? t("create.modeTerminal") + " " + tab.target : tab.kind === "diff" ? diffTitle(tab) : tab.target ?? t("next.frame.unavailable");
-            const pin = t(tab.pinned ? "session.unpin" : "session.pin") + " " + title;
             return <div key={id} className="tab" data-tab={id} data-active={id === node.active}>
               <button role="tab" aria-selected={id === node.active} aria-label={title} title={tab.kind === "diff" ? title + "\n" + tabPath(tab) : title}
                 tabIndex={id === node.active ? 0 : -1} draggable aria-keyshortcuts="Control+Shift+ArrowLeft Control+Shift+ArrowRight Delete"
@@ -243,11 +255,8 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
                 }}
                 onKeyDown={event => tabKey(event, tab, node)}>
                 {owner && <ProviderMark agent={owner.agent} />}<span>{title}</span>
+                {tab.pinned && <Icon name="pin" size={12} />}
               </button>
-              <button className="tab-action" title={pin} aria-pressed={tab.pinned}
-                onClick={() => pinTab(tab)}><Icon name="pin" size={12} /></button>
-              {items.length > 1 && <button className="tab-action" title={t("next.pane.move", { title })}
-                onClick={() => transfer(id, next.key)}><Icon name="chevr" size={12} /></button>}
               {!tab.pinned && <button className="tab-action tab-close" title={t("next.pane.close", { title })}
                 onClick={() => close(tab)}><Icon name="x" size={12} /></button>}
             </div>;
@@ -292,7 +301,7 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
   return <div className="tree" ref={root}>{renderNode(layout.tree)}
     <TerminalTabs root={root} visible={items.filter(item => item !== pendingLeaf).map(item => item.active)}
       focused={selected?.id} />
-    <Actions items={frame.concat(paneActions)} active={selected} workspace={workspace} anchor={anchor} closeMenu={() => setAnchor(undefined)} />
+    <Actions items={frame.concat(paneActions)} closeActions={closeActions} active={selected} workspace={workspace} anchor={anchor} closeMenu={() => setAnchor(undefined)} />
   </div>;
 }
 

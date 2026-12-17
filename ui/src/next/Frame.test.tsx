@@ -22,6 +22,10 @@ afterEach(() => localStorage.removeItem("ac.next.rightOpen"));
 
 const tabs = () => screen.getAllByRole("tablist");
 const button = (name: string) => screen.getByRole("button", { name });
+const tabCommand = (tab: string, name: string) => {
+  fireEvent.contextMenu(screen.getByRole("tab", { name: tab }));
+  return within(screen.getByRole("menu")).getByRole("menuitem", { name });
+};
 const names = () => tabs().map(list => within(list).queryAllByRole("tab").map(tab => tab.getAttribute("aria-label")));
 const paneSeam = () => screen.getByRole("separator", { name: "Resize panes" });
 
@@ -458,6 +462,17 @@ it("keeps selection and focus independent, switches workspaces and closes only a
   expect(api.calls.some(c => c.name === "sessionDelete")).toBe(false);
 });
 
+it("tab_row_moves_pin_and_move_to_context_menu", async () => {
+  await setup();
+  const tab = screen.getByRole("tab", { name: "Báo cáo doanh thu" });
+  const buttons = within(tab.closest(".tab")!).getAllByRole("button");
+  expect(buttons.map(item => item.title)).toEqual(["Close Báo cáo doanh thu"]);
+
+  fireEvent.contextMenu(tab);
+  const menu = within(screen.getByRole("menu"));
+  expect(menu.getByRole("menuitem", { name: "Pin" })).toBeEnabled();
+  expect(menu.getByRole("menuitem", { name: "Move tab to next pane" })).toBeVisible();
+});
 it("supports arrow navigation, nested splits, keyboard moves and bounded separators", async () => {
   const { user } = await setup();
   const first = screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" });
@@ -476,7 +491,7 @@ it("supports arrow navigation, nested splits, keyboard moves and bounded separat
   expect(seam).toHaveAttribute("aria-valuenow", "15");
   await user.click(screen.getAllByRole("button", { name: "Split right" })[1]!);
   expect(tabs()).toHaveLength(3);
-  await user.click(screen.getByRole("button", { name: "Move Sửa lỗi đơn hàng to next pane" }));
+  await user.click(tabCommand("Sửa lỗi đơn hàng", "Move tab to next pane"));
   expect(tabs()).toHaveLength(2);
   expect(screen.getAllByRole("tab")).toHaveLength(2);
 });
@@ -489,7 +504,7 @@ it("cancels drag, preserves order on rejected writes and reveals rail controls",
   fireEvent.dragEnd(first);
   expect(names()).toEqual(before);
   vi.spyOn(api, "tabsPin").mockRejectedValueOnce(new Error("offline"));
-  await user.click(button("Pin Báo cáo doanh thu"));
+  await user.click(tabCommand("Báo cáo doanh thu", "Pin"));
   await waitFor(() => expect(useTabs.getState().pinned.size).toBe(0));
   expect(names()).toEqual(before);
   await user.click(button("Toggle projects"));
@@ -502,9 +517,10 @@ it("cancels drag, preserves order on rejected writes and reveals rail controls",
 
 it("pins, reorders by keyboard, drops between panes and restores a single strip on remount", async () => {
   const { user, api, unmount } = await setup();
-  await user.click(button("Pin Báo cáo doanh thu"));
+  await user.click(tabCommand("Báo cáo doanh thu", "Pin"));
   expect(names()).toEqual([["Báo cáo doanh thu", "Sửa lỗi đơn hàng"]]);
-  await user.click(button("Unpin Báo cáo doanh thu"));
+  expect(screen.queryByRole("button", { name: "Close Báo cáo doanh thu" })).not.toBeInTheDocument();
+  await user.click(tabCommand("Báo cáo doanh thu", "Unpin"));
   act(() => screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" }).focus());
   await user.keyboard("{Control>}{Shift>}{ArrowLeft}{/Shift}{/Control}");
   expect(names()).toEqual([["Sửa lỗi đơn hàng", "Báo cáo doanh thu"]]);

@@ -325,10 +325,12 @@ export const en = {
 
   "next.pane.tabs": "Pane tabs",
   "next.pane.close": "Close {title}",
+  "next.pane.closeOthers": "Close other tabs",
+  "next.pane.closeLeft": "Close tabs to the left",
+  "next.pane.closeRight": "Close tabs to the right",
   "next.pane.splitRight": "Split right",
   "next.pane.splitDown": "Split down",
   "next.pane.resize": "Resize panes",
-  "next.pane.move": "Move {title} to next pane",
   "next.pane.activate": "Activate pane",
   "next.accounts.default": "System default",
   "next.accounts.isolated": "Isolated sign-in",

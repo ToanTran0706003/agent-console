@@ -324,10 +324,12 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
 
   "next.pane.tabs": "Các thẻ trong ngăn",
   "next.pane.close": "Đóng {title}",
+  "next.pane.closeOthers": "Đóng các thẻ khác",
+  "next.pane.closeLeft": "Đóng các thẻ bên trái",
+  "next.pane.closeRight": "Đóng các thẻ bên phải",
   "next.pane.splitRight": "Chia sang phải",
   "next.pane.splitDown": "Chia xuống dưới",
   "next.pane.resize": "Đổi kích thước ngăn",
-  "next.pane.move": "Chuyển {title} sang ngăn kế tiếp",
   "next.pane.activate": "Chọn ngăn",
   "next.accounts.default": "Mặc định hệ thống",
   "next.accounts.isolated": "Đăng nhập riêng",
