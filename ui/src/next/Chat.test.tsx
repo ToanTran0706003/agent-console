@@ -66,6 +66,29 @@ it("leaves an IME composition in the composer when a request arrives", async () 
   expect(api.calls.some(c => c.name === "sessionSend")).toBe(false);
 });
 
+it("keeps older requests answerable in the transcript until they move into the dock", async () => {
+  const { user, api } = await openChat();
+  await screen.findByRole("textbox", { name: /Message/ });
+  askInChat(api);
+  askInChat(api, 101, "Where should it go?");
+
+  const transcript = within(screen.getByRole("log", { name: "Chat" }));
+  const dock = within(screen.getByRole("button", { name: "Collapse request" }).parentElement!);
+  expect(dock.getByText("Where should it go?")).toBeVisible();
+  expect(transcript.queryByText("Where should it go?")).toBeNull();
+  expect(transcript.getByText("Which branch?")).toBeVisible();
+  await user.type(transcript.getByRole("textbox", { name: "Your answer" }), "release");
+  expect(transcript.getByRole("button", { name: "Answer" })).toBeEnabled();
+
+  await user.type(dock.getByRole("textbox", { name: "Your answer" }), "staging");
+  await user.click(dock.getByRole("button", { name: "Answer" }));
+  expect(await dock.findByText("Which branch?")).toBeVisible();
+  expect(transcript.queryByText("Which branch?")).toBeNull();
+  expect(api.calls.filter(c => c.name === "sessionAnswerQuestion")).toEqual([
+    { name: "sessionAnswerQuestion", args: ["s-wait", "question-101", [["staging"]]] },
+  ]);
+});
+
 it("keeps a rejected answer, resets the dock for a newer request, and returns focus after completion", async () => {
   const { user, api } = await openChat();
   const box = await screen.findByRole("textbox", { name: /Message/ });
@@ -82,9 +105,10 @@ it("keeps a rejected answer, resets the dock for a newer request, and returns fo
   await user.click(screen.getByRole("button", { name: "Collapse request" }));
   askInChat(api, 101, "Where should it go?");
   expect(await screen.findByText("Where should it go?")).toBeVisible();
-  expect(screen.getByRole("textbox", { name: "Your answer" })).toHaveValue("");
+  const dock = within(screen.getByRole("button", { name: "Collapse request" }).parentElement!);
+  expect(dock.getByRole("textbox", { name: "Your answer" })).toHaveValue("");
   expect(screen.queryByRole("button", { name: "Expand request" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Skip" }));
+  await user.click(dock.getByRole("button", { name: "Skip" }));
   await waitFor(() => expect(send).toHaveBeenLastCalledWith("s-wait", "question-101", null));
   // The previously unanswered question takes the dock once the newer one is complete.
   await user.type(await screen.findByRole("textbox", { name: "Your answer" }), "original");

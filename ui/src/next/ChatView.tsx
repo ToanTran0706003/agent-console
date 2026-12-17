@@ -157,7 +157,7 @@ export function ChatView(props: { active?: boolean; sessionId?: string; composer
           <FilePage key={`file-${session.id}`} session={session} viewer={shownViewer} />
         ) : session.mode === "chat" && !shownViewer ? (
           <div className="chat-body" data-testid="chat-body">
-            <Transcript key={`transcript-${session.id}`} sessionId={session.id} sendCount={sendCount} deliveryRows={deliveries.rows} dockRequests />
+            <Transcript key={`transcript-${session.id}`} sessionId={session.id} sendCount={sendCount} deliveryRows={deliveries.rows} dockedRequestSeq={request?.seq} />
             {props.dock}
             <StallNotice session={session} />
             {request ? (

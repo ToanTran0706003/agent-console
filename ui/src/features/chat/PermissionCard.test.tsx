@@ -574,7 +574,7 @@ test("the box keeps the cursor when something is being typed in it", async () =>
   expect(api.calls.some(c => c.name === "sessionPermission")).toBe(false);
 });
 
-test("a request leaves unclaimed focus alone and replaces the preceding request", async () => {
+test("a request leaves unclaimed focus alone and replaces the preceding request in the dock", async () => {
   const api = new FakeApi();
   const { user } = await renderChat("s-wait", { api, wired: true });
   expect(document.body).toHaveFocus();
@@ -583,7 +583,8 @@ test("a request leaves unclaimed focus alone and replaces the preceding request"
   expect(document.body).toHaveFocus();
   await user.click(within(card).getByRole("textbox", { name: /lý do/i }));
   lateAsk(api, 101, "late-2");
-  const replacement = screen.getByRole("group", { name: /cần quyền chạy Bash/ });
+  const dock = within(screen.getByRole("button", { name: "Thu gọn yêu cầu" }).parentElement!);
+  const replacement = dock.getByRole("group", { name: /cần quyền chạy Bash/ });
   expect(replacement).toHaveAttribute("data-request-id", "late-2");
   expect(replacement).toHaveFocus();
 });
