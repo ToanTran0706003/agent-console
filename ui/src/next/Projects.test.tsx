@@ -36,7 +36,7 @@ it("manage_opens_overview", async () => {
   const { user } = await setup();
   act(() => useUi.getState().openSession("s-wait"));
   const overview = await openProjects(user);
-  expect(overview.getByRole("button", { name: "Project A" })).toBeVisible();
+  expect(overview.getByRole("button", { name: "Project A" })).toHaveFocus();
   const row = overview.getByRole("button", { name: "Project B" });
   expect(overview.queryByLabelText("Name")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -44,7 +44,7 @@ it("manage_opens_overview", async () => {
   await user.keyboard("{Enter}");
   const repository = within(await screen.findByRole("region", { name: "Project B" }));
   expect(useUi.getState().settingsSection).toBe("repo-b");
-  expect(repository.getByRole("heading", { name: "Project B" })).toHaveFocus();
+  expect(repository.getByLabelText("Name")).toHaveFocus();
   expect(repository.getByLabelText("Name")).toHaveValue("Project B");
   expect(screen.queryByRole("dialog")).toBeNull();
   await user.click(within(screen.getByRole("navigation", { name: "Settings breadcrumb" })).getByRole("button", { name: "Projects" }));
@@ -97,6 +97,7 @@ it("returns from empty Add and keeps the direct Add action", async () => {
   const overview = await openProjects(user);
   expect(overview.getByText("No projects added yet.")).toBeVisible();
   const add = overview.getByRole("button", { name: "Add project" });
+  expect(add).toHaveFocus();
   await user.click(add);
   expect(await screen.findByRole("dialog", { name: "Add a project" })).toBeVisible();
   await user.keyboard("{Escape}");
@@ -271,6 +272,15 @@ it("recovers a failed project list and offers an action for an empty folder", as
   expect(form.getByRole("button", { name: "Add project" })).toBeEnabled();
   await user.click(await form.findByRole("button", { name: "Project A" }));
   expect(await screen.findByText("This folder has no Git.")).toBeVisible();
+});
+it("focuses Retry when project locations fail to load", async () => {
+  const { api, user } = await setup();
+  vi.spyOn(api, "hostRepoPath").mockRejectedValueOnce(new Error("offline"));
+  const repository = await openRepository(user);
+  const retry = await repository.findByRole("button", { name: "Retry" });
+  expect(retry).toHaveFocus();
+  await user.click(retry);
+  await waitFor(() => expect(repository.queryByRole("button", { name: "Retry" })).toBeNull());
 });
 
 it("discards a late path read after changing repositories", async () => {

@@ -43,13 +43,11 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
   const [section, setSection] = useState(initialSection ?? selected ?? "general");
   const [query, setQuery] = useState("");
   const [activeResult, setActiveResult] = useState(-1);
-  const [jump, setJump] = useState<SettingsTarget | null>(null);
+  const [jump, setJump] = useState<(SettingsTarget & { projectRow?: string }) | null>(null);
   const [errors, setErrors] = useState<Record<string, string | DescribedError>>({});
   const [loadError, setLoadError] = useState<string | DescribedError>("");
   const [projectBusy, setProjectBusy] = useState(false);
   const projectWrite = useRef(false);
-  const projectFocus = useRef<{ pane: string; row?: string } | null>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
   const search = useRef<HTMLInputElement>(null), content = useRef<HTMLDivElement>(null);
   const listId = useId();
   const panes = settingsPanesFor(language, projects, registry);
@@ -59,6 +57,7 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
     section === "projects" || missingRepo ? panes.find(p => p.projectId)?.id ?? section : section;
   const pane = panes.find(p => p.id === resolved) ?? panes.find(p => p.id === "general") ?? panes[0];
   const isOverview = hasOverview && pane?.id === "projects";
+  const overviewLoaded = isOverview && projectsLoaded;
   const repoPane = hasOverview && pane?.projectId ? pane : undefined;
   const deferredQuery = useDeferredValue(query);
   const results = searchSettings(deferredQuery, settingsIndexFor(language, panes, registry));
@@ -80,17 +79,9 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
   useEffect(() => {
     if (!hasOverview || !projectsLoaded || !missingRepo) return;
     setSection("projects");
-    setJump(null);
+    setJump({ pane: "projects" });
     useUi.setState({ settingsSection: "projects" });
-    heading.current?.focus();
   }, [hasOverview, projectsLoaded, missingRepo]);
-  useEffect(() => {
-    const focus = projectFocus.current;
-    if (!focus || pane?.id !== focus.pane || !heading.current) return;
-    projectFocus.current = null;
-    const row = focus.row ? document.getElementById(`project-row-${focus.row}`) : null;
-    (row ?? heading.current).focus();
-  }, [pane?.id, settings !== null]);
   useEffect(() => {
     let live = true;
     const state = useSettings.getState();
@@ -129,10 +120,13 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
     if (!jump || !root || !settings || pane?.id !== (jump.pane === "projects" ? resolved : jump.pane)) return;
     if (!jump.sectionId) {
       root.scrollTo?.({ top: 0 });
-      if (hasOverview && (pane?.projectId || resolved === "projects")) {
+      if (isOverview) {
+        const openingRow = jump.projectRow ? document.getElementById(`project-row-${jump.projectRow}`) : null;
         const retry = root.querySelector<HTMLButtonElement>("[data-project-retry]:enabled");
-        (retry ?? heading.current)?.focus();
-      }
+        const firstRow = root.querySelector<HTMLButtonElement>(".project-overview-row");
+        const add = overviewLoaded ? root.querySelector<HTMLButtonElement>("[data-project-add]") : null;
+        (openingRow ?? retry ?? firstRow ?? add)?.focus({ preventScroll: !openingRow });
+      } else if (repoPane) root.querySelector<HTMLInputElement>('[id="projects.name"]')?.focus({ preventScroll: true });
       return;
     }
     let highlighted: HTMLElement | undefined;
@@ -160,21 +154,15 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
     if (!find()) observer.observe(root, { subtree: true, childList: true });
     const timeout = setTimeout(() => observer.disconnect(), 5000);
     return () => { observer.disconnect(); clearTimeout(timeout); clearTimeout(timer); if (frame !== undefined) cancelAnimationFrame(frame); highlighted?.classList.remove("settings-target-highlight"); };
-  }, [jump, settings !== null, pane?.id, resolved, hasOverview]);
+  }, [jump, settings !== null, pane?.id, resolved, hasOverview, overviewLoaded]);
 
-  const navigate = (next: string) => {
+  const navigate = (next: string, projectRow?: string) => {
     if (projectWrite.current) return;
-    setSection(next); setQuery(""); setActiveResult(-1); setJump(null);
+    setSection(next); setQuery(""); setActiveResult(-1);
+    const projectPage = hasOverview && (next === "projects" || next.startsWith("repo-"));
+    setJump(projectPage ? { pane: next, projectRow } : null);
     useUi.setState({ settingsSection: next });
-    content.current?.scrollTo?.({ top: 0 });
-  };
-  const openRepository = (id: string) => {
-    projectFocus.current = { pane: id };
-    navigate(id);
-  };
-  const backToProjects = (row: string) => {
-    projectFocus.current = { pane: "projects", row };
-    navigate("projects");
+    if (!projectPage) content.current?.scrollTo?.({ top: 0 });
   };
   const lockProject = (busy: boolean) => {
     if (busy && projectWrite.current) return false;
@@ -230,7 +218,7 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
       {/* App.tsx leaves the title bar out while Settings is open, and the window has no native frame: this header is the frame (S-SH-1) */}
       <header className="settings-header" data-tauri-drag-region="deep">
         <nav aria-label={t("settings.breadcrumb")}><span>{t("sidebar.settings")}</span><span aria-hidden="true">/</span>
-          {repoPane && <><button type="button" className="btn btn-ghost btn-sm project-breadcrumb" disabled={projectBusy} onClick={() => backToProjects(repoPane.id)}>{t("settings.section.projects")}</button><span aria-hidden="true">/</span></>}
+          {repoPane && <><button type="button" className="btn btn-ghost btn-sm project-breadcrumb" disabled={projectBusy} onClick={() => navigate("projects", repoPane.id)}>{t("settings.section.projects")}</button><span aria-hidden="true">/</span></>}
           <span aria-current="page">{pane?.title ?? (pane ? t(pane.titleKey) : "")}</span></nav>
         <div className="settings-header-actions">
           {!next && <><Tooltip content={t("settings.close")}><button className="btn btn-ghost btn-icon-sm" aria-label={t("settings.close")} type="button" onClick={close}><Icon name="x" /></button></Tooltip>
@@ -243,10 +231,10 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
           {loadError && <div role="alert" className="settings-error"><ErrorMessage error={loadError} /></div>}
           {!settings && settingsLoading && !loadError && <p className="settings-description">{t("settings.loading")}</p>}
           {pane && Component && pref && <section aria-labelledby={`settings-${pane.id}`}>
-            <header className="settings-pane-heading"><h2 ref={heading} tabIndex={isOverview || repoPane ? -1 : undefined} id={`settings-${pane.id}`}>{pane.title ?? t(pane.id === "accounts" ? "accounts.pageTitle" : pane.titleKey)}</h2>
+            <header className="settings-pane-heading"><h2 id={`settings-${pane.id}`}>{pane.title ?? t(pane.id === "accounts" ? "accounts.pageTitle" : pane.titleKey)}</h2>
               {!isOverview && !repoPane && <p className="settings-description">{t(pane.descKey)}</p>}</header>
             {link && <button className="settings-destination" type="button" onClick={link}><Icon name="external-link" size={14} />{t(pane.id === "hosts" ? "next.settings.openMachines" : "next.settings.openAccounts")}</button>}
-            {isOverview ? <ProjectsOverview panes={panes} onOpen={openRepository} /> : <SettingsWriteMode.Provider value={next}>
+            {isOverview ? <ProjectsOverview panes={panes} onOpen={navigate} /> : <SettingsWriteMode.Provider value={next}>
               <ProjectWriteLock.Provider value={repoPane ? { busy: projectBusy, lock: lockProject } : null}>
                 {createElement(Component, Object.assign({ key: pane.id }, pref))}
                 {registry.contributions.filter(c => c.pane === (pane.projectId ? "projects" : pane.id)).map((contribution, i) => <SettingsGroup key={`${contribution.group}-${i}`} title={t(contribution.group)}>{createElement(contribution.Rows, pref)}</SettingsGroup>)}

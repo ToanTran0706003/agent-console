@@ -31,7 +31,7 @@ export function ProjectsOverview({ panes, onOpen }: { panes: SettingsPane[]; onO
   }, [createdId, onOpen, projects]);
   return <>
       <div className="projects-overview">
-        <button className="btn btn-default" type="button" onClick={() => { setCreatedId(undefined); add(true); }}>{t("sidebar.addProject")}</button>
+        <button data-project-add className="btn btn-default" type="button" onClick={() => { setCreatedId(undefined); add(true); }}>{t("sidebar.addProject")}</button>
         {!loaded && !error && <p role="status">{t("next.frame.loading")}</p>}
         {error && <div className="startup-error" role="alert">
           <ErrorMessage error={describeError(error.cause)} />
@@ -146,7 +146,7 @@ export function ProjectEditor({ project, write, identity, configuration }: {
     </div>
     {!project.repos.length && <p>{t("addProject.noGit")}</p>}
     {(failed || error) ? <div className="machine-row" role="alert"><span>{t("next.projects.locationsFailed")}</span>
-      <button onClick={() => error ? void load(api).catch(() => undefined) : refreshLocations()}>{t("next.frame.retry")}</button>
+      <button autoFocus onClick={() => error ? void load(api).catch(() => undefined) : refreshLocations()}>{t("next.frame.retry")}</button>
     </div> : !paths && <p role="status">{t("next.frame.loading")}</p>}
     {project.repos.map(repo => {
       const locations = locationsFor(repo);
