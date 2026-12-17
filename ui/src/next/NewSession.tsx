@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { AgentKind } from "../bindings/AgentKind";
 import type { BranchPlan } from "../bindings/BranchPlan";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
@@ -23,11 +24,17 @@ import { validRepoPath } from "./RepoMapping";
 import { ProviderMark } from "./ProviderMark";
 import "./NewSession.css";
 
-type Props = { initial: AgentKind; selected?: Session; close: () => void };
+type Props = {
+  initial: AgentKind;
+  selected?: Session;
+  creating: boolean;
+  create: (input: CreateSessionInput) => Promise<void>;
+  close: () => void;
+};
 
 type Location = { projectId: string; repoId?: string; hostId: string };
 
-export function NewSession({ initial, selected, close }: Props) {
+export function NewSession({ initial, selected, creating, create, close }: Props) {
   const t = useT();
   const api = useApi();
   const locationReasonId = useId();
@@ -41,7 +48,7 @@ export function NewSession({ initial, selected, close }: Props) {
   });
   const [agent, setAgent] = useState(initial);
   const [busy, lock] = useState(false);
-  const [creating, setCreating] = useState(false);
+  const [fields, setFields] = useState<HTMLDivElement | null>(null);
   const project = projects.find(p => p.id === projectId) ?? projects[0];
   const repo = project?.repos.find(r => r.id === repoId) ?? project?.repos[0];
   const key = JSON.stringify([project?.id, repo?.id, hosts]);
@@ -78,7 +85,7 @@ export function NewSession({ initial, selected, close }: Props) {
     if (!requested && currentProjectId && hostId) choose({ projectId: currentProjectId, repoId: repoKey, hostId });
   }, [requested, currentProjectId, repoKey, hostId]);
   return <>
-  <Modal variant="palette" title={t("next.create.title")} onClose={close} closeDisabled={creating}>
+  {!creating && <Modal variant="palette" title={t("next.create.title")} onClose={close}>
     <div className="session-create">
       <div className="create-row">
         <h2>{t("next.create.title")}</h2>
@@ -111,11 +118,7 @@ export function NewSession({ initial, selected, close }: Props) {
       <div className="create-agents">{(["claude", "codex", "blank"] as const).map(a =>
         <label key={a}><input type="radio" name="agent" aria-label={t("next.terminal." + a)} checked={agent === a}
           disabled={busy} onChange={() => setAgent(a)} /><ProviderMark agent={a} />{t("next.terminal." + a)}</label>)}</div>
-      {project && host ?
-        <Draft key={JSON.stringify([project.id, repo?.id, host.id])} host={host} project={project} repo={repo}
-          path={available?.paths.get(host.id) ?? null} refresh={refresh} onMapped={path => {
-            show(current => current?.key === key ? { ...current, paths: new Map(current.paths).set(host.id, path) } : current);
-          }} agent={agent} busy={busy} lock={lock} creating={creating} setCreating={setCreating} close={close} /> :
+      {project && host ? <div ref={setFields} /> :
         <><div id={locationReasonId} role="status">{locationReason}</div>
           <div className="create-row create-end">
             <button onClick={close}>{t("common.cancel")}</button>
@@ -123,7 +126,13 @@ export function NewSession({ initial, selected, close }: Props) {
               aria-describedby={locationReasonId}>{t("next.create.submit")}</button>
           </div></>}
     </div>
-  </Modal>
+  </Modal>}
+  {/* Keep Draft mounted while the pending pane takes the modal's place. */}
+  {project && host &&
+    <Draft key={JSON.stringify([project.id, repo?.id, host.id])} host={host} project={project} repo={repo}
+      path={available?.paths.get(host.id) ?? null} refresh={refresh} onMapped={path => {
+        show(current => current?.key === key ? { ...current, paths: new Map(current.paths).set(host.id, path) } : current);
+      }} agent={agent} busy={busy} lock={lock} create={create} close={close} fields={fields} />}
   {adding && <AddProject onClose={() => add(false)} onDone={(added, machine, repository) => {
     pick(added[0]?.id);
     select(repository);
@@ -155,9 +164,10 @@ function draftError(e: unknown, t: ReturnType<typeof useT>) {
   };
 }
 
-function Draft({ project, host, repo, path, refresh, onMapped, agent, busy, lock, creating, setCreating, close }: {
+function Draft({ project, host, repo, path, refresh, onMapped, agent, busy, lock, create, close, fields }: {
   project: Project; host: Host; repo?: Repo; path: string | null; refresh: number; onMapped: (path: string) => void;
-  agent: AgentKind; busy: boolean; creating: boolean; setCreating: (value: boolean) => void; lock: (value: boolean) => void; close: () => void;
+  agent: AgentKind; busy: boolean; lock: (value: boolean) => void; close: () => void;
+  create: Props["create"]; fields: HTMLDivElement | null;
 }) {
   const api = useApi();
   const t = useT();
@@ -206,8 +216,8 @@ function Draft({ project, host, repo, path, refresh, onMapped, agent, busy, lock
   const blocked = current?.exists && useExisting && !!current.checked_out_at;
   useEffect(() => {
     live.current = true;
-    return () => { live.current = false; lock(false); setCreating(false); };
-  }, [lock, setCreating]);
+    return () => { live.current = false; lock(false); };
+  }, [lock]);
   const repoId = repo?.id;
   const checkCheckout = useCallback(() => api.sessionBranchPlan({
     project_id: project.id, repo_id: repoId ?? null, host_id: host.id, agent: "blank", mode: "terminal",
@@ -315,21 +325,15 @@ function Draft({ project, host, repo, path, refresh, onMapped, agent, busy, lock
         }
       }
       if (!live.current) return;
-      setCreating(true);
-      const session = await api.sessionCreate(input);
-      useSessions.getState().upsert(session);
-      if (live.current) {
-        close();
-        useUi.getState().openSession(session.id);
-      }
+      await create(input);
     } catch (e) {
       if (live.current) fail(draftError(e, t));
     } finally {
       submitting.current = false;
-      if (live.current) { lock(false); setCreating(false); }
+      if (live.current) lock(false);
     }
   }
-  return <form onSubmit={e => { e.preventDefault(); void submit(); }} onKeyDown={e => {
+  return fields && createPortal(<form onSubmit={e => { e.preventDefault(); void submit(); }} onKeyDown={e => {
     if (e.key === "Enter" && composing(e)) e.preventDefault();
     else if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); e.currentTarget.requestSubmit(); }
   }}>
@@ -367,13 +371,13 @@ function Draft({ project, host, repo, path, refresh, onMapped, agent, busy, lock
       <button type="button" disabled={busy} onClick={() => { validate(undefined); edit(path ?? ""); repair(true); fail(undefined); }}>{t("next.projects.repairMapping")}</button>}
       <button type="button" disabled={busy} onClick={() => void retryError()}>{t("next.frame.retry")}</button></div>}
     <div className="create-row create-end">
-      <button type="button" disabled={creating} onClick={close}>{t("common.cancel")}</button>
+       <button type="button" onClick={close}>{t("common.cancel")}</button>
       <button className="primary" type="submit" aria-busy={busy} title={locationReason}
         aria-describedby={locationReason ? locationReasonId : undefined}
         disabled={busy || (ready ? !!blocked || !!locationReason : !validRepoPath(draft.trim()))}>
         {t(ready ? "next.create.submit" : "common.save")}</button>
     </div>
-  </form>;
+  </form>, fields);
 }
 
 export function ShellPicker({ id, close }: { id: string; close: () => void }) {
