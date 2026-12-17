@@ -627,6 +627,41 @@ it("keeps a late history page out of a different session's find results", async 
   expect(screen.queryByText("Old invoice from first chat")).toBeNull();
 });
 
+// S-CH-2, S-CH-12, S-VI-15
+it("keeps expanded tool and subagent groups while their counts update", async () => {
+  const api = previewFake("workspaces");
+  api.seed.transcripts["s-wait"] = [railPrompt(1, "Check these files")];
+  const { user } = await openChat(api);
+  let seq = 1;
+  const event = (event: TranscriptItem["event"]) => appendInChat(api, { seq: ++seq, at: "2026-11-25T09:00:00Z", event });
+  event({ type: "tool_started", id: "one", name: "Bash", input: { command: "npm test" } });
+  const tools = screen.getByRole("button", { name: /1 tool call/ });
+  expect(tools).toHaveAttribute("aria-expanded", "true");
+  await user.click(tools);
+  expect(screen.queryByRole("button", { name: /Run npm test/ })).toBeNull();
+  await user.click(tools);
+  event({ type: "tool_started", id: "two", name: "Read", input: { file_path: "src/order.ts" } });
+  expect(screen.getByRole("button", { name: /2 tool calls/ })).toBe(tools);
+  expect(tools).toHaveAttribute("aria-expanded", "true");
+  expect(tools).toHaveFocus();
+  event({ type: "tool_finished", id: "two", ok: false, output_preview: "File not found" });
+  expect(tools).toHaveTextContent("1 failed");
+  expect(screen.getByText("File not found")).toBeVisible();
+
+  for (const id of ["one", "two"].map(id => `agent-${id}`)) {
+    event({ type: "task_started", id, description: id, agent_type: "Explore", background: true });
+  }
+  const tasks = screen.getByRole("button", { name: /Started 2 subagents/ });
+  expect(tasks).toHaveTextContent("2 running");
+  await user.click(tasks);
+  expect(tasks).toHaveAttribute("aria-expanded", "false");
+  event({ type: "task_finished", id: "agent-one", status: "completed", summary: "Done", usage: null });
+  expect(tasks).toHaveTextContent("1 running");
+  expect(tasks).toHaveAttribute("aria-expanded", "false");
+  await user.click(tasks);
+  expect(screen.getByRole("button", { name: /agent-one/ })).toBeVisible();
+});
+
 it("handoff_preview_matches_target", async () => {
   const api = previewFake("workspaces");
   const session = api.seed.sessions.find(s => s.id === "s-wait")!;

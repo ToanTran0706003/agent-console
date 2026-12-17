@@ -24,7 +24,8 @@ import { PermissionCard } from "../features/chat/PermissionCard";
 import { QuestionCard } from "../features/chat/QuestionCard";
 import { TaskCard } from "../features/chat/TaskCard";
 import { TaskGroup } from "../features/chat/TaskGroup";
-import { Diff, ToolRunGroup } from "../features/chat/ToolRunGroup";
+import { Diff } from "../features/chat/ToolRunGroup";
+import { TranscriptTools } from "./TranscriptTools";
 import { TurnFold, TurnReceipt } from "../features/chat/TurnReceipt";
 import { UnknownRow } from "../features/chat/UnknownRow";
 import { TeamEventRow } from "../features/team/TeamEventRow";
@@ -87,7 +88,7 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
   // Record focus before React removes the expand button. A background task takes the same block key.
   const trackToolButton = useCallback((button: HTMLButtonElement | null) => {
     if (!button) return;
-    return () => { hadToolFocus.current = button.ownerDocument.activeElement === button; };
+    return () => { hadToolFocus.current ||= button.ownerDocument.activeElement === button; };
   }, []);
   useLayoutEffect(() => {
     if (block.kind === "task" && hadToolFocus.current) {
@@ -123,7 +124,7 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
     case "unknown":
       return block.item.event.type === "unknown" ? <UnknownRow raw={block.item.event.raw} /> : null;
     case "tools":
-      return <ToolRunGroup block={block} expandRef={trackToolButton} sessionId={sessionId} />;
+      return <TranscriptTools block={block} expandRef={trackToolButton} sessionId={sessionId} />;
     case "task":
       return <TaskCard block={block} />;
     case "task-group":
@@ -440,6 +441,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number; deliv
     if (saved?.applied) keepAnchor();
     if (following.current && !findOrigin.current) {
       moveScroll(list, list.scrollHeight - list.clientHeight);
+      setShowJump(false);
       if (behind !== null) setBehind(null);
     } else {
       setShowJump(list.scrollHeight - list.clientHeight - list.scrollTop > JUMP_DISTANCE);
