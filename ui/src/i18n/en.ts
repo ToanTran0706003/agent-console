@@ -282,6 +282,10 @@ export const en = {
   "next.frame.retry": "Retry",
   "next.frame.unavailable": "This view is not available yet",
   "next.frame.status": "{n} sessions",
+
+  "next.delete.pending": "Deleting…",
+  "next.delete.changed": "The worktree changed. Review it before deleting.",
+
   "next.pane.tabs": "Pane tabs",
   "next.pane.close": "Close {title}",
   "next.pane.splitRight": "Split right",
