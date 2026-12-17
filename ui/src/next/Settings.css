@@ -79,6 +79,27 @@ body[data-ui="next"] .next-settings .settings-header .winbtn {
   border-radius: 0;
 }
 body[data-ui="next"] .next-settings .settings-header .winbtn.close:hover { color: var(--frame); background: var(--removed); }
+body[data-ui="next"] .next-settings .settings-first-read {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  color: var(--soft);
+  text-align: center;
+}
+body[data-ui="next"] .next-settings .settings-first-read p { margin: 0; }
+body[data-ui="next"]:has(.next-settings .settings-first-read > [role="alert"]) .flash[data-flash-key="m33.loadBeforeSave"] {
+  display: none;
+}
+body[data-ui="next"] .next-settings .settings-first-read-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
 body[data-ui="next"] .next-settings .settings-search { padding: var(--space-2) var(--space-4); }
 body[data-ui="next"] .next-settings .settings-search > .i { left: 24px; color: var(--mute); }
 body[data-ui="next"] .next-settings .settings-search > input {

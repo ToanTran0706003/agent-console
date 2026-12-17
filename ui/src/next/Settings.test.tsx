@@ -4,11 +4,13 @@ import { expect, it, vi } from "vitest";
 import { setLanguage } from "../i18n";
 import { FakeApi } from "../ipc/fake";
 import { previewFake } from "../ipc/preview";
+import { useSettings } from "../state/settings";
 import { useUi } from "../state/ui";
 import { renderWithApi } from "../test/render";
 import { Flash } from "../ui/flash";
 import App from "./App";
 import { SettingsPage } from "./Settings";
+import settingsCss from "./Settings.css?raw";
 
 async function ready(api = new FakeApi()) {
   api.seed.settings.language = "en";
@@ -18,6 +20,74 @@ async function ready(api = new FakeApi()) {
   await screen.findByRole("heading", { name: "General" });
   return view;
 }
+
+function pendingSettingsRead() {
+  let resolve!: (settings: FakeApi["seed"]["settings"]) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<FakeApi["seed"]["settings"]>((accept, refuse) => {
+    resolve = accept;
+    reject = refuse;
+  });
+  return { promise, resolve, reject };
+}
+
+it("initial_load_owns_settings_shell", async () => {
+  setLanguage("en");
+  const api = new FakeApi();
+  api.seed.settings.language = "en";
+  const first = pendingSettingsRead();
+  const retry = pendingSettingsRead();
+  const read = vi.spyOn(api, "settingsGet").mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
+  const close = vi.fn();
+  const { user } = renderWithApi(<SettingsPage next onClose={close} />, api);
+
+  expect(screen.queryByRole("combobox", { name: "Search settings" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("Loading settings…");
+  expect(screen.queryByRole("button", { name: "Back to app" })).not.toBeInTheDocument();
+  for (const name of ["Minimize", "Maximize", "Close"]) {
+    expect(screen.getByRole("button", { name })).toBeEnabled();
+  }
+
+  await act(async () => first.reject(new Error("[io] Read failed")));
+  expect(screen.getByRole("alert")).toHaveTextContent("Could not load settings.");
+  expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+  for (const name of ["Minimize", "Maximize", "Close"]) {
+    expect(screen.getByRole("button", { name })).toBeEnabled();
+  }
+  await user.click(screen.getByRole("button", { name: "Back to app" }));
+  expect(close).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("status")).toHaveTextContent("Loading settings…");
+  expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+
+  await act(async () => retry.resolve(api.seed.settings));
+  expect(await screen.findByRole("heading", { name: "General" })).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Search settings" })).toHaveFocus();
+});
+
+it("keeps settings and the active pane visible through refresh and refresh failure", async () => {
+  setLanguage("en");
+  const { api, user } = renderWithApi(<SettingsPage next />);
+  await screen.findByRole("heading", { name: "General" });
+  await user.click(screen.getByRole("button", { name: "Appearance" }));
+  const refresh = pendingSettingsRead();
+  vi.spyOn(api, "settingsGet").mockReturnValueOnce(refresh.promise);
+  let pending: Promise<unknown>;
+  act(() => { pending = useSettings.getState().load(api).catch(() => undefined); });
+  expect(screen.getByRole("heading", { name: "Appearance" })).toBeVisible();
+  expect(screen.getByRole("combobox", { name: "Search settings" })).toBeEnabled();
+  expect(screen.queryByText("Loading settings…")).not.toBeInTheDocument();
+  await act(async () => {
+    refresh.reject(new Error("[io] Refresh failed"));
+    await pending;
+  });
+  expect(screen.getByRole("heading", { name: "Appearance" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+});
+
 it("pending_search_blocks_stale_selection", async () => {
   const api = new FakeApi();
   api.seed.settings.language = "en";
@@ -324,21 +394,42 @@ it("applies saved zoom and the light theme through the frame", async () => {
 });
 
 it("keeps the frame open with Retry when the startup settings read fails", async () => {
-  renderWithApi(<App />, previewFake("startup-settings-error"));
+  const api = new FakeApi();
+  api.failNext("settingsGet", "[io] Failed to open the application database: sharing violation (os error 32)");
+  const { user } = renderWithApi(<><App /><style>{settingsCss}</style></>, api);
   expect(await screen.findByRole("tablist")).toBeVisible();
   const retry = await screen.findByRole("button", { name: /^(Retry load|Thử đọc lại)$/ });
   expect(retry.closest('[role="status"]')).toHaveTextContent(/Saved data could not be loaded|Chưa đọc được dữ liệu đã lưu/);
   expect(screen.queryByText(/sharing violation/i)).toBeNull();
+  const open = async () => {
+    await user.click(screen.getByRole("button", { name: /^(Accounts|Tài khoản)$/ }));
+    await user.click(screen.getByRole("menuitem", { name: /^(Settings|Cài đặt)$/ }));
+  };
+  const failure = /^(Could not load settings\.|Không thể tải cài đặt\.)$/;
+  await open();
+  expect(screen.getByText(failure)).toHaveAttribute("role", "alert");
+  expect(retry).not.toBeVisible();
+  await user.click(screen.getByRole("button", { name: /^(Back to app|Quay lại ứng dụng)$/ }));
+  expect(screen.getByRole("tablist")).toBeVisible();
+  expect(retry).toBeVisible();
+  await open();
+  await user.click(screen.getByRole("button", { name: /^(Retry|Thử lại)$/ }));
+  expect(await screen.findByRole("heading", { name: /^(General|Chung)$/ })).toBeVisible();
+  expect(screen.queryByText(failure)).not.toBeInTheDocument();
+  expect(retry).not.toBeInTheDocument();
 });
 
 it("keeps machine and account preferences in Settings and opens each owning screen", async () => {
-  const { user } = await ready();
+  const { user } = await ready(previewFake("machines"));
   const nav = within(screen.getByRole("navigation", { name: "Settings" }));
+  const header = within(screen.getByRole("navigation", { name: "Settings breadcrumb" }).parentElement!);
   await user.click(nav.getByRole("button", { name: "Hosts" }));
+  expect(header.getAllByRole("button").map(button => button.getAttribute("aria-label"))).toEqual(["Minimize", "Maximize", "Close"]);
   await user.click(screen.getByRole("button", { name: "Open Machines" }));
   const machines = await screen.findByRole("dialog", { name: "Machines" });
   await user.click(within(machines).getByRole("button", { name: "Close" }));
   await user.click(nav.getByRole("button", { name: "Accounts" }));
+  expect(header.getAllByRole("button").map(button => button.getAttribute("aria-label"))).toEqual(["Minimize", "Maximize", "Close"]);
   await user.click(screen.getByRole("button", { name: "Open provider accounts" }));
   const accounts = await screen.findByRole("dialog", { name: "AI provider accounts" });
   await user.click(within(accounts).getByRole("button", { name: "Close" }));

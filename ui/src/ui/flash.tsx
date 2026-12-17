@@ -72,7 +72,7 @@ export function Flash() {
     <div className="flash-stack" aria-live="polite" aria-relevant="additions text">
       {messages.map(message => {
         const kind = message.kind ?? "info";
-        return <div key={message.id} className={`flash flash-${kind}`} role={kind === "error" ? "alert" : "status"} aria-live={kind === "error" ? "assertive" : "polite"}>
+        return <div key={message.id} data-flash-key={message.key} className={`flash flash-${kind}`} role={kind === "error" ? "alert" : "status"} aria-live={kind === "error" ? "assertive" : "polite"}>
           <Icon name={kind === "success" ? "check" : kind === "info" ? "info" : "alert"} />
           <div className="flash-content"><div className="flash-title">{message.text}</div>{message.body ? <div className="flash-body">{message.body}</div> : null}
             {message.detail && <ErrorDetails detail={message.detail} onToggle={event => {

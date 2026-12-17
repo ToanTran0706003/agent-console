@@ -239,6 +239,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "next.settings.storage": "Lưu trữ",
   "next.settings.setup": "Bắt đầu",
   "next.settings.openMachines": "Mở danh sách máy",
+  "next.settings.loadFailed": "Không thể tải cài đặt.",
   "next.settings.openAccounts": "Mở tài khoản nhà cung cấp",
   "next.frame.loading": "Đang tải…",
   "notice.branchRenamed": "Đã đổi tên nhánh {handle}",

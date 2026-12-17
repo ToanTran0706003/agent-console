@@ -240,6 +240,7 @@ export const en = {
   "next.settings.storage": "Storage",
   "next.settings.setup": "Get started",
   "next.settings.openMachines": "Open Machines",
+  "next.settings.loadFailed": "Could not load settings.",
   "next.settings.openAccounts": "Open provider accounts",
   "next.frame.loading": "Loading…",
   "notice.branchRenamed": "Renamed branch {handle}",
