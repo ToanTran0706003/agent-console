@@ -12,7 +12,9 @@ use std::sync::{Arc, Condvar, Mutex};
 
 type Claim = (u64, u64);
 
+#[cfg(not(windows))]
 struct UnavailableBackend;
+#[cfg(not(windows))]
 impl TerminalBackend for UnavailableBackend {}
 
 #[derive(Default)]
@@ -22,6 +24,7 @@ pub struct TerminalOutput(Mutex<Progress>);
 struct Progress {
     seq: u64,
     ending: bool,
+    root_exit: Option<ExitInfo>,
     exit: Option<ExitInfo>,
 }
 
@@ -38,6 +41,11 @@ impl TerminalOutput {
         true
     }
 
+    #[cfg(windows)]
+    pub(crate) fn note_root_exit(&self, exit: ExitInfo) -> ExitInfo {
+        self.0.lock().unwrap().root_exit.get_or_insert(exit).clone()
+    }
+
     /// Publish the single final exit once the reader has drained.
     pub fn finish(&self, exit: ExitInfo) -> bool {
         let mut progress = self.0.lock().unwrap();
@@ -50,7 +58,7 @@ impl TerminalOutput {
 
     pub(crate) fn admit_input(&self, guard: Guard, expected: Option<u64>) -> HostResult<()> {
         let progress = self.0.lock().unwrap();
-        if progress.exit.is_some() || progress.ending {
+        if progress.exit.is_some() || progress.root_exit.is_some() || progress.ending {
             return Err(HostError::new(
                 ErrorKind::Invalid,
                 "terminal is not accepting input",
@@ -92,7 +100,8 @@ impl Terminal {
         let (cols, rows) = *self.size.lock().unwrap();
         let live_descendants = self.process.live_descendants();
         let progress = self.output.0.lock().unwrap();
-        let state = if progress.exit.is_some() {
+        let exit = progress.exit.as_ref().or(progress.root_exit.as_ref());
+        let state = if exit.is_some() {
             TerminalState::Exited
         } else if progress.ending {
             TerminalState::Ending
@@ -110,7 +119,7 @@ impl Terminal {
             unjobbed: self.process.unjobbed(),
             history_error: false,
             live_descendants,
-            exit: progress.exit.clone(),
+            exit: exit.cloned(),
         }
     }
 }
@@ -130,7 +139,11 @@ pub struct Terminals {
 
 impl Terminals {
     pub fn new(root: PathBuf) -> HostResult<Self> {
-        Self::with_backend(root, Arc::new(UnavailableBackend))
+        #[cfg(windows)]
+        let backend = crate::windows_conpty::NativeBackend;
+        #[cfg(not(windows))]
+        let backend = UnavailableBackend;
+        Self::with_backend(root, Arc::new(backend))
     }
 
     pub fn with_backend(root: PathBuf, backend: Arc<dyn TerminalBackend>) -> HostResult<Self> {

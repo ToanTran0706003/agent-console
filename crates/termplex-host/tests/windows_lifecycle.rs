@@ -1,0 +1,357 @@
+#![cfg(windows)]
+
+#[allow(dead_code)]
+mod support;
+
+use std::{
+    fs::{self, File},
+    io,
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    path::{Path, PathBuf},
+    process::Command,
+    thread,
+    time::{Duration, Instant},
+};
+use tempfile::TempDir;
+use termplex_host::{
+    protocol::{
+        write_frame, EndMode, ErrorKind, ExitReason, Frame, Guard, Header, Message, SignalKind,
+        Spec,
+    },
+    terminals::Terminals,
+    windows_conpty::NativeTerminal,
+};
+use windows_sys::Win32::{
+    Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
+    System::{
+        Console::{
+            GetConsoleMode, GetConsoleScreenBufferInfo, GetStdHandle, CONSOLE_SCREEN_BUFFER_INFO,
+            STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+        },
+        Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE},
+    },
+};
+
+const ID: &str = "b3598e01-ac8d-4bae-9b75-0a8517753f21";
+
+#[track_caller]
+fn until<T>(mut check: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Some(value) = check() {
+            return value;
+        }
+        assert!(Instant::now() < deadline, "fixture milestone timed out");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+struct Fixture {
+    directory: TempDir,
+    program: PathBuf,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let directory = tempfile::Builder::new()
+            .prefix("host-trình thử-")
+            .tempdir()
+            .unwrap();
+        let program = directory.path().join("host fixture tiếng.exe");
+        fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+        Self { directory, program }
+    }
+
+    fn path(&self) -> &Path {
+        self.directory.path()
+    }
+
+    fn spec(&self, mode: &str) -> Spec {
+        Spec {
+            program: self.program.clone(),
+            args: fixture_args("fixture_shell"),
+            cwd: self.path().into(),
+            env: vec![
+                ("TERMplex_Fixture_Mode".into(), "overridden".into()),
+                ("TERMPLEX_FIXTURE_MODE".into(), mode.into()),
+                ("TERMPLEX_FIXTURE_UNICODE".into(), "tiếng \"nói\" \\".into()),
+            ],
+            env_remove: vec!["pAtH".into()],
+            cols: 80,
+            rows: 24,
+            end_mode: EndMode::ShellExit,
+        }
+    }
+
+    fn child(&self) -> (u32, OwnedHandle) {
+        let pid = until(|| {
+            fs::read_to_string(self.path().join("child"))
+                .ok()?
+                .parse::<u32>()
+                .ok()
+        });
+        let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+        assert!(!handle.is_null(), "fixture child is unavailable");
+        (pid, unsafe { OwnedHandle::from_raw_handle(handle) })
+    }
+}
+
+fn fixture_args(test: &str) -> Vec<String> {
+    vec![
+        "--ignored".into(),
+        "--exact".into(),
+        test.into(),
+        "--nocapture".into(),
+    ]
+}
+
+#[test]
+#[ignore = "subprocess fixture"]
+fn fixture_shell() {
+    assert!(std::env::var_os("PATH").is_none());
+    assert_eq!(
+        std::env::var("TERMPLEX_FIXTURE_UNICODE").unwrap(),
+        "tiếng \"nói\" \\"
+    );
+    let mode = std::env::var("TERMPLEX_FIXTURE_MODE").unwrap();
+    if mode == "echo" {
+        assert_eq!(std::env::args().next_back().unwrap(), "chuỗi \"quoted\" \\");
+        println!("fixture ready");
+        for kind in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE] {
+            let mut mode = 0;
+            assert_ne!(unsafe { GetConsoleMode(GetStdHandle(kind), &mut mode) }, 0);
+        }
+        fs::write("ready", []).unwrap();
+        let mut input = String::new();
+        assert_ne!(io::stdin().read_line(&mut input).unwrap(), 0);
+        println!("fixture echo {}", input.trim_end());
+        let mut screen = CONSOLE_SCREEN_BUFFER_INFO::default();
+        assert_ne!(
+            unsafe { GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &mut screen) },
+            0
+        );
+        let window = screen.srWindow;
+        fs::write(
+            "echo",
+            format!(
+                "{}|{}x{}",
+                input.trim_end(),
+                window.Right - window.Left + 1,
+                window.Bottom - window.Top + 1
+            ),
+        )
+        .unwrap();
+        thread::sleep(Duration::from_secs(12));
+        return;
+    }
+    // In exit mode, the host keeps and stops this child after the fixture shell exits.
+    #[allow(clippy::zombie_processes)]
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(fixture_args("fixture_background"))
+        .spawn()
+        .unwrap();
+    fs::write("root", std::process::id().to_string()).unwrap();
+    if mode == "exit" {
+        return;
+    }
+    child.wait().unwrap();
+}
+
+#[test]
+#[ignore = "subprocess fixture"]
+fn fixture_background() {
+    fs::write("child", std::process::id().to_string()).unwrap();
+    thread::sleep(Duration::from_secs(12));
+}
+
+struct Running(NativeTerminal);
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.terminate();
+    }
+}
+
+#[test]
+fn m34_suspended_child_is_enrolled() {
+    let fixture = Fixture::new();
+    let mut trace = Vec::new();
+    let root = Running(
+        NativeTerminal::spawn_observed(&fixture.spec("wait"), false, |step| trace.push(step))
+            .unwrap(),
+    );
+    let (child, _) = fixture.child();
+    let (root_pid, creation_time) = root.0.identity();
+    assert_ne!(creation_time, 0);
+    assert!(!root.0.unjobbed());
+    let pids = root.0.job_pids().unwrap();
+    assert!(pids.contains(&root_pid) && pids.contains(&child));
+    assert_eq!(trace, ["create_suspended", "assign_job", "resume"]);
+}
+
+#[test]
+fn m34_job_failure_is_diagnostic_not_lost_ownership() {
+    let fixture = Fixture::new();
+    let mut trace = Vec::new();
+    let root = Running(
+        NativeTerminal::spawn_observed(&fixture.spec("wait"), true, |step| trace.push(step))
+            .unwrap(),
+    );
+    let (_, child) = fixture.child();
+    assert!(root.0.unjobbed());
+    assert_eq!(trace, ["create_suspended", "assign_job", "resume"]);
+    root.0.terminate().unwrap();
+    assert_eq!(
+        unsafe { WaitForSingleObject(child.as_raw_handle(), 5000) },
+        WAIT_OBJECT_0
+    );
+}
+
+struct Registered(Terminals);
+impl Drop for Registered {
+    fn drop(&mut self) {
+        let _ = self.0.signal(ID, SignalKind::End);
+    }
+}
+
+#[test]
+fn m34_shell_exit_does_not_kill_background_child() {
+    let fixture = Fixture::new();
+    let registry = Registered(Terminals::new(fixture.path().into()).unwrap());
+    let (initial, created) = registry
+        .0
+        .create_or_attach(ID, Some(fixture.spec("exit")), false)
+        .unwrap();
+    assert!(created);
+    let (attached, created) = registry
+        .0
+        .create_or_attach(ID, Some(fixture.spec("exit")), false)
+        .unwrap();
+    assert!(!created);
+    assert_eq!(
+        (attached.pid, attached.creation_time),
+        (initial.pid, initial.creation_time)
+    );
+    let (_, child) = fixture.child();
+    let retained = until(|| registry.0.list().pop().filter(|info| info.exit.is_some()));
+    assert!(retained.live_descendants);
+    assert_eq!(retained.exit.unwrap().reason, ExitReason::Natural);
+    assert_eq!(
+        unsafe { WaitForSingleObject(child.as_raw_handle(), 0) },
+        WAIT_TIMEOUT
+    );
+    assert_eq!(
+        registry.0.forget(ID).unwrap_err().code,
+        ErrorKind::StillRunning
+    );
+    registry.0.signal(ID, SignalKind::End).unwrap();
+    assert_eq!(
+        unsafe { WaitForSingleObject(child.as_raw_handle(), 5000) },
+        WAIT_OBJECT_0
+    );
+    until(|| registry.0.forget(ID).ok());
+}
+
+#[test]
+fn m34_native_echo_resize_interrupt_and_exit() {
+    let fixture = Fixture::new();
+    let registry = Registered(Terminals::new(fixture.path().into()).unwrap());
+    registry.0.controller().lock().unwrap().claim(1, 1).unwrap();
+    let mut spec = fixture.spec("echo");
+    spec.args
+        .extend(["--skip".into(), "chuỗi \"quoted\" \\".into()]);
+    registry.0.create_or_attach(ID, Some(spec), false).unwrap();
+    until(|| fixture.path().join("ready").exists().then_some(()));
+    let before = until(|| registry.0.list().pop().filter(|info| info.seq > 0));
+    registry.0.resize(ID, 100, 27).unwrap();
+    assert_eq!(
+        registry
+            .0
+            .write(ID, b"echo-test\r", Guard::None, None)
+            .unwrap(),
+        10
+    );
+    let text = until(|| {
+        fs::read_to_string(fixture.path().join("echo"))
+            .ok()
+            .filter(|s| !s.is_empty())
+    });
+    assert_eq!(text, "echo-test|100x27");
+    let after = until(|| registry.0.list().pop().filter(|info| info.seq > before.seq));
+    assert_eq!((after.cols, after.rows), (100, 27));
+    registry.0.signal(ID, SignalKind::Interrupt).unwrap();
+    let exit = until(|| registry.0.list().pop().and_then(|info| info.exit));
+    assert_eq!(exit.reason, ExitReason::Natural);
+    until(|| registry.0.forget(ID).ok());
+}
+
+fn send_terminal(client: &mut File, id: u64, epoch: u64, message: Message) {
+    write_frame(
+        client,
+        &Frame {
+            header: Header {
+                id,
+                terminal: Some(ID.into()),
+                epoch: Some(epoch),
+                message,
+            },
+            body: Vec::new(),
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn m34_native_create_reply_loss_reuses_identity() {
+    let fixture = Fixture::new();
+    let host = support::HostProcess::start();
+    let mut first = host.connect();
+    host.hello(&mut first, Some(1), 1);
+    send_terminal(
+        &mut first,
+        2,
+        1,
+        Message::CreateOrAttach {
+            spec: Some(fixture.spec("wait")),
+            attach_only: false,
+        },
+    );
+    let (_, child) = fixture.child();
+    let root: u32 = until(|| {
+        fs::read_to_string(fixture.path().join("root"))
+            .ok()?
+            .parse()
+            .ok()
+    });
+    drop(first);
+
+    let mut retry = host.connect();
+    host.hello(&mut retry, Some(2), 2);
+    send_terminal(
+        &mut retry,
+        2,
+        2,
+        Message::CreateOrAttach {
+            spec: Some(fixture.spec("wait")),
+            attach_only: false,
+        },
+    );
+    let reply = support::read_reply(&retry).unwrap().unwrap();
+    assert!(
+        matches!(reply.header.message, Message::Attached { info, created: false }
+        if info.pid == root && info.creation_time != 0)
+    );
+    send_terminal(
+        &mut retry,
+        3,
+        2,
+        Message::Signal {
+            kind: SignalKind::End,
+        },
+    );
+    let reply = support::read_reply(&retry).unwrap().unwrap();
+    assert!(matches!(reply.header.message, Message::Ok));
+    assert_eq!(
+        unsafe { WaitForSingleObject(child.as_raw_handle(), 5000) },
+        WAIT_OBJECT_0
+    );
+}
