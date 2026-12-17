@@ -500,6 +500,7 @@ it("new_tab_targets_invoking_leaf", async () => {
   act(() => trigger.focus());
   await user.keyboard("{Enter}");
   const menu = screen.getByRole("menu", { name: "New tab" });
+  expect(other).toHaveAttribute("data-focused", "false");
   expect(within(menu).getByRole("menuitem", { name: "New terminal" })).toHaveFocus();
   expect(shells).not.toHaveBeenCalled();
   expect(open).not.toHaveBeenCalled();

@@ -47,7 +47,9 @@ it("checks for running work before closing a local shell and keeps it on cancel"
   api.seed.settings.general.confirm_close_running = true;
   await api.tabsOpen({ kind: "session", session_id: "s-a1", target: null });
   const { user } = renderWithApi(<App />, api);
-  await user.click(await screen.findByRole("button", { name: "New terminal" }));
+  await screen.findByRole("tab", { name: "Sửa lỗi đơn hàng" });
+  await user.click(screen.getByRole("button", { name: "New tab" }));
+  await user.click(screen.getByRole("menuitem", { name: "New terminal" }));
   await user.click(await screen.findByRole("button", { name: "Open shell" }));
   await waitFor(() => expect(api.calls.some(c => c.name === "termOpen")).toBe(true));
   vi.spyOn(api, "termRunningWork").mockResolvedValue(true);

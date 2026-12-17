@@ -231,7 +231,7 @@ export function Frame() {
   const current = useUi(s => s.currentSessionId);
   const sessions = useSessions(s => s.byId);
   const selected = current ? sessions[current] : undefined;
-  const host = useHosts(s => s.hosts.find(h => h.id === selected?.host_id));
+  const hosts = useHosts(s => s.hosts);
   const rows = Object.values(sessions);
   const viewer = useUi(s => s.viewer);
   const [section, select] = useState<"details" | "changes" | "files">("details");
@@ -274,15 +274,27 @@ export function Frame() {
   const add: Action = { id: "add-project", label: t("sidebar.addProject"), icon: "folder", run: () => showProjects("add") };
   const manage: Action = { id: "projects", label: t("next.frame.projects"), icon: "folder", run: () => showProjects("manage") };
   const [showMachines, setMachines] = useState(false);
-  const [creating, create] = useState<AgentKind>();
+  const [creating, create] = useState<{ agent: AgentKind; session?: Session }>();
   const [shell, pickShell] = useState<string>();
-  const start: Action = { id: "create", label: t("next.create.title"), icon: "plus", run: () => create("claude") };
-  const extra: Action = { id: "new-terminal", label: t("settings.shortcut.new-terminal"), icon: "terminal",
-    reason: host?.kind === "local" || host?.kind === "wsl" ? undefined : t("next.terminal.local"),
-    run: () => selected && pickShell(selected.id) };
-  const launch: Action[] = [start, extra, { id: "new-tab", label: t("settings.shortcut.new-tab"), run: start.run },
-    { id: "new-claude-session", label: t("settings.shortcut.new-claude-session"), run: () => create("claude") },
-    { id: "new-codex-session", label: t("settings.shortcut.new-codex-session"), run: () => create("codex") }];
+  const start: Action = { id: "create", label: t("next.create.title"), icon: "plus",
+    run: () => create({ agent: "claude", session: selected }) };
+  function terminalAction(session?: Session): Action {
+    const host = hosts.find(h => h.id === session?.host_id);
+    const allowed = host?.kind === "local" || host?.kind === "wsl";
+    return { id: "new-terminal", label: t("settings.shortcut.new-terminal"), icon: "terminal",
+      reason: allowed ? undefined : t("next.terminal.local"),
+      run: () => { if (allowed && session) pickShell(session.id); } };
+  }
+  function agentAction(agent: "claude" | "codex", session?: Session): Action {
+    return { id: `new-${agent}-session`, icon: agent,
+      label: t(agent === "claude" ? "settings.shortcut.new-claude-session" : "settings.shortcut.new-codex-session"),
+      run: () => create({ agent, session }) };
+  }
+  function tabActions(session?: Session, context = session): [Action, Action, Action] {
+    return [terminalAction(session), agentAction("claude", context), agentAction("codex", context)];
+  }
+  const [extra, claude, codex] = tabActions(selected);
+  const launch: Action[] = [start, extra, { id: "new-tab", label: t("settings.shortcut.new-tab"), run: start.run }, claude, codex];
   const machines: Action = { id: "machines", label: t("next.machine.title"), icon: "monitor", run: () => setMachines(true) };
   const search: Action = { id: "palette", label: t("next.actions.search"), icon: "search", run: () => useUi.getState().setPaletteOpen(true) };
   function toggleList(destination: NonNullable<typeof list>) {
@@ -358,7 +370,8 @@ export function Frame() {
         icon: action.icon, onSelect: action.run }))} />}
     <ProjectList view={list} start={start} search={search} onSelect={id => { go(id); if (overlay()) setList(null); }} />
     {outerPanels.seam("left", t("next.frame.resizeWorkspaceSidebar"))}
-    <main><Pane finding={finding} closeFind={() => find(undefined)} frame={[...chatActions, manage, add, machines, settings, search, back, forward, sidebar, details, ...launch]} /></main>
+    <main><Pane finding={finding} closeFind={() => find(undefined)} tabActions={tabActions}
+      frame={[...chatActions, manage, add, machines, settings, search, back, forward, sidebar, details, ...launch]} /></main>
     <div className="tools right-tools" data-tauri-drag-region>
       <button title={details.label} aria-pressed={right} onClick={details.run}><Icon name={details.icon!} /></button>
       <button title={t("titlebar.minimize")} disabled={!!pending} aria-busy={pending === "windowMinimize"} onClick={() => void invoke("windowMinimize")}>
@@ -383,7 +396,7 @@ export function Frame() {
     <Accounts manage={manageAccounts} closeManage={() => setManageAccounts(false)} />
     {projectDialog === "add" && <AddProject onDone={() => showProjects(undefined)} onClose={() => showProjects(undefined)} />}
     {projectDialog === "manage" && <Projects initial={selected?.project_id} close={() => showProjects(undefined)} />}
-    {creating && <NewSession initial={creating} selected={selected} close={() => create(undefined)} />}
+    {creating && <NewSession initial={creating.agent} selected={creating.session} close={() => create(undefined)} />}
     {shell && <ShellPicker id={shell} close={() => pickShell(undefined)} />}
     {showMachines && <Machines close={() => setMachines(false)} />}
     <footer>
