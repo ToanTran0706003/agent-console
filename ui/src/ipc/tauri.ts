@@ -16,7 +16,7 @@ import type { SpawnRequest } from "../bindings/SpawnRequest";
 // The only file that imports @tauri-apps/* (AGENTS.md). Tauri command *argument* keys are camelCase
 // here; the payload field names inside them stay snake_case (ARCHITECTURE §9).
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -109,7 +109,7 @@ import type { SwitchResult } from "../bindings/SwitchResult";
 import type { SwitchTarget } from "../bindings/SwitchTarget";
 import type { Api, EventName, EventPayload, SavePathFilter } from "./api";
 
-export const DIRECT_EVENTS = ["window-resync", "ui-ping", "window-visible", "pty-lost", "app://quit-requested", "open-session"] as const;
+export const DIRECT_EVENTS = ["window-resync", "ui-ping", "window-visible", "pty-lost", "app://quit-requested", "app://draft-flush-requested", "open-session"] as const;
 
 export class TauriApi implements Api {
   // M13-T16: kept apart from the SSH-key commands.
@@ -619,6 +619,9 @@ export class TauriApi implements Api {
   }
   draftAttachmentsMissing(kind: DraftKind, sessionId: string): Promise<string[]> {
     return invoke("draft_attachments_missing", { kind, sessionId });
+  }
+  draftFlushComplete(): Promise<void> {
+    return emit("app://draft-flush-complete");
   }
 
   terminalSendText(id: string, text: string): Promise<void> {

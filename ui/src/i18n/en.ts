@@ -771,6 +771,9 @@ export const en = {
 
   "m33.loadBeforeSave": "Saved data could not be loaded. Changes will not be saved until loading succeeds.",
   "m33.retryLoad": "Retry load",
+  "m33.draftSaveFailed": "Draft could not be saved. Keep this window open and retry.",
+  "m33.retrySave": "Retry save",
+  "m33.attachmentMissing": "Attachment unavailable: {path}. Choose it again or remove it.",
   "grid.replyTo": "Reply to {title}",
   "grid.openTerminal": "Open terminal",
   "grid.typeTerminal": "Type into the terminal…",

@@ -124,6 +124,11 @@ export function wireStores(api: Api): () => void {
     }),
     subscribeLedger(api),
     api.on("app://quit-requested", () => void flushDrafts()),
+    api.on("app://draft-flush-requested", () => {
+      void flushDrafts().then(saved => {
+        if (saved) return api.draftFlushComplete();
+      }).catch(() => {});
+    }),
     // the agent's text as it is written; the final text arrives as `transcript-appended` and ends the draft
     api.on("assistant-delta", ({ session_id, id, delta }) => {
       const pending = deltas.get(session_id);

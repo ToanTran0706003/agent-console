@@ -1,7 +1,8 @@
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{mpsc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use ac_core::RunningWork;
-use tauri::{AppHandle, Emitter, Manager, Window};
+use tauri::{AppHandle, Emitter, Listener, Manager, Window};
 
 use crate::{state, tray};
 
@@ -254,10 +255,43 @@ fn publish(app: &AppHandle, generation: u64) {
     }
 }
 
+const DRAFT_FLUSH_TIMEOUT: Duration = Duration::from_millis(1500);
+
+fn await_draft_flush<C: FnOnce()>(
+    timeout: Duration,
+    publish: impl FnOnce(mpsc::SyncSender<()>) -> Option<C>,
+) -> bool {
+    let (acknowledge, confirmation) = mpsc::sync_channel(1);
+    let Some(unlisten) = publish(acknowledge) else {
+        return false;
+    };
+    let confirmed = confirmation.recv_timeout(timeout).is_ok();
+    unlisten();
+    confirmed
+}
+
+fn flush_renderer_drafts(app: &AppHandle) {
+    let confirmed = await_draft_flush(DRAFT_FLUSH_TIMEOUT, |acknowledge| {
+        let listener = app.listen("app://draft-flush-complete", move |_| {
+            let _ = acknowledge.try_send(());
+        });
+        if let Err(error) = app.emit("app://draft-flush-requested", ()) {
+            app.unlisten(listener);
+            tracing::warn!(%error, "could not request composer draft flush");
+            return None;
+        }
+        Some(move || app.unlisten(listener))
+    });
+    if !confirmed {
+        tracing::warn!("composer draft flush did not confirm before quit");
+    }
+}
+
 // ponytail: a Windows sign-out that arrives while this worker is shutting down finds shutdown started and does not
 // wait for it; give session end a bounded wait on the worker if quits ever race sign-outs in practice.
 fn shutdown_and_exit(app: &AppHandle) {
     // AppHandle::exit can exit directly if its event cannot be queued.
+    flush_renderer_drafts(app);
     crate::shutdown(app);
     let owner = app.clone();
     if app.run_on_main_thread(move || owner.exit(0)).is_err() {
@@ -268,6 +302,34 @@ fn shutdown_and_exit(app: &AppHandle) {
 #[cfg(test)]
 mod quit_tests {
     use super::*;
+
+    #[test]
+    fn m33_quit_waits_for_confirmed_draft_flush() {
+        let cleaned = std::cell::Cell::new(false);
+        assert!(await_draft_flush(
+            std::time::Duration::from_millis(50),
+            |ack: std::sync::mpsc::SyncSender<()>| {
+                ack.send(()).unwrap();
+                Some(|| cleaned.set(true))
+            }
+        ));
+        assert!(cleaned.get());
+    }
+
+    #[test]
+    fn m33_quit_continues_after_draft_flush_times_out() {
+        let cleaned = &std::cell::Cell::new(false);
+        assert!(!await_draft_flush(
+            std::time::Duration::from_millis(5),
+            |ack: std::sync::mpsc::SyncSender<()>| {
+                Some(move || {
+                    cleaned.set(true);
+                    drop(ack);
+                })
+            }
+        ));
+        assert!(cleaned.get());
+    }
 
     // S-RS-22
     #[test]

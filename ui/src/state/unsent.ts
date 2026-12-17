@@ -121,13 +121,13 @@ function checkAttachments(id: string, entry: Persistence): void {
   }, () => { /* Keep the last known status if the check fails. */ });
 }
 
-export function hydrateDraft(api: Api, id: string): Promise<void> {
+export function hydrateDraft(api: Api, id: string, retry = false): Promise<void> {
   let entry = entries.get(id);
   if (!entry) {
     entry = { api, loaded: false, saved: null };
     entries.set(id, entry);
   }
-  if (entry.loaded) return Promise.resolve();
+  if (entry.loaded || (!retry && useUnsent.getState().loadErrors[id])) return Promise.resolve();
   const target = entry;
   return entry.loading ??= Promise.resolve().then(() => loadDraft(id, target));
 }

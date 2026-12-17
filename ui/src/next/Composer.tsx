@@ -10,7 +10,7 @@ import { useTranscript } from "../state/transcript";
 import { useSessions } from "../state/sessions";
 import { useSettings } from "../state/settings";
 import { useUi } from "../state/ui";
-import { useUnsent, type Unsent } from "../state/unsent";
+import { flushDrafts, hydrateDraft, useUnsent, type Unsent } from "../state/unsent";
 import { flash } from "../ui/flash";
 import { composing, useHotkey } from "../ui/hotkeys";
 import { Icon } from "../ui/Icon";
@@ -72,6 +72,9 @@ export function Composer(props: {
   const location = usePromptLocation(id);
   const enterQueues = useSettings(s => s.settings?.chat.enter_queues) ?? SETTINGS_BLOCK_DEFAULTS.chat.enter_queues;
   const { text, attachments } = useUnsent(s => s.bySession[id]) ?? NOTHING;
+  const loadFailed = useUnsent(s => s.loadErrors[id]);
+  const saveFailed = useUnsent(s => s.saveErrors[id]);
+  const unavailable = useUnsent(s => s.missingAttachments[id]) ?? NO_PATHS;
   const sending = useUnsent(s => !!s.sendingBySession[id]);
   const queueSending = useUnsent(s => s.sendingBySession[id]?.expect === "queue");
   const uncertain = useUnsent(s => s.sendingBySession[id]?.uncertain === true);
@@ -94,8 +97,13 @@ export function Composer(props: {
   const [caret, setCaret] = useState<number | null>(null);
   const [found, setFound] = useState<{ sessionId: string; query: string; paths: string[]; error?: DescribedError } | null>(null);
   useEffect(() => {
+    void hydrateDraft(api, id);
     void useCommands.getState().load(api, id).catch(() => {}); // no list is no list: the hint says so
   }, [api, id]);
+  const retryDraft = async () => {
+    if (loadFailed) await hydrateDraft(api, id, true);
+    await flushDrafts(id);
+  };
   const mention = focused && !closed ? mentionAt(text, caret) : null;
   const query = mention?.query;
   useEffect(() => {
@@ -253,10 +261,14 @@ export function Composer(props: {
       {attachments.length > 0 ? (
         <div className="catts">
           {attachments.map(path => (
-            <AttachmentChip key={path} sessionId={id} path={path} onRemove={() => change({ attachments: attachments.filter(p => p !== path) })} />
+            <AttachmentChip key={path} sessionId={id} path={path} missing={unavailable.includes(path)}
+              onRemove={() => change({ attachments: attachments.filter(p => p !== path) })} />
           ))}
         </div>
       ) : null}
+        {unavailable.filter(path => attachments.includes(path)).map(path => (
+          <div className="catts composer-status" key={path} role="alert">{t("m33.attachmentMissing", { path })}</div>
+        ))}
         {mention ? (
           <><ComposerMenu id={listId} label={t("composer.mention.label")} items={paths} active={index}
             onActive={setActive} onPick={insertPath} itemKey={path => path} renderItem={fileRow} status={mentionStatus} files />{result?.error && <div role="alert"><ErrorMessage error={result.error} /></div>}</>
@@ -315,6 +327,15 @@ export function Composer(props: {
             </button>
           </Tooltip>
         } />
+        {(loadFailed || saveFailed) && (
+          <div className="catts composer-status" role="alert">
+            <Icon name="alert" size={14} />
+            <span>{t(loadFailed ? "m33.loadBeforeSave" : "m33.draftSaveFailed")}</span>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => void retryDraft()}>
+              {t(loadFailed ? "m33.retryLoad" : "m33.retrySave")}
+            </button>
+          </div>
+        )}
       </div>
       <div className="composer-location"><PromptLine host={location.host} dir={location.dir} branch={location.branch} remote={location.remote} /></div>
       {text.trim() && running ? <HintLine sessionId={id} kind="keys" /> : null}
@@ -323,14 +344,17 @@ export function Composer(props: {
 }
 
 /** S-IMG-1: an attachment the core shows as a picture is a 56 px tile; anything else (or while unknown) is the file chip. */
-function AttachmentChip({ sessionId, path, onRemove }: { sessionId: string; path: string; onRemove(): void }) {
+function AttachmentChip({ sessionId, path, missing, onRemove }: {
+  sessionId: string; path: string; missing: boolean; onRemove(): void;
+}) {
   const t = useT();
-  const { state } = useChatImage(sessionId, path, true);
-  if (state === "ready") return <ImageTile sessionId={sessionId} path={path} size={56} onOpen={() => useImageViewer.getState().show(sessionId, path)} onRemove={onRemove} />;
+  const preview = !missing && !/^[\\/]{2}/.test(path);
+  const { state } = useChatImage(sessionId, path, preview);
+  if (preview && state === "ready") return <ImageTile sessionId={sessionId} path={path} size={56} onOpen={() => useImageViewer.getState().show(sessionId, path)} onRemove={onRemove} />;
   return (
     <span className="fchip">
       <Tooltip content={path}><span className="fchip-name">
-      <Icon name="file" size={14} />
+      <Icon name={missing ? "alert" : "file"} size={14} />
       {baseName(path)}
       </span></Tooltip>
       <Tooltip content={t("composer.remove_attachment", { name: baseName(path) })}>

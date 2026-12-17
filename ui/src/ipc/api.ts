@@ -105,6 +105,7 @@ export type SavePathFilter = { name: string; extensions: string[] };
 /** Events the core pushes to the UI (ARCHITECTURE §6.2). Later milestones add keys. */
 export type EventPayload = {
   "app://quit-requested": RunningWork;
+  "app://draft-flush-requested": null;
   "team-changed": TeamView;
   "lost-changed": null;
   /** S-RS-1: events were dropped on their way to the window; it reads again what it shows. */
@@ -379,6 +380,7 @@ export interface Api {
   draftPut(draft: ComposerDraft): Promise<ComposerDraft>;
   draftRemove(kind: DraftKind, sessionId: string, revision: number): Promise<void>;
   draftAttachmentsMissing(kind: DraftKind, sessionId: string): Promise<string[]>;
+  draftFlushComplete(): Promise<void>;
   terminalSendText(id: string, text: string): Promise<void>;
   ptyWrite(sessionId: string, data: string): Promise<void>;
   ptyResize(sessionId: string, cols: number, rows: number): Promise<void>;

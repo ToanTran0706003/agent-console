@@ -2890,6 +2890,9 @@ export class FakeApi implements Api {
     if (current && current.revision !== revision) throw new Error("[conflict] The draft has a newer or different revision");
     this.drafts[kind].delete(sessionId);
   }
+  async draftFlushComplete(): Promise<void> {
+    this.log("draftFlushComplete");
+  }
   async draftAttachmentsMissing(kind: DraftKind, sessionId: string): Promise<string[]> {
     this.log("draftAttachmentsMissing", kind, sessionId);
     return this.drafts[kind].get(sessionId)?.attachments.filter(path => /^[\\/]{2}/.test(path) || this.chatImagesGone.has(path)) ?? [];

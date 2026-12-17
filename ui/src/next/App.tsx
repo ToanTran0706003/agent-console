@@ -15,6 +15,7 @@ import { useSessions } from "../state/sessions";
 import { useSettings, withSettingsLoadGate } from "../state/settings";
 import { useTabs } from "../state/tabs";
 import { applyLoadedSettings, useLoadBeforeSaveNotice, useUi } from "../state/ui";
+import { hydrateDraft } from "../state/unsent";
 import { wireStores } from "../state/wire";
 import { flash, Flash } from "../ui/flash";
 import { Frame } from "./Frame";
@@ -83,6 +84,9 @@ function Startup() {
 
   useEffect(() => wireStores(api), [api]);
   useEffect(() => api.on("open-session", ({ id }) => useUi.getState().openSession(id)), [api]);
+  useEffect(() => {
+    if (session !== null) void hydrateDraft(api, session);
+  }, [api, session]);
   useEffect(() => {
     if (phase === "ready") void api.uiSetOpenSession(session).catch(error => flash(describeError(error)));
   }, [api, session, phase]);

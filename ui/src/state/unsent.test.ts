@@ -38,6 +38,31 @@ test("saves the latest edit 500 ms after typing stops", async () => {
   expect(await api.draftGet("session", "s-a")).toMatchObject({ text: "latest", revision: 1 });
 });
 
+test("acknowledges native quit after SQLite confirms the pending draft", async () => {
+  const api = setup();
+  const unwire = wireStores(api);
+  try {
+    await hydrateDraft(api, "s-a");
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const put = api.draftPut.bind(api);
+    const saving = vi.spyOn(api, "draftPut").mockImplementation(async draft => {
+      await pending;
+      return put(draft);
+    });
+    const acknowledged = vi.spyOn(api, "draftFlushComplete");
+    state().set("s-a", { text: "save before quit" });
+    api.emit("app://draft-flush-requested", null);
+    await vi.waitFor(() => expect(saving).toHaveBeenCalledOnce());
+    expect(acknowledged).not.toHaveBeenCalled();
+    release();
+    await vi.waitFor(() => expect(acknowledged).toHaveBeenCalledOnce());
+    expect(await api.draftGet("session", "s-a")).toMatchObject({ text: "save before quit" });
+  } finally {
+    unwire();
+  }
+});
+
 test("reload_restores_attachments_even_without_text", async () => {
   const api = setup();
   await hydrateDraft(api, "s-a");
@@ -67,7 +92,7 @@ test("failed load keeps edits in memory and blocks puts and removes", async () =
   expect(state().loadErrors["s-a"]).toBe(true);
   expect(writeCalls(api)).toEqual([]);
   expect(localStorage.getItem(KEY)).toBe(raw);
-  await hydrateDraft(api, "s-a");
+  await hydrateDraft(api, "s-a", true);
   expect(await flushDrafts()).toBe(true);
   expect(state().bySession["s-a"]).toEqual({ text: "old draft", attachments: ["notes.txt"] });
   expect(localStorage.getItem(KEY)).toBeNull();
@@ -153,7 +178,7 @@ test("a failed legacy import leaves the original bytes until confirmation", asyn
   await hydrateDraft(api, "s-a");
   expect(localStorage.getItem(KEY)).toBe(raw);
   expect(state().loadErrors["s-a"]).toBe(true);
-  await hydrateDraft(api, "s-a");
+  await hydrateDraft(api, "s-a", true);
   expect(await api.draftGet("session", "s-a")).toMatchObject({ text: "old\nnext", revision: 1 });
   expect(localStorage.getItem(KEY)).toBe(legacy({ untouched: { text: "another draft" } }));
 });
