@@ -1002,6 +1002,7 @@ pub(crate) mod tests {
             ("monitor/info.rs", "capture", 1), // Local registry/WSL version/Docker info.
             ("monitor/remote.rs", "read_wsl_running", 1), // WSL --running listing, never exec.
             ("sessions/hooks/worktree.rs", "run_script", 1), // Local PowerShell hook.
+            ("sessions/hooks/worktree.rs", "capture_archive", 1), // Local PowerShell archive hook.
             ("sessions/hooks/worktree.rs", "directory_junction", 1), // Local cmd.exe mklink.
         ];
         let tokens = rust_tokens(source);
