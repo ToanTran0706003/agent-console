@@ -1,4 +1,6 @@
-use crate::protocol::{ErrorKind, HostError, HostResult};
+#[cfg(not(windows))]
+use crate::protocol::ErrorKind;
+use crate::protocol::{HostError, HostResult};
 use std::path::PathBuf;
 
 #[cfg(not(windows))]
@@ -11,84 +13,195 @@ pub fn run(_root: PathBuf, _pipe: String) -> HostResult<()> {
 
 #[cfg(windows)]
 pub fn run(root: PathBuf, pipe: String) -> HostResult<()> {
-    let token = std::fs::read_to_string(root.join("token"))
-        .map_err(|_| HostError::new(ErrorKind::Unauthenticated, "host token unavailable"))?;
-    if token.len() != 64 || !token.bytes().all(|ch| ch.is_ascii_hexdigit()) {
-        return Err(HostError::new(
-            ErrorKind::Unauthenticated,
-            "invalid host token",
-        ));
-    }
+    let ownership = crate::security::Ownership::acquire(&root, pipe)?;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(HostError::io)?
-        .block_on(windows::run_pipe(pipe, token))
+        .block_on(windows::run_pipe(ownership))
 }
 
 #[cfg(windows)]
 mod windows {
+    use crate::backend::{dispatch_mutation, TerminalBackend};
+    use crate::controller::Controller;
     use crate::protocol::{
         decode, decode_lengths, encode, ErrorKind, Frame, Header, HostError, HostResult, Message,
         PROTOCOL,
     };
-    use std::{sync::Arc, time::Duration};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use crate::security::{constant_time_eq, Ownership};
+    use std::{
+        sync::{Arc, Mutex},
+        time::Duration,
+    };
+    use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
     use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
+    use tokio::sync::{watch, Semaphore};
+    use tokio::time::{timeout_at, Instant};
+    use windows_sys::Win32::Foundation::ERROR_NO_DATA;
 
-    pub(super) async fn run_pipe(pipe: String, token: String) -> HostResult<()> {
-        let path = format!(r"\\.\pipe\{pipe}");
-        let mut listener = ServerOptions::new()
-            .first_pipe_instance(true)
-            .create(&path)
-            .map_err(HostError::io)?;
-        let token = Arc::<str>::from(token);
+    const DEADLINE: Duration = Duration::from_secs(5);
+
+    struct UnavailableBackend;
+
+    impl TerminalBackend for UnavailableBackend {
+        fn apply(&self, _request: Frame) -> HostResult<Message> {
+            Err(HostError::new(ErrorKind::Invalid, "operation unavailable"))
+        }
+    }
+
+    struct Host {
+        token: String,
+        controller: Mutex<Controller>,
+        epoch: watch::Sender<u64>,
+    }
+
+    struct Connection {
+        id: u64,
+        host: Arc<Host>,
+    }
+
+    impl Drop for Connection {
+        fn drop(&mut self) {
+            self.host.controller.lock().unwrap().disconnect(self.id);
+        }
+    }
+
+    pub(super) async fn run_pipe(ownership: Ownership) -> HostResult<()> {
+        let path = format!(r"\\.\pipe\{}", ownership.pipe());
+        let mut listener = listen(&ownership, &path, true)?;
+        let host = Arc::new(Host {
+            token: ownership.token()?,
+            controller: Mutex::new(Controller::new()),
+            epoch: watch::Sender::new(0),
+        });
+        ownership.publish()?;
+        let capacity = Arc::new(Semaphore::new(64));
+        let mut id = 0u64;
         loop {
-            listener.connect().await.map_err(HostError::io)?;
+            let connected = listener.connect().await;
+            let auth_deadline = Instant::now() + DEADLINE;
             let client = listener;
-            listener = ServerOptions::new().create(&path).map_err(HostError::io)?;
-            let token = Arc::clone(&token);
+            listener = listen(&ownership, &path, false)?;
+            if connected
+                .as_ref()
+                .is_err_and(|error| error.raw_os_error() == Some(ERROR_NO_DATA as i32))
+            {
+                continue;
+            }
+            connected.map_err(HostError::io)?;
+            let Ok(permit) = Arc::clone(&capacity).try_acquire_owned() else {
+                continue;
+            };
+            id = id
+                .checked_add(1)
+                .ok_or_else(|| HostError::new(ErrorKind::Io, "connection ids exhausted"))?;
+            let connection = Connection {
+                id,
+                host: Arc::clone(&host),
+            };
             tokio::spawn(async move {
-                let _ = serve(client, &token).await;
+                let _permit = permit;
+                let _ = serve(client, connection, &UnavailableBackend, auth_deadline).await;
             });
         }
     }
 
-    async fn serve(mut client: NamedPipeServer, token: &str) -> HostResult<()> {
-        let Ok(Ok(Some(hello))) =
-            tokio::time::timeout(Duration::from_secs(5), receive(&mut client)).await
-        else {
+    fn listen(ownership: &Ownership, path: &str, first: bool) -> HostResult<NamedPipeServer> {
+        let mut attributes = ownership.pipe_attributes();
+        // The descriptor stays alive through each create and the handle is noninheritable.
+        unsafe {
+            ServerOptions::new()
+                .first_pipe_instance(first)
+                .reject_remote_clients(true)
+                .create_with_security_attributes_raw(
+                    path,
+                    (&mut attributes as *mut windows_sys::Win32::Security::SECURITY_ATTRIBUTES)
+                        .cast(),
+                )
+        }
+        .map_err(HostError::io)
+    }
+
+    async fn serve(
+        client: NamedPipeServer,
+        connection: Connection,
+        backend: &dyn TerminalBackend,
+        auth_deadline: Instant,
+    ) -> HostResult<()> {
+        let (mut reader, mut writer) = tokio::io::split(client);
+        let Ok(Ok(Some(hello))) = timeout_at(auth_deadline, receive(&mut reader)).await else {
             return Ok(());
         };
+        if Instant::now() >= auth_deadline {
+            return Ok(());
+        }
         let Message::Hello {
             token: presented,
             protocol,
-            claim: None,
+            claim,
         } = hello.header.message
         else {
             return Ok(());
         };
-        if token != presented || protocol != PROTOCOL {
+        if !constant_time_eq(connection.host.token.as_bytes(), presented.as_bytes()) {
             return Ok(());
         }
-        reply(
-            &mut client,
-            hello.header.id,
-            None,
-            Message::HelloOk {
+        let mut current_epoch = connection.host.epoch.subscribe();
+        let epoch = authenticate(&connection, protocol, claim);
+        let response = match epoch {
+            Ok(epoch) => Message::HelloOk {
                 protocol: PROTOCOL,
-                epoch: 0,
+                epoch,
             },
-        )
-        .await?;
+            Err(error) => {
+                reply(
+                    &mut writer,
+                    hello.header.id,
+                    None,
+                    Message::Failure { error },
+                )
+                .await?;
+                return Ok(());
+            }
+        };
+        reply(&mut writer, hello.header.id, None, response).await?;
 
-        while let Some(request) = receive(&mut client).await? {
-            let (terminal, message) = match request.header.message {
+        let mut watch_claim = claim;
+        loop {
+            let next = receive(&mut reader);
+            tokio::pin!(next);
+            let request = if let Some(owned_epoch) = watch_claim {
+                tokio::select! {
+                    biased;
+                    epoch = wait_for_takeover(&mut current_epoch, owned_epoch) => {
+                        reply(&mut writer, 0, None, Message::Replaced { epoch }).await?;
+                        watch_claim = None;
+                        next.await?
+                    }
+                    frame = &mut next => frame?,
+                }
+            } else {
+                next.await?
+            };
+            let Some(request) = request else {
+                return Ok(());
+            };
+            let id = request.header.id;
+            let (terminal, message) = match &request.header.message {
                 Message::List => (
                     None,
                     Message::Listed {
                         terminals: Vec::new(),
                     },
+                ),
+                Message::CreateOrAttach { .. }
+                | Message::Write { .. }
+                | Message::Resize { .. }
+                | Message::Signal { .. }
+                | Message::Forget => (
+                    request.header.terminal.clone(),
+                    dispatch_mutation(&connection.host.controller, backend, connection.id, request),
                 ),
                 _ => (
                     request.header.terminal,
@@ -97,12 +210,33 @@ mod windows {
                     },
                 ),
             };
-            reply(&mut client, request.header.id, terminal, message).await?;
+            reply(&mut writer, id, terminal, message).await?;
         }
-        Ok(())
     }
 
-    async fn receive(client: &mut NamedPipeServer) -> HostResult<Option<Frame>> {
+    async fn wait_for_takeover(current_epoch: &mut watch::Receiver<u64>, owned_epoch: u64) -> u64 {
+        *current_epoch
+            .wait_for(|epoch| *epoch > owned_epoch)
+            .await
+            .expect("connection holds watch sender")
+    }
+
+    fn authenticate(connection: &Connection, protocol: u32, claim: Option<u64>) -> HostResult<u64> {
+        if protocol != PROTOCOL {
+            return Err(HostError::new(
+                ErrorKind::UnsupportedProtocol,
+                "unsupported host protocol",
+            ));
+        }
+        let mut controller = connection.host.controller.lock().unwrap();
+        if let Some(requested) = claim {
+            let epoch = controller.claim(connection.id, requested)?;
+            connection.host.epoch.send_replace(epoch);
+        }
+        Ok(controller.epoch())
+    }
+
+    async fn receive(client: &mut (impl AsyncRead + Unpin)) -> HostResult<Option<Frame>> {
         let mut prefix = [0; 8];
         if client.read(&mut prefix[..1]).await.map_err(HostError::io)? == 0 {
             return Ok(None);
@@ -123,7 +257,7 @@ mod windows {
     }
 
     async fn reply(
-        client: &mut NamedPipeServer,
+        client: &mut (impl AsyncWrite + Unpin),
         id: u64,
         terminal: Option<String>,
         message: Message,
@@ -138,7 +272,12 @@ mod windows {
             body: Vec::new(),
         };
         let (prefix, header) = encode(&frame)?;
-        client.write_all(&prefix).await.map_err(HostError::io)?;
-        client.write_all(&header).await.map_err(HostError::io)
+        tokio::time::timeout(DEADLINE, async {
+            client.write_all(&prefix).await?;
+            client.write_all(&header).await
+        })
+        .await
+        .map_err(|_| HostError::new(ErrorKind::Io, "host reply timed out"))?
+        .map_err(HostError::io)
     }
 }

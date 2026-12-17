@@ -1,16 +1,16 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::os::windows::{io::AsRawHandle, process::CommandExt};
-use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::ptr::null_mut;
 use std::thread;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use termplex_host::protocol::{read_frame, write_frame, Frame, Header, HostResult, Message};
+use termplex_host::security::{create_private_root, pipe_name, HostManifest};
 use windows_sys::Win32::{
     Foundation::{ERROR_BROKEN_PIPE, ERROR_PIPE_BUSY},
-    Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG},
     System::{Pipes::PeekNamedPipe, Threading::CREATE_NO_WINDOW},
 };
 
@@ -18,28 +18,58 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(10);
 
 pub struct HostProcess {
-    child: Option<Child>,
+    child: Option<TestChild>,
     _temp: TempDir,
-    pipe: String,
-    token: String,
+    pub pipe: String,
+    pub root: PathBuf,
 }
 
 impl HostProcess {
     pub fn start() -> Self {
         let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("host").join("test");
-        fs::create_dir_all(&root).unwrap();
+        let (root, pipe) = prepare(temp.path(), "test");
         let binary = root.join("termplex-host.exe");
-        fs::copy(env!("CARGO_BIN_EXE_termplex-host"), &binary).unwrap();
-        let token = random_hex();
-        fs::write(root.join("token"), &token).unwrap();
-        let pipe = format!("termplex-host-test-{}", random_hex());
         let child = spawn(&binary, &root, &pipe);
-        Self {
+        let mut host = Self {
             child: Some(child),
             _temp: temp,
             pipe,
-            token,
+            root,
+        };
+        host.await_manifest();
+        host
+    }
+
+    fn await_manifest(&mut self) {
+        let deadline = Instant::now() + TIMEOUT;
+        let child = self.child.as_mut().unwrap();
+        loop {
+            if let Some(status) = child.try_wait() {
+                let mut diagnostic = String::new();
+                child
+                    .0
+                    .stderr
+                    .take()
+                    .unwrap()
+                    .read_to_string(&mut diagnostic)
+                    .unwrap();
+                panic!("host exited before publishing manifest ({status}): {diagnostic}");
+            }
+            match fs::read(self.root.join("host.json")) {
+                Ok(bytes) => {
+                    let manifest: HostManifest = serde_json::from_slice(&bytes).unwrap();
+                    assert_eq!(manifest.pid, child.0.id());
+                    assert_eq!(manifest.pipe, self.pipe);
+                    return;
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => panic!("could not read private host manifest: {error}"),
+            }
+            assert!(
+                Instant::now() < deadline,
+                "private host manifest did not appear"
+            );
+            thread::sleep(POLL);
         }
     }
 
@@ -56,7 +86,7 @@ impl HostProcess {
                     assert!(Instant::now() < deadline, "private host pipe did not open");
                     let code = unsafe {
                         windows_sys::Win32::System::Threading::WaitForSingleObject(
-                            self.child.as_ref().unwrap().as_raw_handle(),
+                            self.child.as_ref().unwrap().0.as_raw_handle(),
                             0,
                         )
                     };
@@ -73,15 +103,7 @@ impl HostProcess {
     }
 
     pub fn hello(&self, client: &mut File, claim: Option<u64>, expected_epoch: u64) {
-        send(
-            client,
-            1,
-            Message::Hello {
-                token: self.token.clone(),
-                protocol: 1,
-                claim,
-            },
-        );
+        self.send_hello(client, 1, claim);
         let reply = read_reply(client).unwrap().expect("hello reply");
         assert_eq!(reply.header.id, 1);
         assert!(
@@ -89,11 +111,20 @@ impl HostProcess {
         );
     }
 
+    pub fn send_hello(&self, client: &mut File, protocol: u32, claim: Option<u64>) {
+        send(
+            client,
+            1,
+            Message::Hello {
+                token: fs::read_to_string(self.root.join("token")).unwrap(),
+                protocol,
+                claim,
+            },
+        );
+    }
+
     pub fn stop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            child.wait().unwrap();
-        }
+        drop(self.child.take());
     }
 }
 
@@ -103,38 +134,46 @@ impl Drop for HostProcess {
     }
 }
 
-fn random_hex() -> String {
-    use std::fmt::Write;
-
-    let mut bytes = [0; 32];
-    let status = unsafe {
-        BCryptGenRandom(
-            null_mut(),
-            bytes.as_mut_ptr(),
-            32,
-            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
-        )
-    };
-    assert!(status >= 0, "Windows RNG failed");
-    let mut hex = String::with_capacity(64);
-    for byte in bytes {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    hex
+pub fn prepare(data_root: &Path, version: &str) -> (PathBuf, String) {
+    let parent = data_root.join("host");
+    fs::create_dir_all(&parent).unwrap();
+    let root = parent.join(version);
+    create_private_root(&root).unwrap();
+    let binary = root.join("termplex-host.exe");
+    fs::copy(env!("CARGO_BIN_EXE_termplex-host"), binary).unwrap();
+    let pipe = pipe_name(&root).unwrap();
+    (root, pipe)
 }
 
-fn spawn(binary: &Path, root: &Path, pipe: &str) -> Child {
-    Command::new(binary)
-        .arg("--root")
-        .arg(root)
-        .arg("--pipe")
-        .arg(pipe)
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap()
+pub struct TestChild(Child);
+
+impl TestChild {
+    pub fn try_wait(&mut self) -> Option<ExitStatus> {
+        self.0.try_wait().unwrap()
+    }
+}
+
+impl Drop for TestChild {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        self.0.wait().unwrap();
+    }
+}
+
+pub fn spawn(binary: &Path, root: &Path, pipe: &str) -> TestChild {
+    TestChild(
+        Command::new(binary)
+            .arg("--root")
+            .arg(root)
+            .arg("--pipe")
+            .arg(pipe)
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    )
 }
 
 pub fn send(client: &mut File, id: u64, message: Message) {
