@@ -4,6 +4,7 @@ import { DiffPage } from "./DiffPage";
 import { FilePage } from "../features/files/FilePage";
 import { Chat } from "./Chat";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import type { Session } from "../bindings/Session";
 import type { TabRef } from "../bindings/TabRef";
 import { useT } from "../i18n";
 import { useSessions } from "../state/sessions";
@@ -11,6 +12,7 @@ import { useTabs, type Workspace } from "../state/tabs";
 import { tabPath, useUi, viewerOf } from "../state/ui";
 import { composing } from "../ui/hotkeys";
 import { Icon } from "../ui/Icon";
+import { Menu, type MenuItem } from "../ui/Menu";
 import { leaves, move, reconcile, resize, split, type Branch, type Layout, type Leaf, type Node } from "./panes";
 import { closeTerminals } from "../features/tabs/CloseTerminal";
 import { TerminalTabs } from "./TerminalTabs";
@@ -20,7 +22,12 @@ import { ProviderMark } from "./ProviderMark";
 
 const empty = reconcile(undefined, [], null);
 
-export function Pane({ frame, finding, closeFind }: { frame: Action[]; finding?: string; closeFind: () => void }) {
+export function Pane({ frame, tabActions, finding, closeFind }: {
+  frame: Action[];
+  tabActions: (session?: Session) => [Action, Action, Action];
+  finding?: string;
+  closeFind: () => void;
+}) {
   const t = useT();
   const workspace = useTabs(s => s.workspaces.find(w => w.key === s.current));
   const changes = useChanges(s => s.bySession);
@@ -122,6 +129,8 @@ export function Pane({ frame, finding, closeFind }: { frame: Action[]; finding?:
   const nextPane = (node: Leaf) => items[(items.indexOf(node) + 1) % items.length]!;
   const focused = items.find(item => item.key === layout.focus)!;
   const selected = tabs.find(tab => tab.id === focused.active);
+  const workspaceTab = tabs.find(tab => tab.id === workspace?.active);
+  const workspaceSession = workspaceTab && sessions[workspaceTab.session_id];
   const unavailable = t("next.actions.disabled");
   const splits = (["right", "down"] as const).map(axis => ({
     id: "split-" + axis, axis, label: t(axis === "right" ? "next.pane.splitRight" : "next.pane.splitDown"),
@@ -151,7 +160,6 @@ export function Pane({ frame, finding, closeFind }: { frame: Action[]; finding?:
     const session = active && sessions[active.session_id];
     const next = nextPane(node);
     const terminal = active && (active.kind === "terminal" || (active.kind === "session" && session?.mode === "terminal"));
-    const extra = frame.find(a => a.id === "new-terminal");
     return <section className="pane" key={node.key} data-focused={layout.focus === node.key}
       data-over={over === node.key} onDragOver={event => {
         if (drag.current?.workspace !== workspace?.key || !drag.current) return;
@@ -206,8 +214,8 @@ export function Pane({ frame, finding, closeFind }: { frame: Action[]; finding?:
             </div>;
           })}
         </div>
-        {extra && node === focused && <button title={extra.reason ?? extra.label} aria-label={extra.label}
-          disabled={!!extra.reason} onClick={extra.run}><Icon name="terminal" size={14} /></button>}
+        <NewTabTrigger key={workspace?.key} actions={() => tabActions(session ?? workspaceSession)}
+          focusLeaf={() => activate(node)} />
         {splits.map(({ axis, label, run }) => <button key={axis} disabled={!active}
           title={label} onClick={node === focused ? run : () => splitPane(node, axis)}>
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
@@ -234,6 +242,40 @@ export function Pane({ frame, finding, closeFind }: { frame: Action[]; finding?:
     <TerminalTabs root={root} visible={items.map(i => i.active)} focused={selected?.id} />
     <Actions items={frame.concat(paneActions)} active={selected} workspace={workspace} anchor={anchor} closeMenu={() => setAnchor(undefined)} />
   </div>;
+}
+
+function NewTabTrigger({ actions, focusLeaf }: {
+  actions: () => [Action, Action, Action];
+  focusLeaf: () => void;
+}) {
+  const t = useT();
+  const label = t("settings.shortcut.new-tab");
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [prepared, prepare] = useState(false);
+  const [open, setOpen] = useState(false);
+  const rows: MenuItem[] = [];
+  if (prepared || open) {
+    const [terminal, ...agents] = actions();
+    const row = (action: Action, onSelect = action.run): MenuItem => ({
+      kind: "item", id: action.id, label: action.label, icon: action.icon,
+      disabled: !!action.reason, description: action.reason, onSelect,
+    });
+    rows.push(row(terminal, () => { focusLeaf(); terminal.run(); }), { kind: "sep" }, ...agents.map(action => row(action)));
+  }
+  return <>
+    <button ref={anchor} type="button" className="strip-new-tab" title={label} aria-label={label}
+      aria-haspopup="menu" aria-expanded={open} onFocus={() => prepare(true)} onPointerEnter={() => prepare(true)}
+      onClick={() => setOpen(value => !value)} onKeyDown={event => {
+        if (composing(event)) {
+          if (event.key === "Enter" || event.key === " ") event.preventDefault();
+        } else if (event.key === "ArrowDown") {
+          event.preventDefault();
+          setOpen(true);
+        }
+      }}><Icon name="plus" size={14} /></button>
+    {open && <Menu label={label} anchor={anchor.current ?? undefined} items={rows}
+      className="strip-new-tab-menu" gap={6} returnFocusOnTab onClose={() => setOpen(false)} />}
+  </>;
 }
 
 function Seam({ node, change }: { node: Branch; change: (fraction: number) => void }) {
