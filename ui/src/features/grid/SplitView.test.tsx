@@ -445,7 +445,7 @@ test("an unhosted terminal pane keeps the typed draft and disables submission", 
 test("a hosted terminal card sends through the guarded route and keeps refused input", async () => {
   const api = new FakeApi();
   api.sessions.find(s => s.id === "s-sleep")!.state = "waiting_input";
-  vi.spyOn(api, "ptyList").mockResolvedValue([{ id: "s-sleep", title: null, pid: 42, started_at: "", hosted: true }]);
+  vi.spyOn(api, "ptyList").mockResolvedValue([{ id: "s-sleep", title: null, pid: 42, started_at: "", hosted: true, unjobbed: false, history_error: false }]);
   const send = vi.spyOn(api, "terminalSendText").mockRejectedValue(new Error("[input_refused_prompt] refused"));
   const { user } = await renderGrid(api);
   const pane = within(paneOf(await panes(), "s-sleep"));

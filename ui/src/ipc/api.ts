@@ -23,6 +23,8 @@ import type { AvailableShells } from "../bindings/AvailableShells";
 import type { FontInfo } from "../bindings/FontInfo";
 import type { PtyAttach } from "../bindings/PtyAttach";
 import type { PtyInfo } from "../bindings/PtyInfo";
+import type { HostViewAttach } from "../bindings/HostViewAttach";
+import type { HostViewEvent } from "../bindings/HostViewEvent";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AddRemoteProjectInput } from "../bindings/AddRemoteProjectInput";
@@ -117,7 +119,7 @@ export type EventPayload = {
   /** S-RS-1: events were dropped on their way to the window; it reads again what it shows. */
   "window-resync": null;
   /** S-RS-4: a terminal view missed a chunk of its output, so its subscription ended; the view opens again. */
-  "pty-lost": { subscription: number };
+  "pty-lost": { subscription: number } | (HostViewAttach & { key: string });
   /** S-BG-8: on screen and not minimised; emitted when visibility changes. */
   "window-visible": boolean;
   "ui-ping": number;
@@ -373,6 +375,9 @@ export interface Api {
    * `ptyDetach` ends it. `subscription: null`: there is nothing to attach to (an owned remote session not running).
    */
   ptyOpen(sessionId: string, cols: number, rows: number, onData: (data: string) => void, restart?: boolean): Promise<PtyAttach>;
+  hostViewOpen(key: string, fromSeq: string, cols: number, rows: number, onData: (event: HostViewEvent) => void): Promise<HostViewAttach>;
+  hostViewAck(key: string, subscription: string, seq: string): Promise<void>;
+  hostViewDetach(key: string, subscription: string): Promise<void>;
   /** S-RS-4: the view went; its subscription ends, never a newer view's of the same session. */
   ptyDetach(sessionId: string, subscription: number): Promise<void>;
   /**

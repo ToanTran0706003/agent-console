@@ -144,6 +144,10 @@ pub trait SessionRuntime: Send + Sync {
         Ok(())
     }
     fn is_running(&self, session_id: &str) -> bool;
+
+    fn survives_app_exit(&self, _id: &str) -> bool {
+        false
+    }
 }
 
 pub struct NoopRuntime;

@@ -59,6 +59,8 @@ import type { Provider } from "../bindings/Provider";
 import type { PtyChunk } from "../bindings/PtyChunk";
 import type { PtyAttach } from "../bindings/PtyAttach";
 import type { PtyInfo } from "../bindings/PtyInfo";
+import type { HostViewAttach } from "../bindings/HostViewAttach";
+import type { HostViewEvent } from "../bindings/HostViewEvent";
 import type { QueuedMessage } from "../bindings/QueuedMessage";
 import type { ScanResult } from "../bindings/ScanResult";
 import type { SendOutcome } from "../bindings/SendOutcome";
@@ -602,6 +604,20 @@ export class TauriApi implements Api {
     const channel = new Channel<PtyChunk>();
     channel.onmessage = chunk => onData(chunk.data);
     return invoke<PtyAttach>("pty_open", { sessionId, cols, rows, onData: channel, restart });
+  }
+
+  hostViewOpen(key: string, fromSeq: string, cols: number, rows: number, onData: (event: HostViewEvent) => void): Promise<HostViewAttach> {
+    const channel = new Channel<HostViewEvent>();
+    channel.onmessage = onData;
+    return invoke<HostViewAttach>("host_view_open", { key, fromSeq, cols, rows, onData: channel });
+  }
+
+  hostViewAck(key: string, subscription: string, seq: string): Promise<void> {
+    return invoke<void>("host_view_ack", { key, subscription, seq });
+  }
+
+  hostViewDetach(key: string, subscription: string): Promise<void> {
+    return invoke<void>("host_view_detach", { key, subscription });
   }
 
   ptyDetach(sessionId: string, subscription: number): Promise<void> {

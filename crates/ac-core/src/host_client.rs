@@ -1,7 +1,11 @@
 mod bindings;
 mod discovery;
+mod recovery;
+pub(crate) mod view;
 
 pub use bindings::{BindingPhase, HostBinding, HostBindings};
+pub use recovery::HostedRecovery;
+pub(crate) use recovery::{reattach_bindings, Adoption, HostAccess, HostProcess};
 
 use crate::{error::ErrorCode, CoreError, Result};
 use std::{
@@ -78,9 +82,24 @@ struct Answer {
 }
 
 impl HostClient {
+    #[cfg(all(windows, feature = "testing"))]
+    pub(crate) fn with_fixture(
+        pipe: tokio::io::DuplexStream,
+        bindings: &HostBindings,
+    ) -> Result<Self> {
+        let mut client = Self::start(|| Ok(pipe))?;
+        client.epoch = bindings.reserve_epoch(0)?;
+        bindings.accept(client.epoch, client.state.active.clone());
+        Ok(client)
+    }
+
     pub fn connect(paths: &HostPaths) -> Result<Self> {
         #[cfg(windows)]
-        return Self::hello(&discovery::discover(paths)?, None).map(|(_, client)| client);
+        return Self::hello(
+            &discovery::discover(paths, true)?.ok_or_else(unavailable)?,
+            None,
+        )
+        .map(|(_, client)| client);
         #[cfg(not(windows))]
         {
             let _ = paths;
@@ -89,15 +108,28 @@ impl HostClient {
     }
 
     pub fn claim(paths: &HostPaths, bindings: &HostBindings) -> Result<Self> {
+        Self::claim_host(paths, bindings, true)?.ok_or_else(unavailable)
+    }
+
+    pub(super) fn claim_host(
+        paths: &HostPaths,
+        bindings: &HostBindings,
+        start: bool,
+    ) -> Result<Option<Self>> {
         #[cfg(windows)]
         let (_, client) = {
-            let endpoint = discovery::discover(paths)?;
+            let Some(endpoint) = discovery::discover(paths, start)? else {
+                return Ok(None);
+            };
             negotiate(bindings, |claim| Self::hello(&endpoint, claim))?
         };
         #[cfg(not(windows))]
-        let client = Self::connect(paths)?;
+        let client = {
+            let _ = start;
+            Self::connect(paths)?
+        };
         bindings.accept(client.epoch, client.state.active.clone());
-        Ok(client)
+        Ok(Some(client))
     }
 
     #[cfg(windows)]
@@ -166,9 +198,10 @@ impl HostClient {
                     if let Ok(pipe) = open() {
                         let (reader, writer) = tokio::io::split(pipe);
                         tokio::select! {
+                            biased;
+                            _ = shutdown.changed() => {},
                             _ = write_requests(writer, queue, &wire) => {},
                             _ = read_answers(reader, &wire) => {},
-                            _ = shutdown.changed() => {},
                         }
                     }
                 });

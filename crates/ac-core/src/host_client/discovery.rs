@@ -113,7 +113,10 @@ mod windows {
         Ok(())
     }
 
-    pub(in crate::host_client) fn discover(paths: &HostPaths) -> Result<Endpoint> {
+    pub(in crate::host_client) fn discover(
+        paths: &HostPaths,
+        start: bool,
+    ) -> Result<Option<Endpoint>> {
         let root = fs::canonicalize(&paths.root)?;
         let identity = Identity::current().map_err(|_| super::super::unavailable())?;
         manifests(&root, &identity)?;
@@ -151,17 +154,29 @@ mod windows {
                         })
                         .and_then(|bytes| String::from_utf8(bytes).ok())
                         .ok_or_else(super::super::unavailable)?;
-                    return Ok(Endpoint {
+                    return Ok(Some(Endpoint {
                         path: pipe,
                         token,
                         manifest: candidate.manifest.clone(),
-                    });
+                    }));
                 }
             } else if started.is_none() && may_start(PROTOCOL, pipe_state, owner_presence(&owner))?
             {
+                if !start {
+                    // Absence of the manifest alone cannot prove how an earlier host ended.
+                    return if observed
+                        .iter()
+                        .any(|candidate| candidate.manifest.pipe == name)
+                    {
+                        Ok(None)
+                    } else {
+                        Err(super::super::unavailable())
+                    };
+                }
                 started = Some(start_owner(paths, &version, &name)?);
             }
-            if Instant::now() >= deadline
+            if !start
+                || Instant::now() >= deadline
                 || started
                     .as_mut()
                     .is_some_and(|child| !matches!(child.try_wait(), Ok(None)))

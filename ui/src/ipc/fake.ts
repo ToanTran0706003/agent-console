@@ -22,6 +22,8 @@ import type { BackgroundError } from "../bindings/BackgroundError";
 import { BACKGROUND_CHECKER, BACKGROUND_GRADIENT, BACKGROUND_ANIMATED } from "../test/backgroundFixtures";
 import type { PtyAttach } from "../bindings/PtyAttach";
 import type { PtyInfo } from "../bindings/PtyInfo";
+import type { HostViewAttach } from "../bindings/HostViewAttach";
+import type { HostViewEvent } from "../bindings/HostViewEvent";
 import type { OrcaImportStatus } from "../bindings/OrcaImportStatus";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { AddRemoteProjectInput } from "../bindings/AddRemoteProjectInput";
@@ -346,6 +348,33 @@ function tableDdl(qualified: string, info: DbTableInfo): string {
 // Only saved routes and trust survive reopening the same in-memory database.
 const sshState = new WeakMap<Seed, { tuples: Map<string, string>; pins: Set<string> }>();
 
+const HOST_HISTORY = 4 * 1024 * 1024;
+const HOST_VIEW_CREDIT = 512 * 1024;
+
+interface FakeHostView {
+  identity: HostViewAttach;
+  send(event: HostViewEvent): void;
+  sent: bigint;
+  acked: bigint;
+  paused: boolean;
+  snapshot?: { end: bigint; data: Uint8Array; at: number };
+}
+
+interface FakeHostedTerminal {
+  terminal: string;
+  seq: bigint;
+  bytes: Uint8Array;
+  views: Map<string, FakeHostView>;
+  exit?: { code: number | null };
+}
+
+function hostSequence(value: string): bigint {
+  if (!/^(0|[1-9]\d{0,19})$/.test(value)) throw new Error("[invalid] Invalid terminal sequence");
+  const seq = BigInt(value);
+  if (seq >= (1n << 64n)) throw new Error("[invalid] Invalid terminal sequence");
+  return seq;
+}
+
 export class FakeApi implements Api {
   private newWslDistro(name: string): import("../bindings/Distro").Distro {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name) || name.includes("..")) throw new Error("[invalid] distro_name");
@@ -492,7 +521,7 @@ export class FakeApi implements Api {
     const key = `host-provision:${crypto.randomUUID()}`;
     this.provisionPtys.set(key, { hostId, items: [...items] });
     this.ptys.set(key, onData);
-    this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null, hosted: false });
+    this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null, hosted: false, unjobbed: false, history_error: false });
     onData("provision ready\r\n");
     return key;
   }
@@ -976,6 +1005,8 @@ export class FakeApi implements Api {
   private ptySubscriptions = new Map<string, number>();
   private nextPtySubscription = 1;
   private ptyInfos = new Map<string, PtyInfo>();
+  private hostedTerminals = new Map<string, FakeHostedTerminal>();
+  private nextHostView = 1n;
   knownCommands = new Set(["code", "cursor"]);
   /** S-AC-17: the Claude auth variable names `accountsEnvWarning` answers (none by default). */
   envWarning: string[] = [];
@@ -1820,7 +1851,7 @@ export class FakeApi implements Api {
     if (!match || `${match[1]}@${match[2]}`.length > 64 || (match[3] !== undefined && !(Number(match[3]) >= 1 && Number(match[3]) <= 65535)) || !(this.seed.sshKeys ?? []).some(key => key.name === name) || !cols || !rows) throw new Error("[ssh_key_refused] SSH key operation refused");
     const key = `ssh-key-install:${crypto.randomUUID()}`;
     if (this.ptys.size >= this.seed.settings.terminal.max_terminals) throw new Error(`[terminal_limit] Too many terminals open (limit ${this.seed.settings.terminal.max_terminals}). Close one or raise the limit in Settings.`);
-    this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null, hosted: false });
+    this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null, hosted: false, unjobbed: false, history_error: false });
     this.ptys.set(key, onData);
     onData("Password: ");
     return key;
@@ -2299,6 +2330,8 @@ export class FakeApi implements Api {
     if (!this.tabShellHost(session.host_id)) throw new Error("[local_host_required] a terminal tab runs a shell on this computer only");
     const wsl = session.host_id !== "local";
     const key = `tab:${tabId}`;
+    const greeting = wsl ? `fake login shell (${session.host_id})\r\n${session.cwd}$ `
+      : `fake shell${tab.shell ? ` (${tab.shell})` : ""}\r\n${session.cwd}> `;
     if (!this.ptys.has(key)) {
       // M27-T08b: as the core, a stopped distro (or one the list does not name) is never booted by a terminal tab
       if (wsl && this.seed.wslDistros?.find(d => (d.hostId ?? `wsl:${d.name}`) === session.host_id)?.state !== "running") {
@@ -2308,12 +2341,13 @@ export class FakeApi implements Api {
       if (this.ptyInfos.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
       this.tabInput.delete(tabId);
       this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: `Terminal ${tab.target}`,
-        hosted: !wsl && this.seed.settings.terminal.keep_terminals_running });
+        hosted: !wsl && this.seed.settings.terminal.keep_terminals_running, unjobbed: false, history_error: false });
+      this.startHostedHistory(key, greeting);
     }
     this.ptys.set(key, onData);
     const subscription = this.nextPtySubscription++;
     this.ptySubscriptions.set(key, subscription);
-    onData(wsl ? `fake login shell (${session.host_id})\r\n${session.cwd}$ ` : `fake shell${tab.shell ? ` (${tab.shell})` : ""}\r\n${session.cwd}> `);
+    onData(greeting);
     return { subscription };
   }
 
@@ -2332,7 +2366,7 @@ export class FakeApi implements Api {
     if (lines.some(line => line.startsWith("ping "))) this.busyTabs.add(tabId);
     // Five characters are enough to rule out an exact "exit" on this line, and to tell a `ping `.
     this.tabInput.set(tabId, pending.slice(0, 5));
-    write(data.replace(/\r/g, "\r\n> "));
+    this.emitPtyOutput(`tab:${tabId}`, data.replace(/\r/g, "\r\n> "));
   }
 
   async termResize(tabId: string, cols: number, rows: number): Promise<void> {
@@ -2363,6 +2397,7 @@ export class FakeApi implements Api {
 
   private endTabShell(tabId: string): void {
     const key = `tab:${tabId}`;
+    this.endHostedHistory(key, 0);
     this.tabInput.delete(tabId);
     this.busyTabs.delete(tabId);
     this.ptys.delete(key);
@@ -2439,6 +2474,7 @@ export class FakeApi implements Api {
     if (this.demoTasks.has(id)) this.cancelTurn(id);
     const session = this.moveTo(id, "sleeping");
     if (session.mode === "terminal" && session.host_id === "local") {
+      this.endHostedHistory(id, null);
       this.ptys.delete(id);
       this.ptyInfos.delete(id);
       this.ptySubscriptions.delete(id);
@@ -2730,7 +2766,8 @@ export class FakeApi implements Api {
     const limit = this.seed.settings.terminal.max_terminals;
     if (!this.ptys.has(session.id) && this.ptys.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
     this.ptyInfos.set(session.id, { id: session.id, pid: null, started_at: new Date().toISOString(), title: session.title,
-      hosted: host.kind === "local" && this.seed.settings.terminal.keep_terminals_running });
+      hosted: host.kind === "local" && this.seed.settings.terminal.keep_terminals_running, unjobbed: false, history_error: false });
+    this.startHostedHistory(session.id, "fake shell\r\n> ");
     this.ptys.set(session.id, () => {});
   }
 
@@ -2743,7 +2780,7 @@ export class FakeApi implements Api {
     const key = `host-quick:${crypto.randomUUID()}`;
     const limit = this.seed.settings.terminal.max_terminals;
     if (this.ptys.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
-    this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null, hosted: false });
+    this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null, hosted: false, unjobbed: false, history_error: false });
     this.ptys.set(key, onData);
     onData("fake shell\r\n> ");
     return key;
@@ -2866,7 +2903,8 @@ export class FakeApi implements Api {
       const limit = this.seed.settings.terminal.max_terminals;
       if (this.ptys.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
       this.ptyInfos.set(sessionId, { id: sessionId, pid: null, started_at: new Date().toISOString(), title: session?.title ?? null,
-        hosted: session?.mode === "terminal" && session.host_id === "local" && this.seed.settings.terminal.keep_terminals_running });
+        hosted: session?.mode === "terminal" && session.host_id === "local" && this.seed.settings.terminal.keep_terminals_running, unjobbed: false, history_error: false });
+      this.startHostedHistory(sessionId, "fake shell\r\n> ");
     }
     this.ptys.set(sessionId, onData);
     const subscription = this.nextPtySubscription++;
@@ -2878,6 +2916,123 @@ export class FakeApi implements Api {
   async ptyDetach(sessionId: string, subscription: number): Promise<void> {
     this.log("ptyDetach", sessionId, subscription);
     this.dropPtySubscription(sessionId, subscription);
+  }
+
+  async hostViewOpen(key: string, fromSeq: string, cols: number, rows: number, onData: (event: HostViewEvent) => void): Promise<HostViewAttach> {
+    this.log("hostViewOpen", key, fromSeq, cols, rows, onData);
+    const from = hostSequence(fromSeq);
+    const terminal = this.hostedTerminals.get(key);
+    if (!terminal) throw new Error("[host_unavailable] Terminal host unavailable");
+    if (from > terminal.seq + 1n) throw new Error("[invalid] Terminal sequence is ahead of output");
+    const identity = { terminal: terminal.terminal, subscription: String(this.nextHostView++) };
+    const initial = from === 0n ? 0n : from - 1n;
+    const view: FakeHostView = {
+      identity,
+      send: event => {
+        try { onData(event); }
+        catch { terminal.views.delete(identity.subscription); }
+      },
+      sent: initial, acked: initial, paused: false,
+    };
+    terminal.views.set(identity.subscription, view);
+    if (from === 0n) this.hostSnapshot(terminal, view, false);
+    this.pumpHostView(terminal, view);
+    return identity;
+  }
+
+  async hostViewAck(key: string, subscription: string, seq: string): Promise<void> {
+    this.log("hostViewAck", key, subscription, seq);
+    hostSequence(subscription);
+    const parsed = hostSequence(seq);
+    const terminal = this.hostedTerminals.get(key);
+    const view = terminal?.views.get(subscription);
+    if (!terminal || !view) return;
+    if (parsed > view.sent) throw new Error("[invalid] Acknowledgement exceeds delivered terminal output");
+    if (parsed > view.acked) view.acked = parsed;
+    if (view.sent - view.acked < 128n * 1024n) view.paused = false;
+    this.pumpHostView(terminal, view);
+  }
+
+  async hostViewDetach(key: string, subscription: string): Promise<void> {
+    this.log("hostViewDetach", key, subscription);
+    hostSequence(subscription);
+    this.hostedTerminals.get(key)?.views.delete(subscription);
+  }
+
+  private startHostedHistory(key: string, greeting: string): void {
+    this.hostedTerminals.delete(key);
+    if (!this.ptyInfos.get(key)?.hosted) return;
+    const bytes = new TextEncoder().encode(greeting);
+    this.hostedTerminals.set(key, { terminal: crypto.randomUUID(), bytes, seq: BigInt(bytes.length), views: new Map() });
+  }
+
+  private emitPtyOutput(key: string, output: string): void {
+    const terminal = this.hostedTerminals.get(key);
+    if (terminal && !terminal.exit) {
+      const append = new TextEncoder().encode(output);
+      const fresh = append.subarray(Math.max(0, append.length - HOST_HISTORY));
+      const retained = terminal.bytes.subarray(Math.max(0, terminal.bytes.length + fresh.length - HOST_HISTORY));
+      terminal.bytes = new Uint8Array(retained.length + fresh.length);
+      terminal.bytes.set(retained);
+      terminal.bytes.set(fresh, retained.length);
+      terminal.seq += BigInt(append.length);
+      for (const view of terminal.views.values()) this.pumpHostView(terminal, view);
+    }
+    this.ptys.get(key)?.(output);
+  }
+
+  private endHostedHistory(key: string, code: number | null): void {
+    const terminal = this.hostedTerminals.get(key);
+    if (!terminal || terminal.exit) return;
+    terminal.exit = { code };
+    for (const view of terminal.views.values()) this.pumpHostView(terminal, view);
+  }
+
+  private hostSnapshot(terminal: FakeHostedTerminal, view: FakeHostView, gap: boolean): void {
+    const end = terminal.seq;
+    const start = end - BigInt(terminal.bytes.length);
+    if (gap) view.send({ ...view.identity, type: "data_gap", from_seq: String(view.sent + 1n), to_seq: String(start) });
+    if (!terminal.views.has(view.identity.subscription)) return;
+    view.sent = start;
+    view.acked = start;
+    view.snapshot = { end, data: terminal.bytes, at: 0 };
+    view.send({ ...view.identity, type: "snapshot_begin", from_seq: String(start + 1n), to_seq: String(end), bytes: terminal.bytes.length });
+  }
+
+  private pumpHostView(terminal: FakeHostedTerminal, view: FakeHostView): void {
+    const id = view.identity.subscription;
+    while (terminal.views.has(id)) {
+      const snapshot = view.snapshot;
+      if (snapshot && view.sent === snapshot.end) {
+        view.snapshot = undefined;
+        view.send({ ...view.identity, type: "snapshot_end", to_seq: String(snapshot.end) });
+        continue;
+      }
+      const start = terminal.seq - BigInt(terminal.bytes.length);
+      if (!snapshot && view.sent < start) {
+        if (view.acked !== view.sent) return;
+        this.hostSnapshot(terminal, view, true);
+        continue;
+      }
+      if (!snapshot && view.sent === terminal.seq) {
+        if (terminal.exit) {
+          terminal.views.delete(id);
+          view.send({ ...view.identity, type: "exit", code: terminal.exit.code });
+        }
+        return;
+      }
+      const credit = HOST_VIEW_CREDIT - Number(view.sent - view.acked);
+      if (view.paused || credit === 0) {
+        view.paused = true;
+        return;
+      }
+      const data = snapshot?.data ?? terminal.bytes;
+      const at = snapshot?.at ?? Number(view.sent - start);
+      const bytes = [...data.subarray(at, at + Math.min(65536, credit))];
+      view.sent += BigInt(bytes.length);
+      if (snapshot) snapshot.at += bytes.length;
+      view.send({ ...view.identity, type: snapshot ? "snapshot_chunk" : "output", seq: String(view.sent), bytes });
+    }
   }
 
   /** S-RS-5: recorded only; the fake's shell never prints enough to be held. */
@@ -2959,7 +3114,7 @@ export class FakeApi implements Api {
     if (!this.ptyInfos.get(id)?.hosted || this.sessionById(id).state !== "waiting_input") {
       throw new Error("[input_refused_prompt] terminal input refused");
     }
-    this.ptys.get(id)?.(`${text}\r\n> `);
+    this.emitPtyOutput(id, `${text}\r\n> `);
   }
 
   async ptyWrite(sessionId: string, data: string): Promise<void> {
@@ -2983,7 +3138,7 @@ export class FakeApi implements Api {
     }
     if (sessionId.startsWith("ssh-key-install:") || sessionId.startsWith("host-provision:")) { this.log("ptyWrite", sessionId); return; }
     this.log("ptyWrite", sessionId, data);
-    this.ptys.get(sessionId)?.(data.replace(/\r/g, "\r\n> "));
+    this.emitPtyOutput(sessionId, data.replace(/\r/g, "\r\n> "));
   }
 
   async ptyResize(sessionId: string, cols: number, rows: number): Promise<void> {
@@ -3000,7 +3155,7 @@ export class FakeApi implements Api {
     this.provisionPtys.delete(id);
     if (!this.ptys.has(id)) return;
     if (this.seed.sessions.some(s => s.id === id)) this.ptyExit(id, null);
-    else { this.ptys.delete(id); this.ptyInfos.delete(id); }
+    else { this.endHostedHistory(id, null); this.ptys.delete(id); this.ptyInfos.delete(id); }
   }
 
   async ptyKillAll(): Promise<number> {
@@ -3010,6 +3165,7 @@ export class FakeApi implements Api {
     for (const id of [...this.ptyInfos.keys()]) {
       if (!this.ptys.has(id)) continue;
       if (this.seed.sessions.some(s => s.id === id && s.mode === "terminal")) this.moveTo(id, "sleeping");
+      this.endHostedHistory(id, null);
       this.ptys.delete(id);
       this.ptyInfos.delete(id);
       count++;
@@ -3315,6 +3471,7 @@ export class FakeApi implements Api {
    * state moves to `exited` after it; the pty then says nothing until it is opened again. Not a command, so not in `calls`.
    */
   ptyExit(sessionId: string, code: number | null): void {
+    this.endHostedHistory(sessionId, code);
     this.ptyInfos.delete(sessionId);
     const session = this.sessionById(sessionId);
     this.ptys.delete(sessionId);

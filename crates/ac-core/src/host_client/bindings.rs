@@ -80,6 +80,44 @@ impl HostBindings {
         rows.map(|row| parse(&row?)).collect()
     }
 
+    pub(super) fn current_epoch(&self) -> Result<u64> {
+        epoch(&self.db.conn())
+    }
+
+    pub(super) fn record_host_loss(
+        &self,
+        observed_epoch: u64,
+        binding: &HostBinding,
+        forget: bool,
+    ) -> Result<bool> {
+        let mut conn = self.db.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let key = setting_key(&binding.key);
+        if epoch(&tx)? != observed_epoch
+            || value(&tx, &key)?
+                .as_deref()
+                .map(parse::<HostBinding>)
+                .transpose()?
+                .as_ref()
+                != Some(binding)
+        {
+            return Ok(false);
+        }
+        if forget {
+            tx.execute("DELETE FROM settings WHERE key=?1", [&key])?;
+        } else {
+            let mut ended = binding.clone();
+            ended.phase = BindingPhase::Ended;
+            save(
+                &tx,
+                &key,
+                &serde_json::to_string(&ended).map_err(|_| invalid())?,
+            )?;
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
     pub fn remove(&self, key: &str, epoch: u64) -> Result<()> {
         let mut conn = self.db.conn();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;

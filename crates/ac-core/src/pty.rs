@@ -1,6 +1,8 @@
 use crate::error::ErrorCode;
+use crate::host_client::view::{HostViews, ViewLost, ViewOutput};
 use crate::host_client::{self, BindingPhase, HostBinding, HostBindings, HostClient, HostPaths};
 use crate::hosts::maintenance::OperationPermit;
+use crate::model::HostViewAttach;
 use crate::sessions::input_guard::Delivery;
 use crate::{CoreError, Result};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
@@ -142,6 +144,10 @@ pub struct PtyInfo {
     pub title: Option<String>,
     #[serde(default)]
     pub hosted: bool,
+    #[serde(default)]
+    pub unjobbed: bool,
+    #[serde(default)]
+    pub history_error: bool,
 }
 
 /// What `pty_open` gives the view (S-RS-4): the number of its subscription to the terminal's output, which
@@ -513,6 +519,7 @@ struct HostedPty {
     output_seq: AtomicU64,
     end_result: Mutex<Option<bool>>,
     forgotten: AtomicBool,
+    detaching: AtomicBool,
 }
 
 impl HostedPty {
@@ -804,6 +811,7 @@ fn host_output(
     mut subscription: u64,
     mut events: mpsc::Receiver<Frame>,
     hooks: &PtyHooks,
+    recovering: bool,
 ) -> Result<ExitInfo> {
     let mut utf8 = Utf8Stream::default();
     let mut after_gap = false;
@@ -812,6 +820,9 @@ fn host_output(
             match events.recv_timeout(Duration::from_secs(1)) {
                 Ok(frame) => frame,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if host.detaching.load(Ordering::Acquire) {
+                        return Err(host_client::unavailable());
+                    }
                     let _ = host.client.unsubscribe(&host.terminal, subscription);
                     let from = host.output_seq.load(Ordering::Acquire).saturating_add(1);
                     (subscription, events) = host.client.subscribe(&host.terminal, from)?;
@@ -827,6 +838,9 @@ fn host_output(
         } else {
             events.recv().map_err(|_| host.client.disconnected())?
         };
+        if host.detaching.load(Ordering::Acquire) {
+            return Err(host_client::unavailable());
+        }
         after_gap = false;
         match frame.header.message {
             Message::Output { seq, .. } | Message::SnapshotChunk { seq, .. } => {
@@ -835,7 +849,9 @@ fn host_output(
                     return Err(host_client::unavailable());
                 }
                 host.output_seq.store(seq, Ordering::Release);
-                (hooks.on_bytes)(&frame.body);
+                if !recovering || matches!(frame.header.message, Message::Output { .. }) {
+                    (hooks.on_bytes)(&frame.body);
+                }
                 entry.publish(utf8.push(&frame.body));
                 let ack = host_client::expect_ok(host.send(Message::Ack { subscription, seq })?);
                 if ack
@@ -949,6 +965,9 @@ pub struct PtyManager {
     entries: Mutex<HashMap<String, Slot>>,
     settings: Option<Arc<crate::settings::SettingsService>>,
     host: OnceLock<HostConfig>,
+    shutting_down: AtomicBool,
+    recovering: Mutex<Option<StartupRecovery>>,
+    pub(crate) host_views: HostViews,
     /// The number the next view's subscription gets: unique for the app's life, so an old view's detach or loss never
     /// names a newer view.
     next_subscription: AtomicU32,
@@ -964,9 +983,15 @@ pub struct PtyManager {
 }
 
 struct HostConfig {
-    paths: HostPaths,
+    paths: Option<HostPaths>,
     bindings: Arc<HostBindings>,
     client: Mutex<Option<Arc<HostClient>>>,
+}
+
+#[derive(Default)]
+struct StartupRecovery {
+    access: Option<host_client::HostAccess>,
+    readers: Vec<Box<dyn FnOnce() + Send>>,
 }
 
 #[cfg(test)]
@@ -990,6 +1015,9 @@ impl PtyManager {
             entries: Mutex::new(HashMap::new()),
             settings: None,
             host: OnceLock::new(),
+            shutting_down: AtomicBool::new(false),
+            recovering: Mutex::new(None),
+            host_views: HostViews::default(),
             next_subscription: AtomicU32::new(1),
             #[cfg(test)]
             before_spawn: Mutex::new(None),
@@ -1007,6 +1035,9 @@ impl PtyManager {
             entries: Mutex::new(HashMap::new()),
             settings: Some(settings),
             host: OnceLock::new(),
+            shutting_down: AtomicBool::new(false),
+            recovering: Mutex::new(None),
+            host_views: HostViews::default(),
             next_subscription: AtomicU32::new(1),
             #[cfg(test)]
             before_spawn: Mutex::new(None),
@@ -1026,7 +1057,7 @@ impl PtyManager {
     pub fn configure_host(&self, paths: HostPaths, bindings: Arc<HostBindings>) -> Result<()> {
         self.host
             .set(HostConfig {
-                paths,
+                paths: Some(paths),
                 bindings,
                 client: Mutex::new(None),
             })
@@ -1036,6 +1067,24 @@ impl PtyManager {
     #[cfg(test)]
     pub(crate) fn set_host_fixture(&self, client: Arc<HostClient>) {
         *self.host.get().unwrap().client.lock().unwrap() = Some(client);
+    }
+
+    #[cfg(all(windows, feature = "testing"))]
+    pub(crate) fn configure_host_fixture(
+        &self,
+        pipe: Option<tokio::io::DuplexStream>,
+        bindings: Arc<HostBindings>,
+    ) -> Result<()> {
+        let client = pipe
+            .map(|pipe| HostClient::with_fixture(pipe, &bindings).map(Arc::new))
+            .transpose()?;
+        self.host
+            .set(HostConfig {
+                paths: None,
+                bindings,
+                client: Mutex::new(client),
+            })
+            .map_err(|_| CoreError::Conflict("terminal host already configured".into()))
     }
 
     pub(crate) fn open_local(
@@ -1090,16 +1139,26 @@ impl PtyManager {
         valid: &dyn Fn() -> Result<()>,
     ) -> Result<()> {
         let config = self.host.get().ok_or_else(host_client::unavailable)?;
+        let allowed = || {
+            if self.shutting_down.load(Ordering::Acquire) {
+                return Err(start_cancelled(key));
+            }
+            valid()
+        };
         valid()?;
         self.forget_ended_host(key)?;
         let reservation = self.reserve_restore(key)?;
         let client = {
             let mut cached = config.client.lock().unwrap_or_else(PoisonError::into_inner);
+            if self.shutting_down.load(Ordering::Acquire) {
+                return Err(start_cancelled(key));
+            }
             match cached.as_ref() {
                 Some(client) if client.active() => client.clone(),
                 Some(client) => return Err(client.disconnected()),
                 None => {
-                    let client = Arc::new(HostClient::claim(&config.paths, &config.bindings)?);
+                    let paths = config.paths.as_ref().ok_or_else(host_client::unavailable)?;
+                    let client = Arc::new(HostClient::claim(paths, &config.bindings)?);
                     *cached = Some(client.clone());
                     client
                 }
@@ -1107,7 +1166,38 @@ impl PtyManager {
         };
         let title = spec.program.clone();
         let (binding, info, created) =
-            client.create_bound(&config.bindings, key, host_spec(spec, end_mode), valid)?;
+            client.create_bound(&config.bindings, key, host_spec(spec, end_mode), &allowed)?;
+        self.publish_hosted(
+            &reservation,
+            host_client::HostProcess {
+                binding,
+                client,
+                info,
+            },
+            hooks,
+            Some((title, created)),
+            &allowed,
+        )
+    }
+
+    fn publish_hosted(
+        &self,
+        reservation: &Reservation<'_>,
+        process: host_client::HostProcess,
+        hooks: PtyHooks,
+        launch: Option<(String, bool)>,
+        valid: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
+        let config = self.host.get().ok_or_else(host_client::unavailable)?;
+        let host_client::HostProcess {
+            binding,
+            client,
+            info,
+        } = process;
+        let recovering = launch.is_none();
+        let (title, created) =
+            launch.map_or((None, false), |(title, created)| (Some(title), created));
+        let key = reservation.key;
         let host = Arc::new(HostedPty {
             client,
             bindings: config.bindings.clone(),
@@ -1117,6 +1207,7 @@ impl PtyManager {
             output_seq: AtomicU64::new(0),
             end_result: Mutex::new(None),
             forgotten: AtomicBool::new(false),
+            detaching: AtomicBool::new(false),
         });
         let (subscription, events) = host.client.subscribe(&host.terminal, 0)?;
         host.subscription.store(subscription, Ordering::Release);
@@ -1129,8 +1220,10 @@ impl PtyManager {
                 id: key.into(),
                 pid: Some(info.pid),
                 started_at: chrono::Utc::now().to_rfc3339(),
-                title: Some(title),
+                title,
                 hosted: true,
+                unjobbed: info.unjobbed,
+                history_error: info.history_error,
             },
             backing: PtyBacking::Hosted(host.clone()),
             writer: Mutex::new(Some(Input::start(InputSink::Hosted(host.clone()), ()))),
@@ -1141,41 +1234,129 @@ impl PtyManager {
             exit_verified: AtomicBool::new(false),
         });
         let published = valid().and_then(|()| {
-            self.publish_reserved(&reservation, &entry)
+            self.publish_reserved(reservation, &entry)
                 .then_some(())
                 .ok_or_else(|| start_cancelled(key))
         });
         if let Err(error) = published {
             let _ = host.client.unsubscribe(&host.terminal, subscription);
-            if created {
+            if created && !self.shutting_down.load(Ordering::Acquire) {
                 host.forget()?;
             }
             return Err(error);
         }
-        std::thread::spawn(move || {
-            (hooks.on_bytes)(&[]);
-            let exit = host_output(&entry, &host, subscription, events, &hooks);
-            entry
-                .writer
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take();
-            match exit {
-                Ok(exit) => {
-                    if let Err(error) = host.mark_ended() {
-                        tracing::warn!(%error, "could not record hosted terminal exit");
+        let start = move || {
+            std::thread::spawn(move || {
+                if !host.detaching.load(Ordering::Acquire) {
+                    (hooks.on_bytes)(&[]);
+                }
+                let exit = host_output(&entry, &host, subscription, events, &hooks, recovering);
+                entry
+                    .writer
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .take();
+                match exit {
+                    Ok(exit) => {
+                        if let Err(error) = host.mark_ended() {
+                            tracing::warn!(%error, "could not record hosted terminal exit");
+                        }
+                        entry.finish(hooks, exit.code, true);
                     }
-                    entry.finish(hooks, exit.code, true);
+                    Err(error) => {
+                        tracing::debug!(%error, "terminal host output disconnected");
+                        host.client
+                            .drop_view(&host.terminal, host.subscription.load(Ordering::Acquire));
+                        if !host.detaching.load(Ordering::Acquire) {
+                            entry.finish(hooks, None, host.forgotten.load(Ordering::Acquire));
+                        }
+                    }
                 }
-                Err(error) => {
-                    tracing::debug!(%error, "terminal host output disconnected");
-                    host.client
-                        .drop_view(&host.terminal, host.subscription.load(Ordering::Acquire));
-                    entry.finish(hooks, None, host.forgotten.load(Ordering::Acquire));
-                }
-            }
-        });
+            });
+        };
+        let mut startup = self.recovering.lock().unwrap();
+        if let Some(startup) = startup.as_mut().filter(|_| recovering) {
+            startup.readers.push(Box::new(start));
+        } else {
+            start();
+        }
         Ok(())
+    }
+
+    pub(crate) fn with_startup_recovery<T>(
+        &self,
+        recover: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        *self.recovering.lock().unwrap() = Some(StartupRecovery::default());
+        let result = recover();
+        let startup = self.recovering.lock().unwrap().take().unwrap();
+        if result.is_ok() {
+            for start in startup.readers {
+                start();
+            }
+        }
+        result
+    }
+
+    pub fn adopt_hosted(&self, key: &str, hooks: PtyHooks) -> Result<host_client::HostedRecovery> {
+        use host_client::{Adoption, HostedRecovery};
+
+        let Some(config) = self.host.get() else {
+            return Ok(HostedRecovery::Unavailable);
+        };
+        let Some(binding) = config.bindings.get(key)? else {
+            return Ok(HostedRecovery::Unavailable);
+        };
+        if binding.phase == BindingPhase::Ended {
+            return Ok(HostedRecovery::Exited);
+        }
+        if self.is_hosted(key) && self.is_alive(key) {
+            return Ok(HostedRecovery::Attached);
+        }
+        let reservation = self.reserve_entry(key, None)?;
+        match self
+            .recovery_access(config)?
+            .recover(&config.bindings, binding)?
+        {
+            Adoption::Live(process) => {
+                if let Err(error) =
+                    self.publish_hosted(&reservation, process, hooks, None, &|| Ok(()))
+                {
+                    tracing::debug!(%error, "could not subscribe to the recovered terminal");
+                    return Ok(HostedRecovery::Unavailable);
+                }
+                Ok(HostedRecovery::Attached)
+            }
+            Adoption::Exited => Ok(HostedRecovery::Exited),
+            Adoption::Unavailable => Ok(HostedRecovery::Unavailable),
+        }
+    }
+
+    fn recovery_access(&self, config: &HostConfig) -> Result<host_client::HostAccess> {
+        use host_client::HostAccess;
+        let access = {
+            let mut recovery = self.recovering.lock().unwrap();
+            if let Some(access) = recovery.as_ref().and_then(|state| state.access.clone()) {
+                access
+            } else {
+                let mut cached = config.client.lock().unwrap_or_else(PoisonError::into_inner);
+                let access = match cached.as_ref().filter(|client| client.active()) {
+                    Some(client) => HostAccess::Live(client.clone()),
+                    None => match config.paths.as_ref() {
+                        Some(paths) => HostAccess::discover(paths, &config.bindings)?,
+                        None => HostAccess::Unknown,
+                    },
+                };
+                if let HostAccess::Live(client) = &access {
+                    *cached = Some(client.clone());
+                }
+                if let Some(state) = recovery.as_mut() {
+                    state.access = Some(access.clone());
+                }
+                access
+            }
+        };
+        Ok(access)
     }
 
     fn forget_ended_host(&self, key: &str) -> Result<()> {
@@ -1207,6 +1388,16 @@ impl PtyManager {
         self.entry(key).is_ok_and(|entry| entry.info.hosted)
     }
 
+    pub(crate) fn has_host_binding(&self, key: &str) -> Result<bool> {
+        Ok(self
+            .host
+            .get()
+            .map(|host| host.bindings.get(key))
+            .transpose()?
+            .flatten()
+            .is_some())
+    }
+
     pub(crate) fn reserve_restore<'a>(&'a self, key: &'a str) -> Result<Reservation<'a>> {
         let limit = self
             .settings
@@ -1214,15 +1405,24 @@ impl PtyManager {
             .map(|settings| settings.get().map(|s| s.terminal.max_terminals))
             .transpose()?
             .unwrap_or(256);
+        self.reserve_entry(key, Some(limit))
+    }
+
+    fn reserve_entry<'a>(&'a self, key: &'a str, limit: Option<u16>) -> Result<Reservation<'a>> {
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.shutting_down.load(Ordering::Acquire) {
+            return Err(start_cancelled(key));
+        }
         if entries.get(key).is_some_and(Slot::active) {
             return Err(CoreError::coded(
                 ErrorCode::PtyAlreadyAlive,
                 format!("PTY already alive: {key}"),
             ));
         }
-        if entries.values().filter(|slot| slot.active()).count() >= usize::from(limit) {
-            return Err(CoreError::coded(ErrorCode::TerminalLimit, format!("Too many terminals open (limit {limit}). Close one or raise the limit in Settings.")));
+        if let Some(limit) = limit {
+            if entries.values().filter(|slot| slot.active()).count() >= usize::from(limit) {
+                return Err(CoreError::coded(ErrorCode::TerminalLimit, format!("Too many terminals open (limit {limit}). Close one or raise the limit in Settings.")));
+            }
         }
         let reservation = Reservation {
             manager: self,
@@ -1299,6 +1499,8 @@ impl PtyManager {
                 started_at: chrono::Utc::now().to_rfc3339(),
                 title: Some(spec.program),
                 hosted: false,
+                unjobbed: false,
+                history_error: false,
             },
             backing: PtyBacking::Local(LocalPty {
                 master: Mutex::new(Some(pair.master)),
@@ -1709,6 +1911,33 @@ impl PtyManager {
         *input = Some(Input::spawn(sink, own));
     }
 
+    pub(crate) fn host_view_open(
+        &self,
+        key: &str,
+        from_seq: u64,
+        cols: u16,
+        rows: u16,
+        on_data: ViewOutput,
+        on_lost: ViewLost,
+    ) -> Result<HostViewAttach> {
+        if self.shutting_down.load(Ordering::Acquire) {
+            return Err(host_client::unavailable());
+        }
+        let entry = self.entry(key)?;
+        let host = entry.hosted().ok_or_else(host_client::unavailable)?;
+        if entry.alive.load(Ordering::Acquire) {
+            host_client::expect_ok(host.send(Message::Resize { cols, rows })?)?;
+        }
+        self.host_views.open(
+            key,
+            host.client.clone(),
+            &host.terminal,
+            from_seq,
+            on_data,
+            on_lost,
+        )
+    }
+
     pub fn resize(&self, key: &str, cols: u16, rows: u16) -> Result<()> {
         let entry = self.entry(key)?;
         let local = match &entry.backing {
@@ -1761,7 +1990,10 @@ impl PtyManager {
         let entry = {
             let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
             match entries.get_mut(key) {
-                None => return Ok(()),
+                None => {
+                    drop(entries);
+                    return self.forget_retained_host(key);
+                }
                 Some(Slot::Starting(_)) => {
                     entries.remove(key);
                     return Ok(());
@@ -1796,6 +2028,21 @@ impl PtyManager {
             )));
         }
         stopped
+    }
+
+    fn forget_retained_host(&self, key: &str) -> Result<()> {
+        let Some(config) = self.host.get() else {
+            return Ok(());
+        };
+        let Some(binding) = config.bindings.get(key)? else {
+            return Ok(());
+        };
+        if binding.phase != BindingPhase::Ended {
+            return Err(host_client::unavailable());
+        }
+        let _reservation = self.reserve_entry(key, None)?;
+        self.recovery_access(config)?
+            .forget_ended(&config.bindings, &binding)
     }
 
     /// Whether the key has a terminal at all, running or ended.
@@ -1901,6 +2148,51 @@ impl PtyManager {
         }
     }
 
+    pub fn shutdown(&self) {
+        if self.shutting_down.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        self.host_views.close();
+        let entries = {
+            let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+            entries.retain(|_, slot| !matches!(slot, Slot::Starting(_)));
+            entries
+                .values()
+                .filter_map(Slot::entry)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        for entry in &entries {
+            if let Some(host) = entry.hosted() {
+                host.detaching.store(true, Ordering::Release);
+                entry.alive.store(false, Ordering::Release);
+                entry.reset_host_view();
+                entry
+                    .writer
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .take();
+            }
+        }
+        if let Some(host) = self.host.get() {
+            if let Some(client) = host
+                .client
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take()
+            {
+                client.detach();
+            }
+        }
+        for entry in entries {
+            if entry.hosted().is_none() {
+                if let Err(error) = entry.kill() {
+                    tracing::warn!(%error, "cannot kill PTY during shutdown");
+                }
+            }
+        }
+    }
+
     fn entry(&self, key: &str) -> Result<Arc<Entry>> {
         self.find_entry(key, false)
     }
@@ -1964,17 +2256,7 @@ fn host_spec(spec: PtySpec, end_mode: EndMode) -> Spec {
 
 impl Drop for PtyManager {
     fn drop(&mut self) {
-        self.kill_all();
-        if let Some(host) = self.host.get_mut() {
-            if let Some(client) = host
-                .client
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take()
-            {
-                client.detach();
-            }
-        }
+        self.shutdown();
     }
 }
 
