@@ -1209,7 +1209,7 @@ fn delete_clean_removes_row_and_dir() {
             ..Default::default()
         })
         .unwrap();
-    assert!(svc.delete(&s.id, true).unwrap());
+    assert!(!svc.delete(&s.id, true).unwrap());
     assert!(!std::path::Path::new(&s.cwd).exists());
     assert!(svc.list().unwrap().is_empty());
     assert!(sink

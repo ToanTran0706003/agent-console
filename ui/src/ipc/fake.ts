@@ -31,6 +31,8 @@ import type { AppInfo } from "../bindings/AppInfo";
 import type { RunningWork } from "../bindings/RunningWork";
 import type { BranchPlan } from "../bindings/BranchPlan";
 import type { DeletePreview } from "../bindings/DeletePreview";
+import type { BranchMergeProof } from "../bindings/BranchMergeProof";
+import type { SessionDeleteResult } from "../bindings/SessionDeleteResult";
 import type { LocalOnlyFiles } from "../bindings/LocalOnlyFiles";
 import type { BranchPrefix } from "../bindings/BranchPrefix";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
@@ -1002,7 +1004,7 @@ export class FakeApi implements Api {
   private kept = new Set<string>();
   /** S-SB-7: what a session's delete dialog is told (see `setDeletePreview`); a session not in here has no local-only files. */
   private deletePreviews = new Map<string, DeletePreview>();
-  private archiveChoices = new Map<string, { attempt: number; files?: LocalOnlyFiles }>();
+  private archiveChoices = new Map<string, { attempt: number; files?: LocalOnlyFiles; proof?: BranchMergeProof }>();
   /** Cleanup applies its own rule (S-SE-13) and never asks about local-only files. */
   private cleaningUp = false;
   private managedLogins = new Map<string, { provider: Provider; accountId: string | null; configDir: string; resolve: (list: Account[]) => void; reject: (error: Error) => void }>();
@@ -2034,11 +2036,16 @@ export class FakeApi implements Api {
    * broken worktree (S-SB-7) is left as it is: the session goes, the branch stays.
    */
   async sessionDelete(id: string, deleteBranch: boolean, localFiles?: LocalOnlyFiles): Promise<boolean> {
-    this.log("sessionDelete", id, deleteBranch, ...(localFiles === undefined ? [] : [localFiles]));
-    return this.deleteSession(id, deleteBranch, localFiles, this.cleaningUp);
+    return (await this.sessionDeleteReviewed(id, deleteBranch, localFiles)).branch_deleted;
   }
 
-  async deletionWaiveArchive(jobId: string, attempt: number): Promise<void> {
+  async sessionDeleteReviewed(id: string, deleteBranch: boolean, localFiles?: LocalOnlyFiles, expectedProof?: BranchMergeProof): Promise<SessionDeleteResult> {
+    const args = expectedProof ? [localFiles, expectedProof] : localFiles === undefined ? [] : [localFiles];
+    this.log("sessionDelete", id, deleteBranch, ...args);
+    return this.deleteSession(id, deleteBranch, localFiles, this.cleaningUp, expectedProof);
+  }
+
+  async deletionWaiveArchive(jobId: string, attempt: number): Promise<SessionDeleteResult> {
     this.log("deletionWaiveArchive", jobId, attempt);
     for (const [id, preview] of this.deletePreviews) {
       const archive = preview.archive_failure;
@@ -2046,13 +2053,13 @@ export class FakeApi implements Api {
       const choice = this.archiveChoices.get(jobId);
       this.archiveChoices.delete(jobId);
       delete preview.archive_failure;
-      this.deleteSession(id, archive.delete_branch, choice?.attempt === attempt ? choice.files : undefined, false);
-      return;
+      const reviewed = choice?.attempt === attempt ? choice : undefined;
+      return this.deleteSession(id, archive.delete_branch, reviewed?.files, false, reviewed?.proof);
     }
     throw new Error("[session_changed_during_deletion] session changed during deletion; preview again");
   }
 
-  private deleteSession(id: string, deleteBranch: boolean, localFiles: LocalOnlyFiles | undefined, cleanup: boolean): boolean {
+  private deleteSession(id: string, deleteBranch: boolean, localFiles: LocalOnlyFiles | undefined, cleanup: boolean, expectedProof?: BranchMergeProof): SessionDeleteResult {
     const session = this.sessionById(id);
     const preview = this.deletePreviews.get(id);
     const broken = preview?.broken === true;
@@ -2068,10 +2075,15 @@ export class FakeApi implements Api {
     const archive = preview?.archive_failure;
     if (archive) {
       archive.delete_branch &&= deleteBranch;
-      this.archiveChoices.set(archive.job_id, { attempt: archive.attempt, files: cleanup ? undefined : localFiles });
+      this.archiveChoices.set(archive.job_id, { attempt: archive.attempt, files: cleanup ? undefined : localFiles, proof: expectedProof });
       throw new Error("[archive_failed] Archive script failed.");
     }
     const lastWorktree = this.worktreeIsShared(session) ? null : session.worktree;
+    const proof = preview?.branch_proof;
+    const branchDeleted = !!(deleteBranch && lastWorktree && !broken && proof && expectedProof
+      && proof.target === expectedProof.target && proof.base === expectedProof.base
+      && proof.result === expectedProof.result && proof.branch_tip === expectedProof.branch_tip);
+    const branchChanged = proof && expectedProof && proof.branch_tip !== expectedProof.branch_tip;
     if (session.team?.role === "worker") {
       const leadId = session.team.lead_id;
       if (this.sessions.some(s => s.id === leadId && s.team?.role === "lead")) {
@@ -2087,13 +2099,18 @@ export class FakeApi implements Api {
     this.teamBudgets.delete(id);
     this.removedWorkerTokens.delete(id);
     for (const child of this.seed.sessions) if (child.parent_id === id) child.parent_id = null;
-    if (lastWorktree && (broken || !deleteBranch)) this.kept.add(`${lastWorktree.repo_id}:${lastWorktree.branch}`);
+    if (lastWorktree && !branchDeleted) this.kept.add(`${lastWorktree.repo_id}:${lastWorktree.branch}`);
     this.emit("session-removed", { id });
     const lostCount = this.seed.lostEntries.length;
     this.seed.lostEntries = this.seed.lostEntries.filter(e => e.sessionId !== id);
     this.dismissedLost.delete(id);
     if (this.seed.lostEntries.length !== lostCount) this.emit("lost-changed", null);
-    return !broken && deleteBranch && lastWorktree !== null;
+    return {
+      branch_deleted: branchDeleted,
+      branch_kept: deleteBranch && session.worktree && !branchDeleted
+        ? branchChanged ? "BranchChanged" : "MergeUnproved"
+        : null,
+    };
   }
 
   async sessionOpen(id: string, limit?: number): Promise<TranscriptPage> {

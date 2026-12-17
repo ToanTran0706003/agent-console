@@ -129,15 +129,20 @@ export function DeleteSession({ session, shared, close }: { session: Session; sh
       }
       const wantBranch = !confirmedWaiver && goes && !cleanupPreview && !keptFolder && branch;
       rememberPending(true);
-      let branchDeleted = false;
-      if (confirmedWaiver) {
-        await api.deletionWaiveArchive(confirmedWaiver.job_id, confirmedWaiver.attempt);
-      } else {
-        branchDeleted = await (local ? api.sessionDelete(session.id, wantBranch, local) : api.sessionDelete(session.id, wantBranch));
-      }
+      const result = confirmedWaiver
+        ? await api.deletionWaiveArchive(confirmedWaiver.job_id, confirmedWaiver.attempt)
+        : await api.sessionDeleteReviewed(session.id, wantBranch, local, wantBranch ? preview?.branch_proof : undefined);
       rememberPending(false);
-      flash(keptFolder ? t("m32t04.folderKept", { path: keptFolder })
-        : wantBranch && !branchDeleted ? `${t("session.deleted")}. ${t("session.branchKept")}` : t("session.deleted"));
+      const reason = result.branch_kept;
+      if (keptFolder) {
+        flash(t("m32t04.folderKept", { path: keptFolder }));
+      } else if (reason) {
+        flash(t("m33.branchKept", { reason: t(reason === "BranchChanged" ? "m33.branchChanged" : "m33.mergeUnproved") }));
+      } else if (wantBranch && !result.branch_deleted) {
+        flash(`${t("session.deleted")}. ${t("session.branchKept")}`);
+      } else {
+        flash(t("session.deleted"));
+      }
       close();
     } catch (cause) {
       const failure = describeError(cause);

@@ -128,7 +128,11 @@ pub struct Core {
 }
 
 impl Core {
-    pub fn deletion_waive_archive(&self, job_id: &str, attempt: u32) -> Result<()> {
+    pub fn deletion_waive_archive(
+        &self,
+        job_id: &str,
+        attempt: u32,
+    ) -> Result<model::SessionDeleteResult> {
         self.sessions.waive_archive(job_id, attempt)
     }
 

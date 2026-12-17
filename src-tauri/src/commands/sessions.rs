@@ -1,8 +1,9 @@
 use ac_core::agents::event::PermissionDecision;
 use ac_core::model::{
-    AgentCommand, AgentKind, AgentModel, BranchPlan, ComposerDraft, CreateSessionInput,
-    DeletePreview, DraftKind, LocalOnlyFiles, PermissionMode, QueuedMessage, SendOutcome, Session,
-    SessionPatch, SessionPeek, TranscriptItem, TranscriptPage,
+    AgentCommand, AgentKind, AgentModel, BranchMergeProof, BranchPlan, ComposerDraft,
+    CreateSessionInput, DeletePreview, DraftKind, LocalOnlyFiles, PermissionMode, QueuedMessage,
+    SendOutcome, Session, SessionDeleteResult, SessionPatch, SessionPeek, TranscriptItem,
+    TranscriptPage,
 };
 use tauri::AppHandle;
 
@@ -88,13 +89,16 @@ pub async fn session_delete(
     id: String,
     delete_branch: bool,
     local_files: Option<LocalOnlyFiles>,
-) -> Result<bool, String> {
+    expected_proof: Option<BranchMergeProof>,
+) -> Result<SessionDeleteResult, String> {
     let core = state::core(&app)?;
-    blocking(move || match local_files {
-        Some(shown) => core
-            .sessions
-            .delete_with_local_files(&id, delete_branch, &shown),
-        None => core.sessions.delete(&id, delete_branch),
+    blocking(move || {
+        core.sessions.delete_reviewed(
+            &id,
+            delete_branch,
+            local_files.as_ref(),
+            expected_proof.as_ref(),
+        )
     })
     .await
 }
@@ -111,7 +115,7 @@ pub async fn deletion_waive_archive(
     app: AppHandle,
     job_id: String,
     attempt: u32,
-) -> Result<(), String> {
+) -> Result<SessionDeleteResult, String> {
     let core = state::core(&app)?;
     blocking(move || core.deletion_waive_archive(&job_id, attempt)).await
 }

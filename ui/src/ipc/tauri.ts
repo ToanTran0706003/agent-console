@@ -35,6 +35,8 @@ import type { AppInfo } from "../bindings/AppInfo";
 import type { RunningWork } from "../bindings/RunningWork";
 import type { BranchPlan } from "../bindings/BranchPlan";
 import type { DeletePreview } from "../bindings/DeletePreview";
+import type { BranchMergeProof } from "../bindings/BranchMergeProof";
+import type { SessionDeleteResult } from "../bindings/SessionDeleteResult";
 import type { LocalOnlyFiles } from "../bindings/LocalOnlyFiles";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
@@ -464,16 +466,20 @@ export class TauriApi implements Api {
     return invoke<Session>("session_update", { id, patch });
   }
 
-  sessionDelete(id: string, deleteBranch: boolean, localFiles?: LocalOnlyFiles): Promise<boolean> {
-    return invoke<boolean>("session_delete", { id, deleteBranch, localFiles: localFiles ?? null });
+  async sessionDelete(id: string, deleteBranch: boolean, localFiles?: LocalOnlyFiles): Promise<boolean> {
+    return (await this.sessionDeleteReviewed(id, deleteBranch, localFiles)).branch_deleted;
+  }
+
+  sessionDeleteReviewed(id: string, deleteBranch: boolean, localFiles?: LocalOnlyFiles, expectedProof?: BranchMergeProof): Promise<SessionDeleteResult> {
+    return invoke<SessionDeleteResult>("session_delete", { id, deleteBranch, localFiles: localFiles ?? null, expectedProof: expectedProof ?? null });
   }
 
   sessionDeletePreview(id: string): Promise<DeletePreview> {
     return invoke<DeletePreview>("session_delete_preview", { id });
   }
 
-  deletionWaiveArchive(jobId: string, attempt: number): Promise<void> {
-    return invoke<void>("deletion_waive_archive", { jobId, attempt });
+  deletionWaiveArchive(jobId: string, attempt: number): Promise<SessionDeleteResult> {
+    return invoke<SessionDeleteResult>("deletion_waive_archive", { jobId, attempt });
   }
 
   sessionOpen(id: string, limit?: number): Promise<TranscriptPage> {

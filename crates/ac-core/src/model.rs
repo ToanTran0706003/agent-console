@@ -863,6 +863,32 @@ pub struct DeletePreview {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub archive_failure: Option<ArchiveFailure>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub branch_proof: Option<BranchMergeProof>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct BranchMergeProof {
+    pub target: String,
+    pub base: String,
+    pub result: String,
+    pub branch_tip: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub enum BranchKeptReason {
+    BranchChanged,
+    MergeUnproved,
+}
+
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SessionDeleteResult {
+    pub branch_deleted: bool,
+    pub branch_kept: Option<BranchKeptReason>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

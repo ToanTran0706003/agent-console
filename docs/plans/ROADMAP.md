@@ -718,7 +718,7 @@ Plan: `docs/plans/M33-work-loss.md`.
 - [x] M33-T13 Ghi nhận việc xoá chưa hoàn tất khi không dọn được tệp còn sót
 - [ ] M33-T14 Báo khi commit khác nội dung đã xem và cho hoàn tác an toàn
 - [x] M33-T15 Xem trước khi gỡ dự án và chỉ dừng phiên sau khi giao dịch thành công
-- [ ] M33-T16 Chỉ xoá nhánh khi đầu nhánh khớp bản xem trước và có bằng chứng đã gộp
+- [x] M33-T16 Chỉ xoá nhánh khi đầu nhánh khớp bản xem trước và có bằng chứng đã gộp
 - [ ] M33-T17 Khôi phục nguyên văn bản nháp SQL và báo lỗi lưu
 
 - [x] [P1 Add an SSH machine by address](P1-ssh-add-host.md)

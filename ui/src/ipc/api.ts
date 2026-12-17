@@ -31,6 +31,8 @@ import type { AppInfo } from "../bindings/AppInfo";
 import type { RunningWork } from "../bindings/RunningWork";
 import type { BranchPlan } from "../bindings/BranchPlan";
 import type { DeletePreview } from "../bindings/DeletePreview";
+import type { BranchMergeProof } from "../bindings/BranchMergeProof";
+import type { SessionDeleteResult } from "../bindings/SessionDeleteResult";
 import type { LocalOnlyFiles } from "../bindings/LocalOnlyFiles";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
@@ -310,9 +312,10 @@ export interface Api {
    * S-SB-7: a worktree with local-only files is refused (`worktree_has_local_files`) unless `localFiles` is the list the user saw and ticked, and it is unchanged.
    */
   sessionDelete(id: string, deleteBranch: boolean, localFiles?: LocalOnlyFiles): Promise<boolean>;
+  sessionDeleteReviewed(id: string, deleteBranch: boolean, localFiles?: LocalOnlyFiles, expectedProof?: BranchMergeProof): Promise<SessionDeleteResult>;
   /** S-SB-7: what the delete dialog shows before the user confirms: the worktree's local-only files. Empty when the worktree stays or is remote. */
   sessionDeletePreview(id: string): Promise<DeletePreview>;
-  deletionWaiveArchive(jobId: string, attempt: number): Promise<void>;
+  deletionWaiveArchive(jobId: string, attempt: number): Promise<SessionDeleteResult>;
   /** The newest transcript page, extended to include unresolved requests. Marks the session read and focuses it. */
   sessionOpen(id: string, limit?: number): Promise<TranscriptPage>;
   /** Transcript rows strictly before the cursor, or the newest page when the cursor is null. */

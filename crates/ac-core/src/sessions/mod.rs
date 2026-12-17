@@ -25,9 +25,10 @@ use crate::events::{CoreEvent, EventSink};
 use crate::git::{self, worktree, worktree::PickedBranch};
 use crate::ids::{new_id, now_rfc3339};
 use crate::model::{
-    AgentKind, ArchiveFailure, BranchPlan, CreateSessionInput, DeletePreview, GitFileStatus,
-    LocalOnlyFiles, PermissionMode, Project, ProjectKind, Repo, Session, SessionMode, SessionPatch,
-    SessionPeek, SessionState, TeamRole, TranscriptItem, TranscriptPage, WorkStatus, Worktree,
+    AgentKind, ArchiveFailure, BranchKeptReason, BranchMergeProof, BranchPlan, CreateSessionInput,
+    DeletePreview, GitFileStatus, LocalOnlyFiles, PermissionMode, Project, ProjectKind, Repo,
+    Session, SessionDeleteResult, SessionMode, SessionPatch, SessionPeek, SessionState, TeamRole,
+    TranscriptItem, TranscriptPage, WorkStatus, Worktree,
 };
 use crate::names::{branch_name, pick_creature, slugify, unique_worktree_path};
 use crate::projects::ProjectService;
@@ -1990,6 +1991,7 @@ impl SessionService {
         let files = crate::git::status::status(path)?.files;
         Ok(DeletePreview {
             local_files: git::local_files::local_only_files(path, repo_path)?,
+            branch_proof: worktree::branch_merge_proof(repo_path, &w.branch, &repo.default_branch),
             broken: false,
             uncommitted: files
                 .iter()
@@ -3485,7 +3487,7 @@ mod shared_worktree_tests {
             "branch must survive the first delete"
         );
         assert!(Path::new(&w.path).is_dir());
-        assert!(f.core.sessions.delete("other", true).unwrap());
+        assert!(!f.core.sessions.delete("other", true).unwrap());
         assert!(!Path::new(&w.path).exists());
         assert!(!f.worktree_exists(w));
     }
