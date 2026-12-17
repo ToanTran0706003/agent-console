@@ -18,7 +18,7 @@ import "../features/changes/changes.css";
 
 /**
  * The Details pane's Changes tab (S-CG-1..4): the worktree's `git status` as Staged / Changes / Untracked, and a commit box
- * under the list. A row opens that file's diff in the main area (S-DT-3); the row of the open diff is marked. The status is
+ * above the file groups. A row opens that file's diff in the main area (S-DT-3); the row of the open diff is marked. The status is
  * the session's shared one (state/changes.ts): it loads when the pane opens, on Refresh, and one second after the last
  * `file_changed` event of this session. Every git failure is shown in the view (never a dialog) and leaves the list as it was.
  */
@@ -98,6 +98,8 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean })
         </button>
         </Tooltip>
       </header>
+      {status && <CommitBox key={sessionId + ":" + status.branch} clean={clean} hasStaged={groups.staged.length > 0} busy={busy} refreshRequired={writeIssue !== null} commitIssue={commitIssue} onCommit={message => mutate(() => api.gitCommit(sessionId, message))}
+        onSuggest={sourceControl.ai_enabled && sourceControl.recipes.commit_message.agent !== "none" ? () => api.commitMessageSuggest(sessionId) : undefined} />}
       <div className="chg-list">
         {listError !== null ? <ErrorState
           title={listError === writeIssue ? undefined : t(commandFailed ? "error.changesCommand" : "error.changesLoad")}
@@ -124,8 +126,6 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean })
           onDiscard={path => void change(() => api.gitDiscard(sessionId, [path]))}
         />
       </div>
-      {status && status.files.length > 0 ? <CommitBox key={sessionId + ":" + status.branch} hasStaged={groups.staged.length > 0} busy={busy} refreshRequired={writeIssue !== null} commitIssue={commitIssue} onCommit={message => mutate(() => api.gitCommit(sessionId, message))}
-        onSuggest={sourceControl.ai_enabled && sourceControl.recipes.commit_message.agent !== "none" ? () => api.commitMessageSuggest(sessionId) : undefined} /> : null}
     </section>
   );
 }

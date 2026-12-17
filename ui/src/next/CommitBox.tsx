@@ -9,11 +9,11 @@ import { commitCommandText } from "../features/changes/commitCommand";
 import { composing } from "../ui/hotkeys";
 
 /**
- * The commit box, pinned under the file list: a message, Commit (needs something staged and a message that is not blank)
+ * The commit box, above the file groups: a message, Commit (needs something staged and a message that is not blank)
  * and "Copy git command" (the same commit as a PowerShell line, for whoever prefers to run it). A failed commit says why
  * under the box and keeps the text. Nothing here pushes (ARCHITECTURE §8.1).
  */
-export function CommitBox(props: { hasStaged: boolean; busy: boolean; refreshRequired: boolean; commitIssue: DescribedError | null; onCommit(message: string): Promise<void>; onSuggest?: () => Promise<string> }) {
+export function CommitBox(props: { clean: boolean; hasStaged: boolean; busy: boolean; refreshRequired: boolean; commitIssue: DescribedError | null; onCommit(message: string): Promise<void>; onSuggest?: () => Promise<string> }) {
   const t = useT();
   const [message, setMessage] = useState("");
   const [error, setError] = useState<DescribedError | null>(null);
@@ -79,20 +79,17 @@ export function CommitBox(props: { hasStaged: boolean; busy: boolean; refreshReq
         void commit();
       }}
     >
-      <textarea
-        className="textarea"
-        rows={3}
-        value={message}
-        placeholder={t("changes.commitPlaceholder")}
-        aria-label={t("changes.commitPlaceholder")}
-        onChange={e => { edits.current++; setMessage(e.target.value); }}
-        onKeyDown={onKeyDown}
-        readOnly={committing}
-      />
-      {shownError !== null ? (
-        <div className="chg-commit-err" role="alert">
-          <ErrorMessage error={shownError} />
-        </div>
+      {!props.clean || message !== "" ? (
+        <textarea
+          className="textarea"
+          rows={3}
+          value={message}
+          placeholder={t("changes.commitPlaceholder")}
+          aria-label={t("changes.commitPlaceholder")}
+          onChange={e => { edits.current++; setMessage(e.target.value); }}
+          onKeyDown={onKeyDown}
+          readOnly={committing}
+        />
       ) : null}
       <div className="chg-commit-acts">
         {props.onSuggest && <Tooltip content={t("changes.aiSuggest")}><button type="button" className="btn btn-ghost btn-icon-sm" aria-label={t("changes.aiSuggest")} aria-busy={suggesting} disabled={suggesting || committing || props.busy || props.refreshRequired || !props.hasStaged} onClick={() => void suggest()}><Icon name="sparkles" size={14} /></button></Tooltip>}
@@ -101,10 +98,16 @@ export function CommitBox(props: { hasStaged: boolean; busy: boolean; refreshReq
         </button>
         <Tooltip content={reason}>
           <button type="submit" className="btn btn-default btn-sm" disabled={!ready} aria-busy={committing}>
+            {committing && <Icon name="refresh" size={12} />}
             {t("changes.commit")}
           </button>
         </Tooltip>
       </div>
+      {shownError !== null ? (
+        <div className="chg-commit-err" role="alert">
+          <ErrorMessage error={shownError} />
+        </div>
+      ) : null}
     </form>
   );
 }
