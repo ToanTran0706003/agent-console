@@ -24,6 +24,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// S-RS-17
 test("saves the latest edit 500 ms after typing stops", async () => {
   vi.useFakeTimers();
   const api = setup();
@@ -63,6 +64,7 @@ test("acknowledges native quit after SQLite confirms the pending draft", async (
   }
 });
 
+// S-RS-17
 test("reload_restores_attachments_even_without_text", async () => {
   const api = setup();
   await hydrateDraft(api, "s-a");
