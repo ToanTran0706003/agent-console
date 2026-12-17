@@ -29,6 +29,7 @@ Termplex: a Windows desktop app (Tauri 2: Rust backend + React/TypeScript UI) th
 |---|---|
 | Install UI deps | `npm --prefix ui ci` |
 | Rust tests (core) | `cargo test -p ac-core --all-features` |
+| Rust tests (terminal host) | `cargo test -p termplex-host --all-features` |
 | One Rust test | `cargo test -p ac-core --all-features <test_name>` |
 | Rust lint | `cargo clippy --workspace --all-targets -- -D warnings` |
 | Rust format check | `cargo fmt --all -- --check` |

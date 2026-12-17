@@ -17,6 +17,7 @@ Status: decided 2026-11-16. Changing anything in this file is a design change: u
 | PostgreSQL credentials | `keyring` (`windows-native`) | 3 | stores saved passwords in Windows Credential Manager |
 | Git | the `git` CLI through `std::process::Command` | git 2.40+ | worktrees, porcelain output; no libgit2 |
 | PTY | `portable-pty` | 0.8+ | ConPTY on Windows |
+| Local terminal host | `termplex-host` workspace binary and library | | Windows named pipe and bounded frames using existing `tokio`, `serde`, `serde_json` and `windows-sys` dependencies |
 | Rust → TS types | `ts-rs` | 10+ | one source of truth for IPC types |
 | Errors | `thiserror` in `ac-core`, `anyhow` only inside tests/tools | | |
 | Logging | `tracing` + `tracing-subscriber` + `tracing-appender` (daily file in app data dir, keep 7) | `tracing-appender = "0.2"` | `AC_LOG` overrides the default `info` level |
