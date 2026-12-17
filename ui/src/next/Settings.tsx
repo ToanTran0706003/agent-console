@@ -17,7 +17,7 @@ import { capSettingsQuery, searchSettings, settingsIndexFor, settingsPanesFor } 
 import { nextSettingsRegistry, settingsRegistry, type SettingsRegistry } from "./settingsSections";
 import { ProjectWriteLock, ProjectsOverview } from "./Projects";
 import { SettingsGroup } from "./settings/primitives/SettingsGroup";
-import { SettingsNav } from "./settings/SettingsNav";
+import { SettingsNav, SettingsNavFooter } from "./settings/SettingsNav";
 import { scrollWithin } from "./settings/scrollWithin";
 import { displayCombo, shortcutActions } from "./settings/panes/shortcuts/actions";
 import "../ui/settings.css";
@@ -47,6 +47,7 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
   const [errors, setErrors] = useState<Record<string, string | DescribedError>>({});
   const [loadError, setLoadError] = useState<string | DescribedError>("");
   const [projectBusy, setProjectBusy] = useState(false);
+  const [projectsExpanded, setProjectsExpanded] = useState(true);
   const projectWrite = useRef(false);
   const search = useRef<HTMLInputElement>(null), content = useRef<HTMLDivElement>(null);
   const listId = useId();
@@ -70,6 +71,9 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
   }), [next]);
 
   useEffect(() => { if (initialSection) setSection(initialSection); }, [initialSection]);
+  useEffect(() => {
+    if (next && pane?.projectId) setProjectsExpanded(true);
+  }, [next, pane?.projectId, jump]);
   useEffect(() => {
     if (!target || projectBusy) return;
     setSection(target.pane);
@@ -189,7 +193,9 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
   const Component = pane?.Component;
   const pref = settings ? { next, settings, errors, save, visible: () => true, projectId: pane?.projectId } : null;
   const link = next && (pane?.id === "accounts" ? openAccounts : pane?.id === "hosts" ? openMachines : null);
-  const navigation = <SettingsNav next={next} section={pane?.id ?? section} panes={panes} onSelect={navigate}
+  const activeSection = pane?.id ?? section;
+  const navigation = <SettingsNav next={next} section={activeSection} panes={panes} onSelect={navigate}
+    projectsExpanded={projectsExpanded} onToggleProjects={() => setProjectsExpanded(expanded => !expanded)}
     noProjects={projectsLoaded && !projects.length && registry.panes.some(p => p.id === "projects")} />;
   return <div className={next ? "settings-page settings-view-shell next-settings" : "settings-page settings-view-shell"}>
     <aside className="settings-sidebar">
@@ -213,6 +219,9 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
         {results.map((result, i) => <button type="button" className="settings-search-result" role="option" key={result.id} id={`${listId}-${i}`} aria-selected={i === activeResult} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setActiveResult(i)} onClick={() => pick(i)}><Icon name={result.icon} /><span><b>{result.title}</b>{paneTitle(result.pane) !== result.title && <small>{paneTitle(result.pane)}</small>}</span></button>)}
         {!results.length && deferredQuery === query && <p role="status" className="settings-description">{t("settings.noMatches")}</p>}
       </div> : hasOverview ? <fieldset className="project-fields" disabled={projectBusy}>{navigation}</fieldset> : navigation}
+      {next && <SettingsNavFooter section={activeSection} onSelect={navigate}
+        count={hasOverview && panes.some(p => p.id === "projects") ? projects.length : undefined}
+        showSetup={!!settings && panes.some(p => p.id === "setup-guide")} disabled={projectBusy} />}
     </aside>
     <div className="settings-main">
       {/* App.tsx leaves the title bar out while Settings is open, and the window has no native frame: this header is the frame (S-SH-1) */}

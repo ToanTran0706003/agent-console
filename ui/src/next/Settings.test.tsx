@@ -1,9 +1,12 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { setLanguage } from "../i18n";
 import { FakeApi } from "../ipc/fake";
 import { previewFake } from "../ipc/preview";
+import { useUi } from "../state/ui";
 import { renderWithApi } from "../test/render";
 import App from "./App";
+import { SettingsPage } from "./Settings";
 
 async function ready(api = new FakeApi()) {
   api.seed.settings.language = "en";
@@ -29,12 +32,101 @@ it("opens Settings from the command palette and shows one window close button", 
   await screen.findByRole("tablist");
   await user.keyboard("{Control>}k{/Control}settings");
   await user.click(await screen.findByRole("option", { name: /^Settings$/ }));
-  const navigation = await screen.findByRole("navigation", { name: "Settings" });
-  expect(within(navigation).getByRole("button", { name: "Get started" }).querySelector("svg")).toBeVisible();
+  expect((await screen.findByRole("button", { name: /^Get started ·/ })).querySelector("svg")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Close settings" })).toBeNull();
   expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
   await user.click(screen.getByRole("button", { name: "Back to app" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Accounts" })).toHaveFocus());
+});
+it("footer_stays_below_scrolling_nav", async () => {
+  const api = new FakeApi();
+  const sample = api.seed.projects[0]!;
+  api.seed.projects = Array.from({ length: 24 }, (_, i) => ({ ...sample, id: `project-${i + 1}`, name: `Project ${i + 1}`, sort: i }));
+  api.seed.sessions = [];
+  const { user } = await ready(api);
+  const nav = screen.getByRole("navigation", { name: "Settings" });
+  expect(within(nav).getByRole("button", { name: "Project 24" })).toBeVisible();
+  const projects = screen.getByRole("button", { name: "Project settings 24" });
+  const disclosureIcon = within(nav).getByRole("button", { name: "Projects" }).querySelector("svg");
+  const footerIcon = projects.querySelector("svg");
+  expect(disclosureIcon).toBeVisible();
+  expect(footerIcon).toBeVisible();
+  expect(footerIcon?.innerHTML).not.toBe(disclosureIcon?.innerHTML);
+  const footer = projects.closest<HTMLElement>(".settings-nav-footer")!;
+  const setup = within(footer).getByRole("button", { name: /^Get started · \d\/7$/ });
+  expect(nav).not.toContainElement(footer);
+  expect(nav.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(footer).getAllByRole("button")).toEqual([projects, setup]);
+  expect(within(nav).queryByRole("button", { name: /Get started/ })).toBeNull();
+
+  await user.type(screen.getByRole("combobox", { name: "Search settings" }), "get started");
+  expect(await screen.findByRole("option", { name: "Get started" })).toBeVisible();
+  expect(screen.getByRole("listbox")).not.toContainElement(footer);
+  expect(projects).toBeVisible();
+  expect(setup).toBeVisible();
+  await user.click(setup);
+  expect(await screen.findByRole("heading", { name: "Get started", level: 2 })).toBeVisible();
+  expect(setup).toHaveAttribute("aria-current", "page");
+  await user.click(projects);
+  expect(await screen.findByRole("region", { name: "Projects" })).toBeVisible();
+  expect(projects).toHaveAttribute("aria-current", "page");
+});
+it("keeps project disclosure local and reveals a hidden project from search", async () => {
+  const api = new FakeApi();
+  const hidden = api.seed.projects[0]!;
+  hidden.name = "Hidden Alpha";
+  hidden.hidden = true;
+  const { user } = await ready(api);
+  const { openProjects, expandedSessionProjects, sidebarCollapsed } = useUi.getState();
+  const disclosure = screen.getByRole("button", { name: "Projects" });
+  expect(disclosure).toHaveAttribute("aria-expanded", "true");
+  const row = screen.getByRole("button", { name: "Hidden Alpha (hidden)" });
+  expect(row.querySelector(".mono")).toHaveTextContent("H");
+  await user.click(row);
+  expect(await screen.findByDisplayValue("Hidden Alpha")).toBeVisible();
+
+  await user.click(disclosure);
+  expect(disclosure).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("button", { name: "Hidden Alpha (hidden)" })).toBeNull();
+  const search = screen.getByRole("combobox", { name: "Search settings" });
+  await user.type(search, "hidden alpha");
+  await user.keyboard("{Escape}");
+  expect(within(screen.getByRole("navigation", { name: "Settings" })).getByRole("button", { name: "Projects" })).toHaveAttribute("aria-expanded", "false");
+  await user.type(search, "hidden alpha");
+  await user.click(await screen.findByRole("option", { name: "Hidden Alpha (hidden)" }));
+  await user.keyboard("{Escape}");
+  expect(await screen.findByRole("button", { name: "Hidden Alpha (hidden)" })).toHaveAttribute("aria-current", "page");
+  expect(useUi.getState()).toMatchObject({ openProjects, expandedSessionProjects, sidebarCollapsed });
+});
+it("shows zero projects and keeps the overview reachable", async () => {
+  const api = new FakeApi();
+  api.seed.projects = [];
+  api.seed.sessions = [];
+  const { user } = await ready(api);
+  expect(screen.getByText("No projects added yet.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Projects" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Project settings 0" }));
+  expect(await screen.findByRole("button", { name: "Add project" })).toBeVisible();
+});
+it("hides completed setup progress and keeps the guide searchable", async () => {
+  const api = new FakeApi();
+  api.seed.projects[0]!.config.workflow.setup_script = "echo ready";
+  const readSignIn = vi.spyOn(api, "authStatus");
+  const { user } = await ready(api);
+  await waitFor(() => expect(readSignIn).toHaveBeenCalledWith("claude", null));
+  expect(screen.queryByRole("button", { name: /^Get started ·/ })).toBeNull();
+  const search = screen.getByRole("combobox", { name: "Search settings" });
+  await user.type(search, "get started");
+  await user.click(await screen.findByRole("option", { name: "Get started" }));
+  expect(await screen.findByText("You're all set.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Get started ·/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /^Project settings \d+$/ })).toBeVisible();
+});
+it("keeps the legacy setup entry in the navigation", async () => {
+  setLanguage("en");
+  renderWithApi(<SettingsPage initialSection="general" />);
+  const nav = within(screen.getByRole("navigation", { name: "Settings" }));
+  expect(nav.getByRole("button", { name: "Get started" }).querySelector("svg")).toBeVisible();
 });
 
 it.each(["permission timeout", "Số phút agent chờ bạn cho phép"])("finds the timeout by %s in English Settings", async (query) => {
