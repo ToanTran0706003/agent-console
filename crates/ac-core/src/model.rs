@@ -806,6 +806,15 @@ impl Default for LocalOnlyFiles {
     }
 }
 
+/// A deletion is paused at this failed archive attempt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ArchiveFailure {
+    pub job_id: String,
+    pub attempt: u32,
+    pub error: crate::error::ArchiveError,
+    pub delete_branch: bool,
+}
 /// What the delete dialog shows before the user confirms (S-SB-7).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -817,6 +826,9 @@ pub struct DeletePreview {
     pub uncommitted: Vec<String>,
     /// How many uncommitted changes there are (more than `uncommitted.len()` when the list was cut).
     pub uncommitted_total: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub archive_failure: Option<ArchiveFailure>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -463,6 +463,10 @@ export class TauriApi implements Api {
     return invoke<DeletePreview>("session_delete_preview", { id });
   }
 
+  deletionWaiveArchive(jobId: string, attempt: number): Promise<void> {
+    return invoke<void>("deletion_waive_archive", { jobId, attempt });
+  }
+
   sessionOpen(id: string, limit?: number): Promise<TranscriptPage> {
     return invoke<TranscriptPage>("session_open", { id, limit });
   }

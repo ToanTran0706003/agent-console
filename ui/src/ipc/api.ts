@@ -304,6 +304,7 @@ export interface Api {
   sessionDelete(id: string, deleteBranch: boolean, localFiles?: LocalOnlyFiles): Promise<boolean>;
   /** S-SB-7: what the delete dialog shows before the user confirms: the worktree's local-only files. Empty when the worktree stays or is remote. */
   sessionDeletePreview(id: string): Promise<DeletePreview>;
+  deletionWaiveArchive(jobId: string, attempt: number): Promise<void>;
   /** The newest transcript page, extended to include unresolved requests. Marks the session read and focuses it. */
   sessionOpen(id: string, limit?: number): Promise<TranscriptPage>;
   /** Transcript rows strictly before the cursor, or the newest page when the cursor is null. */

@@ -252,6 +252,7 @@ fn main() {
             commands::sessions::session_update,
             commands::sessions::session_delete,
             commands::sessions::session_delete_preview,
+            commands::sessions::deletion_waive_archive,
             commands::sessions::session_open,
             commands::sessions::session_transcript_page,
             commands::sessions::session_task_transcript,

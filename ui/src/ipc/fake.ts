@@ -996,6 +996,7 @@ export class FakeApi implements Api {
   private kept = new Set<string>();
   /** S-SB-7: what a session's delete dialog is told (see `setDeletePreview`); a session not in here has no local-only files. */
   private deletePreviews = new Map<string, DeletePreview>();
+  private archiveChoices = new Map<string, { attempt: number; files?: LocalOnlyFiles }>();
   /** Cleanup applies its own rule (S-SE-13) and never asks about local-only files. */
   private cleaningUp = false;
   private managedLogins = new Map<string, { provider: Provider; accountId: string | null; configDir: string; resolve: (list: Account[]) => void; reject: (error: Error) => void }>();
@@ -2002,6 +2003,24 @@ export class FakeApi implements Api {
    */
   async sessionDelete(id: string, deleteBranch: boolean, localFiles?: LocalOnlyFiles): Promise<boolean> {
     this.log("sessionDelete", id, deleteBranch, ...(localFiles === undefined ? [] : [localFiles]));
+    return this.deleteSession(id, deleteBranch, localFiles, this.cleaningUp);
+  }
+
+  async deletionWaiveArchive(jobId: string, attempt: number): Promise<void> {
+    this.log("deletionWaiveArchive", jobId, attempt);
+    for (const [id, preview] of this.deletePreviews) {
+      const archive = preview.archive_failure;
+      if (!archive || archive.job_id !== jobId || archive.attempt !== attempt) continue;
+      const choice = this.archiveChoices.get(jobId);
+      this.archiveChoices.delete(jobId);
+      delete preview.archive_failure;
+      this.deleteSession(id, archive.delete_branch, choice?.attempt === attempt ? choice.files : undefined, false);
+      return;
+    }
+    throw new Error("[session_changed_during_deletion] session changed during deletion; preview again");
+  }
+
+  private deleteSession(id: string, deleteBranch: boolean, localFiles: LocalOnlyFiles | undefined, cleanup: boolean): boolean {
     const session = this.sessionById(id);
     const preview = this.deletePreviews.get(id);
     const broken = preview?.broken === true;
@@ -2011,8 +2030,14 @@ export class FakeApi implements Api {
       throw new Error(`[worktree_dirty] git: Worktree has modified or untracked files: ${named.join(", ")}${more}`);
     }
     const found = preview?.local_files;
-    if (!this.cleaningUp && !broken && found && found.total > 0 && !sameLocalFiles(found, localFiles)) {
+    if (!cleanup && !broken && found && found.total > 0 && !sameLocalFiles(found, localFiles)) {
       throw new Error("[worktree_has_local_files] worktree has local-only files that are not in git");
+    }
+    const archive = preview?.archive_failure;
+    if (archive) {
+      archive.delete_branch &&= deleteBranch;
+      this.archiveChoices.set(archive.job_id, { attempt: archive.attempt, files: cleanup ? undefined : localFiles });
+      throw new Error("[archive_failed] Archive script failed.");
     }
     const lastWorktree = this.worktreeIsShared(session) ? null : session.worktree;
     if (session.team?.role === "worker") {

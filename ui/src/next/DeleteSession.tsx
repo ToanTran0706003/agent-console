@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import type { ArchiveFailure } from "../bindings/ArchiveFailure";
 import type { DeletePreview } from "../bindings/DeletePreview";
 import type { Session } from "../bindings/Session";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
-import { describeError, type DescribedError } from "../ipc/errorText";
+import { archiveErrorText, describeError, type DescribedError } from "../ipc/errorText";
 import { flash } from "../ui/flash";
 import { Icon } from "../ui/Icon";
 import { Modal } from "../ui/Modal";
@@ -32,14 +33,16 @@ export function DeleteSession({ session, shared, close }: { session: Session; sh
   const api = useApi();
   const t = useT();
   const tree = session.worktree;
-  const goes = tree !== null && !shared;
-  const [review, setReview] = useState<Review>({ checking: goes });
+  const hasTree = tree !== null;
+  const goes = hasTree && !shared;
+  const [review, setReview] = useState<Review>({ checking: hasTree });
   const [round, setRound] = useState(0);
   const [branch, setBranch] = useState(false);
   const [acknowledged, acknowledge] = useState(false);
   const [changed, setChanged] = useState<"local" | "worktree">();
   const [error, setError] = useState<DescribedError>();
   const [busy, setBusy] = useState(false);
+  const [waiver, setWaiver] = useState<ArchiveFailure>();
   const submitting = useRef(false);
   const live = useRef(false);
   const pendingKey = `ac.deletePending.${session.id}`;
@@ -47,10 +50,12 @@ export function DeleteSession({ session, shared, close }: { session: Session; sh
     try { return localStorage.getItem(pendingKey) === "1"; } catch { return false; }
   });
   const preview = review.preview;
+  const archiveFailure = preview?.archive_failure;
+  const archiveBlocked = !!archiveFailure || error?.code === "archive_failed";
   const keptFolder = preview?.broken ? tree?.path : undefined;
   const local = preview && !preview.broken && (preview.local_files.total > 0 || !preview.local_files.complete)
     ? preview.local_files : undefined;
-  const ready = !busy && (!goes || (!!preview && !review.checking && !review.error && (!local || acknowledged)));
+  const ready = !busy && !archiveBlocked && (!tree || (!!preview && !review.checking && !review.error && (!local || acknowledged)));
   const label = t(tree ? "look13.deleteSession" : "look13.removeSession");
 
   useEffect(() => {
@@ -59,14 +64,14 @@ export function DeleteSession({ session, shared, close }: { session: Session; sh
   }, []);
 
   useEffect(() => {
-    if (!goes) return;
+    if (!hasTree) return;
     let active = true;
     void api.sessionDeletePreview(session.id).then(
       result => { if (active) setReview({ preview: result, checking: false }); },
       cause => { if (active) setReview({ checking: false, error: describeError(cause) }); },
     );
     return () => { active = false; };
-  }, [api, goes, round, session.id]);
+  }, [api, hasTree, round, session.id]);
 
   function reload() {
     acknowledge(false);
@@ -82,13 +87,13 @@ export function DeleteSession({ session, shared, close }: { session: Session; sh
     } catch { /* Storage may be unavailable. */ }
   }
 
-  async function remove() {
-    if (!ready || submitting.current) return;
+  async function remove(confirmedWaiver?: ArchiveFailure) {
+    if (busy || submitting.current || (!confirmedWaiver && !ready)) return;
     submitting.current = true;
     setBusy(true);
     setError(undefined);
     try {
-      if (goes && preview) {
+      if (!confirmedWaiver && tree && preview) {
         let current: DeletePreview;
         try { current = await api.sessionDeletePreview(session.id); }
         catch (cause) {
@@ -99,6 +104,10 @@ export function DeleteSession({ session, shared, close }: { session: Session; sh
           return;
         }
         if (!live.current) return;
+        if (current.archive_failure) {
+          setReview({ preview: current, checking: false });
+          return;
+        }
         const changedFiles = localFilesChanged(preview, current);
         const changedWorktree = preview.broken !== current.broken || (current.uncommitted_total > 0 &&
           (preview.uncommitted_total !== current.uncommitted_total || !samePaths(preview.uncommitted, current.uncommitted)));
@@ -110,9 +119,14 @@ export function DeleteSession({ session, shared, close }: { session: Session; sh
           return;
         }
       }
-      const wantBranch = goes && !keptFolder && branch;
+      const wantBranch = !confirmedWaiver && goes && !keptFolder && branch;
       rememberPending(true);
-      const branchDeleted = await (local ? api.sessionDelete(session.id, wantBranch, local) : api.sessionDelete(session.id, wantBranch));
+      let branchDeleted = false;
+      if (confirmedWaiver) {
+        await api.deletionWaiveArchive(confirmedWaiver.job_id, confirmedWaiver.attempt);
+      } else {
+        branchDeleted = await (local ? api.sessionDelete(session.id, wantBranch, local) : api.sessionDelete(session.id, wantBranch));
+      }
       rememberPending(false);
       flash(keptFolder ? t("m32t04.folderKept", { path: keptFolder })
         : wantBranch && !branchDeleted ? `${t("session.deleted")}. ${t("session.branchKept")}` : t("session.deleted"));
@@ -123,17 +137,31 @@ export function DeleteSession({ session, shared, close }: { session: Session; sh
       const unsafeWorktree = localRefusal || failure.code === "worktree_dirty";
       if (!incomplete && unsafeWorktree) rememberPending(false);
       if (!live.current) return;
+      setWaiver(undefined);
       setError(failure);
       if (!unsafeWorktree) setIncomplete(true);
       if (localRefusal) setChanged("local");
-      if (goes) reload();
+      if (tree) reload();
     } finally {
       submitting.current = false;
       if (live.current) setBusy(false);
     }
   }
 
-  return <Modal title={tree ? label : t("session.removeTitle")} size="list" closeDisabled={busy}
+  if (waiver) return <Modal key="archive-waiver" title={t("m33.archiveWaive")} size="confirm" closeDisabled={busy}
+    onClose={() => { if (!submitting.current) setWaiver(undefined); }}
+    description={t("m33.archiveWaiveDetail")}
+    footer={<>
+      <button type="button" className="btn btn-outline" autoFocus disabled={busy}
+        onClick={() => setWaiver(undefined)}>{t("common.cancel")}</button>
+      <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy} onClick={() => void remove(waiver)}>
+        <Icon name="trash" size={16} />{busy ? t("next.delete.pending") : label}
+      </button>
+    </>}>
+    <p className="modal-error">{archiveErrorText(waiver.error)}</p>
+    {waiver.delete_branch && tree && <p className="modal-description">{t("session.deleteBranch", { branch: tree.branch })}</p>}
+  </Modal>;
+  return <Modal key="delete-session" title={tree ? label : t("session.removeTitle")} size="list" closeDisabled={busy}
     onClose={() => { if (!submitting.current) close(); }}
     description={shared ? t("wtcard27.deleteText", { title: session.title })
       : keptFolder ? t("m32t04.brokenText", { path: keptFolder })
@@ -148,7 +176,7 @@ export function DeleteSession({ session, shared, close }: { session: Session; sh
     <div className="delete-session" aria-busy={review.checking}>
       {review.checking && !preview && <p role="status">{t("m32t03.checking")}</p>}
       {goes && preview && !preview.broken && <label className="delete-session-option">
-        <input type="checkbox" className="checkbox" checked={branch} disabled={busy || review.checking} onChange={e => setBranch(e.target.checked)} />
+        <input type="checkbox" className="checkbox" checked={archiveFailure?.delete_branch ?? branch} disabled={busy || review.checking || archiveBlocked} onChange={e => setBranch(e.target.checked)} />
         <span title={tree.branch}>{t("session.deleteBranch", { branch: tree.branch })}</span>
       </label>}
       {preview && !preview.broken && preview.uncommitted_total > 0 && <section className="delete-session-loss">
@@ -165,17 +193,25 @@ export function DeleteSession({ session, shared, close }: { session: Session; sh
         </label>
       </section>}
       {changed && <p role="status">{t(changed === "local" ? "m32t03.changed" : "next.delete.changed")}</p>}
-      {(review.error || error || incomplete) && <div className="delete-session-error" role="alert">
+      {(review.error || error || incomplete || archiveBlocked) && <div className="delete-session-error" role="alert">
+        {archiveBlocked && <>
+          <p>{t("m33.archiveFailed")}</p>
+          {archiveFailure && <>
+            <p>{archiveErrorText(archiveFailure.error)}</p>
+            <button type="button" className="btn btn-outline" disabled={busy || review.checking || !!review.error}
+              onClick={() => setWaiver(archiveFailure)}>{t("m33.archiveWaive")}</button>
+          </>}
+        </>}
         {review.error && <>
           <p>{t("m32t03.checkFailed", { error: review.error.title })}</p>
           {review.error.detail !== review.error.title && <p>{review.error.detail}</p>}
           <button type="button" className="btn btn-outline" onClick={reload}>{t("next.frame.retry")}</button>
         </>}
-        {error && <>
+        {error && error.code !== "archive_failed" && <>
           <p>{error.title}</p>
           {error.detail !== error.title && <p>{error.detail}</p>}
         </>}
-        {incomplete && <p>{t("m33.deleteIncomplete")}</p>}
+        {incomplete && !archiveBlocked && <p>{t("m33.deleteIncomplete")}</p>}
       </div>}
     </div>
   </Modal>;

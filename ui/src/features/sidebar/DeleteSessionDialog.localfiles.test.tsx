@@ -96,6 +96,19 @@ test("a failed look says why and leaves Delete to the core", async () => {
   expect(screen.getByRole("button", { name: "Delete session" })).toBeEnabled();
 });
 
+test("the legacy dialog shows the archive failure with Delete disabled", async () => {
+  const api = new FakeApi();
+  const session = api.sessions.find(s => s.id === "s-a3")!;
+  api.setDeletePreview(session.id, { archive_failure: {
+    job_id: "job-1", attempt: 1, error: { kind: "exit_code", code: 9 }, delete_branch: false,
+  } });
+  renderWithApi(<DeleteSessionDialog session={session} onClose={vi.fn()} />, api);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Archive failed. Deletion is paused.");
+  expect(screen.getByText("Archive script failed (exit code 9).")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Delete session" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Delete without this archive?" })).toBeNull();
+});
+
 // S-SB-7
 test("bulk_delete_keeps_a_session_with_local_files_and_says_why", async () => {
   const api = new FakeApi();

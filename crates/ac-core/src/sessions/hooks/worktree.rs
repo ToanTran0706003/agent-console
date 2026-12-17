@@ -1,4 +1,4 @@
-use crate::error::ErrorCode;
+use crate::error::{ArchiveError, ErrorCode};
 use std::path::{Path, PathBuf};
 
 use std::time::Duration;
@@ -280,13 +280,51 @@ pub(crate) fn after_create(
     }
 }
 
-pub(crate) fn before_remove(project: &Project, repo: &Path, session: &Session) -> Result<()> {
-    let script = &project.config.workflow.archive_script;
-    if !script.trim().is_empty() {
-        if let Err(error) = run_script(script, repo, session, Duration::from_secs(120), "archive") {
-            tracing::warn!(id = %session.id, %error, "archive failed; removing worktree anyway");
+pub(crate) fn archive(
+    script: &str,
+    repo: &Path,
+    session: &Session,
+) -> std::result::Result<(), ArchiveError> {
+    capture_archive(
+        script_command(script, repo, session),
+        Duration::from_secs(120),
+    )
+}
+
+fn capture_archive(
+    command: std::process::Command,
+    timeout: Duration,
+) -> std::result::Result<(), ArchiveError> {
+    let start = std::time::Instant::now();
+    let mut started = false;
+    // The script can put secrets in its output. Only expose its exit status or a fixed reason.
+    let (output, code) = crate::proc::run_capture_guarded(
+        command,
+        timeout,
+        || Ok(Some(())),
+        |_| started = true,
+        |mut command| command.spawn(),
+    )
+    .ok()
+    .flatten()
+    .ok_or_else(|| {
+        if !started {
+            ArchiveError::Unavailable
+        } else if start.elapsed() >= timeout {
+            ArchiveError::TimedOut
+        } else {
+            ArchiveError::Unreadable
         }
+    })?;
+    if output.success {
+        Ok(())
+    } else if let Some(code) = code {
+        Err(ArchiveError::ExitCode { code })
+    } else {
+        Err(ArchiveError::NoExitCode)
     }
+}
+pub(crate) fn before_remove(project: &Project, session: &Session) -> Result<()> {
     let destination = match Path::new(&session.cwd).canonicalize() {
         Ok(destination) => destination,
         // Folder already gone (deleted by hand): no links left to unlink.
@@ -336,6 +374,20 @@ mod tests {
     use super::*;
     use crate::model::{ProjectConfig, ProjectKind};
 
+    #[cfg(windows)]
+    #[test]
+    fn archive_reports_timeout_and_missing_executable() {
+        let mut command = crate::proc::cmd("powershell");
+        command.args(["-NoProfile", "-Command", "Start-Sleep -Seconds 5"]);
+        let timeout = capture_archive(command, Duration::from_millis(200)).unwrap_err();
+        assert_eq!(timeout, ArchiveError::TimedOut);
+
+        let dir = crate::testing::temp_dir();
+        let missing = crate::proc::cmd(dir.path().join("missing-archive.exe"));
+        let unavailable = capture_archive(missing, Duration::from_secs(2)).unwrap_err();
+        assert_eq!(unavailable, ArchiveError::Unavailable);
+    }
+
     // S-SE-5: unlink the junction itself before Git walks an ignored directory.
     #[cfg(windows)]
     #[test]
@@ -374,7 +426,7 @@ mod tests {
             .unwrap();
         let link = Path::new(&session.cwd).join("node_modules/shared");
         assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
-        before_remove(&project, &repo.path, &session).unwrap();
+        before_remove(&project, &session).unwrap();
         assert!(
             link.symlink_metadata().is_err(),
             "junction must be removed before Git"

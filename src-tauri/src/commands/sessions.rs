@@ -107,6 +107,16 @@ pub async fn session_delete_preview(app: AppHandle, id: String) -> Result<Delete
 }
 
 #[tauri::command]
+pub async fn deletion_waive_archive(
+    app: AppHandle,
+    job_id: String,
+    attempt: u32,
+) -> Result<(), String> {
+    let core = state::core(&app)?;
+    blocking(move || core.deletion_waive_archive(&job_id, attempt)).await
+}
+
+#[tauri::command]
 pub async fn session_open(
     app: AppHandle,
     id: String,

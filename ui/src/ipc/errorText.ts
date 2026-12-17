@@ -1,4 +1,5 @@
 import type { ErrorCode } from "../bindings/ErrorCode";
+import type { ArchiveError } from "../bindings/ArchiveError";
 import { t, type Key } from "../i18n";
 import { dbErrorTitleKey, isDbError } from "./dbError";
 
@@ -23,6 +24,7 @@ const TITLES: Record<ErrorCode, Key> = {
   account_provider_mismatch: "error.code.account_provider_mismatch",
   account_removing: "error.code.account_removing",
   account_signed_out: "error.code.account_signed_out",
+  archive_failed: "error.code.archive_failed",
   attachment_not_file: "error.code.attachment_not_file",
   base_ref_missing: "error.code.base_ref_missing",
   blank_session_has_no_agent: "error.code.blank_session_has_no_agent",
@@ -215,4 +217,15 @@ export function withErrorTitle(error: DescribedError, title?: string): Described
 
 export function errorText(e: unknown): string {
   return describeError(e).title;
+}
+
+export function archiveErrorText(error: ArchiveError): string {
+  switch (error.kind) {
+    case "exit_code": return t("m33.archiveExit", { code: error.code });
+    case "no_exit_code": return t("m33.archiveNoExitCode");
+    case "timed_out": return t("m33.archiveTimeout");
+    case "unavailable": return t("m33.archiveUnavailable");
+    case "unreadable": return t("m33.archiveUnreadable");
+    case "interrupted": return t("m33.archiveInterrupted");
+  }
 }

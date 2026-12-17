@@ -75,6 +75,7 @@ function slowPreview(fake: FakeApi): FakeApi {
  * `?scenario=worktree-card` (M27-T06b) adds a Codex session, "Rà soát truy vấn", to the worktree of "Tối ưu truy vấn" (Claude).
  * `?scenario=local-files` (M32-T03): deleting "Sửa lỗi đơn hàng" lists 2 local-only files, deleting "Báo cáo doanh thu" 60 (50 shown).
  * `?scenario=dirty-worktree` (M32-T05): deleting "Sửa lỗi đơn hàng" lists 26 uncommitted changes (20 shown).
+ * `?scenario=archive-failed` (M33-T12): deleting "Tài liệu API" shows the archive gate and its waiver.
  * `?scenario=unclean-exit` (M31-T12): the last run left its run mark, so the start says it did not close normally.
  * `lang=en` in the query opens it in English (UI_AUDIT_4).
  * ponytail: browser preview only; the Tauri window uses the real API.
@@ -435,6 +436,9 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
   }
   // M32-T04: a worktree Git can no longer read, for the delete dialog's screenshots.
   if (scenario === "broken-worktree") fake.setDeletePreview("s-a1", { broken: true });
+  if (scenario === "archive-failed") fake.setDeletePreview("s-a3", {
+    archive_failure: { job_id: "archive-preview", attempt: 1, error: { kind: "exit_code", code: 9 }, delete_branch: false },
+  });
   // M32-T05: a worktree with 26 uncommitted changes (the first 20 listed), in Git's order, for the delete dialog's screenshots.
   if (scenario === "dirty-worktree") {
     const changed = ["README.md", "src/cart/Cart.tsx", "src/cart/cart.css", "src/cart/useCart.ts", "src/i18n/vi.ts", "src/sync/offline.ts"];

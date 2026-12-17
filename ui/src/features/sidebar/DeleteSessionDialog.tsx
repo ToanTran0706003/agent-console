@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import type { LocalOnlyFiles } from "../../bindings/LocalOnlyFiles";
+import type { ArchiveError } from "../../bindings/ArchiveError";
 import type { Session } from "../../bindings/Session";
 import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
-import { describeError } from "../../ipc/errorText";
+import { archiveErrorText, describeError } from "../../ipc/errorText";
 import { useSessions } from "../../state/sessions";
 import { flash } from "../../ui/flash";
 import { Modal } from "../../ui/Modal";
@@ -47,14 +48,16 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
   const [alsoBranch, setAlsoBranch] = useState(false);
   const [busy, setBusy] = useState(false);
   const worktree = session.worktree;
+  const hasWorktree = worktree !== null;
   const stays = useWorktreeStays([session])(session);
-  const goes = worktree !== null && !stays;
+  const goes = hasWorktree && !stays;
   // the core's last answer; it stays on screen while the list is asked again
   const [files, setFiles] = useState<LocalOnlyFiles | null>(null);
   const [broken, setBroken] = useState(false);
   const [uncommitted, setUncommitted] = useState<{ paths: string[]; total: number }>({ paths: [], total: 0 });
-  const [checking, setChecking] = useState(goes);
+  const [checking, setChecking] = useState(hasWorktree);
   const [checkError, setCheckError] = useState<string | null>(null);
+  const [archive, setArchive] = useState<{ error?: ArchiveError }>();
   const [round, setRound] = useState(0);
   const [tick, setTick] = useState(false);
   const [changed, setChanged] = useState(false);
@@ -72,7 +75,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
   }
 
   useEffect(() => {
-    if (!goes) return;
+    if (!hasWorktree) return;
     let live = true;
     setChecking(true);
     api.sessionDeletePreview(session.id).then(
@@ -82,12 +85,13 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
         setBroken(preview.broken);
         setUncommitted({ paths: preview.uncommitted, total: preview.uncommitted_total });
         setCheckError(null);
+        setArchive(preview.archive_failure);
         setChecking(false);
       },
       e => { if (live) { setFiles(null); setBroken(false); setUncommitted({ paths: [], total: 0 }); setCheckError(describeError(e).title); setChecking(false); } },
     );
     return () => { live = false; };
-  }, [api, session.id, goes, round]);
+  }, [api, session.id, hasWorktree, round]);
 
   const listed = goes && !broken && hasLocalFiles(files) ? files : null;
   const changes = goes && !broken && uncommitted.total > 0 ? uncommitted : null;
@@ -95,7 +99,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
   const keptFolder = goes && broken ? worktree.path : null;
 
   async function remove() {
-    if (busy) return;
+    if (busy || archive) return;
     setBusy(true);
     try {
       const wantBranch = worktree !== null && alsoBranch && keptFolder === null;
@@ -108,13 +112,17 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
       onClose();
     } catch (e) {
       setTick(false);
-      const code = describeError(e).code;
+      const error = describeError(e);
+      const code = error.code;
       if (!incomplete && (code === "worktree_has_local_files" || code === "worktree_dirty")) {
         rememberPending(false);
       } else {
         setIncomplete(true);
       }
-      if (code === "worktree_has_local_files") {
+      if (code === "archive_failed") {
+        setArchive({});
+        setRound(n => n + 1);
+      } else if (code === "worktree_has_local_files") {
         // the files changed after the dialog asked (an agent wrote one): ask again and wait for a new tick
         setChanged(true);
         setRound(n => n + 1);
@@ -122,7 +130,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
         // Git refused for uncommitted changes: show them as they are now instead of a flash
         setRound(n => n + 1);
       } else {
-        flash(describeError(e), { kind: "error", persistent: true });
+        flash(error, { kind: "error", persistent: true });
       }
     } finally {
       setBusy(false);
@@ -144,14 +152,17 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
           <button type="button" className="btn btn-outline" autoFocus disabled={busy} onClick={onClose}>
             {t("common.cancel")}
           </button>
-          <button type="button" className="btn btn-destructive" disabled={busy || checking || (listed !== null && !tick)} aria-busy={busy} onClick={() => void remove()}>
+          <button type="button" className="btn btn-destructive" disabled={busy || checking || !!archive || (listed !== null && !tick)} aria-busy={busy} onClick={() => void remove()}>
             <Icon name="trash" />
             {t(worktree ? "look13.deleteSession" : "look13.removeSession")}
           </button>
         </>
       }
     >
-      {incomplete ? <p className="modal-error">{t("m33.deleteIncomplete")}</p> : null}
+      {archive ? <div className="modal-error" role="alert">
+        <p>{t("m33.archiveFailed")}</p>
+        {archive.error && <p>{archiveErrorText(archive.error)}</p>}
+      </div> : incomplete ? <p className="modal-error">{t("m33.deleteIncomplete")}</p> : null}
       {goes && checking && files === null ? <p className="modal-description">{t("m32t03.checking")}</p> : null}
       {goes && !checking && checkError !== null ? <p className="modal-error">{t("m32t03.checkFailed", { error: checkError })}</p> : null}
       {changes ? (
