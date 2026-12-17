@@ -87,10 +87,9 @@ it("keeps the full path on a separate end-preserving label and matches the viewp
   api.seed.settings.language = "en";
   renderWithApi(<App />, api);
   const shell = api.seed.sessions.find(s => s.title === "Shell")!;
-  const path = await screen.findByTitle(shell.cwd);
-  expect(path.textContent).toBe(shell.cwd);
-  expect(path.closest("code")).toBeTruthy();
-  expect(path.closest(".terminal-line")?.querySelector("span")).toHaveTextContent("build-box");
+  const path = (await screen.findByText(shell.cwd, { selector: ".terminal-line code bdi" })).closest("code");
+  expect(path).toHaveAttribute("title", shell.cwd);
+  expect(path?.closest(".terminal-line")?.querySelector("span")).toHaveTextContent("build-box");
   expect(css).toMatch(/@container [^{]+\{\s*[^{}]*\.terminal-origin\s*\{\s*display: none/);
   expect(css).toMatch(/\.terminal-line code\s*\{[^}]*min-width: min\(100%, \d+ch\)/);
   expect(css).toMatch(/\.term-host\s*\{[^}]*margin: var\(--space-2\)/);

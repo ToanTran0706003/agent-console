@@ -8,7 +8,7 @@ import { FakeApi } from "../../ipc/fake";
 import { renderWithApi } from "../../test/render";
 import type { ConnectionDialog } from "./ConnectionDialog";
 import DbView from "./DbView";
-import { useDbWorkspace } from "../../state/dbWorkspace";
+import { DB_WORKSPACE_KEY, useDbWorkspace } from "../../state/dbWorkspace";
 import { useUi } from "../../state/ui";
 import { setLanguage, t } from "../../i18n";
 
@@ -53,6 +53,19 @@ async function openTable() {
 
 const runs = (api: FakeApi) => api.calls.filter(call => call.name === "dbRun");
 const tableSql = 'SELECT * FROM "public"."don_hang"';
+
+test("mounting and unmounting the Database view preserves an unreadable saved workspace", async () => {
+  localStorage.setItem(DB_WORKSPACE_KEY, "{broken");
+  for (let run = 0; run < 2; run++) {
+    const { unmount } = await openDb();
+    await screen.findByRole("button", { name: "Thử đọc lại" });
+    const handle = await screen.findByRole("separator", { name: "Độ rộng cây cơ sở dữ liệu" });
+    fireEvent.keyDown(handle, { key: "ArrowRight" });
+    unmount();
+    expect(localStorage.getItem(DB_WORKSPACE_KEY)).toBe("{broken");
+  }
+});
+
 
 // S-DB-10: first render and subsequent language changes never expose untranslated DB keys.
 test("DbView renders both languages and switches vi to en without raw keys", async () => {

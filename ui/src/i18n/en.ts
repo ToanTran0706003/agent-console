@@ -738,6 +738,9 @@ export const en = {
   "m33.startedNotRecorded": "Started, but not recorded",
   "m33.startedNotRecordedDetail": "The agent started. Its restore record could not be saved. Open the terminal to check it.",
   "m33.closeFailed": "Could not stop this terminal. It is kept open so you can retry.",
+
+  "m33.loadBeforeSave": "Saved data could not be loaded. Changes will not be saved until loading succeeds.",
+  "m33.retryLoad": "Retry load",
   "grid.replyTo": "Reply to {title}",
   "grid.openTerminal": "Open terminal",
   "grid.typeTerminal": "Type into the terminal…",

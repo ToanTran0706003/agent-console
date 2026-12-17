@@ -8,7 +8,6 @@ import { useTabs } from "../state/tabs";
 import { useUi } from "../state/ui";
 import { shareWorkspace } from "../test/factories";
 import { renderWithApi } from "../test/render";
-import { useFlash } from "../ui/flash";
 import App from "./App";
 
 const target = (session_id: string): TabTarget => ({ session_id, kind: "session", target: null });
@@ -27,7 +26,7 @@ async function ready(api: FakeApi) {
   renderWithApi(<App />, api);
   await screen.findByRole("navigation");
   await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
-  await waitFor(() => expect(useTabs.getState().loaded).toBe(true));
+  await waitFor(() => expect(useTabs.getState().loadState).toBe("ready"));
 }
 
 // S-SH-4 (M28-T07): start-up reopens the workspace that was open, at its active tab, shows only its tabs, and wakes nothing
@@ -82,7 +81,7 @@ test("a_session_opened_before_the_read_finishes_keeps_the_focus", async () => {
   await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
   act(() => useUi.getState().openSession("s-run"));
   release();
-  await waitFor(() => expect(useTabs.getState().loaded).toBe(true));
+  await waitFor(() => expect(useTabs.getState().loadState).toBe("ready"));
   await waitFor(() => expect(strip()).toEqual(["s-run"]));
   expect(useUi.getState().currentSessionId).toBe("s-run");
   expect(useTabs.getState().workspaces.map(w => w.key)).toEqual(["wt:wt-s-a1", "wt:wt-s-run"]);
@@ -93,10 +92,15 @@ test("a_session_opened_before_the_read_finishes_keeps_the_focus", async () => {
 test("a_failed_read_leaves_the_app_usable_and_says_so", async () => {
   const api = new FakeApi();
   api.failNext("tabsGet", "the saved tabs are unreadable");
-  await ready(api);
+  const { user } = renderWithApi(<App />, api);
+  await screen.findByRole("navigation");
+  expect(useTabs.getState().loadState).toBe("error");
   expect(strip()).toEqual([]);
   expect(useUi.getState().currentSessionId).toBeNull();
-  await waitFor(() => expect(useFlash.getState().messages.some(message => `${message.text} ${message.detail ?? ""}`.includes("unreadable"))).toBe(true));
+  act(() => useUi.getState().openSession("s-a1"));
+  expect(api.calls.some(call => call.name === "tabsOpen")).toBe(false);
+  await user.click(await screen.findByRole("button", { name: "Thử đọc lại" }));
+  await waitFor(() => expect(strip()).toEqual(["s-a1"]));
 });
 
 // S-SH-4: a card restores its workspace's active tab; a Split view pane opens its own session. Nothing sleeps.

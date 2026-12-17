@@ -60,7 +60,7 @@ pub async fn app_info(app: AppHandle) -> Result<AppInfo, String> {
 #[tauri::command]
 pub async fn settings_get(app: AppHandle) -> Result<Settings, String> {
     let core = state::core(&app)?;
-    super::blocking(move || core.settings.get()).await
+    super::blocking(move || core.settings.get_for_editing()).await
 }
 
 #[tauri::command]

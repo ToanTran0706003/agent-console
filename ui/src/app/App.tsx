@@ -1,5 +1,4 @@
-import { CopyErrorDetails, ErrorDetails } from "../ui/ErrorState";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../bindings/Project";
 import { AccountDialogs } from "../features/accounts/AccountDialogs";
 import { BackgroundLayer } from "../features/background/BackgroundLayer";
@@ -20,15 +19,15 @@ import { Sidebar } from "../features/sidebar/Sidebar";
 import { SidebarResizeHandle } from "../features/sidebar/SidebarResizeHandle";
 import { StatusBar } from "../features/statusbar/StatusBar";
 import { setLanguage, useT } from "../i18n";
-import { useApi } from "../ipc/context";
+import { ApiProvider, useApi } from "../ipc/context";
 import { describeError } from "../ipc/errorText";
 import { useHosts } from "../state/hosts";
 import { useAccounts } from "../state/accounts";
 import { useProjects } from "../state/projects";
 import { sessionsListReady, useSessions } from "../state/sessions";
 import { useTabs } from "../state/tabs";
-import { UI_SCALES, useSettings } from "../state/settings";
-import { sidebarIsCollapsed, useUi } from "../state/ui";
+import { UI_SCALES, useSettings, withSettingsLoadGate } from "../state/settings";
+import { applyLoadedSettings, sidebarIsCollapsed, useLoadBeforeSaveNotice, useUi } from "../state/ui";
 import { wireStores } from "../state/wire";
 import { Announcer } from "../ui/announce";
 import { flash, Flash } from "../ui/flash";
@@ -49,15 +48,18 @@ import { QuitConfirm } from "./QuitConfirm";
 
 const DbView = lazy(() => import("../features/db/DbView"));
 
-type Phase = { name: "loading" } | { name: "ready" } | { name: "failed"; error: unknown };
+type Phase = { name: "loading" } | { name: "ready" };
 
 export default function App() {
-  return <><ErrorBoundary><AppBody /><QuitConfirm /></ErrorBoundary><Flash /></>;
+  const api = useApi();
+  const guarded = useMemo(() => withSettingsLoadGate(api), [api]);
+  return <ApiProvider api={guarded}><ErrorBoundary><AppBody /><QuitConfirm /></ErrorBoundary><Flash /></ApiProvider>;
 }
 
 function AppBody() {
   useNavKeys();
   const api = useApi();
+  useLoadBeforeSaveNotice(api);
   const theme = useUi(s => s.theme);
   const language = useUi(s => s.language);
   const t = useT();
@@ -149,17 +151,15 @@ function AppBody() {
 
   useEffect(() => {
     let live = true;
-    const settings = api.settingsGet();
+    const settings = useSettings.getState().load(api);
     settings.then(s => {
       if (!live) return;
-      useSettings.getState().set(s);
-      setLanguage(s.language);
-      useUi.setState({ theme: s.theme, sidebarCollapsed: s.sidebar.collapsed });
+      applyLoadedSettings(s);
       setPhase({ name: "ready" });
-    }, error => {
+    }, () => {
       if (!live) return;
       setLanguage("system");
-      setPhase({ name: "failed", error });
+      setPhase({ name: "ready" });
     });
     // The shell does not wait for this: `app_info` starts three version probes (git, claude, codex).
     const appInfo = api.appInfo();
@@ -176,7 +176,7 @@ function AppBody() {
     // S-SH-4 (M28-T07): the workspaces of the last run; the one that was open opens at its active tab (a file or diff tab too,
     // M28-T08), unless the user already opened a session. Nothing is woken: a sleeping session's tab shows it asleep.
     void useTabs.getState().load(api).then(focused => {
-      if (live && focused !== null && useUi.getState().currentSessionId === null) useUi.getState().openTab(focused);
+      if (live && focused !== null && useUi.getState().currentSessionId === null) useUi.getState().restoreTab(focused);
     });
     return () => {
       live = false;
@@ -196,7 +196,6 @@ function AppBody() {
     api.uiSetOpenSession(shown).catch(e => console.error("could not tell the core which chat is open", e));
   }, [api, phase.name, shown]);
 
-  if (phase.name === "failed") return <StartupFailure error={phase.error} />;
   if (phase.name === "loading") return null;
 
   // the Details column only exists beside an open chat (S-SH-2); elsewhere there is nothing to describe
@@ -249,29 +248,6 @@ function projectsAdded(projects: Project[], returnTo?: "createWorktree") {
 }
 
 /** The core could not open (corrupt or locked database, unwritable data folder): say why, nothing else. */
-function StartupFailure({ error: cause }: { error: unknown }) {
-  const api = useApi();
-  const t = useT();
-  const error = describeError(cause);
-  return (
-    <section className="error-state error-state-page startup-failure" role="alert" data-tauri-drag-region>
-      <h1 className="error-state-title"><Icon name="alert" /><span>{t("app.startupError")}</span></h1>
-      <p className="startup-failure-description">{error.title}</p>
-      {error.explanation && <p className="startup-failure-description">{error.explanation}</p>}
-      <ErrorDetails detail={error.detail} />
-      <div className="error-state-actions">
-        <button type="button" className="btn btn-default btn-sm" onClick={() => void api.appRestart().catch(e => flash(describeError(e)))}>
-          {t("app.restart")}
-        </button>
-        <button type="button" className="btn btn-outline btn-sm" onClick={() => void api.windowClose()}>
-          {t("common.close")}
-        </button>
-        <CopyErrorDetails error={error} outlined />
-      </div>
-    </section>
-  );
-}
-
 function ShellEmpty() {
   const t = useT();
   const projectsReady = useProjects(s => s.loaded && !s.loading && s.error === null);

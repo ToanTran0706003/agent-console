@@ -9,6 +9,7 @@ import { currentApi } from "../ipc/context";
 import { describeError } from "../ipc/errorText";
 import { flash } from "../ui/flash";
 import { resetters } from "./registry";
+import type { LoadState } from "./settings";
 
 // S-SH-4 (M28-T07): the tabs of the title bar, per workspace: a worktree, a folder project on one host, or a session whose
 // worktree row is gone. The core keeps them and says which workspace a session's tab is in (M28-T06). Each action changes this
@@ -41,8 +42,7 @@ type TabsData = {
   pinned: Set<string>;
   /** Those of them by use, the most recent first (Ctrl Tab); the ones not used in this run follow in strip order. */
   recent: string[];
-  /** The core's copy has been read (or could not be). */
-  loaded: boolean;
+  loadState: LoadState;
   /** When each tab was last shown (ms), for the palette's ages (M28-T09): this run's opens, and each workspace's last visit for its active tab. */
   seen: Record<string, number>;
   /** The tabs closed in this run, with their workspace, the last one last (Ctrl Shift T, M28-T09). */
@@ -53,7 +53,7 @@ type TabsStore = TabsData & {
   /**
    * Reads what the last run left, before anything is drawn from it, and reopens the workspace that was open. Resolves with the
    * tab to show: that workspace's active tab, else its first one. A tab opened while the read was pending wins. A read
-   * writes nothing; one that fails shows the error once and leaves no tab.
+   * writes nothing; one that fails holds queued edits until a successful load.
    */
   load(api: Api): Promise<TabRef | null>;
   /**
@@ -89,7 +89,7 @@ type TabsStore = TabsData & {
 };
 
 const initial = (): TabsData => ({
-  workspaces: [], current: null, opening: new Set(), strip: [], tabs: [], pinned: new Set(), recent: [], loaded: false, seen: {}, closed: [],
+  workspaces: [], current: null, opening: new Set(), strip: [], tabs: [], pinned: new Set(), recent: [], loadState: "loading", seen: {}, closed: [],
 });
 /** ponytail: the closed list keeps this many; older ones fall off. */
 const CLOSED_KEPT = 50;
@@ -235,18 +235,41 @@ function restoreFailedClose(state: TabsData, before: TabsData, failed: Set<strin
 let wanted: Identity | null = null;
 /** The calls to the core, one after the other. A failed one is shown, and the window reads the core again. */
 let calls: Promise<unknown> = Promise.resolve();
+let reading: Promise<TabRef | null> | undefined;
+let generation = 0;
+type Change = { api: Api; apply(api: Api): Promise<void> };
+let pending: Change[] = [];
 
-function send(step: (api: Api) => Promise<void>): void {
-  const api = currentApi();
-  calls = calls.then(() => step(api)).catch(async error => {
+function enqueue(change: Change): void {
+  const scope = generation;
+  calls = calls.then(() => {
+    if (scope !== generation) return;
+    if (useTabs.getState().loadState !== "ready") {
+      pending.push(change);
+      return;
+    }
+    return change.apply(change.api);
+  }).catch(async error => {
+    if (scope !== generation) return;
     flash(describeError(error));
     try {
-      const state = await api.tabsGet();
-      useTabs.setState(s => view({ ...s, ...replaced(s, state) }));
+      const state = await change.api.tabsGet();
+      if (scope === generation) useTabs.setState(s => view({ ...s, ...replaced(s, state) }));
     } catch {
-      // the error is shown already; the next answer brings its workspace back
+      if (scope === generation) useTabs.setState({ loadState: "error" });
     }
   });
+}
+
+function send(apply: Change["apply"]): void {
+  const api = currentApi();
+  const state = useTabs.getState();
+  const change = { api, apply };
+  if (state.loadState === "ready") enqueue(change);
+  else {
+    pending.push(change);
+    if (state.loadState === "loading" && !reading) void state.load(api);
+  }
 }
 
 /** The core's answer for one workspace: its tabs as they are now. */
@@ -255,24 +278,33 @@ const answer = (workspace: WorkspaceTabs) => useTabs.setState(s => view({ ...s, 
 export const useTabs = create<TabsStore>()((set, get) => ({
   ...initial(),
   load: api => {
-    const read = calls.then(() => api.tabsGet());
-    calls = read.catch(() => undefined);
-    return read.then(state => {
+    if (reading) return reading;
+    const scope = generation;
+    set({ loadState: "loading" });
+    reading = calls.then(() => api.tabsGet()).then(state => {
+      if (scope !== generation) return null;
+      const open = state.workspaces.find(w => w.key === state.current);
+      const focused = open?.tabs.find(t => t.id === open.active) ?? open?.tabs[0] ?? null;
       set(s => {
         const read = replaced(s, state);
         // each workspace's active tab was shown at its last visit
         const seen = { ...s.seen };
         for (const w of state.workspaces) if (w.active !== null && w.last_visit !== null && !(w.active in seen)) seen[w.active] = Date.parse(w.last_visit);
         // the workspace that was open, unless the user already opened a session in this run
-        return view({ ...s, ...read, current: read.current ?? (wanted === null ? state.current : null), loaded: true, seen });
+        const current = read.current ?? (wanted === null ? state.current : null);
+        const workspaces = read.workspaces.map(w => w.key === current && w.key === open?.key && w.active === null && focused
+          ? { ...w, active: focused.id } : w);
+        return view({ ...s, workspaces, current, loadState: "ready", seen });
       });
-      const open = state.workspaces.find(w => w.key === state.current);
-      return open?.tabs.find(t => t.id === open.active) ?? open?.tabs[0] ?? null;
-    }, error => {
-      set({ loaded: true });
-      flash(describeError(error));
+      const edits = pending;
+      pending = [];
+      for (const edit of edits) enqueue(edit);
+      return focused;
+    }, () => {
+      if (scope === generation) set({ loadState: "error" });
       return null;
-    });
+    }).finally(() => { if (scope === generation) reading = undefined; });
+    return reading;
   },
   open: (id, item) => {
     const me = identity(id, item);
@@ -360,6 +392,7 @@ export const useTabs = create<TabsStore>()((set, get) => ({
             failed = new Set(saved.workspaces.flatMap(w => w.tabs.map(tab => tab.id)).filter(id => gone.has(id)));
           } catch {
             failed = gone;
+            set({ loadState: "error" });
           }
         }
       }
@@ -413,6 +446,9 @@ export const useTabs = create<TabsStore>()((set, get) => ({
     return closed[at]!.tab;
   },
   reset: () => {
+    generation += 1;
+    pending = [];
+    reading = undefined;
     calls = Promise.resolve();
     wanted = null;
     set(initial());

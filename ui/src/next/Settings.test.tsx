@@ -103,11 +103,12 @@ it("applies saved zoom and the light theme through the frame", async () => {
   expect(document.body).toHaveAttribute("data-ui", "next");
 });
 
-it("shows the startup settings failure scenario", async () => {
+it("keeps the frame open with Retry when the startup settings read fails", async () => {
   renderWithApi(<App />, previewFake("startup-settings-error"));
-  const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent(/sharing violation/i);
-  expect(within(alert).getByRole("button", { name: /Retry|Thử lại/ })).toBeVisible();
+  expect(await screen.findByRole("tablist")).toBeVisible();
+  const retry = await screen.findByRole("button", { name: /^(Retry load|Thử đọc lại)$/ });
+  expect(retry.closest('[role="status"]')).toHaveTextContent(/Saved data could not be loaded|Chưa đọc được dữ liệu đã lưu/);
+  expect(screen.queryByText(/sharing violation/i)).toBeNull();
 });
 
 it("keeps machine and account preferences in Settings and opens each owning screen", async () => {

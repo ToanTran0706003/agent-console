@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { renderWithApi } from "../test/render";
 import { FakeApi } from "../ipc/fake";
 import type { EventName, EventPayload } from "../ipc/api";
+import { currentApi } from "../ipc/context";
 import { useUi } from "../state/ui";
 import App from "./App";
 
@@ -44,23 +45,22 @@ it("restores the active session and disposes each StrictMode subscription", asyn
   expect(document.body.dataset.ui).toBeUndefined();
 });
 
-it("shows pending startup, retries settings without reloading and confirms quit", async () => {
+it("starts with a warning and blocks settings writes until Retry reads saved data", async () => {
   const api = new FakeApi();
   let reject!: (reason: Error) => void;
   vi.spyOn(api, "settingsGet").mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
   const { user } = renderWithApi(<App />, api);
   expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");
-  act(() => reject(new Error("offline")));
-  const failure = await screen.findByRole("alert");
-  expect(failure).toHaveTextContent(/offline/i);
-  expect(screen.getByRole("heading", { level: 1 })).toBeVisible();
-  expect(failure.querySelector("details")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Copy details|Sao chép chi tiết/ })).toHaveClass("btn-ghost");
-  await user.click(screen.getByRole("button", { name: /Khởi động lại ứng dụng|Restart the app/ }));
-  await user.click(screen.getByRole("button", { name: /Đóng|Close/ }));
-  expect(api.calls.map(c => c.name)).toEqual(expect.arrayContaining(["appRestart", "windowClose"]));
-  await user.click(screen.getByRole("button", { name: /Thử lại|Retry/ }));
+  act(() => reject(new Error("{broken")));
   await screen.findByRole("tablist");
+  expect(screen.queryByText(/\{broken/)).toBeNull();
+  act(() => useUi.getState().setTheme("dark"));
+  await expect(currentApi().settingsSet({ onboarding_done: true })).rejects.toThrow();
+  expect(api.calls.filter(c => c.name === "settingsSet")).toEqual([]);
+  await user.click(await screen.findByRole("button", { name: /Thử đọc lại|Retry load/ }));
+  await waitFor(() => expect(api.seed.settings.theme).toBe("dark"));
+  expect(screen.queryByRole("button", { name: /Thử đọc lại|Retry load/ })).toBeNull();
+
   act(() => api.emit("app://quit-requested", { sessions: 1, terminals: 0, uncounted: false }));
   expect(await screen.findByRole("dialog")).toBeVisible();
   await user.keyboard("{Escape}");

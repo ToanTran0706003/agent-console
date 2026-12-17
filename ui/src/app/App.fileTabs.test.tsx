@@ -25,7 +25,7 @@ async function ready(api = new FakeApi()) {
   renderWithApi(<App />, api);
   await screen.findByRole("navigation");
   await waitFor(() => expect(useSessions.getState().loaded).toBe(true));
-  await waitFor(() => expect(useTabs.getState().loaded).toBe(true));
+  await waitFor(() => expect(useTabs.getState().loadState).toBe("ready"));
   return api;
 }
 
