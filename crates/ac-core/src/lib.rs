@@ -19,6 +19,7 @@ pub mod events;
 pub mod files;
 pub mod fonts;
 pub mod git;
+pub mod host_client;
 pub mod health;
 pub mod hosts;
 pub mod ids;
