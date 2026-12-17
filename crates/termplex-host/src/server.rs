@@ -14,26 +14,23 @@ pub fn run(_root: PathBuf, _pipe: String) -> HostResult<()> {
 #[cfg(windows)]
 pub fn run(root: PathBuf, pipe: String) -> HostResult<()> {
     let ownership = crate::security::Ownership::acquire(&root, pipe)?;
+    let terminals = crate::terminals::Terminals::new(root)?;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(HostError::io)?
-        .block_on(windows::run_pipe(ownership))
+        .block_on(windows::run_pipe(ownership, terminals))
 }
 
 #[cfg(windows)]
 mod windows {
-    use crate::backend::{dispatch_mutation, TerminalBackend};
-    use crate::controller::Controller;
     use crate::protocol::{
         decode, decode_lengths, encode, ErrorKind, Frame, Header, HostError, HostResult, Message,
         PROTOCOL,
     };
     use crate::security::{constant_time_eq, Ownership};
-    use std::{
-        sync::{Arc, Mutex},
-        time::Duration,
-    };
+    use crate::terminals::Terminals;
+    use std::{sync::Arc, time::Duration};
     use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
     use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
     use tokio::sync::{watch, Semaphore};
@@ -42,17 +39,9 @@ mod windows {
 
     const DEADLINE: Duration = Duration::from_secs(5);
 
-    struct UnavailableBackend;
-
-    impl TerminalBackend for UnavailableBackend {
-        fn apply(&self, _request: Frame) -> HostResult<Message> {
-            Err(HostError::new(ErrorKind::Invalid, "operation unavailable"))
-        }
-    }
-
     struct Host {
         token: String,
-        controller: Mutex<Controller>,
+        terminals: Terminals,
         epoch: watch::Sender<u64>,
     }
 
@@ -63,16 +52,21 @@ mod windows {
 
     impl Drop for Connection {
         fn drop(&mut self) {
-            self.host.controller.lock().unwrap().disconnect(self.id);
+            self.host
+                .terminals
+                .controller()
+                .lock()
+                .unwrap()
+                .disconnect(self.id);
         }
     }
 
-    pub(super) async fn run_pipe(ownership: Ownership) -> HostResult<()> {
+    pub(super) async fn run_pipe(ownership: Ownership, terminals: Terminals) -> HostResult<()> {
         let path = format!(r"\\.\pipe\{}", ownership.pipe());
         let mut listener = listen(&ownership, &path, true)?;
         let host = Arc::new(Host {
             token: ownership.token()?,
-            controller: Mutex::new(Controller::new()),
+            terminals,
             epoch: watch::Sender::new(0),
         });
         ownership.publish()?;
@@ -102,7 +96,7 @@ mod windows {
             };
             tokio::spawn(async move {
                 let _permit = permit;
-                let _ = serve(client, connection, &UnavailableBackend, auth_deadline).await;
+                let _ = serve(client, connection, auth_deadline).await;
             });
         }
     }
@@ -126,7 +120,6 @@ mod windows {
     async fn serve(
         client: NamedPipeServer,
         connection: Connection,
-        backend: &dyn TerminalBackend,
         auth_deadline: Instant,
     ) -> HostResult<()> {
         let (mut reader, mut writer) = tokio::io::split(client);
@@ -188,27 +181,30 @@ mod windows {
                 return Ok(());
             };
             let id = request.header.id;
-            let (terminal, message) = match &request.header.message {
-                Message::List => (
-                    None,
-                    Message::Listed {
-                        terminals: Vec::new(),
-                    },
-                ),
-                Message::CreateOrAttach { .. }
-                | Message::Write { .. }
-                | Message::Resize { .. }
-                | Message::Signal { .. }
-                | Message::Forget => (
-                    request.header.terminal.clone(),
-                    dispatch_mutation(&connection.host.controller, backend, connection.id, request),
-                ),
-                _ => (
-                    request.header.terminal,
-                    Message::Failure {
-                        error: HostError::new(ErrorKind::Invalid, "operation unavailable"),
-                    },
-                ),
+            let terminal = request.header.terminal.clone();
+            let host = connection.host.clone();
+            let connection_id = connection.id;
+            let mut dispatch = tokio::task::spawn_blocking(move || {
+                host.terminals
+                    .dispatch(connection_id, claim.unwrap_or(0), request)
+            });
+            let result = if let Some(owned_epoch) = watch_claim {
+                tokio::select! {
+                    biased;
+                    epoch = wait_for_takeover(&mut current_epoch, owned_epoch) => {
+                        reply(&mut writer, 0, None, Message::Replaced { epoch }).await?;
+                        watch_claim = None;
+                        dispatch.await
+                    }
+                    result = &mut dispatch => result,
+                }
+            } else {
+                dispatch.await
+            }
+            .map_err(|_| HostError::new(ErrorKind::Io, "terminal dispatch stopped"))?;
+            let (terminal, message) = match result {
+                Ok(frame) => (frame.header.terminal, frame.header.message),
+                Err(error) => (terminal, Message::Failure { error }),
             };
             reply(&mut writer, id, terminal, message).await?;
         }
@@ -228,7 +224,7 @@ mod windows {
                 "unsupported host protocol",
             ));
         }
-        let mut controller = connection.host.controller.lock().unwrap();
+        let mut controller = connection.host.terminals.controller().lock().unwrap();
         if let Some(requested) = claim {
             let epoch = controller.claim(connection.id, requested)?;
             connection.host.epoch.send_replace(epoch);

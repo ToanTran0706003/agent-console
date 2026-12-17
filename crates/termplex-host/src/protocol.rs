@@ -82,7 +82,7 @@ pub struct Header {
     pub message: Message,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Spec {
     pub program: PathBuf,
@@ -348,7 +348,7 @@ fn validate(header: &Header, body_len: usize) -> HostResult<()> {
     std::result::Result::Ok(())
 }
 
-fn is_terminal_id(id: &str) -> bool {
+pub(crate) fn is_terminal_id(id: &str) -> bool {
     id.len() == 36
         && id.bytes().enumerate().all(|(index, ch)| match index {
             8 | 13 | 18 | 23 => ch == b'-',

@@ -15,6 +15,10 @@ impl Controller {
         self.epoch
     }
 
+    pub(crate) fn owner(&self) -> Option<(u64, u64)> {
+        self.connection.map(|connection| (connection, self.epoch))
+    }
+
     pub fn claim(&mut self, connection: u64, requested: u64) -> HostResult<u64> {
         if requested == u64::MAX {
             return Err(HostError::new(

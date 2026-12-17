@@ -1,9 +1,38 @@
 use crate::controller::Controller;
-use crate::protocol::{ErrorKind, Frame, HostResult, Message};
-use std::sync::Mutex;
+use crate::protocol::{
+    EndMode, ErrorKind, Frame, HostError, HostResult, Message, SignalKind, Spec,
+};
+use crate::terminals::TerminalOutput;
+use std::sync::{Arc, Mutex};
 
 pub trait TerminalBackend: Send + Sync {
-    fn apply(&self, request: Frame) -> HostResult<Message>;
+    fn apply(&self, _request: Frame) -> HostResult<Message> {
+        Err(HostError::new(ErrorKind::Invalid, "operation unavailable"))
+    }
+
+    fn spawn(
+        &self,
+        _spec: &Spec,
+        _output: Arc<TerminalOutput>,
+    ) -> HostResult<Arc<dyn TerminalProcess>> {
+        Err(HostError::new(
+            ErrorKind::Invalid,
+            "terminal launch unavailable",
+        ))
+    }
+}
+
+pub trait TerminalProcess: Send + Sync {
+    fn identity(&self) -> (u32, u64);
+    fn write(&self, bytes: &[u8]) -> HostResult<u32>;
+    fn resize(&self, cols: u16, rows: u16) -> HostResult<()>;
+    fn signal(&self, kind: SignalKind, end_mode: EndMode) -> HostResult<()>;
+    fn unjobbed(&self) -> bool {
+        false
+    }
+    fn live_descendants(&self) -> bool {
+        false
+    }
 }
 
 pub fn dispatch_mutation(
