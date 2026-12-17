@@ -27,4 +27,7 @@ export const terminalEntries: SettingsEntry[] = rowKeys.map(key => ({ id: `termi
   keywords: [key.replaceAll("_", " "), "terminal", "cửa sổ lệnh", "phông chữ", "tiếng Việt", "Vietnamese", "clipboard", "bảng nhớ tạm"] }));
 terminalEntries.push({ id: "terminal.powershell_version", titleKey: "settings.t.powerShellVersion", descKey: "settings.t.powerShellVersionDescription",
   keywords: ["PowerShell", "version", "phiên bản", "terminal"] });
+export const hostSetting = { id: "terminal.keep_terminals_running", titleKey: "m34.keepTerminalsRunning", descKey: "m34.keepTerminalsRunningDescription",
+  keywords: ["keep terminals running", "local terminals", "giữ terminal", "đóng ứng dụng"] } satisfies SettingsEntry;
+terminalEntries.push(hostSetting);
 terminalEntries.push(...colourSlots.map(slot => ({ id: `terminal.color.${slot}`, titleKey: `settings.t.color.${slot}`, keywords: ["colour", "color", "màu", slot] })));

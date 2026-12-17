@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { renderWithApi } from "../test/render";
 import { FakeApi } from "../ipc/fake";
@@ -68,6 +68,16 @@ it("starts with a warning and blocks settings writes until Retry reads saved dat
   expect(api.calls.some(c => c.name === "appQuitCancel")).toBe(true);
   act(() => api.emit("app://quit-requested", { sessions: 0, terminals: 1, uncounted: false }));
   await user.click(await screen.findByRole("button", { name: /^(Thoát|Quit)$/ }));
+  expect(api.calls.filter(c => c.name === "appQuit")).toEqual([{ name: "appQuit", args: [true] }]);
+});
+
+it("explains the foreign Windows sign-in refusal and quits when dismissed", async () => {
+  const api = new FakeApi();
+  vi.spyOn(api, "settingsGet").mockRejectedValue(new Error("[host_unavailable] foreign_logon"));
+  const { user } = renderWithApi(<App />, api);
+  const dialog = await screen.findByRole("alertdialog", { name: /another Windows sign-in|phiên đăng nhập Windows khác/ });
+  expect(screen.queryByRole("tablist")).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: /^(Thoát|Quit)$/ }));
   expect(api.calls.filter(c => c.name === "appQuit")).toEqual([{ name: "appQuit", args: [true] }]);
 });
 

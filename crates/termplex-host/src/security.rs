@@ -26,7 +26,7 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 #[cfg(windows)]
 pub(crate) use windows::Ownership;
 #[cfg(windows)]
-pub use windows::{create_private_root, pipe_name};
+pub use windows::{create_private_root, open_directories, pipe_name, Identity};
 
 #[cfg(windows)]
 mod windows {
@@ -85,14 +85,14 @@ mod windows {
         }
     }
 
-    struct Identity {
+    pub struct Identity {
         user: Vec<usize>,
-        sid: String,
-        session: u32,
+        pub sid: String,
+        pub session: u32,
     }
 
     impl Identity {
-        fn current() -> HostResult<Self> {
+        pub fn current() -> HostResult<Self> {
             let mut token = null_mut();
             if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
                 return Err(security_error("cannot open host identity"));
@@ -174,7 +174,7 @@ mod windows {
             Ok(descriptor)
         }
 
-        fn verify_private(&self, file: &File) -> HostResult<()> {
+        pub fn verify_private(&self, file: &File) -> HostResult<()> {
             let mut owner = null_mut();
             let mut dacl: *mut ACL = null_mut();
             let mut descriptor = LocalAllocation(null_mut());
@@ -428,7 +428,7 @@ mod windows {
         Ok(())
     }
 
-    fn open_directories(root: &Path) -> HostResult<Vec<File>> {
+    pub fn open_directories(root: &Path) -> HostResult<Vec<File>> {
         validate_local_path(root)?;
         let mut ancestors = root.ancestors().collect::<Vec<_>>();
         ancestors.reverse();

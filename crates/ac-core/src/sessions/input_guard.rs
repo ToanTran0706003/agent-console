@@ -100,6 +100,10 @@ impl Delivery {
         Ok(())
     }
 
+    pub fn expect_seq(&self) -> u64 {
+        self.expect_seq
+    }
+
     pub fn lost_reply(&self, outcome: &Result<()>) {
         #[cfg(test)]
         self.lost_outcomes
