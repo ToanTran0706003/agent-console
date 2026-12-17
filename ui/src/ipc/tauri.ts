@@ -4,6 +4,8 @@ import type { SshCheck } from "../bindings/SshCheck";
 import type { SshProblem } from "../bindings/SshProblem";
 import type { DeliveryRow } from "../bindings/DeliveryRow";
 import type { DeliveryItem } from "../bindings/DeliveryItem";
+import type { ComposerDraft } from "../bindings/ComposerDraft";
+import type { DraftKind } from "../bindings/DraftKind";
 import type { WindowEvent } from "../bindings/WindowEvent";
 import type { ChatImage } from "../bindings/ChatImage";
 import type { StorageInfo } from "../bindings/StorageInfo";
@@ -605,6 +607,18 @@ export class TauriApi implements Api {
   }
   deliveryDiscard(id: string): Promise<void> {
     return invoke<void>("delivery_discard", { id });
+  }
+  draftGet(kind: DraftKind, sessionId: string): Promise<ComposerDraft | null> {
+    return invoke("draft_get", { kind, sessionId });
+  }
+  draftPut(draft: ComposerDraft): Promise<ComposerDraft> {
+    return invoke("draft_put", { draft });
+  }
+  draftRemove(kind: DraftKind, sessionId: string, revision: number): Promise<void> {
+    return invoke("draft_remove", { kind, sessionId, revision });
+  }
+  draftAttachmentsMissing(kind: DraftKind, sessionId: string): Promise<string[]> {
+    return invoke("draft_attachments_missing", { kind, sessionId });
   }
 
   terminalSendText(id: string, text: string): Promise<void> {

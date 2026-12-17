@@ -31,8 +31,8 @@ async function renderChat(sessionId: string, { api = new FakeApi(), wired = fals
   return view;
 }
 
-/** The newest command, leaving out the picture reads an attachment's tile makes (S-IMG-1). */
-const lastCall = (api: FakeApi) => api.calls.filter(c => c.name !== "chatImage").at(-1);
+/** The newest interactive command, excluding draft IO and picture reads (S-IMG-1). */
+const lastCall = (api: FakeApi) => api.calls.filter(c => c.name !== "chatImage" && !c.name.startsWith("draft")).at(-1);
 
 const box = () => screen.getByRole("textbox", { name: /message|nhắn/i }) as HTMLTextAreaElement;
 
@@ -287,7 +287,7 @@ test("a send that fails keeps what was typed and says why", async () => {
 });
 
 // S-CH-16
-test("pending_send_survives_reload_until_acknowledged", async () => {
+test("pending_send_does_not_merge_into_the_saved_editing_draft", async () => {
   const { api } = await renderChat("s-wait");
   let finish!: () => void;
   const ack = new Promise<void>(resolve => { finish = resolve; });
@@ -295,22 +295,15 @@ test("pending_send_survives_reload_until_acknowledged", async () => {
     await ack;
     return { type: "sent" };
   });
-  const reloadedText = async () => {
-    vi.resetModules();
-    const { useUnsent: restored } = await import("../../state/unsent");
-    return restored.getState().bySession["s-wait"]?.text;
-  };
-
   fireEvent.change(box(), { target: { value: "sending" } });
   fireEvent.keyDown(box(), { key: "Enter" });
   expect(box()).toHaveValue("");
-  expect(await reloadedText()).toBe("sending");
   fireEvent.change(box(), { target: { value: "sending again" } });
-  flushDrafts(); // A real reload flushes typed drafts on pagehide; Send above must persist without this.
-  expect(await reloadedText()).toBe("sending\nsending again");
+  await act(async () => { await flushDrafts(); });
+  expect(await api.draftGet("session", "s-wait")).toMatchObject({ text: "sending again" });
   await act(async () => finish());
-  flushDrafts();
-  expect(await reloadedText()).toBe("sending again");
+  await act(async () => { await flushDrafts(); });
+  expect(await api.draftGet("session", "s-wait")).toMatchObject({ text: "sending again" });
   expect(box()).toHaveValue("sending again");
 });
 

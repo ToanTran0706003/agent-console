@@ -1,251 +1,250 @@
 import { afterEach, expect, test, vi } from "vitest";
+import { setCurrentApi } from "../ipc/context";
 import { FakeApi } from "../ipc/fake";
+import { flushDrafts, hydrateDraft, useUnsent } from "./unsent";
+import { useUi } from "./ui";
+import { wireStores } from "./wire";
 
 const KEY = "ac.unsent.v1";
-let loaded: typeof import("./unsent") | undefined;
-const reload = async () => {
-  // A real reload flushes on pagehide; model it before replacing this module.
-  loaded?.flushDrafts();
-  vi.resetModules();
-  loaded = await import("./unsent");
-  return loaded.useUnsent;
-};
+const state = useUnsent.getState;
+const legacy = (bySession: Record<string, { text: string }>) => JSON.stringify({ version: 1, state: { bySession } });
+const writeCalls = (api: FakeApi) => api.calls.filter(c => c.name === "draftPut" || c.name === "draftRemove");
+
+function setup() {
+  const api = new FakeApi();
+  setCurrentApi(api);
+  return api;
+}
 
 afterEach(() => {
-  loaded?.useUnsent.getState().reset();
-  loaded?.flushDrafts();
+  state().reset();
+  useUi.setState({ currentSessionId: null, viewer: null });
   localStorage.removeItem(KEY);
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
-// S-RS-17
-test("keystrokes_write_storage_once_after_a_pause", async () => {
-  const store = await reload();
-  const { flushDrafts, DRAFT_SAVE_MS } = await import("./unsent");
+test("saves the latest edit 500 ms after typing stops", async () => {
   vi.useFakeTimers();
-  const text = "x".repeat(100_000);
-  const reads = vi.fn(() => text);
-  for (let i = 0; i < 5; i++) {
-    store.getState().set(`large-${i}`, { text });
-    Object.defineProperty(store.getState().bySession[`large-${i}`]!, "text", { get: reads, configurable: true });
-  }
-  flushDrafts();
-  reads.mockClear();
-  const writes = vi.spyOn(Storage.prototype, "setItem");
-  const stringify = vi.spyOn(JSON, "stringify");
-  try {
-    for (let i = 0; i < 50; i++) {
-      store.getState().set("editing", { text: `typed ${i}` });
-      vi.advanceTimersByTime(10);
-    }
-    expect(writes).not.toHaveBeenCalled();
-    expect(stringify).not.toHaveBeenCalled();
-    expect(reads).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(DRAFT_SAVE_MS - 11);
-    expect(writes).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
-    expect(writes).toHaveBeenCalledOnce();
-    expect(JSON.parse(localStorage.getItem(KEY)!).state.bySession.editing.text).toBe("typed 49");
-  } finally {
-    writes.mockRestore(); stringify.mockRestore(); vi.useRealTimers();
-  }
+  const api = setup();
+  await hydrateDraft(api, "s-a");
+  state().set("s-a", { text: "older" });
+  await vi.advanceTimersByTimeAsync(200);
+  state().set("s-a", { text: "latest" });
+  await vi.advanceTimersByTimeAsync(499);
+  expect(writeCalls(api)).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(writeCalls(api)).toHaveLength(1);
+  expect(await api.draftGet("session", "s-a")).toMatchObject({ text: "latest", revision: 1 });
 });
 
-// S-RS-17
-test("opening_another_session_writes_at_once", async () => {
-  const store = await reload();
-  const { useUi } = await import("./ui");
-  const { setCurrentApi } = await import("../ipc/context");
-  setCurrentApi(new FakeApi());
-  useUi.setState({ currentSessionId: "s-a" });
-  store.getState().set("s-a", { text: "before switch" });
-  const writes = vi.spyOn(Storage.prototype, "setItem");
-  try {
-    useUi.getState().openSession("s-b");
-    expect(writes).toHaveBeenCalledWith(KEY, expect.any(String));
-    expect(JSON.parse(localStorage.getItem(KEY)!).state.bySession["s-a"].text).toBe("before switch");
-  } finally { writes.mockRestore(); }
+test("reload_restores_attachments_even_without_text", async () => {
+  const api = setup();
+  await hydrateDraft(api, "s-a");
+  await hydrateDraft(api, "s-b");
+  state().set("s-a", { text: "Xin chào\nnext", attachments: ["temporary.png", "notes.txt"] });
+  state().set("s-b", { attachments: ["attachment-only.png"] });
+  expect(await flushDrafts()).toBe(true);
+  state().reset();
+  await hydrateDraft(api, "s-a");
+  await hydrateDraft(api, "s-b");
+  expect(state().bySession["s-a"]).toEqual({ text: "Xin chào\nnext", attachments: ["temporary.png", "notes.txt"] });
+  expect(state().bySession["s-b"]).toEqual({ text: "", attachments: ["attachment-only.png"] });
+  state().set("s-b", { attachments: [] });
+  await flushDrafts();
+  expect(await api.draftGet("session", "s-b")).toBeNull();
 });
 
-// S-RS-17
-test("hiding_or_leaving_the_page_writes_at_once", async () => {
-  const store = await reload();
-  const { wireStores } = await import("./wire");
-  const off = wireStores(new FakeApi());
-  const writes = vi.spyOn(Storage.prototype, "setItem");
+test("failed load keeps edits in memory and blocks puts and removes", async () => {
+  const api = setup();
+  const raw = legacy({ "s-a": { text: "old draft" } });
+  localStorage.setItem(KEY, raw);
+  api.failNext("draftGet", "disk unavailable");
+  await hydrateDraft(api, "s-a");
+  state().set("s-a", { attachments: ["notes.txt"] });
+  expect(await flushDrafts()).toBe(false);
+  expect(state().bySession["s-a"]?.attachments).toEqual(["notes.txt"]);
+  expect(state().loadErrors["s-a"]).toBe(true);
+  expect(writeCalls(api)).toEqual([]);
+  expect(localStorage.getItem(KEY)).toBe(raw);
+  await hydrateDraft(api, "s-a");
+  expect(await flushDrafts()).toBe(true);
+  expect(state().bySession["s-a"]).toEqual({ text: "old draft", attachments: ["notes.txt"] });
+  expect(localStorage.getItem(KEY)).toBeNull();
+});
+
+test("lost save response retries the exact revision and retains the editing payload", async () => {
+  const api = setup();
+  const write = api.draftPut.bind(api);
+  const put = vi.spyOn(api, "draftPut").mockImplementationOnce(async draft => {
+    await write(draft);
+    throw new Error("lost response");
+  });
+  await hydrateDraft(api, "s-a");
+  state().set("s-a", { text: "keep me", attachments: ["notes.txt"] });
+  expect(await flushDrafts("s-a")).toBe(false);
+  expect(state().bySession["s-a"]).toEqual({ text: "keep me", attachments: ["notes.txt"] });
+  expect(state().saveErrors["s-a"]).toBe(true);
+  expect(await flushDrafts("s-a")).toBe(true);
+  expect(put.mock.calls[1]).toEqual(put.mock.calls[0]);
+  expect(state().saveErrors["s-a"]).toBe(false);
+});
+
+test("a save completion is scoped to its session", async () => {
+  const api = setup();
+  const write = api.draftPut.bind(api);
+  let complete!: () => void;
+  const wait = new Promise<void>(resolve => { complete = resolve; });
+  vi.spyOn(api, "draftPut").mockImplementationOnce(async draft => {
+    await wait;
+    return write(draft);
+  });
+  await hydrateDraft(api, "s-a");
+  await hydrateDraft(api, "s-b");
+  state().set("s-a", { text: "first session" });
+  const pending = flushDrafts("s-a");
+  state().set("s-b", { text: "second session", attachments: ["b.txt"] });
+  await flushDrafts("s-b");
+  complete();
+  await pending;
+  expect(state().bySession["s-b"]).toEqual({ text: "second session", attachments: ["b.txt"] });
+  expect(await api.draftGet("session", "s-b")).toMatchObject({ text: "second session", revision: 1 });
+});
+
+test("a controlled session switch awaits the prior draft", async () => {
+  const api = setup();
+  const write = api.draftPut.bind(api);
+  let complete!: () => void;
+  const wait = new Promise<void>(resolve => { complete = resolve; });
+  vi.spyOn(api, "draftPut").mockImplementationOnce(async draft => {
+    await wait;
+    return write(draft);
+  });
+  await hydrateDraft(api, "s-a");
+  useUi.setState({ currentSessionId: "s-a", view: "chat" });
+  state().set("s-a", { text: "before switch" });
+  useUi.getState().openSession("s-b");
+  expect(useUi.getState().currentSessionId).toBe("s-a");
+  complete();
+  await vi.waitFor(() => expect(useUi.getState().currentSessionId).toBe("s-b"));
+  expect(await api.draftGet("session", "s-a")).toMatchObject({ text: "before switch" });
+});
+
+test("hidden and leaving events flush edits ahead of the timer", async () => {
+  const api = setup();
+  const off = wireStores(api);
   try {
-    store.getState().set("s", { text: "hidden" });
-    writes.mockClear();
+    await hydrateDraft(api, "s-a");
+    state().set("s-a", { text: "hidden" });
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     document.dispatchEvent(new Event("visibilitychange"));
-    expect(writes).toHaveBeenCalledWith(KEY, expect.any(String));
-    store.getState().set("s", { text: "leaving" });
-    writes.mockClear();
+    expect(await api.draftGet("session", "s-a")).toMatchObject({ text: "hidden" });
+    state().set("s-a", { text: "leaving" });
     window.dispatchEvent(new Event("pagehide"));
-    expect(writes).toHaveBeenCalledWith(KEY, expect.any(String));
-    expect(JSON.parse(localStorage.getItem(KEY)!).state.bySession.s.text).toBe("leaving");
-  } finally { off(); writes.mockRestore(); vi.restoreAllMocks(); }
+    await vi.waitFor(async () => expect(await api.draftGet("session", "s-a")).toMatchObject({ text: "leaving" }));
+  } finally { off(); }
 });
 
-// S-RS-17
-test("quit_request_writes_at_once", async () => {
-  const store = await reload();
-  const { wireStores } = await import("./wire");
-  const api = new FakeApi();
-  const off = wireStores(api);
-  store.getState().set("s", { text: "before quit" });
-  const writes = vi.spyOn(Storage.prototype, "setItem");
-  try {
-    api.emit("app://quit-requested", { sessions: 1, terminals: 0, uncounted: false });
-    expect(writes).toHaveBeenCalledWith(KEY, expect.any(String));
-    expect(JSON.parse(localStorage.getItem(KEY)!).state.bySession.s.text).toBe("before quit");
-  } finally { off(); writes.mockRestore(); }
+test("a failed legacy import leaves the original bytes until confirmation", async () => {
+  const api = setup();
+  const raw = legacy({ "s-a": { text: "old\nnext" }, untouched: { text: "another draft" } });
+  localStorage.setItem(KEY, raw);
+  api.failNext("draftPut", "disk full");
+  await hydrateDraft(api, "s-a");
+  expect(localStorage.getItem(KEY)).toBe(raw);
+  expect(state().loadErrors["s-a"]).toBe(true);
+  await hydrateDraft(api, "s-a");
+  expect(await api.draftGet("session", "s-a")).toMatchObject({ text: "old\nnext", revision: 1 });
+  expect(localStorage.getItem(KEY)).toBe(legacy({ untouched: { text: "another draft" } }));
 });
 
-// S-RS-17
-test("clearing_persisted_storage_cancels_a_pending_write", async () => {
-  const store = await reload();
-  store.getState().set("s", { text: "do not restore this" });
-  store.persist.clearStorage();
-  loaded!.flushDrafts();
-  expect(localStorage.getItem(KEY)).toBeNull();
+test("a newer SQLite draft leaves the old legacy bytes intact", async () => {
+  const api = setup();
+  const raw = legacy({ "s-a": { text: "old" } });
+  localStorage.setItem(KEY, raw);
+  await api.draftPut({ kind: "session", session_id: "s-a", text: "new", attachments: ["new.txt"], revision: 2 });
+  const put = vi.spyOn(api, "draftPut");
+  await hydrateDraft(api, "s-a");
+  expect(state().bySession["s-a"]).toEqual({ text: "new", attachments: ["new.txt"] });
+  expect(put).not.toHaveBeenCalled();
+  expect(localStorage.getItem(KEY)).toBe(raw);
 });
 
-// S-RS-17
-test("unavailable_storage_keeps_the_latest_draft_in_memory", async () => {
-  const store = await reload();
-  const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("storage full"); });
-  try {
-    expect(() => { store.getState().set("s", { text: "still here" }); loaded!.flushDrafts(); }).not.toThrow();
-    expect(store.getState().bySession.s?.text).toBe("still here");
-  } finally { blocked.mockRestore(); }
-  store.getState().set("s", { text: "latest" });
-  loaded!.flushDrafts();
-  expect(JSON.parse(localStorage.getItem(KEY)!).state.bySession.s.text).toBe("latest");
+test("clearing a newer SQLite draft cannot restore the older legacy text", async () => {
+  const api = setup();
+  const raw = legacy({ "s-a": { text: "old" } });
+  localStorage.setItem(KEY, raw);
+  await api.draftPut({ kind: "session", session_id: "s-a", text: "new", attachments: [], revision: 2 });
+  await hydrateDraft(api, "s-a");
+  state().set("s-a", { text: "" });
+  expect(await flushDrafts()).toBe(true);
+  state().reset();
+  await hydrateDraft(api, "s-a");
+  expect(state().bySession["s-a"]).toBeUndefined();
+  expect(localStorage.getItem(KEY)).toBe(raw);
 });
 
-// S-RS-13: preserve the existing disk guarantee through the new Sending representation.
-test("in_flight_text_stays_on_disk_until_settled", async () => {
-  const store = await reload();
-  const draft = { text: "sending", attachments: ["private.txt"] };
-  store.getState().set("s", draft);
-  store.getState().beginSend("s", draft, false, null, "transcript");
-  expect(JSON.parse(localStorage.getItem(KEY)!).state.bySession.s).toEqual({ text: "sending" });
-  store.getState().set("s", { text: "next" });
-  loaded!.flushDrafts(); // Typed drafts now wait for the save pause or a lifecycle flush.
-  expect(JSON.parse(localStorage.getItem(KEY)!).state.bySession.s).toEqual({ text: "sending\nnext" });
-  store.getState().finishSend("s", draft);
-  expect(JSON.parse(localStorage.getItem(KEY)!).state.bySession.s).toEqual({ text: "next" });
-  expect((await reload()).getState().bySession.s).toEqual({ text: "next", attachments: [] });
-});
-
-// S-CH-16
-test("draft_survives_reload", async () => {
-  const store = await reload();
-  store.getState().set("s-a", { text: "draft a" });
-  store.getState().set("s-b", { text: "draft b" });
-
-  const restored = await reload();
-  expect(restored.getState().bySession["s-a"]?.text).toBe("draft a");
-  expect(restored.getState().bySession["s-b"]?.text).toBe("draft b");
-  restored.getState().set("s-a", { text: "" });
-  expect((await reload()).getState().bySession["s-a"]).toBeUndefined();
-});
-
-// S-CH-16
-test("attachments_are_not_persisted", async () => {
-  const store = await reload();
-  store.getState().set("s-a", { text: "draft", attachments: ["temporary.png"] });
-  store.getState().set("s-b", { attachments: ["attachment-only.png"] });
-  loaded!.flushDrafts();
-  expect(store.getState().bySession["s-a"]?.attachments).toEqual(["temporary.png"]);
-  expect(JSON.parse(localStorage.getItem(KEY) ?? "null")).toEqual({
-    version: 1,
-    state: { bySession: { "s-a": { text: "draft" } } },
-  });
-  expect((await reload()).getState().bySession["s-a"]).toEqual({ text: "draft", attachments: [] });
-});
-
-// S-CH-16
-test("corrupt_draft_storage_is_ignored", async () => {
-  for (const raw of [
-    "{",
-    JSON.stringify({ version: 2, state: { bySession: { "s-a": { text: "draft" } } } }),
-    JSON.stringify({ version: 1, state: { bySession: { "s-a": { text: 42 } } } }),
-    JSON.stringify({ version: 1, state: { bySession: { "s-a": { text: "draft", attachments: ["foreign.png"] } } } }),
-  ]) {
+test("malformed legacy storage stays intact", async () => {
+  const api = setup();
+  for (const raw of ["{", '{"version":1,"state":{"bySession":{"s-a":{"text":42}}}}']) {
     localStorage.setItem(KEY, raw);
-    const store = await reload();
-    expect(store.persist.hasHydrated()).toBe(true);
-    expect(store.getState().bySession).toEqual({});
+    state().reset();
+    await hydrateDraft(api, "s-a");
+    expect(state().bySession).toEqual({});
+    expect(localStorage.getItem(KEY)).toBe(raw);
   }
+  expect(writeCalls(api)).toEqual([]);
 });
 
-// S-CH-16
-test("removed_session_drops_draft", async () => {
-  const store = await reload();
-  const { wireStores } = await import("./wire");
-  const api = new FakeApi();
-  const off = wireStores(api);
-  try {
-    store.getState().set("s-a", { text: "removed" });
-    store.getState().set("s-b", { text: "kept" });
-    api.emit("session-removed", { id: "s-a" });
-    expect(store.getState().bySession["s-a"]).toBeUndefined();
-    const restored = await reload();
-    expect(restored.getState().bySession["s-a"]).toBeUndefined();
-    expect(restored.getState().bySession["s-b"]?.text).toBe("kept");
-  } finally {
-    off();
-  }
+test("an in-flight send never becomes part of the editing draft on reload", async () => {
+  const api = setup();
+  await hydrateDraft(api, "s-a");
+  const outgoing = { text: "sending", attachments: ["private.txt"] };
+  state().set("s-a", outgoing);
+  expect(state().beginSend("s-a", outgoing, false, null, "transcript")).toBe(true);
+  state().set("s-a", { text: "next", attachments: ["next.txt"] });
+  await flushDrafts();
+  state().reset();
+  await hydrateDraft(api, "s-a");
+  expect(state().bySession["s-a"]).toEqual({ text: "next", attachments: ["next.txt"] });
+  expect(state().sendingBySession["s-a"]).toBeUndefined();
 });
 
-// S-CH-16
-test("draft_cap_never_splits_char", async () => {
-  const store = await reload();
+test("the persisted session cap preserves Unicode boundaries and the editor keeps full text", async () => {
+  const api = setup();
   const prefix = "x".repeat(199_999);
-  store.getState().set("s-a", { text: prefix + "🐙tail" });
-  store.getState().set("s-b", { text: prefix.slice(1) + "🐙tail" });
-  loaded!.flushDrafts();
-  const stored = JSON.parse(localStorage.getItem(KEY) ?? "null").state.bySession;
-  expect(stored["s-a"].text.length).toBe(199_999);
-  expect(stored["s-a"].text).toBe(prefix);
-  expect(stored["s-b"].text).toBe(prefix.slice(1) + "🐙");
-  const restored = await reload();
-  expect(restored.getState().bySession["s-a"]?.text).toBe(stored["s-a"].text);
-  expect(restored.getState().bySession["s-b"]?.text).toBe(stored["s-b"].text);
+  const text = prefix + "🐙tail";
+  state().set("s-a", { text });
+  state().set("s-b", { text: prefix.slice(1) + "🐙tail" });
+  await flushDrafts();
+  expect(state().bySession["s-a"]?.text).toBe(text);
+  expect((await api.draftGet("session", "s-a"))?.text).toBe(prefix);
+  expect((await api.draftGet("session", "s-b"))?.text).toBe(prefix.slice(1) + "🐙");
 });
 
-// S-CH-16: a draft goes only on an explicit removal. A session list that lacks a session (stale, partial, a project
-// list that missed one) never deletes what the user typed.
-test("a_session_list_without_the_session_keeps_its_draft", async () => {
-  const store = await reload();
-  const { useSessions } = await import("./sessions");
-  const { wireStores } = await import("./wire");
-  const api = new FakeApi();
-  await useSessions.getState().load(api);
-  const known = api.sessions.find(session => session.project_id === "b")!.id;
-  store.getState().set("not-in-this-list", { text: "typed while the list was loading" });
-  store.getState().set(known, { text: "draft of a known session" });
+test("an explicit session removal forgets its draft and stops unsaved writes", async () => {
+  const api = setup();
   const off = wireStores(api);
   try {
-    await api.projectRemove("b"); // the fake sends only projects-changed: a list that lacks the session
-  } finally {
-    off();
-  }
-  expect(store.getState().bySession["not-in-this-list"]?.text).toBe("typed while the list was loading");
-  expect(store.getState().bySession[known]?.text).toBe("draft of a known session");
-  const restored = await reload();
-  expect(restored.getState().bySession["not-in-this-list"]?.text).toBe("typed while the list was loading");
-  expect(restored.getState().bySession[known]?.text).toBe("draft of a known session");
+    state().set("s-a", { text: "removed" });
+    state().set("s-b", { text: "kept" });
+    api.emit("session-removed", { id: "s-a" });
+    await flushDrafts();
+    expect(state().bySession["s-a"]).toBeUndefined();
+    expect(await api.draftGet("session", "s-a")).toBeNull();
+    expect(await api.draftGet("session", "s-b")).toMatchObject({ text: "kept" });
+  } finally { off(); }
 });
 
-// S-CH-16
-test("no_drafts_leave_nothing_in_storage", async () => {
-  const store = await reload();
-  store.getState().set("s", { text: "x" });
-  store.getState().set("s", { text: "" });
-  loaded!.flushDrafts();
-  expect(localStorage.getItem(KEY)).toBeNull();
+test("a partial session list keeps the draft of an unlisted session", async () => {
+  const api = setup();
+  const off = wireStores(api);
+  try {
+    state().set("not-in-list", { text: "typed while the list was loading" });
+    api.emit("projects-changed", api.seed.projects);
+    await flushDrafts();
+    state().reset();
+    await hydrateDraft(api, "not-in-list");
+    expect(state().bySession["not-in-list"]?.text).toBe("typed while the list was loading");
+  } finally { off(); }
 });
