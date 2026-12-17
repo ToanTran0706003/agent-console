@@ -55,7 +55,7 @@ export function ActivityInbox({ active, currentId, actions }: { active: boolean;
           </button>
         </Tooltip>
         {filterOpen && filterButton.current && <Menu anchor={filterButton.current} label={filterLabel}
-          className="workspace-session-menu" returnFocusOnTab onClose={() => setFilterOpen(false)}
+          className="workspace-session-menu" showClippedLabels returnFocusOnTab onClose={() => setFilterOpen(false)}
           items={(["all", ...activityStates] as const).map(state => ({
             kind: "item", id: state, label: statusLabel(state), checked: state === filter, onSelect: () => setFilter(state),
           }))} />}

@@ -53,6 +53,8 @@ export function Menu(props: {
   returnFocusOnTab?: boolean;
   /** Component-specific surface, e.g. the status bar's usage popover. */
   className?: string;
+  /** Show the full text on hover when a width-constrained menu clips a label. */
+  showClippedLabels?: boolean;
   /** Pixels between the anchor and the menu (M27-T03: the "+" menu's 6). */
   gap?: number;
 }) {
@@ -97,6 +99,12 @@ export function Menu(props: {
       el.style.left = `${Math.max(MARGIN, Math.min(at.x, window.innerWidth - el.offsetWidth - MARGIN))}px`;
       el.style.top = `${Math.max(MARGIN, Math.min(at.y, window.innerHeight - el.offsetHeight - MARGIN))}px`;
       el.dataset.side = anchored && above ? "top" : "bottom"; // the enter slide moves away from the anchor
+      if (props.showClippedLabels) {
+        for (const label of el.querySelectorAll<HTMLSpanElement>(".menu-label")) {
+          if (label.scrollWidth > label.clientWidth) label.title = label.textContent ?? "";
+          else label.removeAttribute("title");
+        }
+      }
     }
     position();
     window.addEventListener("resize", position);

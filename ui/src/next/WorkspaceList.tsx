@@ -82,7 +82,7 @@ export function useSessionRows({ onSelect, sessionActions }: SessionListActions,
 
   const session = menu && sessions[menu.id];
   const popup = menu && session && <Menu key={menu.id} anchor={menu.anchor} label={session.title}
-    className="workspace-session-menu" returnFocusOnTab onClose={() => setMenu(undefined)}
+    className="workspace-session-menu" showClippedLabels returnFocusOnTab onClose={() => setMenu(undefined)}
     items={sessionActions(session).map(action => ({
       kind: "item", id: action.id, icon: action.icon, label: action.label, danger: action.id === "delete-session",
       disabled: !!action.reason, onSelect: action.run,
@@ -220,7 +220,7 @@ export function WorkspaceList({ active, currentId, start, search, actions, pendi
   return <nav ref={nav} id={listId} className="project-list" aria-label={label}>
     {popup}
     {projectMenu && <Menu anchor={projectMenu.anchor} label={projectMenu.project.name}
-      className="workspace-session-menu" returnFocusOnTab onClose={() => setProjectMenu(undefined)}
+      className="workspace-session-menu" showClippedLabels returnFocusOnTab onClose={() => setProjectMenu(undefined)}
       items={[{ kind: "item", id: "project-settings", icon: "gear", label: t("next.frame.projectSettings"),
         onSelect: () => openProjectSettings(projectMenu.project.id, projectMenu.anchor) }]} />}
     <div className="workspace-controls">
