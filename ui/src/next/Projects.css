@@ -35,16 +35,45 @@ body[data-ui="next"] .modal:has(.ap-opts, .ap-fields, .ap-repos, .mapping-form, 
   max-block-size: 90vh; max-inline-size: calc(100% - 32px); overflow: auto; overflow-wrap: anywhere;
 }
 body[data-ui="next"] .machines.projects button, body[data-ui="next"] .machines .mapping-form button { height: 36px; }
-body[data-ui="next"] .projects .projects-list > button {
-  display: grid; width: 100%; height: auto; grid-template-columns: minmax(0, 1fr);
-  padding: 12px; text-align: left; gap: 4px;
+fieldset.project-fields { display: contents; }
+body[data-ui="next"] .project-breadcrumb { flex: none; }
+body[data-ui="next"] .settings-pane-heading :is(#settings-projects, [id^="settings-repo-"]) {
+  width: fit-content; max-width: 100%; overflow-wrap: anywhere;
 }
-body[data-ui="next"] .projects strong { min-width: 0; overflow-x: clip; white-space: nowrap; text-overflow: ellipsis; }
+body[data-ui="next"] .projects-overview > .btn {
+  margin-block-end: var(--space-3); background: var(--primary); color: var(--on-primary);
+}
+body[data-ui="next"] .projects-overview > .btn:hover { background: var(--soft); }
+body[data-ui="next"] .projects-list {
+  list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule);
+  border-radius: var(--radius-container); background: var(--panel);
+}
+body[data-ui="next"] .projects-list li + li { border-top: 1px solid var(--rule); }
+body[data-ui="next"] .btn.project-overview-row {
+  display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr) auto auto;
+  width: 100%; height: auto; gap: var(--space-3); padding: var(--space-3);
+  text-align: start; color: var(--ink); background: transparent;
+}
+body[data-ui="next"] .project-overview-row:hover { background: var(--selection); }
+body[data-ui="next"] .project-overview-row:focus-visible { outline-offset: -2px; }
+body[data-ui="next"] .project-overview-row .mono {
+  display: grid; place-items: center; inline-size: 24px; block-size: 24px;
+  border-radius: var(--radius-control); background: var(--field); color: var(--project-color, var(--ink));
+}
+body[data-ui="next"] .project-overview-label { display: grid; gap: var(--space-1); min-width: 0; }
+body[data-ui="next"] :is(.project-overview-label, .projects) strong {
+  min-width: 0; overflow-x: clip; white-space: nowrap; text-overflow: ellipsis;
+}
+body[data-ui="next"] .project-overview-row small { color: var(--soft); font-size: var(--secondary-size); }
+@media (max-width: 48em) {
+  body[data-ui="next"] .btn.project-overview-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  body[data-ui="next"] .project-overview-summary { display: none; }
+}
 body[data-ui="next"] .project-path { white-space: nowrap; display: flex; min-width: 0; gap: 8px; color: var(--soft); align-items: baseline; }
 body[data-ui="next"] .project-path code { direction: rtl; text-align: left; color: var(--ink); }
 body[data-ui="next"] .project-path bdi { direction: ltr; }
-body[data-ui="next"] .projects .project-save { position: sticky; bottom: 0; padding: 8px 0; justify-content: end; background: var(--pop); }
-body[data-ui="next"] .project-editor .machine-danger button { align-self: start; }
+body[data-ui="next"] .machines.project-editor { padding: var(--space-3) 0; block-size: auto; overflow: visible; }
+body[data-ui="next"] .project-editor > .danger { align-self: start; }
 body[data-ui="next"] .projects .repo-row { gap: 4px; padding: 8px 0; border-top: 1px solid var(--rule); }
 body[data-ui="next"] .projects .repo-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 body[data-ui="next"] .projects .repo-actions button { height: 32px; white-space: normal; }
@@ -64,10 +93,7 @@ body[data-ui="next"] .repo-confirm { display: grid; gap: 8px; }
 body[data-ui="next"] .repo-confirm ul { display: grid; gap: 8px; max-block-size: 32vh; overflow: auto; list-style: none; padding: 8px; border: 1px solid var(--rule); border-radius: var(--radius-control); }
 body[data-ui="next"] .repo-confirm li { display: grid; gap: 4px; overflow-wrap: anywhere; }
 body[data-ui="next"] .repo-confirm code { font-family: var(--code-family); color: var(--soft); }
-body[data-ui="next"] .machines.projects .startup-error[role=alert] { color: var(--ink); overflow: auto; padding: 4px; }
-body[data-ui="next"] .projects .startup-error strong { white-space: normal; }
-body[data-ui="next"] .projects .startup-error .btn-ghost { background: none; }
-body[data-ui="next"] .projects .startup-error .primary { margin-top: 8px; }
+body[data-ui="next"] .projects-overview .startup-error .btn-default { margin-top: var(--space-2); }
 body[data-ui="next"] .modal .machines.mapping-panel { padding: 12px 0 0; height: auto; block-size: auto; }
 body[data-ui="next"] :is(.projects, .mapping-panel) label { min-width: 0; }
 body[data-ui="next"]:has(.modal-backdrop .ap-opts, .modal-backdrop .ap-fields, .modal-backdrop .ap-repos, .modal-backdrop .ap-sub, .mapping-panel) .palette-backdrop { display: none; }

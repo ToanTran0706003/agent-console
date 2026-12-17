@@ -19,7 +19,7 @@ export type SettingsPane = {
 export type SettingsContribution = {
   pane: string; group: Key; order: number; entries: SettingsEntry[]; Rows: ComponentType<PreferenceProps>;
 };
-export type SettingsRegistry = { panes: SettingsPane[]; contributions: SettingsContribution[] };
+export type SettingsRegistry = { panes: SettingsPane[]; contributions: SettingsContribution[]; projectOverview?: boolean };
 type RegistryModule = { pane?: SettingsPane; contributions?: SettingsContribution[] };
 
 /** Accepting a module map also makes the zero-edit package extension contract testable. */
@@ -31,16 +31,25 @@ export function createSettingsRegistry(modules: Record<string, RegistryModule>):
 }
 
 export const settingsRegistry = createSettingsRegistry(import.meta.glob<RegistryModule>(["./settings/panes/*/index.tsx", "./settings/panes/*/contrib.tsx"], { eager: true }));
+export const nextSettingsRegistry = { ...settingsRegistry, projectOverview: true };
 
 /** The first initial of the project's sidebar tile (`monogram` in ProjectRow): its first letter or digit, upper case; `P` when the name has none. */
 const initial = (name: string) => (name.match(/[\p{L}\p{N}]/u)?.[0] ?? "P").toLocaleUpperCase("vi");
 
 export function settingsPanes(registry: SettingsRegistry, projects: Project[]): SettingsPane[] {
-  return registry.panes.flatMap(pane => pane.id === "projects"
-    ? projects.map(project => ({ ...pane, id: `repo-${project.id}`, projectId: project.id, title: project.name + (project.hidden ? ` ${t("settings.projects.hidden")}` : ""), monogram: { letter: initial(project.name), color: projectSwatchName(projectDisplayColor(project.color)) } }))
-    : [pane]);
+  return registry.panes.flatMap(pane => {
+    if (pane.id !== "projects") return [pane];
+    const repositories = projects.map(project => ({
+      ...pane, id: `repo-${project.id}`, projectId: project.id,
+      title: project.name + (project.hidden ? ` ${t("settings.projects.hidden")}` : ""),
+      monogram: { letter: initial(project.name), color: projectSwatchName(projectDisplayColor(project.color)) },
+      keywords: registry.projectOverview && project.root_path ? [...(pane.keywords ?? []), project.root_path] : pane.keywords,
+    }));
+    return registry.projectOverview ? [pane, ...repositories] : repositories;
+  });
 }
 
 export function paneEntries(pane: SettingsPane, registry: SettingsRegistry): SettingsEntry[] {
+  if (pane.id === "projects" && registry.projectOverview) return [];
   return [...pane.entries, ...registry.contributions.filter(c => c.pane === (pane.projectId ? "projects" : pane.id)).flatMap(c => c.entries)];
 }
