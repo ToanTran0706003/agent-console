@@ -246,7 +246,7 @@ it("moves rail focus and opens Activity and Settings from the keyboard", async (
   expect(workspaces).toHaveAttribute("aria-expanded", "false");
   const inbox = within(screen.getByRole("navigation", { name: "Activity" }));
   expect(inbox.getByRole("button", { name: "Sửa lỗi đơn hàng" })).toBeVisible();
-  expect(inbox.queryByRole("button", { name: "Báo cáo doanh thu" })).not.toBeInTheDocument();
+  expect(inbox.getByRole("button", { name: "Báo cáo doanh thu" })).toBeVisible();
 
   await user.keyboard("{End}{Enter}");
   expect(screen.getByRole("menu", { name: "Accounts" })).toBeVisible();
@@ -270,7 +270,43 @@ it("shows an empty Activity list and can switch back to Projects", async () => {
   expect(screen.getByRole("navigation", { name: "Projects" })).toBeVisible();
 });
 
-it("workspace_cards_keep_members", async () => {
+it("filters Activity by status and title with a count and an empty panel", async () => {
+  const { user } = await setup();
+  await user.click(button("Activity"));
+  const inbox = within(screen.getByRole("navigation", { name: "Activity" }));
+  const count = inbox.getByLabelText("Sessions shown");
+  const filter = inbox.getByRole("button", { name: "Filter by status" });
+  expect(Number(count.textContent)).toBeGreaterThan(3);
+  const examples = [
+    ["Needs permission", "Đẩy nhánh lên remote"],
+    ["Waiting for you", "UAT-95 làm tròn tiền"],
+    ["Error", "Báo cáo doanh thu"],
+    ["Working", "Tối ưu truy vấn"],
+  ];
+  for (const [state, title] of examples) {
+    await user.click(filter);
+    const menu = within(screen.getByRole("menu", { name: "Filter by status" }));
+    await user.click(menu.getByRole("menuitemradio", { name: state }));
+    expect(inbox.getByRole("button", { name: title! })).toBeVisible();
+    expect(inbox.queryByRole("button", { name: examples.find(pair => pair[0] !== state)![1] })).not.toBeInTheDocument();
+  }
+  await user.click(inbox.getByRole("button", { name: "Search Activity" }));
+  const input = inbox.getByRole("searchbox", { name: "Search Activity" });
+  expect(input).toHaveFocus();
+  await user.type(input, "TRUY VẤN");
+  expect(inbox.getByRole("button", { name: "Tối ưu truy vấn" })).toBeVisible();
+  expect(count).toHaveTextContent(/^1$/);
+  await user.clear(input);
+  await user.type(input, "Báo cáo");
+  expect(inbox.getByText("No matching sessions")).toBeVisible();
+  expect(count).toHaveTextContent(/^0$/);
+  await user.click(inbox.getByRole("button", { name: "Clear filters" }));
+  expect(input).toHaveValue("");
+  expect(input).toHaveFocus();
+  expect(inbox.getByRole("button", { name: "Báo cáo doanh thu" })).toBeVisible();
+});
+
+it("workspace_rows_nest_agents_under_worktree", async () => {
   const api = previewFake("workspaces");
   api.seed.settings.language = "en";
   api.seed.sessions = api.seed.sessions.filter(s => ["s-a1", "s-a2", "s-sleep", "s-ticket", "s-exit"].includes(s.id));
@@ -280,8 +316,23 @@ it("workspace_cards_keep_members", async () => {
   await screen.findByRole("button", { name: "Sửa lỗi đơn hàng" });
   const projects = within(screen.getByRole("navigation", { name: "Projects" }));
   const card = within(projects.getByRole("group", { name: "demo/sua-loi-don-hang" }));
-  expect(card.getAllByRole("button").map(item => item.getAttribute("aria-label")))
-    .toEqual(["Sửa lỗi đơn hàng", "Báo cáo doanh thu"]);
+  const branch = card.getByRole("button", { name: "demo/sua-loi-don-hang" });
+  expect(branch).toHaveAttribute("aria-expanded", "true");
+  expect(card.getByRole("button", { name: "Actions for Sửa lỗi đơn hàng" })).toBeVisible();
+  await user.click(branch);
+  expect(branch).toHaveAttribute("aria-expanded", "false");
+  expect(card.queryByRole("button", { name: "Báo cáo doanh thu" })).not.toBeInTheDocument();
+  await user.click(branch);
+  const firstRow = card.getByRole("button", { name: "Sửa lỗi đơn hàng" });
+  const nextRow = card.getByRole("button", { name: "Báo cáo doanh thu" });
+  act(() => firstRow.focus());
+  expect(firstRow).toHaveAttribute("tabindex", "0");
+  expect(nextRow).toHaveAttribute("tabindex", "-1");
+  await user.keyboard("{ArrowDown}");
+  expect(nextRow).toHaveFocus();
+  expect(firstRow).toHaveAttribute("tabindex", "-1");
+  await user.keyboard("{Enter}");
+  expect(await screen.findByRole("tab", { name: "Báo cáo doanh thu", selected: true })).toBeVisible();
   for (const name of ["Sửa lỗi đơn hàng", "Báo cáo doanh thu"]) {
     await user.click(card.getByRole("button", { name }));
     expect(await screen.findByRole("tab", { name, selected: true })).toBeVisible();
@@ -291,6 +342,15 @@ it("workspace_cards_keep_members", async () => {
   expect(within(folders[0]!).getByRole("button", { name: "Dò lỗi bằng terminal" })).toBeVisible();
   expect(within(folders[0]!).getByRole("button", { name: "Terminal trống" })).toBeVisible();
   expect(within(folders[1]!).getByRole("button", { name: "TICKET-12 Duplicate gift line" })).toBeVisible();
+});
+it("opens the selected project's settings and restores focus to its actions", async () => {
+  const { user } = await setup();
+  const actions = button("Actions for Project A");
+  await user.click(actions);
+  await user.click(within(screen.getByRole("menu", { name: "Project A" })).getByRole("menuitem", { name: "Project settings" }));
+  expect(screen.getByRole("heading", { name: "Project A" })).toBeVisible();
+  await user.click(button("Back to app"));
+  await waitFor(() => expect(actions).toHaveFocus());
 });
 
 it("keeps selection, collapsed project groups and Activity across workspace views", async () => {
@@ -750,6 +810,26 @@ it("uses the quiet rule until the separator is hovered or dragged", () => {
   expect(css).toMatch(/\.seam:hover,\s*[^{}]*\.seam:active\s*\{\s*background: var\(--mute\)/);
 });
 
+it("restores the right panel and workspace highlight when closing the only tab fails", async () => {
+  const api = previewFake("workspaces");
+  api.seed.settings.language = "en";
+  await api.tabsOpen({ kind: "session", session_id: "s-a2", target: null });
+  vi.spyOn(api, "tabsClose").mockRejectedValueOnce(new Error("offline"));
+  const { user } = renderWithApi(<App />, api);
+  const name = "Báo cáo doanh thu";
+  const tab = await screen.findByRole("tab", { name, selected: true });
+  await waitFor(() => expect(button(name)).toHaveAttribute("aria-current", "true"));
+  act(() => tab.focus());
+  await user.keyboard("{Delete}");
+  expect(await screen.findByRole("tab", { name, selected: true })).toBeVisible();
+  expect(api.tabsClose).toHaveBeenCalledTimes(1);
+  expect(useUi.getState().currentSessionId).toBeNull();
+  const sidebar = within(screen.getByRole("navigation", { name: "Projects" }));
+  expect(sidebar.getByRole("button", { name })).toHaveAttribute("aria-current", "true");
+  const panel = within(screen.getByRole("complementary"));
+  expect(panel.getByRole("region", { name: "Files" })).toBeVisible();
+});
+
 it("right_panel_is_activity_navigation (S-DT-7)", async () => {
   const { user } = await setup();
   const panel = within(screen.getByRole("complementary"));
@@ -835,6 +915,16 @@ it("runs Find, Compact and Switch from the current chat's card menu", async () =
     Object.assign(session, { mode: "chat", state: "waiting_input", team: null });
   });
   const row = button("Báo cáo doanh thu");
+  const ellipsis = button("Actions for Báo cáo doanh thu");
+  await user.hover(ellipsis);
+  expect(await screen.findByRole("tooltip", { name: "Actions for Báo cáo doanh thu" })).toBeVisible();
+  await user.click(ellipsis);
+  const menu = within(screen.getByRole("menu", { name: "Báo cáo doanh thu" }));
+  for (const name of ["Delete session", "Session details", "Find in chat", "Compact context", "Switch agent"]) {
+    expect(menu.getByRole("menuitem", { name })).toBeVisible();
+  }
+  await user.keyboard("{Escape}");
+  expect(ellipsis).toHaveFocus();
   async function choose(name: string) {
     fireEvent.contextMenu(row);
     await user.click(screen.getByRole("menuitem", { name }));
