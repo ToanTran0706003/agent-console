@@ -81,7 +81,7 @@ export function RemoveProject({ project, hosts, write, close }: {
     return () => { live = false; };
   }, [api, id, kind, attempt]);
 
-  async function confirm() {
+  async function removeReviewed() {
     const current = () => activeId.current === id && useProjects.getState().projects.some(item => item.id === id);
     if (!review || !current() || !write.lock(true)) return;
     setChanged(false);
@@ -128,7 +128,7 @@ export function RemoveProject({ project, hosts, write, close }: {
       {readFailed
         ? <button type="button" className="btn btn-outline" onClick={refresh}>{t("next.frame.retry")}</button>
         : <button type="button" className="btn btn-destructive" disabled={!review || write.busy}
-          aria-busy={write.busy} onClick={event => { if (event.detail < 2) void confirm(); }}>{t("project.remove")}</button>}
+          aria-busy={write.busy} onClick={event => { if (event.detail < 2) void removeReviewed(); }}>{t("project.remove")}</button>}
     </>}>
     <div className="project-removal-review">
       {loading ? <p role="status">{t("next.frame.loading")}</p> :
