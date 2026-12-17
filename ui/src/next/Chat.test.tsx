@@ -422,12 +422,20 @@ it("labels the visible context percentage beside the model", async () => {
   expect(await screen.findByRole("button", { name: "Ngữ cảnh: 27%" })).toHaveTextContent("Ngữ cảnh: 27%");
 });
 
+const chatSessionRow = () => screen.getByRole("button", { name: "UAT-95 làm tròn tiền" });
+function chatSessionMenu() {
+  fireEvent.contextMenu(chatSessionRow());
+  return within(screen.getByRole("menu"));
+}
+
 it("shows local agent and worktree details", async () => {
-  const { api } = await openChat();
-  const details = within(screen.getByRole("complementary"));
+  const { api, user } = await openChat();
+  const menu = chatSessionMenu();
   for (const name of ["Find in chat", "Compact context", "Switch agent"]) {
-    expect(details.getByRole("button", { name }).querySelector("svg")).toBeInTheDocument();
+    expect(menu.getByRole("menuitem", { name }).querySelector("svg")).toBeInTheDocument();
   }
+  await user.click(menu.getByRole("menuitem", { name: "Session details" }));
+  const details = within(screen.getByRole("dialog", { name: "Session details" }));
   expect(details.getByText("Agent")).toBeVisible();
   expect(details.getByTitle(api.seed.sessions.find(s => s.id === "s-wait")!.worktree!.path)).toBeVisible();
   expect(details.getByText("Account")).toBeVisible();
@@ -496,8 +504,8 @@ it("keeps the edited handoff after a failed switch and restores focus on cancel"
   let refuse!: () => void;
   const switchAgent = vi.spyOn(api, "sessionSwitchAgent").mockImplementation(() =>
     new Promise(resolve => { refuse = () => resolve({ kind: "refused", block: "working" }); }));
-  const opener = screen.getByRole("button", { name: "Switch agent" });
-  await user.click(opener);
+  const opener = chatSessionRow();
+  await user.click(chatSessionMenu().getByRole("menuitem", { name: "Switch agent" }));
   const dialog = within(await screen.findByRole("dialog"));
   const cancel = dialog.getByRole("button", { name: "Cancel" });
   expect(cancel).toHaveFocus();
@@ -522,7 +530,7 @@ it("keeps the edited handoff after a failed switch and restores focus on cancel"
 
 it("compacts only the current idle chat", async () => {
   const { api, user } = await openChat();
-  await user.click(screen.getByRole("button", { name: "Compact context" }));
+  await user.click(chatSessionMenu().getByRole("menuitem", { name: "Compact context" }));
   expect(api.calls.filter(c => c.name === "sessionCompact").map(c => c.args)).toEqual([["s-wait"]]);
 });
 
@@ -553,7 +561,7 @@ it("retries a failed local transcript without sending anything", async () => {
 
 it("shows the switch in the transcript and keeps an empty handoff unsent", async () => {
   const { user, api } = await openChat();
-  await user.click(screen.getByRole("button", { name: "Switch agent" }));
+  await user.click(chatSessionMenu().getByRole("menuitem", { name: "Switch agent" }));
   const dialog = within(await screen.findByRole("dialog"));
   await user.clear(await dialog.findByLabelText("Handoff text"));
   await user.click(dialog.getByRole("button", { name: "Switch agent" }));

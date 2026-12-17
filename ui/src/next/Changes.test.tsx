@@ -15,7 +15,9 @@ async function setup(remote = false) {
   await api.tabsOpen({ kind: "session", session_id: "s-run", target: null });
   const { user } = renderWithApi(<App />, api);
   const pane = within(await screen.findByRole("complementary"));
-  const show = async (name: string) => user.click(await pane.findByRole("button", { name }));
+  const show = async (name: "Changes" | "Files") => user.click(await pane.findByRole("button", {
+    name: name === "Changes" ? "Source Control" : "Explorer",
+  }));
   return { api, pane, user, show };
 }
 
