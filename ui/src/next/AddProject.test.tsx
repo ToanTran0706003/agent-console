@@ -250,10 +250,11 @@ test("in the app: opened from Create worktree, it hands the new project back to 
 });
 
 // S-AP-1
-test("the start step offers three cards: Browse folder, Clone from URL, Create new project", async () => {
+test("the start step offers local and remote options even without projects", async () => {
   renderWithApi(<AddProject onDone={() => {}} onClose={() => {}} />);
   for (const [name, help] of [
     [/Duyệt thư mục/, /repo Git, hoặc thư mục chứa nhiều repo/],
+    [/Thêm repo từ máy khác/, /repo Git có sẵn trên máy SSH hoặc WSL/],
     [/Clone từ URL/, /Clone một repo Git từ xa/],
     [/Tạo dự án mới/, /thư mục trống/],
   ] as const) {
@@ -270,7 +271,7 @@ test("P7 form uses a stable 480px dialog and primitive controls", async () => {
   expect(screen.getByRole("button", { name: "Clone" })).toHaveClass("btn", "btn-default");
 });
 
-// S-AP-1 (C4): the three start options share one left edge; `.btn` (inline-flex, centred) must not win over the grid
+// S-AP-1 (C4): the start options share one left edge; `.btn` (inline-flex, centred) must not win over the grid
 test("Add project options lay out as a grid that beats the button's centring", () => {
   expect(css).toMatch(/\.btn\.ap-opt\s*\{[^}]*display:\s*grid/);
 });

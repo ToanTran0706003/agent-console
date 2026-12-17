@@ -16,12 +16,12 @@ body[data-ui="next"] .btn.ap-opt:active:enabled { background: var(--raised); }
 .ap-repos li { display: flex; gap: 8px; align-items: center; height: 32px; font-family: var(--code-family); font-variant-numeric: tabular-nums; }
 .ap-repos span, .project-path code { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .ap-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-body[data-ui="next"] .ap-field input {
+body[data-ui="next"] .ap-field :is(input, select) {
   width: 100%; min-width: 0; padding: 0 8px; height: 36px; border-radius: var(--radius-control);
   font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--mute);
 }
 body[data-ui="next"] .ap-opts button:focus-visible { outline-offset: -2px; }
-body[data-ui="next"] .ap-field input:hover { border-color: var(--soft); }
+body[data-ui="next"] .ap-field :is(input, select):hover { border-color: var(--soft); }
 body[data-ui="next"] .ap-row button { height: 36px; background: var(--selection); gap: 4px; }
 .ap-foot, .ap-group-choice { display: flex; justify-content: end; gap: 8px; flex-wrap: wrap; }
 .ap-group-footer { width: 100%; }
@@ -35,7 +35,7 @@ body[data-ui="next"] .modal:has(.ap-opts, .ap-fields, .ap-repos, .mapping-form, 
   max-block-size: 90vh; max-inline-size: calc(100% - 32px); overflow: auto; overflow-wrap: anywhere;
 }
 body[data-ui="next"] .machines.projects button, body[data-ui="next"] .machines .mapping-form button { height: 36px; }
-body[data-ui="next"] .projects .project-list > button {
+body[data-ui="next"] .projects .projects-list > button {
   display: grid; width: 100%; height: auto; grid-template-columns: minmax(0, 1fr);
   padding: 12px; text-align: left; gap: 4px;
 }
@@ -46,11 +46,24 @@ body[data-ui="next"] .project-path bdi { direction: ltr; }
 body[data-ui="next"] .projects .project-save { position: sticky; bottom: 0; padding: 8px 0; justify-content: end; background: var(--pop); }
 body[data-ui="next"] .project-editor .machine-danger button { align-self: start; }
 body[data-ui="next"] .projects .repo-row { gap: 4px; padding: 8px 0; border-top: 1px solid var(--rule); }
+body[data-ui="next"] .projects .repo-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+body[data-ui="next"] .projects .repo-actions button { height: 32px; white-space: normal; }
 body[data-ui="next"] .projects .repo-mapping {
-  display: grid; align-items: center; grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr) auto auto;
-  gap: 8px; margin-left: 16px; height: 36px; color: var(--soft);
+  display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr) fit-content(60%);
+  gap: 4px 8px; margin-left: 16px; padding: 4px 0; color: var(--soft);
 }
-body[data-ui="next"] .projects .repo-mapping strong { max-width: 9rem; }
+body[data-ui="next"] .projects .repo-mapping .project-path { grid-column: 2; grid-row: 2; }
+body[data-ui="next"] .projects .repo-mapping .repo-actions { grid-column: 3; grid-row: 1 / span 2; justify-content: end; }
+@media (max-width: 48em) {
+  body[data-ui="next"] .projects .repo-mapping { grid-template-columns: auto minmax(0, 1fr); }
+  body[data-ui="next"] .projects .repo-mapping .repo-actions { grid-column: 2; grid-row: 3; justify-content: start; }
+}
+body[data-ui="next"] .mapping-form h3 { font-size: var(--body-size); overflow-wrap: anywhere; }
+body[data-ui="next"] .mapping-form .machine-fields { align-items: end; }
+body[data-ui="next"] .repo-confirm { display: grid; gap: 8px; }
+body[data-ui="next"] .repo-confirm ul { display: grid; gap: 8px; max-block-size: 32vh; overflow: auto; list-style: none; padding: 8px; border: 1px solid var(--rule); border-radius: var(--radius-control); }
+body[data-ui="next"] .repo-confirm li { display: grid; gap: 4px; overflow-wrap: anywhere; }
+body[data-ui="next"] .repo-confirm code { font-family: var(--code-family); color: var(--soft); }
 body[data-ui="next"] .machines.projects .startup-error[role=alert] { color: var(--ink); overflow: auto; padding: 4px; }
 body[data-ui="next"] .projects .startup-error strong { white-space: normal; }
 body[data-ui="next"] .projects .startup-error .btn-ghost { background: none; }

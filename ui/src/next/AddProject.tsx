@@ -10,14 +10,15 @@ import { Icon, type IconName } from "../ui/Icon";
 import { Modal } from "../ui/Modal";
 import { useHosts } from "../state/hosts";
 import { useProjects } from "../state/projects";
-import { remoteHost, RepoMapping } from "./RepoMapping";
+import { Machines } from "./Machines";
+import { remoteHost, RepoMapping, validRepoPath } from "./RepoMapping";
 import "./Projects.css";
 
-type Step = "start" | "group" | "nogit" | "clone" | "create" | "remote";
+type Step = "start" | "group" | "nogit" | "clone" | "create" | "remote" | "remoteAdd";
 
 /**
  * "Add a project" (S-AP-1..5): Browse folder (a repo is added at once, several repos ask whether to group
- * them, a folder without Git can be opened as a folder), Clone from URL, Create new project. Every
+ * them, a folder without Git can be opened as a folder), add a remote checkout, clone, or create. Every
  * rejected call shows its message under the fields and the dialog stays open. `onDone` gets the new projects.
  */
 export function AddProject(props: { onDone: (projects: Project[], machine?: string, repository?: string) => void; onClose: () => void }) {
@@ -25,7 +26,9 @@ export function AddProject(props: { onDone: (projects: Project[], machine?: stri
   const t = useT();
   const api = useApi();
   const uid = useId();
-  const hosts = useHosts(s => s.hosts).filter(remoteHost);
+  const machineList = useHosts();
+  const hosts = machineList.hosts.filter(remoteHost);
+  const enabledHosts = hosts.filter(host => host.enabled);
   const projects = useProjects(s => s.projects).filter(p => !p.hidden && p.repos.length);
   const [step, setStep] = useState<Step>("start");
   const [scan, setScan] = useState<ScanResult | null>(null);
@@ -33,6 +36,10 @@ export function AddProject(props: { onDone: (projects: Project[], machine?: stri
   const [dest, setDest] = useState("");
   const [name, setName] = useState("");
   const [loc, setLoc] = useState("");
+  const [remoteName, setRemoteName] = useState("");
+  const [remotePath, setRemotePath] = useState("");
+  const [hostId, selectHost] = useState("");
+  const [machineSetup, openMachineSetup] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<DescribedError | null>(null);
   // a call that finishes after the dialog was closed must not open anything
@@ -95,6 +102,13 @@ export function AddProject(props: { onDone: (projects: Project[], machine?: stri
 
   const asFolder = () => (scan ? add({ path: scan.path, mode: "folder" }) : undefined);
   const ready = step === "clone" ? url.trim() !== "" && dest !== "" : name.trim() !== "" && loc !== "";
+  const remoteHostId = enabledHosts.find(host => host.id === hostId)?.id;
+  const remoteReady = !!remoteHostId && validRepoPath(remotePath.trim()) && !!remoteName.trim();
+  async function addRemote() {
+    if (busy || !remoteHostId || !remoteReady) return;
+    const project = await run(() => api.projectAddRemote({ name: remoteName.trim(), host_id: remoteHostId, path: remotePath.trim() }));
+    if (project && alive.current) onDone([project], remoteHostId, project.repos[0]?.id);
+  }
   const alert = error ? (
     <ErrorState error={error} />
   ) : null;
@@ -109,6 +123,10 @@ export function AddProject(props: { onDone: (projects: Project[], machine?: stri
         <p className="ap-sub">{t("addProject.startSub")}</p>
         <div className="ap-opts">
           <Option icon="folder" title={t("addProject.browse")} text={t("addProject.browseDesc")} disabled={busy} autoFocus onClick={() => void browse()} />
+          <Option icon="server" title={t("next.projects.addRemote")} text={t("next.projects.addRemoteDesc")} disabled={busy} onClick={() => {
+            if (!hostId && enabledHosts[0]) selectHost(enabledHosts[0].id);
+            goTo("remoteAdd");
+          }} />
           <Option icon="download" title={t("addProject.clone")} text={t("addProject.cloneDesc")} disabled={busy} onClick={() => goTo("clone")} />
           <Option icon="plus" title={t("addProject.create")} text={t("addProject.createDesc")} disabled={busy} onClick={() => goTo("create")} />
           {!!projects.length && hosts.some(h => h.enabled) && <Option icon="server" title={t("next.worktrees.register")}
@@ -117,6 +135,33 @@ export function AddProject(props: { onDone: (projects: Project[], machine?: stri
         {alert}
       </>
     );
+  } else if (step === "remoteAdd") {
+    title = t("next.projects.addRemote");
+    body = <form className="ap-fields" onSubmit={e => { e.preventDefault(); void addRemote(); }}>
+      {enabledHosts.length > 0 ? <Field label={t("next.projects.chooseMachine")} id={`${uid}-machine`}>
+        <div className="ap-row">
+          <select id={`${uid}-machine`} autoFocus disabled={busy} value={remoteHostId ?? ""} onChange={e => selectHost(e.target.value)}>
+            <option value="" disabled>{t("next.projects.chooseMachine")}</option>
+            {enabledHosts.map(host => <option key={host.id} value={host.id}>{host.name}</option>)}
+          </select>
+          <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => openMachineSetup(true)}>{t("sshAdd.add")}</button>
+        </div>
+      </Field> : machineList.loading ? <p role="status">{t("next.frame.loading")}</p> : <div className="ap-field">
+        {machineList.error ? <ErrorState error={describeError(machineList.error.cause)}
+          onRetry={() => void machineList.load(api).catch(() => undefined)} /> : <p>{t("next.projects.noMachines")}</p>}
+        <div><button type="button" autoFocus={!machineList.error} className="btn btn-outline" onClick={() => openMachineSetup(true)}>{t("sshAdd.add")}</button></div>
+      </div>}
+      {enabledHosts.length > 0 && <>
+        <Field label={t("next.projects.repoPath")} id={`${uid}-remote-path`}>
+          <input id={`${uid}-remote-path`} className="input" value={remotePath} disabled={busy} autoComplete="off" spellCheck={false} onChange={e => setRemotePath(e.target.value)} />
+        </Field>
+        <Field label={t("next.projects.projectName")} id={`${uid}-remote-name`}>
+          <input id={`${uid}-remote-name`} className="input" value={remoteName} disabled={busy} onChange={e => setRemoteName(e.target.value)} />
+        </Field>
+        {alert}
+        <div className="ap-foot"><button type="submit" className="btn btn-default ap-submit" disabled={busy || !remoteReady} aria-busy={busy}>{t("sidebar.addProject")}</button></div>
+      </>}
+    </form>;
   } else if (step === "remote") {
     title = t("next.worktrees.register");
     body = <div className="machines mapping-panel">
@@ -230,12 +275,13 @@ export function AddProject(props: { onDone: (projects: Project[], machine?: stri
     );
   }
 
+  if (machineSetup) return <Machines close={() => openMachineSetup(false)} />;
   return (
     <Modal
       title={title}
       size={step === "group" ? "list" : "form"}
       onClose={onClose}
-      closeDisabled={busy && step === "remote"}
+      closeDisabled={busy && (step === "remote" || step === "remoteAdd")}
       closeLabel={t("common.close")}
       headerStart={
         step === "start" ? undefined : (

@@ -1,12 +1,11 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { renderWithApi } from "../test/render";
 import { previewFake } from "../ipc/preview";
 import App from "./App";
 
 const button = (name: string) => screen.getByRole("button", { name });
-async function setup() {
-  const api = previewFake("machines");
+async function setup(api = previewFake("machines")) {
   api.seed.settings.language = "en";
   const view = renderWithApi(<App />, api);
   await view.user.click(await screen.findByRole("button", { name: "Machines" }));
@@ -39,6 +38,35 @@ it("edits the selected host and requires explicit removal", async () => {
   await user.click(button("Remove host"));
   await user.click(button("Remove host"));
   expect(screen.queryByRole("button", { name: "build-box" })).toBeNull();
+});
+
+it("keeps the repo copy when saving machine settings and confirms unlink separately", async () => {
+  const { user, api } = await setup();
+  await api.hostSetRepoPath("ssh:build-box", "a-api", "/srv/api");
+  await user.click(button("build-box"));
+  await user.selectOptions(screen.getByLabelText("Repository"), "a-api");
+  const path = await screen.findByDisplayValue("/srv/api");
+  await user.clear(path);
+  await user.click(button("Save changes"));
+  expect(await api.hostRepoPath("ssh:build-box", "a-api")).toBe("/srv/api");
+  await user.click(button("Unlink copy"));
+  const confirm = within(screen.getByRole("dialog", { name: "Unlink api?" }));
+  expect(confirm.getByText("build-box")).toBeVisible();
+  expect(confirm.getByText("/srv/api")).toBeVisible();
+  await user.click(confirm.getByRole("button", { name: "Unlink copy" }));
+  expect(await api.hostRepoPath("ssh:build-box", "a-api")).toBeNull();
+});
+
+it("explains why a machine cannot unlink the only copy", async () => {
+  const api = previewFake("machines");
+  api.seed.projects[0]!.repos[0]!.path = null;
+  await api.hostSetRepoPath("ssh:build-box", "a-api", "/srv/api");
+  const { user } = await setup(api);
+  await user.click(button("build-box"));
+  await user.selectOptions(screen.getByLabelText("Repository"), "a-api");
+  const unlink = await screen.findByRole("button", { name: "Unlink copy" });
+  await waitFor(() => expect(unlink).toHaveAccessibleDescription("A repository must keep at least one location"));
+  expect(unlink).toBeDisabled();
 });
 
 it("filters machines and groups all actions with their selected host", async () => {
