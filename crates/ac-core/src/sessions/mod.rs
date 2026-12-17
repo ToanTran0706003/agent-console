@@ -1966,6 +1966,7 @@ impl SessionService {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let session = self.get(id)?;
+        self.check_cleanup_preview(id)?;
         let preview = DeletePreview {
             archive_failure: self.archive_failure(id)?,
             ..DeletePreview::default()

@@ -167,6 +167,7 @@ const TITLES: Record<ErrorCode, Key> = {
   worktree_commits_on_no_branch: "error.code.worktree_commits_on_no_branch",
   worktree_dirty: "error.code.worktree_dirty",
   worktree_has_local_files: "error.code.worktree_has_local_files",
+  worktree_cleanup_pending: "error.code.worktree_cleanup_pending",
   worktree_root_not_absolute: "error.code.worktree_root_not_absolute",
   worktree_script_failed: "error.code.worktree_script_failed",
   worktree_script_unavailable: "error.code.worktree_script_unavailable",

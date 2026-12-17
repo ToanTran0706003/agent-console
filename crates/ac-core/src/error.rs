@@ -175,6 +175,7 @@ pub enum ErrorCode {
     WorktreeDirty,
     // a delete that would lose files Git ignores and the user has not seen (S-SB-7)
     WorktreeHasLocalFiles,
+    WorktreeCleanupPending,
     WorktreeRootNotAbsolute,
     WorktreeScriptFailed,
     WorktreeScriptUnavailable,

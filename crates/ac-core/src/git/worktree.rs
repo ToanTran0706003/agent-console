@@ -597,6 +597,317 @@ pub(crate) fn verify_missing_registration(original: &str) -> crate::Result<()> {
     Ok(())
 }
 
+/// Stored in the journal's registration field before invoking Git, after all deletion checks.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct CleanupAttempt {
+    pub registration: String,
+    admin: PathBuf,
+    admin_created: std::time::SystemTime,
+    backlink: String,
+    target: CheckoutCleanup,
+}
+
+impl CleanupAttempt {
+    pub fn new(registration: &str, path: &Path) -> crate::Result<Self> {
+        let original: Registration = serde_json::from_str(registration)
+            .map_err(|_| crate::CoreError::Conflict("worktree registration changed".into()))?;
+        Ok(Self {
+            registration: registration.into(),
+            admin: original.admin,
+            admin_created: original.created,
+            backlink: original.backlink,
+            target: CheckoutCleanup::new(path)?,
+        })
+    }
+
+    pub fn pending(&self, path: &Path) -> std::io::Result<bool> {
+        let metadata = match self.admin.symlink_metadata() {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+            Err(error) => return Err(error),
+        };
+        if !metadata.is_dir() || is_link(&metadata) || metadata.created()? != self.admin_created {
+            return Ok(true);
+        }
+        match std::fs::read_to_string(self.admin.join("gitdir")) {
+            Ok(backlink) if backlink == self.backlink => {}
+            Ok(_) => return Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+            Err(error) => return Err(error),
+        }
+        match FileIdentity::read(path) {
+            Ok(identity) if identity == self.target.folder => {}
+            Ok(_) => return Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        }
+        match FileIdentity::read(&path.join(".git")) {
+            Ok(identity) => Ok(identity != self.target.git_link),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub fn remove(&self, path: &Path) -> Result<(), GitError> {
+        match self.admin.symlink_metadata() {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => self.target.finish(path),
+            Err(error) => Err(leftover_error(path, error)),
+            Ok(_) => Err(leftover_error(
+                path,
+                cleanup_refusal("worktree registration changed"),
+            )),
+        }
+    }
+}
+
+fn leftover_error(path: &Path, source: std::io::Error) -> GitError {
+    GitError::LeftoverCleanup {
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
+fn cleanup_refusal(reason: &str) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::PermissionDenied, reason)
+}
+
+fn is_link(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    metadata.is_symlink()
+}
+
+#[derive(PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct FileIdentity {
+    created: std::time::SystemTime,
+    volume: u64,
+    index: [u8; 16],
+}
+
+impl FileIdentity {
+    fn read(path: &Path) -> std::io::Result<Self> {
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Storage::FileSystem::{
+                FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE,
+            };
+            Self::from_handle(&open_cleanup_handle(
+                path,
+                FILE_READ_ATTRIBUTES,
+                FILE_SHARE_DELETE,
+            )?)
+        }
+        #[cfg(not(windows))]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let metadata = path.symlink_metadata()?;
+            Ok(Self {
+                created: metadata.created()?,
+                volume: metadata.dev(),
+                index: u128::from(metadata.ino()).to_le_bytes(),
+            })
+        }
+    }
+
+    #[cfg(windows)]
+    fn from_handle(file: &std::fs::File) -> std::io::Result<Self> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FileIdInfo, GetFileInformationByHandleEx, FILE_ID_INFO,
+        };
+        let mut info = FILE_ID_INFO::default();
+        // SAFETY: the handle and output structure are live for the call.
+        let ok = unsafe {
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                FileIdInfo,
+                (&mut info as *mut FILE_ID_INFO).cast(),
+                std::mem::size_of_val(&info) as u32,
+            )
+        };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(Self {
+            created: file.metadata()?.created()?,
+            volume: info.VolumeSerialNumber,
+            index: info.FileId.Identifier,
+        })
+    }
+}
+
+#[cfg(windows)]
+fn open_cleanup_handle(
+    path: &Path,
+    access: u32,
+    share_extra: u32,
+) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
+    std::fs::OpenOptions::new()
+        .access_mode(access)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | share_extra)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CheckoutCleanup {
+    canonical: PathBuf,
+    folder: FileIdentity,
+    git_link: FileIdentity,
+    git_link_text: String,
+}
+
+impl CheckoutCleanup {
+    fn new(path: &Path) -> std::io::Result<Self> {
+        let metadata = path.symlink_metadata()?;
+        let dot = path.join(".git");
+        let link = dot.symlink_metadata()?;
+        if !metadata.is_dir() || is_link(&metadata) || !link.is_file() || is_link(&link) {
+            return Err(cleanup_refusal("worktree folder or Git link changed"));
+        }
+        Ok(Self {
+            canonical: path.canonicalize()?,
+            folder: FileIdentity::read(path)?,
+            git_link: FileIdentity::read(&dot)?,
+            git_link_text: std::fs::read_to_string(dot)?,
+        })
+    }
+
+    fn finish(&self, path: &Path) -> Result<(), GitError> {
+        self.remove(path)
+            .map_err(|source| leftover_error(path, source))
+    }
+
+    fn remove(&self, path: &Path) -> std::io::Result<()> {
+        let metadata = match path.symlink_metadata() {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return self.verify_gone(path)
+            }
+            other => other?,
+        };
+        if !metadata.is_dir() || is_link(&metadata) {
+            return Err(cleanup_refusal("worktree folder changed"));
+        }
+        // Keep the verified Windows directory open without delete sharing until it is removed by handle.
+        #[cfg(windows)]
+        let root = {
+            use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_READ_ATTRIBUTES};
+            open_cleanup_handle(path, DELETE | FILE_READ_ATTRIBUTES, 0)?
+        };
+        #[cfg(windows)]
+        let owned = !is_link(&root.metadata()?) && FileIdentity::from_handle(&root)? == self.folder;
+        #[cfg(not(windows))]
+        let owned = FileIdentity::read(path)? == self.folder;
+        if !owned || !same_folder(&path.canonicalize()?, &self.canonical) {
+            return Err(cleanup_refusal("worktree folder changed"));
+        }
+        self.check_contents(&self.canonical)?;
+        #[cfg(windows)]
+        {
+            remove_open_checkout(&self.canonical, &root)?;
+            drop(root);
+        }
+        #[cfg(not(windows))]
+        std::fs::remove_dir_all(&self.canonical)?;
+        self.verify_gone(path)
+    }
+
+    fn verify_gone(&self, path: &Path) -> std::io::Result<()> {
+        for ancestor in path.ancestors() {
+            let metadata = match ancestor.symlink_metadata() {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                other => other?,
+            };
+            let suffix = path.strip_prefix(ancestor).expect("ancestor is a prefix");
+            if ancestor == path
+                || !metadata.is_dir()
+                || is_link(&metadata)
+                || !same_folder(&ancestor.canonicalize()?.join(suffix), &self.canonical)
+            {
+                return Err(cleanup_refusal(
+                    "worktree folder is still present or its path changed",
+                ));
+            }
+            return Ok(());
+        }
+        Err(cleanup_refusal("worktree folder path cannot be verified"))
+    }
+
+    fn check_contents(&self, root: &Path) -> std::io::Result<()> {
+        let mut pending = vec![root.to_path_buf()];
+        while let Some(dir) = pending.pop() {
+            let (mut head, mut objects, mut refs) = (false, false, false);
+            for entry in std::fs::read_dir(&dir)? {
+                let entry = entry?;
+                let path = entry.path();
+                let metadata = entry.metadata()?;
+                if is_link(&metadata) {
+                    return Err(cleanup_refusal("worktree contains a link or reparse point"));
+                }
+                let name = entry.file_name();
+                if name.eq_ignore_ascii_case(".git")
+                    && (dir != root
+                        || !metadata.is_file()
+                        || FileIdentity::read(&path)? != self.git_link
+                        || std::fs::read_to_string(&path)? != self.git_link_text)
+                {
+                    return Err(cleanup_refusal(
+                        "worktree contains a different Git repository",
+                    ));
+                }
+                head |= name.eq_ignore_ascii_case("HEAD");
+                objects |= name.eq_ignore_ascii_case("objects") && metadata.is_dir();
+                refs |= name.eq_ignore_ascii_case("refs") && metadata.is_dir();
+                if metadata.is_dir() {
+                    pending.push(path);
+                }
+            }
+            if head && objects && refs {
+                return Err(cleanup_refusal("worktree contains a bare Git repository"));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+fn remove_open_checkout(path: &Path, root: &std::fs::File) -> std::io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileDispositionInfo, SetFileInformationByHandle, FILE_DISPOSITION_INFO,
+    };
+    for entry in std::fs::read_dir(path)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(entry.path())?;
+        } else {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+    // SAFETY: the verified directory handle and disposition structure are live for the call.
+    let ok = unsafe {
+        SetFileInformationByHandle(
+            root.as_raw_handle(),
+            FileDispositionInfo,
+            (&disposition as *const FILE_DISPOSITION_INFO).cast(),
+            std::mem::size_of_val(&disposition) as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 pub fn remove_worktree(repo: &Path, path: &Path, force: bool) -> Result<(), GitError> {
     let dir = path;
     let path = path_arg(path)?;
@@ -617,6 +928,8 @@ pub fn remove_worktree(repo: &Path, path: &Path, force: bool) -> Result<(), GitE
             result => result.map(|_| ()),
         };
     }
+    let cleanup = CheckoutCleanup::new(dir)
+        .map_err(|error| super::io_error(&["worktree", "remove"], error))?;
     // S-SE-5 / S-SE-13: `git worktree remove` follows a junction inside the worktree and deletes the junction's target,
     // with or without --force (proved 01/12/2026 with Git 2.53.0.windows.2). Every junction goes first; git runs only
     // when all of them are gone.
@@ -628,14 +941,7 @@ pub fn remove_worktree(repo: &Path, path: &Path, force: bool) -> Result<(), GitE
         vec!["worktree", "remove", path]
     };
     run_git(repo, &args)?;
-    // Git can still leave the folder (a link it removed only in part, a file another process held). std's
-    // remove_dir_all unlinks junctions and symlinks without following them (Rust 1.58.1, CVE-2022-21658).
-    if dir.exists() {
-        if let Err(error) = std::fs::remove_dir_all(dir) {
-            tracing::warn!(path = %dir.display(), %error, "worktree removed but its folder is left");
-        }
-    }
-    Ok(())
+    cleanup.finish(dir)
 }
 
 fn remove_stale_worktree_registration(repo: &Path, missing: &Path) -> Result<(), GitError> {
@@ -957,6 +1263,48 @@ mod tests {
             .unwrap()
             .status
             .success()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn leftover_cleanup_propagates_a_locked_file_error() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+
+        let root = crate::testing::temp_dir();
+        let path = root.path();
+        std::fs::write(path.join(".git"), "gitdir: unused").unwrap();
+        let file = path.join("locked.txt");
+        std::fs::write(&file, "keep").unwrap();
+        let cleanup = super::CheckoutCleanup::new(path).unwrap();
+        let locked = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .open(&file)
+            .unwrap();
+
+        let error = cleanup.finish(path).unwrap_err();
+        assert!(matches!(error, super::GitError::LeftoverCleanup { .. }));
+        assert!(file.is_file());
+        drop(locked);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn leftover_cleanup_refuses_a_junction() {
+        let root = crate::testing::temp_dir();
+        let path = root.path();
+        std::fs::write(path.join(".git"), "gitdir: unused").unwrap();
+        let cleanup = super::CheckoutCleanup::new(path).unwrap();
+        let outside = crate::testing::temp_dir();
+        std::fs::write(outside.path().join("keep.txt"), "keep").unwrap();
+        let junction = path.join("nested");
+        assert!(mklink("/J", &junction, outside.path()));
+
+        let error = cleanup.finish(path).unwrap_err();
+        assert!(matches!(error, super::GitError::LeftoverCleanup { .. }));
+        assert!(outside.path().join("keep.txt").is_file());
+        std::fs::remove_dir(junction).unwrap();
     }
 
     // S-SE-5 / S-SE-13: `git worktree remove` follows a junction inside the worktree and deletes the junction's TARGET

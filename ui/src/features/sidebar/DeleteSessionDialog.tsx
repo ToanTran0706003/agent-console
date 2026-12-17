@@ -58,6 +58,7 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
   const [checking, setChecking] = useState(hasWorktree);
   const [checkError, setCheckError] = useState<string | null>(null);
   const [archive, setArchive] = useState<{ error?: ArchiveError }>();
+  const [cleanupPending, setCleanupPending] = useState(false);
   const [round, setRound] = useState(0);
   const [tick, setTick] = useState(false);
   const [changed, setChanged] = useState(false);
@@ -86,9 +87,20 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
         setUncommitted({ paths: preview.uncommitted, total: preview.uncommitted_total });
         setCheckError(null);
         setArchive(preview.archive_failure);
+        setCleanupPending(false);
         setChecking(false);
       },
-      e => { if (live) { setFiles(null); setBroken(false); setUncommitted({ paths: [], total: 0 }); setCheckError(describeError(e).title); setChecking(false); } },
+      e => {
+        if (!live) return;
+        const error = describeError(e);
+        const leftover = error.code === "worktree_cleanup_pending";
+        setFiles(null);
+        setBroken(false);
+        setUncommitted({ paths: [], total: 0 });
+        setCleanupPending(leftover);
+        setCheckError(leftover ? null : error.title);
+        setChecking(false);
+      },
     );
     return () => { live = false; };
   }, [api, session.id, hasWorktree, round]);
@@ -122,6 +134,8 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
       if (code === "archive_failed") {
         setArchive({});
         setRound(n => n + 1);
+      } else if (code === "worktree_cleanup_pending") {
+        setCleanupPending(true);
       } else if (code === "worktree_has_local_files") {
         // the files changed after the dialog asked (an agent wrote one): ask again and wait for a new tick
         setChanged(true);
@@ -162,6 +176,8 @@ export function DeleteSessionDialog(props: { session: Session; onClose(): void; 
       {archive ? <div className="modal-error" role="alert">
         <p>{t("m33.archiveFailed")}</p>
         {archive.error && <p>{archiveErrorText(archive.error)}</p>}
+      </div> : cleanupPending && worktree ? <div className="modal-error" role="alert">
+        <p>{t("m33.leftoverPending")}<br /><bdi>{worktree.path}</bdi></p>
       </div> : incomplete ? <p className="modal-error">{t("m33.deleteIncomplete")}</p> : null}
       {goes && checking && files === null ? <p className="modal-description">{t("m32t03.checking")}</p> : null}
       {goes && !checking && checkError !== null ? <p className="modal-error">{t("m32t03.checkFailed", { error: checkError })}</p> : null}

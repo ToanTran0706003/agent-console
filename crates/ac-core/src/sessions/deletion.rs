@@ -25,6 +25,7 @@ struct DeletionJob {
     archive_attempt: u32,
     archive_error: Option<String>,
     waived_attempt: Option<u32>,
+    cleanup_attempt: Option<worktree::CleanupAttempt>,
 }
 
 impl DeletionJob {
@@ -46,6 +47,13 @@ fn changed() -> CoreError {
     CoreError::coded(
         ErrorCode::SessionChangedDuringDeletion,
         "session changed during deletion; preview again",
+    )
+}
+
+fn cleanup_pending(path: &Path) -> CoreError {
+    CoreError::coded(
+        ErrorCode::WorktreeCleanupPending,
+        path.display().to_string(),
     )
 }
 
@@ -75,6 +83,14 @@ impl SessionService {
                         "RowsRemoved" => DeleteStage::RowsRemoved,
                         _ => return Err(rusqlite::Error::InvalidQuery),
                     };
+                    let registration: Option<String> = r.get(6)?;
+                    let cleanup_attempt: Option<worktree::CleanupAttempt> = registration
+                        .as_deref()
+                        .and_then(|value| serde_json::from_str(value).ok());
+                    let registration = cleanup_attempt
+                        .as_ref()
+                        .map(|attempt| attempt.registration.clone())
+                        .or(registration);
                     Ok((
                         DeletionJob {
                             id: r.get(0)?,
@@ -86,10 +102,11 @@ impl SessionService {
                             archive_attempt: r.get(7)?,
                             archive_error: r.get(8)?,
                             waived_attempt: r.get(9)?,
+                            cleanup_attempt,
                         },
                         Target {
                             identity: r.get(5)?,
-                            registration: r.get(6)?,
+                            registration,
                         },
                     ))
                 },
@@ -106,6 +123,17 @@ impl SessionService {
                 delete_branch: job.delete_branch,
             })
         }))
+    }
+
+    pub(super) fn check_cleanup_preview(&self, id: &str) -> Result<()> {
+        if let Some((job, _)) = self.load_deletion(id)? {
+            if let Some(attempt) = job.cleanup_attempt {
+                if job.stage != DeleteStage::FilesRemoved && attempt.pending(&job.worktree_path)? {
+                    return Err(cleanup_pending(&job.worktree_path));
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn waive_archive(&self, job_id: &str, attempt: u32) -> Result<()> {
@@ -183,7 +211,7 @@ impl SessionService {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         self.runtime.with_delete_lock(id, &mut |_| {
-            self.inspect_delete(&self.get(id)?, delete_branch, LocalFilesRule::Refuse)
+            self.inspect_delete(&self.get(id)?, delete_branch, LocalFilesRule::Refuse, false)
                 .map(|_| ())
         })
     }
@@ -193,6 +221,7 @@ impl SessionService {
         session: &Session,
         delete_branch: bool,
         local_files: LocalFilesRule<'_>,
+        cleanup_pending: bool,
     ) -> Result<Target> {
         let remote = self.remote_worktree_repo(session)?;
         let repo = session
@@ -227,6 +256,9 @@ impl SessionService {
         }
         if delete_branch {
             git::validate_ref_argument(&w.branch)?;
+        }
+        if cleanup_pending {
+            return Ok(target);
         }
         if let Some(remote_repo) = remote {
             let host = crate::hosts::HostService::new(self.db.clone()).get(&session.host_id)?;
@@ -348,6 +380,7 @@ impl SessionService {
         session: &Session,
         delete_branch: bool,
         registration: &str,
+        cleanup: Option<&worktree::CleanupAttempt>,
     ) -> Result<bool> {
         let w = session.worktree.as_ref().ok_or_else(changed)?;
         let project = self.projects.get(&session.project_id)?;
@@ -376,19 +409,48 @@ impl SessionService {
         }
         let repo_path = repo.local_path()?;
         let path = Path::new(&w.path);
-        if !registration.is_empty() {
-            self.archive_before_remove(
-                job,
-                &project.config.workflow.archive_script,
-                repo_path,
-                session,
-            )?;
-            hooks::worktree::before_remove(&project, session)?;
+        if let Some(attempt) = cleanup {
+            attempt.remove(path)?;
+        } else {
+            if !registration.is_empty() {
+                self.archive_before_remove(
+                    job,
+                    &project.config.workflow.archive_script,
+                    repo_path,
+                    session,
+                )?;
+                hooks::worktree::before_remove(&project, session)?;
+            }
+            if worktree::registration(repo_path, path)? != registration {
+                return Err(changed());
+            }
+            let attempt = if registration.is_empty() {
+                None
+            } else {
+                let attempt = worktree::CleanupAttempt::new(registration, path)?;
+                if let Some(prior) = &job.cleanup_attempt {
+                    if prior.pending(path)? {
+                        return Err(cleanup_pending(path));
+                    }
+                }
+                let recorded = serde_json::to_string(&attempt).map_err(|_| changed())?;
+                self.db.conn().execute(
+                    "UPDATE deletion_journal SET registration=?1 WHERE id=?2",
+                    params![recorded, job.id],
+                )?;
+                Some(attempt)
+            };
+            if let Err(error) = worktree::remove_worktree(repo_path, path, false) {
+                if !matches!(error, git::GitError::LeftoverCleanup { .. })
+                    && attempt
+                        .as_ref()
+                        .is_some_and(|attempt| attempt.pending(path).unwrap_or(false))
+                {
+                    return Err(cleanup_pending(path));
+                }
+                return Err(error.into());
+            }
         }
-        if worktree::registration(repo_path, path)? != registration {
-            return Err(changed());
-        }
-        worktree::remove_worktree(repo_path, path, false)?;
         let mut branch_deleted = false;
         if delete_branch {
             // A branch that does not exist locally (a row from before S-CW-10 names `origin/x`) is not kept:
@@ -443,7 +505,16 @@ impl SessionService {
             check(&fresh)?;
         }
         let prior = self.load_deletion(id)?;
-        let target = self.inspect_delete(&fresh, delete_branch, local_files)?;
+        let pending_cleanup = match &prior {
+            Some((job, _)) if job.stage != DeleteStage::FilesRemoved => job
+                .cleanup_attempt
+                .as_ref()
+                .map(|attempt| attempt.pending(&job.worktree_path))
+                .transpose()?
+                .unwrap_or(false),
+            _ => false,
+        };
+        let target = self.inspect_delete(&fresh, delete_branch, local_files, pending_cleanup)?;
         let path = session.worktree.as_ref().map_or("", |w| w.path.as_str());
         let choice = match local_files {
             LocalFilesRule::Refuse => "Refuse".into(),
@@ -462,7 +533,8 @@ impl SessionService {
             // Startup may finish a missing checkout, never authorize a new removal.
             if job.worktree_path != Path::new(path)
                 || original.identity != target.identity
-                || (original.registration != target.registration
+                || (!pending_cleanup
+                    && original.registration != target.registration
                     && !(original.registration.is_some()
                         && target.registration.as_deref() == Some("")))
             {
@@ -476,6 +548,7 @@ impl SessionService {
                 }
             }
             if replay
+                && !pending_cleanup
                 && job.stage != DeleteStage::FilesRemoved
                 && target.registration.as_deref() != Some("")
             {
@@ -521,6 +594,7 @@ impl SessionService {
                 archive_attempt: 0,
                 archive_error: None,
                 waived_attempt: None,
+                cleanup_attempt: None,
             };
             self.db.conn().execute(
                     "INSERT INTO deletion_journal(id,session_id,delete_branch,stage,worktree_path,\
@@ -553,14 +627,23 @@ impl SessionService {
                 }
                 check(&fresh)?;
             }
-            let now = self.inspect_delete(&fresh, delete_branch, local_files)?;
+            let now = self.inspect_delete(&fresh, delete_branch, local_files, pending_cleanup)?;
             if now.identity != target.identity || now.registration != target.registration {
                 return Err(changed());
             }
-            if let Some(registration) = &now.registration {
+            if pending_cleanup {
+                let cleanup = job.cleanup_attempt.as_ref().ok_or_else(changed)?;
+                branch_deleted = self.remove_files(
+                    &job,
+                    &fresh,
+                    !replay && job.delete_branch,
+                    "",
+                    Some(cleanup),
+                )?;
+            } else if let Some(registration) = &now.registration {
                 if !(replay || stopped && registration.is_empty()) {
                     branch_deleted =
-                        self.remove_files(&job, &fresh, job.delete_branch, registration)?;
+                        self.remove_files(&job, &fresh, job.delete_branch, registration, None)?;
                 }
             }
             self.db.conn().execute(

@@ -294,6 +294,43 @@ const archiveQuestion = "Delete without this archive?";
 const archiveError = "Archive script failed (exit code 9).";
 const archiveFailure: ArchiveFailure = { job_id: "job-1", attempt: 1, error: { kind: "exit_code", code: 9 }, delete_branch: false };
 
+const cleanupMessage = "Checkout cleanup failed. The session is kept so you can retry.";
+
+test("shows leftover cleanup from a reopened dialog and retries deletion once", async () => {
+  const api = new FakeApi();
+  const path = api.sessions.find(item => item.id === id)!.worktree!.path;
+  vi.spyOn(api, "sessionDeletePreview").mockRejectedValue(new Error(`[worktree_cleanup_pending] ${path}`));
+  const { row, user } = await open(api);
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(cleanupMessage);
+  expect(alert).toHaveTextContent(path);
+  expect(row).toBeVisible();
+  expect(confirm()).toBeEnabled();
+  await user.click(confirm());
+  expect(calls(api)).toEqual([[id, false]]);
+  expect(row).not.toBeInTheDocument();
+});
+
+test("keeps Delete available when Git just left the checkout behind", async () => {
+  const api = new FakeApi();
+  const path = api.sessions.find(item => item.id === id)!.worktree!.path;
+  const remove = api.sessionDelete.bind(api);
+  api.failNext("sessionDelete", `[worktree_cleanup_pending] ${path}`);
+  vi.spyOn(api, "sessionDelete").mockImplementationOnce((...args) => {
+    vi.spyOn(api, "sessionDeletePreview").mockRejectedValue(new Error(`[worktree_cleanup_pending] ${path}`));
+    return remove(...args);
+  });
+  const { user } = await open(api);
+  await waitFor(() => expect(confirm()).toBeEnabled());
+  await user.click(confirm());
+
+  expect(await screen.findByText(cleanupMessage)).toBeVisible();
+  await waitFor(() => expect(confirm()).toBeEnabled());
+  await user.click(confirm());
+  expect(calls(api)).toEqual([[id, false], [id, false]]);
+});
+
 function blockedArchive(existing = true) {
   const api = new FakeApi();
   const waive = vi.spyOn(api, "deletionWaiveArchive");

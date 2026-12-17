@@ -162,6 +162,7 @@ export default {
   "error.code.worktree_commits_on_no_branch": "The worktree has commits that are on no branch. Create a branch for them in a terminal (git switch -c <name>) before you delete it",
   "error.code.worktree_dirty": "The worktree has uncommitted changes",
   "error.code.worktree_has_local_files": "The worktree has local-only files. Delete this session on its own to review them",
+  "error.code.worktree_cleanup_pending": en["m33.leftoverPending"],
   "error.code.worktree_root_not_absolute": "Use a full path for the worktree folder",
   "error.code.worktree_script_failed": "The worktree setup script failed",
   "error.code.worktree_script_unavailable": "The worktree setup script couldn't be found",

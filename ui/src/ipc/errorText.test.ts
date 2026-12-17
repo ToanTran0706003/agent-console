@@ -170,6 +170,7 @@ const codes = {
   worktree_commits_on_no_branch: true,
   worktree_dirty: true,
   worktree_has_local_files: true,
+  worktree_cleanup_pending: true,
   worktree_root_not_absolute: true,
   worktree_script_failed: true,
   worktree_script_unavailable: true,

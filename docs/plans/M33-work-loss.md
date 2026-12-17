@@ -363,7 +363,9 @@ Update `crates/ac-core/tests/core_open.rs` to expect 30 registered migrations af
 
 ## M33-T13 — Preserve failed leftover cleanup as incomplete deletion
 
-- [ ] Done after lead review.
+- [x] Implementation and focused checks complete. Lead review requested.
+
+The Windows regression holds a tracked file open. Git unregisters the checkout and exits with an error. The test reproduces the missing typed cleanup state and the refused retry. The existing delete preview reads that state from the journal, and the journal keeps the checkout identity in its registration field.
 
 **Why:** `git/worktree.rs:544-552` suppresses remove_dir_all error before `sessions/mod.rs:2060-2091` removes records.
 **Files:** Modify `crates/ac-core/src/git/worktree.rs:514-552` and adjacent tests, T02 `crates/ac-core/src/sessions/deletion.rs`, `sessions/mod.rs:2060-2091`, `ui/src/features/sidebar/DeleteSessionDialog.tsx`, `ui/src/i18n/vi.ts`, `ui/src/i18n/en.ts`. Extend `crates/ac-core/tests/deletion_journal.rs`.
