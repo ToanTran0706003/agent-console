@@ -48,6 +48,38 @@ function mentionAt(text: string, caret: number | null) {
 
 const caretOf = (box: HTMLTextAreaElement) => box.selectionStart === box.selectionEnd ? box.selectionStart : null;
 
+function caretOnVisualEdge(box: HTMLTextAreaElement, caret: number, up: boolean) {
+  const value = box.value;
+  const edge = up ? 0 : value.length;
+  if (caret === edge) return true;
+  const between = up ? value.slice(0, caret) : value.slice(caret);
+  if (between.includes("\n")) return false;
+  if (!box.clientWidth) return true;
+
+  // A textarea exposes offsets, so mirror its text layout to locate soft wraps.
+  const mirror = document.createElement("div");
+  const layout = getComputedStyle(box);
+  Object.assign(mirror.style, {
+    position: "fixed", visibility: "hidden", width: `${box.clientWidth}px`, boxSizing: "border-box",
+    padding: layout.padding, font: layout.font, letterSpacing: layout.letterSpacing, tabSize: layout.tabSize,
+    direction: layout.direction, whiteSpace: "pre-wrap", overflowWrap: "break-word",
+  });
+  const content = document.createTextNode(value.endsWith("\n") ? `${value}\u200b` : value);
+  mirror.append(content);
+  document.body.append(mirror);
+  try {
+    const range = document.createRange();
+    const topAt = (offset: number) => {
+      range.setStart(content, offset);
+      range.collapse(true);
+      return range.getBoundingClientRect().top;
+    };
+    return topAt(caret) === topAt(edge);
+  } finally {
+    mirror.remove();
+  }
+}
+
 /** `files` added to `have`, each path once. */
 const withFiles = (have: string[], files: string[]) => [...have, ...files.filter((path, i) => !have.includes(path) && files.indexOf(path) === i)];
 
@@ -71,7 +103,8 @@ export function Composer(props: {
   const session = useSessions(s => s.byId[id]);
   const location = usePromptLocation(id);
   const enterQueues = useSettings(s => s.settings?.chat.enter_queues) ?? SETTINGS_BLOCK_DEFAULTS.chat.enter_queues;
-  const { text, attachments } = useUnsent(s => s.bySession[id]) ?? NOTHING;
+  const draft = useUnsent(s => s.bySession[id]) ?? NOTHING;
+  const { text, attachments } = draft;
   const loadFailed = useUnsent(s => s.loadErrors[id]);
   const saveFailed = useUnsent(s => s.saveErrors[id]);
   const unavailable = useUnsent(s => s.missingAttachments[id]) ?? NO_PATHS;
@@ -83,6 +116,7 @@ export function Composer(props: {
   const input = useRef<HTMLTextAreaElement>(null);
   const insertedCaret = useRef<number | null>(null);
   const imeActive = useRef(false);
+  const recall = useRef<{ id: string; seq: number; draft: Unsent } | null>(null);
   const running = session?.state === "working" || session?.state === "needs_permission";
   const empty = text.trim() === "" && attachments.length === 0;
   const stop = running && empty;
@@ -209,9 +243,35 @@ export function Composer(props: {
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // a key that belongs to an IME composition (Telex, VNI) is the IME's: an Enter that confirms one is not a send
     if (composing(e)) return;
-    if (count > 0 && (e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (imeActive.current) return;
+      const up = e.key === "ArrowUp";
+      if (count > 0) {
+        e.preventDefault();
+        setActive((index + (up ? count - 1 : 1)) % count);
+        return;
+      }
+      const position = recall.current?.id === id && recall.current.draft === draft ? recall.current.seq : undefined;
+      const box = e.currentTarget;
+      const offset = caretOf(box);
+      if (mention || hint || attachments.length || offset === null ||
+          (position === undefined && (!up || text !== "")) || !caretOnVisualEdge(box, offset, up)) return;
+
+      const next = useTranscript.getState().bySession[id]?.filter(({ seq, event }) =>
+        event.type === "user_message" && event.text !== "" &&
+        (position === undefined || (up ? seq < position : seq > position)),
+      ).at(up ? -1 : 0);
+      if (up && !next) return;
+      const recalled = next?.event.type === "user_message" ? next.event.text.replace(/\r\n?/g, "\n") : "";
       e.preventDefault();
-      setActive((index + (e.key === "ArrowDown" ? 1 : count - 1)) % count);
+      if (recalled !== text) {
+        insertedCaret.current = recalled.length;
+        change({ text: recalled });
+      } else {
+        box.setSelectionRange(recalled.length, recalled.length);
+      }
+      setCaret(recalled.length);
+      recall.current = next ? { id, seq: next.seq, draft: current() } : null;
       return;
     }
     const tab = e.key === "Tab" && !e.shiftKey;
