@@ -519,7 +519,7 @@ export function Frame() {
     {deleteTarget && <DeleteSession
       key={JSON.stringify([deleteTarget.id, deleteTree?.id, deleteTree?.branch, deleteTree?.path, shared])}
       session={deleteTarget} shared={shared} close={() => setDeleting(id => id === deleteTarget.id ? undefined : id)} />}
-    <StatusBar onAccounts={accounts.run} />
+    <StatusBar onAccounts={accounts.run} sessions={rows} selected={sidebarSession} onSession={sessionListActions.onSelect} />
   </div>
     {settingsOpen && <SettingsPage next onClose={closeSettings} openMachines={machines.run} openAccounts={() => setManageAccounts(true)} />}
   </>;

@@ -281,6 +281,12 @@ body[data-ui="next"] .status-segment { height: 20px; gap: 4px; padding: 0 4px; c
 body[data-ui="next"] .status-percent { font-variant-numeric: tabular-nums; }
 body[data-ui="next"] .status-percent[data-level="warn"] { color: var(--status-warning-text); }
 body[data-ui="next"] .status-percent[data-level="bad"] { color: var(--destructive-text); }
+body[data-ui="next"] .status-middle { display: flex; align-items: center; min-width: 0; gap: 12px; overflow: auto hidden; scrollbar-width: none; }
+body[data-ui="next"] .status-middle > * { flex: none; }
+body[data-ui="next"] .status-middle .sbi-monitor { height: 20px; min-height: 20px; }
+body[data-ui="next"] .status-attention { margin-inline-start: auto; flex: none; border-radius: var(--radius-full); background: var(--surface-hover); }
+body[data-ui="next"] .status-attention-menu .menu-item { height: auto; min-height: 32px; }
+body[data-ui="next"] .status-attention-menu .menu-label { white-space: normal; overflow-wrap: anywhere; }
 
 body[data-ui="next"] .desktop > main { grid-area: 1/3/3/4; border-inline: 1px solid var(--rule); }
 body[data-ui="next"] :is(main, .tree, .split, .split > div, .pane) { min-width: 0; min-height: 0; overflow: hidden; }

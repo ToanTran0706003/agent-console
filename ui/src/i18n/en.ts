@@ -220,6 +220,7 @@ export const en = {
   "next.frame.forward": "Forward",
   "next.frame.left": "Toggle sidebar",
   "next.status.connect": "Connect an account",
+  "next.status.attention": "Needs your attention",
   "next.frame.right": "Toggle right panel",
   "next.frame.rightPanel": "Right panel",
   "next.frame.rightActivities": "Right panel activities",

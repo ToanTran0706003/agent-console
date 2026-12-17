@@ -219,6 +219,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "next.frame.forward": "Tiến tới",
   "next.frame.left": "Ẩn hoặc hiện thanh bên",
   "next.status.connect": "Kết nối tài khoản",
+  "next.status.attention": "Cần bạn",
   "next.frame.right": "Ẩn hoặc hiện cột phải",
   "next.frame.rightPanel": "Cột phải",
   "next.frame.rightActivities": "Công cụ cột phải",
