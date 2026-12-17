@@ -96,8 +96,8 @@ test("settings failure keeps the legacy shell open and offers Retry load", async
   api.failNext("settingsGet", "[io] Database file is locked");
   const { user } = renderWithApi(<App />, api);
 
+  expect(await screen.findByRole("main")).toBeVisible();
   const retry = await screen.findByRole("button", { name: "Thử đọc lại" });
-  expect(screen.getByRole("main")).toBeVisible();
   expect(screen.queryByText(/Database file is locked/)).toBeNull();
   act(() => useUi.getState().setSidebarCollapsed(true));
   expect(api.calls.some(call => call.name === "settingsSet")).toBe(false);
