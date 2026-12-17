@@ -16,17 +16,17 @@ use tempfile::TempDir;
 use termplex_host::{
     protocol::{
         write_frame, EndMode, ErrorKind, ExitReason, Frame, Guard, Header, Message, SignalKind,
-        Spec,
+        Spec, TerminalInfo,
     },
     terminals::Terminals,
     windows_conpty::NativeTerminal,
 };
 use windows_sys::Win32::{
-    Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
+    Foundation::{STATUS_CONTROL_C_EXIT, WAIT_OBJECT_0, WAIT_TIMEOUT},
     System::{
         Console::{
             GetConsoleMode, GetConsoleScreenBufferInfo, GetStdHandle, CONSOLE_SCREEN_BUFFER_INFO,
-            STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+            ENABLE_PROCESSED_INPUT, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
         },
         Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE},
     },
@@ -120,6 +120,9 @@ fn fixture_shell() {
         for kind in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE] {
             let mut mode = 0;
             assert_ne!(unsafe { GetConsoleMode(GetStdHandle(kind), &mut mode) }, 0);
+            if kind == STD_INPUT_HANDLE {
+                assert_ne!(mode & ENABLE_PROCESSED_INPUT, 0);
+            }
         }
         fs::write("ready", []).unwrap();
         let mut input = String::new();
@@ -254,37 +257,94 @@ fn m34_shell_exit_does_not_kill_background_child() {
 #[test]
 fn m34_native_echo_resize_interrupt_and_exit() {
     let fixture = Fixture::new();
-    let registry = Registered(Terminals::new(fixture.path().into()).unwrap());
-    registry.0.controller().lock().unwrap().claim(1, 1).unwrap();
+    // The real host clears the Ctrl+C ignore flag inherited from its launcher.
+    let host = support::HostProcess::start();
+    let mut client = host.connect();
+    host.hello(&mut client, Some(1), 1);
     let mut spec = fixture.spec("echo");
     spec.args
         .extend(["--skip".into(), "chuỗi \"quoted\" \\".into()]);
-    registry.0.create_or_attach(ID, Some(spec), false).unwrap();
+    assert!(matches!(
+        terminal_request(
+            &mut client,
+            Message::CreateOrAttach {
+                spec: Some(spec),
+                attach_only: false
+            },
+            b""
+        ),
+        Message::Attached { created: true, .. }
+    ));
     until(|| fixture.path().join("ready").exists().then_some(()));
-    let before = until(|| registry.0.list().pop().filter(|info| info.seq > 0));
-    registry.0.resize(ID, 100, 27).unwrap();
-    assert_eq!(
-        registry
-            .0
-            .write(ID, b"echo-test\r", Guard::None, None)
-            .unwrap(),
-        10
-    );
+    let before = until(|| Some(terminal_info(&mut client)).filter(|info| info.seq > 0));
+    assert!(matches!(
+        terminal_request(
+            &mut client,
+            Message::Resize {
+                cols: 100,
+                rows: 27
+            },
+            b""
+        ),
+        Message::Ok
+    ));
+    assert!(matches!(
+        terminal_request(
+            &mut client,
+            Message::Write {
+                guard: Guard::None,
+                expect_seq: None
+            },
+            b"echo-test\r"
+        ),
+        Message::Written { bytes: 10 }
+    ));
     let text = until(|| {
         fs::read_to_string(fixture.path().join("echo"))
             .ok()
             .filter(|s| !s.is_empty())
     });
     assert_eq!(text, "echo-test|100x27");
-    let after = until(|| registry.0.list().pop().filter(|info| info.seq > before.seq));
+    let after = until(|| Some(terminal_info(&mut client)).filter(|info| info.seq > before.seq));
     assert_eq!((after.cols, after.rows), (100, 27));
-    registry.0.signal(ID, SignalKind::Interrupt).unwrap();
-    let exit = until(|| registry.0.list().pop().and_then(|info| info.exit));
+    assert!(matches!(
+        terminal_request(
+            &mut client,
+            Message::Signal {
+                kind: SignalKind::Interrupt
+            },
+            b""
+        ),
+        Message::Ok
+    ));
+    let exit = until(|| terminal_info(&mut client).exit);
     assert_eq!(exit.reason, ExitReason::Natural);
-    until(|| registry.0.forget(ID).ok());
+    assert_eq!(exit.code, Some(STATUS_CONTROL_C_EXIT));
+    until(|| {
+        matches!(
+            terminal_request(&mut client, Message::Forget, b""),
+            Message::Ok
+        )
+        .then_some(())
+    });
 }
 
-fn send_terminal(client: &mut File, id: u64, epoch: u64, message: Message) {
+fn terminal_request(client: &mut File, message: Message, body: &[u8]) -> Message {
+    send_terminal(client, 2, 1, message, body);
+    support::read_reply(client).unwrap().unwrap().header.message
+}
+
+fn terminal_info(client: &mut File) -> TerminalInfo {
+    support::send(client, 3, Message::List);
+    let reply = support::read_reply(client).unwrap().unwrap();
+    let Message::Listed { mut terminals } = reply.header.message else {
+        panic!("expected the host terminal list");
+    };
+    assert_eq!(terminals.len(), 1);
+    terminals.remove(0)
+}
+
+fn send_terminal(client: &mut File, id: u64, epoch: u64, message: Message, body: &[u8]) {
     write_frame(
         client,
         &Frame {
@@ -294,7 +354,7 @@ fn send_terminal(client: &mut File, id: u64, epoch: u64, message: Message) {
                 epoch: Some(epoch),
                 message,
             },
-            body: Vec::new(),
+            body: body.to_vec(),
         },
     )
     .unwrap();
@@ -314,6 +374,7 @@ fn m34_native_create_reply_loss_reuses_identity() {
             spec: Some(fixture.spec("wait")),
             attach_only: false,
         },
+        b"",
     );
     let (_, child) = fixture.child();
     let root: u32 = until(|| {
@@ -334,6 +395,7 @@ fn m34_native_create_reply_loss_reuses_identity() {
             spec: Some(fixture.spec("wait")),
             attach_only: false,
         },
+        b"",
     );
     let reply = support::read_reply(&retry).unwrap().unwrap();
     assert!(
@@ -347,6 +409,7 @@ fn m34_native_create_reply_loss_reuses_identity() {
         Message::Signal {
             kind: SignalKind::End,
         },
+        b"",
     );
     let reply = support::read_reply(&retry).unwrap().unwrap();
     assert!(matches!(reply.header.message, Message::Ok));
