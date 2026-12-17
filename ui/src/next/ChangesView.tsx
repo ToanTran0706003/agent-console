@@ -14,9 +14,11 @@ import { useUi } from "../state/ui";
 import { Icon } from "../ui/Icon";
 import { ErrorMessage, ErrorState } from "../ui/ErrorState";
 import { Modal } from "../ui/Modal";
+import { Menu } from "../ui/Menu";
 import { Tooltip } from "../ui/Tooltip";
 import { composing } from "../ui/hotkeys";
 import { CommitBox } from "./CommitBox";
+import { ChangesTree } from "./ChangesTree";
 import { FileList } from "../features/changes/FileList";
 import { groupFiles, isRemoteWorktree, reconcile, type Group } from "../features/changes/diff";
 import { useSessionChanges } from "../features/changes/useSessionChanges";
@@ -80,6 +82,8 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean; l
     if (activeDiscard?.stale && !busy) discardCancel.current?.focus();
   }, [activeDiscard, busy]);
   const [filterExpanded, setFilterExpanded] = useState(false);
+  const [treeView, setTreeView] = useState(false);
+  const [overflow, setOverflow] = useState<HTMLElement>();
   const [filter, setFilter] = useState("");
   const filterValue = useRef("");
   const filterToggle = useRef<HTMLButtonElement>(null);
@@ -285,7 +289,7 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean; l
           </>
         ) : null}
         {status ? null : <span className="sp" />}
-        <Tooltip content={t("changes.refresh")}>
+        {props.legacy ? <Tooltip content={t("changes.refresh")}>
         <button
           type="button"
           className="btn btn-ghost btn-icon-xs"
@@ -296,8 +300,49 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean; l
         >
           <Icon name="refresh" size={14} />
         </button>
-        </Tooltip>
+        </Tooltip> : <div className="chg-tools">
+          <Tooltip content={t("next.changes.filter")}>
+            <button type="button" ref={filterToggle} className="btn btn-ghost btn-icon-xs" aria-label={t("next.changes.filter")}
+              aria-expanded={filterExpanded} onClick={() => filterExpanded ? closeFilter() : setFilterExpanded(true)}>
+              <Icon name="search" size={14} />
+            </button>
+          </Tooltip>
+          <Tooltip content={t(treeView ? "next.changes.viewList" : "next.changes.viewTree")}>
+            <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t(treeView ? "next.changes.viewList" : "next.changes.viewTree")}
+              onClick={() => setTreeView(!treeView)}>
+              <Icon name={treeView ? "file" : "folders"} size={14} />
+            </button>
+          </Tooltip>
+          <Tooltip content={t("next.changes.more")}>
+            <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("next.changes.more")}
+              aria-haspopup="menu" aria-expanded={Boolean(overflow)} aria-busy={loading}
+              onClick={event => setOverflow(overflow ? undefined : event.currentTarget)}>
+              <Icon name="dots" size={14} />
+            </button>
+          </Tooltip>
+        </div>}
       </header>
+      {!props.legacy && filterExpanded && <div className="chg-filter">
+        <Icon name="search" size={14} />
+        <input type="text" role="searchbox" className="input input-compact" autoFocus value={filter}
+          aria-label={t("next.changes.filter")} placeholder={t("next.changes.filter")}
+          onChange={e => editFilter(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === "Escape" && !composing(e)) {
+              e.preventDefault();
+              e.stopPropagation();
+              closeFilter();
+            }
+          }} />
+        <Tooltip content={t("next.changes.closeFilter")}>
+          <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("next.changes.closeFilter")} onClick={closeFilter}>
+            <Icon name="x" size={14} />
+          </button>
+        </Tooltip>
+      </div>}
+      {overflow && <Menu anchor={overflow} align="end" label={t("next.changes.more")} className="workspace-session-menu"
+        returnFocusOnTab showClippedLabels onClose={() => setOverflow(undefined)}
+        items={[{ kind: "item", label: t("changes.refresh"), icon: "refresh", disabled: loading || busy, onSelect: refresh }]} />}
       {status && <CommitBox key={sessionId + ":" + status.branch} clean={clean} hasStaged={groups.staged.length > 0} busy={busy || loading} hasReview={Boolean(status.review) && !error} refreshRequired={writeIssue !== null} commitIssue={commitIssue} onCommit={commitReviewed}
         onSuggest={sourceControl.ai_enabled && sourceControl.recipes.commit_message.agent !== "none" ? () => api.commitMessageSuggest(sessionId) : undefined} />}
       {activeCommit?.kind === "changed" && <div className="chg-commit">
@@ -319,36 +364,13 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean; l
             onClick={() => setCommitNotice({ ...differentCommit, undoOpen: true })}>{t("m33.undoCommit")}</button>
         </div>}
       </div>}
+      {status && !props.legacy && <div className="chg-scope">
+        <span className="chg-scope-label">{t("next.changes.uncommitted")}</span>
+        <span className="chg-scope-count">{status.files.length}</span>
+      </div>}
       <div className="chg-list">
-        {status && !props.legacy && <div className="chg-scope">
-          {filterExpanded ? <>
-            <Icon name="search" size={14} />
-            <input type="text" role="searchbox" className="input input-compact" autoFocus value={filter}
-              aria-label={t("next.changes.filter")} placeholder={t("next.changes.filter")}
-              onChange={e => editFilter(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === "Escape" && !composing(e)) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  closeFilter();
-                }
-              }} />
-            <Tooltip content={t("next.changes.closeFilter")}>
-              <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("next.changes.closeFilter")} onClick={closeFilter}>
-                <Icon name="x" size={14} />
-              </button>
-            </Tooltip>
-          </> : <>
-            <span className="chg-scope-label">{t("next.changes.uncommitted")}</span>
-            <span className="chg-scope-count">{status.files.length}</span>
-            <Tooltip content={t("next.changes.filter")}>
-              <button type="button" ref={filterToggle} className="btn btn-ghost btn-icon-xs" aria-label={t("next.changes.filter")}
-                aria-expanded={false} onClick={() => setFilterExpanded(true)}>
-                <Icon name="search" size={14} />
-              </button>
-            </Tooltip>
-          </>}
-        </div>}
+        {!props.legacy && loading && listError === null &&
+          <p className={status ? "chg-reading" : "chg-no-match"} role="status">{t("next.changes.loading")}</p>}
         {listError !== null ? <ErrorState
           title={listError === writeIssue ? undefined : t(commandFailed ? "error.changesCommand" : "error.changesLoad")}
           error={listError}
@@ -362,7 +384,7 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean; l
         </div> : null}
         {!listError && !clean && query && !Object.values(visible).some(files => files.length > 0) &&
           <p className="chg-no-match" role="status">{t("next.changes.noMatch")}</p>}
-        <FileList
+        {!treeView ? <FileList
           groups={visible}
           groupOrder={props.stagedFirst ? "staged_first" : sourceControl.group_order}
           status={status}
@@ -381,7 +403,13 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean; l
               if (group !== "staged") void requestDiscard({ group, path });
             },
           }}
-        />
+        /> : <ChangesTree groups={visible} groupOrder={props.stagedFirst ? "staged_first" : sourceControl.group_order}
+          selected={selected} busy={groupBusy} filtering={Boolean(query)} headerActions={headerActions}
+          discardReason={remoteWorktree ? t("next.projects.discardLocalOnly") : undefined}
+          onSelect={selection => useUi.getState().openViewer({ kind: "diff", sessionId, ...selection })}
+          onStage={path => void change(() => api.gitStage(sessionId, [path]))}
+          onUnstage={path => void change(() => api.gitUnstage(sessionId, [path]))}
+          onDiscard={(group, path) => void requestDiscard({ group, path })} />}
       </div>
       {activeDiscard && <Modal role="alertdialog" size="confirm"
         title={t(deletingUntracked ? "next.changes.deleteTitle" : "next.changes.discardTitle")}
