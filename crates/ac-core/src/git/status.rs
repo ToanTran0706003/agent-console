@@ -11,6 +11,7 @@ pub fn parse_porcelain_v2(z_output: &str) -> GitStatus {
         ahead: 0,
         behind: 0,
         files: Vec::new(),
+        review: None,
     };
     let mut records = z_output
         .split('\0')
@@ -76,18 +77,49 @@ pub fn status(worktree: &Path) -> Result<GitStatus, GitError> {
 }
 
 pub fn status_with_runner(runner: &super::Runner, worktree: &Path) -> Result<GitStatus, GitError> {
-    runner
-        .run_git(
-            worktree,
-            &[
-                "status",
-                "--porcelain=v2",
-                "--branch",
-                "-z",
-                "--untracked-files=all",
-            ],
-        )
-        .map(|output| parse_porcelain_v2(&output))
+    let output = porcelain_status(runner, worktree)?;
+    let mut status = parse_porcelain_v2(&output);
+    if !status
+        .files
+        .iter()
+        .any(|file| !matches!(file.index, '.' | '?'))
+    {
+        return Ok(status);
+    }
+    let Some(head) = output
+        .split('\0')
+        .find_map(|line| line.strip_prefix("# branch.oid "))
+    else {
+        return Ok(status);
+    };
+    let Ok(review) = super::diff::review_commit_with_runner(runner, worktree) else {
+        return Ok(status);
+    };
+    let branch_matches = match review.branch_ref.as_deref() {
+        Some(branch) => branch.strip_prefix("refs/heads/") == Some(status.branch.as_str()),
+        None => status.branch == "(detached)",
+    };
+    // The porcelain records contain the reviewed index entries and their object IDs.
+    if branch_matches
+        && review.head.as_deref().unwrap_or("(initial)") == head.trim_end_matches('\r')
+        && porcelain_status(runner, worktree).is_ok_and(|current| current == output)
+    {
+        status.review = Some(review);
+    }
+    Ok(status)
+}
+
+fn porcelain_status(runner: &super::Runner, worktree: &Path) -> Result<String, GitError> {
+    runner.run_git(
+        worktree,
+        &[
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "-z",
+            "--untracked-files=all",
+        ],
+    )
 }
 
 pub(crate) fn refresh_after_write(

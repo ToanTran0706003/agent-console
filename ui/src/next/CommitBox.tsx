@@ -7,13 +7,14 @@ import { Icon } from "../ui/Icon";
 import { Tooltip } from "../ui/Tooltip";
 import { commitCommandText } from "../features/changes/commitCommand";
 import { composing } from "../ui/hotkeys";
+import type { CommitResult } from "../bindings/CommitResult";
 
 /**
  * The commit box, above the file groups: a message, Commit (needs something staged and a message that is not blank)
  * and "Copy git command" (the same commit as a PowerShell line, for whoever prefers to run it). A failed commit says why
  * under the box and keeps the text. Nothing here pushes (ARCHITECTURE §8.1).
  */
-export function CommitBox(props: { clean: boolean; hasStaged: boolean; busy: boolean; refreshRequired: boolean; commitIssue: DescribedError | null; onCommit(message: string): Promise<void>; onSuggest?: () => Promise<string> }) {
+export function CommitBox(props: { clean: boolean; hasStaged: boolean; busy: boolean; hasReview: boolean; refreshRequired: boolean; commitIssue: DescribedError | null; onCommit(message: string): Promise<CommitResult>; onSuggest?: () => Promise<string> }) {
   const t = useT();
   const [message, setMessage] = useState("");
   const [error, setError] = useState<DescribedError | null>(null);
@@ -21,8 +22,8 @@ export function CommitBox(props: { clean: boolean; hasStaged: boolean; busy: boo
   const [suggesting, setSuggesting] = useState(false);
   const edits = useRef(0);
   const written = message.trim() !== "";
-  const reason = props.refreshRequired ? t("next.projects.refreshBeforeRetry") : !props.hasStaged ? t("next.changes.needStaged") : !written ? t("next.changes.needMessage") : "";
-  const ready = props.hasStaged && written && !props.busy && !props.refreshRequired && !committing && !suggesting;
+  const reason = props.refreshRequired ? t("next.projects.refreshBeforeRetry") : !props.hasStaged ? t("next.changes.needStaged") : !props.hasReview ? t("m33.reviewChanged") : !written ? t("next.changes.needMessage") : "";
+  const ready = props.hasStaged && props.hasReview && written && !props.busy && !props.refreshRequired && !committing && !suggesting;
   const shownError = props.commitIssue ?? error;
 
   async function suggest() {
@@ -40,19 +41,20 @@ export function CommitBox(props: { clean: boolean; hasStaged: boolean; busy: boo
     if (!ready) return;
     setCommitting(true);
     setError(null);
+    let matchesReview = true;
     try {
-      await props.onCommit(message);
+      matchesReview = (await props.onCommit(message)).matches_review;
     } catch (e) {
       const failure = describeError(e);
       if (failure.code !== "git_changes_refresh_failed") {
-        if (failure.code !== "remote_commit_uncertain") setError(failure);
+        if (failure.code !== "remote_commit_uncertain" && failure.code !== "commit_review_changed") setError(failure);
         return;
       }
     } finally {
       setCommitting(false);
     }
     setMessage("");
-    flash(t("changes.committed"));
+    if (matchesReview) flash(t("changes.committed"));
   }
 
   async function copy() {

@@ -338,6 +338,100 @@ it("ignores a late suggestion, retains a pending or failed commit and refreshes 
   expect(api.calls.slice(start).filter(c => c.name.startsWith("git")).map(c => c.name)).toEqual(["gitCommit", "gitStatus"]);
 });
 
+it("asks for another review when the displayed index changed before commit", async () => {
+  const { api, pane, user, show } = await setup();
+  await show("Changes");
+  const input = await pane.findByRole("textbox", { name: "Commit message" });
+  await user.type(input, "keep this draft");
+  api.seed.gitStatusBySession["s-run"]!.files.push({ path: "after-review.txt", index: "A", worktree: ".", renamed_from: null });
+  await user.click(pane.getByRole("button", { name: "Commit" }));
+  expect(await pane.findByRole("alert")).toHaveTextContent("Changes changed since your review. Review them again before committing.");
+  expect(input).toHaveValue("keep this draft");
+  await pane.findByRole("button", { name: "after-review.txt, Added" });
+  expect(api.calls.filter(call => call.name === "gitCommit")).toHaveLength(1);
+  expect(api.calls.filter(call => call.name === "gitCommitUndo")).toHaveLength(0);
+});
+
+function mockDifferentCommit(api: ReturnType<typeof previewFake>, refreshFails = false) {
+  const commit = api.gitCommit.bind(api);
+  return vi.spyOn(api, "gitCommit").mockImplementationOnce(async (...args) => {
+    const result = await commit(...args);
+    if (refreshFails) api.failNext("gitStatus", "[git] status failed");
+    return { ...result, matches_review: false, differing_paths: ["hooks/added.txt"] };
+  });
+}
+
+it("keeps the commit and review for explicit Undo even if status refresh fails", async () => {
+  const { api, pane, user, show } = await setup();
+  const commit = mockDifferentCommit(api, true);
+  await show("Changes");
+  const input = await pane.findByRole("textbox", { name: "Commit message" });
+  await user.type(input, "reviewed changes");
+  await user.click(pane.getByRole("button", { name: "Commit" }));
+  await pane.findByText("This commit differs from what you reviewed.");
+  expect(pane.getByText("hooks/added.txt")).toBeVisible();
+  await waitFor(() => expect(input).toHaveValue(""));
+  const undo = pane.getByRole("button", { name: "Undo commit" });
+  await user.click(undo);
+  let dialog = within(await screen.findByRole("alertdialog", { name: "Undo commit" }));
+  expect(dialog.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  expect(api.calls.filter(call => call.name === "gitCommitUndo")).toHaveLength(0);
+  await user.click(undo);
+  dialog = within(await screen.findByRole("alertdialog", { name: "Undo commit" }));
+  const [result] = await Promise.all(commit.mock.results.map(call => call.value));
+  const review = commit.mock.calls[0]![2];
+  await user.click(dialog.getByRole("button", { name: "Undo commit" }));
+  expect(api.calls.filter(call => call.name === "gitCommitUndo")).toEqual([
+    { name: "gitCommitUndo", args: ["s-run", result!.commit, review] },
+  ]);
+  expect(pane.queryByText("This commit differs from what you reviewed.")).not.toBeInTheDocument();
+});
+
+it("explains why Undo is unavailable for a detached review", async () => {
+  const { api, pane, user, show } = await setup();
+  api.seed.gitStatusBySession["s-run"]!.branch = "(detached)";
+  mockDifferentCommit(api);
+  await show("Changes");
+  await user.type(await pane.findByRole("textbox", { name: "Commit message" }), "detached review");
+  await user.click(pane.getByRole("button", { name: "Commit" }));
+  expect(await pane.findByText("Undo is unavailable because HEAD was detached at review.")).toBeVisible();
+  expect(pane.queryByRole("button", { name: "Undo commit" })).not.toBeInTheDocument();
+});
+
+it("shows a moved branch warning and removes the Undo action", async () => {
+  const { api, pane, user, show } = await setup();
+  mockDifferentCommit(api);
+  api.failNext("gitCommitUndo", "[commit_undo_branch_moved] git: The reviewed branch moved");
+  await show("Changes");
+  await user.type(await pane.findByRole("textbox", { name: "Commit message" }), "reviewed changes");
+  await user.click(pane.getByRole("button", { name: "Commit" }));
+  await user.click(await pane.findByRole("button", { name: "Undo commit" }));
+  const dialog = within(await screen.findByRole("alertdialog", { name: "Undo commit" }));
+  await user.click(dialog.getByRole("button", { name: "Undo commit" }));
+  expect(await pane.findByText("The reviewed branch moved. Nothing was changed.")).toBeVisible();
+  expect(pane.queryByRole("button", { name: "Undo commit" })).not.toBeInTheDocument();
+  expect(api.calls.filter(call => call.name === "gitCommitUndo")).toHaveLength(1);
+});
+
+it("keeps an uncertain remote commit blocked until manual refresh", async () => {
+  const { api, pane, user, show } = await setup(true);
+  await show("Changes");
+  const input = await pane.findByRole("textbox", { name: "Commit message" });
+  await user.type(input, "remote draft");
+  api.failNext("gitCommit", "[remote_commit_uncertain] git: Remote commit outcome is uncertain");
+  const reads = api.calls.filter(call => call.name === "gitStatus").length;
+  const button = pane.getByRole("button", { name: "Commit" });
+  await user.click(button);
+  expect(await pane.findByRole("alert")).toHaveTextContent("Commit outcome unknown");
+  expect(input).toHaveValue("remote draft");
+  expect(button).toBeDisabled();
+  expect(api.calls.filter(call => call.name === "gitStatus")).toHaveLength(reads);
+  await user.click(pane.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(api.calls.filter(call => call.name === "gitCommit")).toHaveLength(1);
+});
+
 it.each(["branch", "session"] as const)("drops a pending commit message suggestion after switching %s", async context => {
   const api = previewFake("changes");
   const status = api.seed.gitStatusBySession["s-run"]!;
