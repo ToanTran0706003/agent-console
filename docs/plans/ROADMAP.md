@@ -715,7 +715,7 @@ Plan: `docs/plans/M33-work-loss.md`.
 - [ ] M33-T10 Giữ câu trả lời ở màn hình tổng quan khi chuyển trang hoặc gửi lỗi
 - [ ] M33-T11 Nêu rõ những tin sẽ mất và hỏi trước khi xoá toàn bộ hàng đợi
 - [x] M33-T12 Chặn xoá khi lưu trữ thất bại, chỉ cho bỏ qua lần lỗi đã xác nhận
-- [ ] M33-T13 Ghi nhận việc xoá chưa hoàn tất khi không dọn được tệp còn sót
+- [x] M33-T13 Ghi nhận việc xoá chưa hoàn tất khi không dọn được tệp còn sót
 - [ ] M33-T14 Báo khi commit khác nội dung đã xem và cho hoàn tác an toàn
 - [ ] M33-T15 Xem trước khi gỡ dự án và chỉ dừng phiên sau khi giao dịch thành công
 - [ ] M33-T16 Chỉ xoá nhánh khi đầu nhánh khớp bản xem trước và có bằng chứng đã gộp
