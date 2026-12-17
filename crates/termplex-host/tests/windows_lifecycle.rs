@@ -97,10 +97,36 @@ impl Fixture {
                 .parse::<u32>()
                 .ok()
         });
-        let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
-        assert!(!handle.is_null(), "fixture child is unavailable");
-        (pid, unsafe { OwnedHandle::from_raw_handle(handle) })
+        (pid, process_handle(pid))
     }
+
+    fn close(self) {
+        let path = self.path().to_path_buf();
+        self.directory
+            .close()
+            .expect("remove native fixture directory");
+        assert!(!path.exists());
+    }
+}
+
+fn process_handle(pid: u32) -> OwnedHandle {
+    let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+    assert!(!handle.is_null(), "fixture process {pid} is unavailable");
+    unsafe { OwnedHandle::from_raw_handle(handle) }
+}
+
+fn wait_for_exit(process: &OwnedHandle) {
+    assert_eq!(
+        unsafe { WaitForSingleObject(process.as_raw_handle(), 5000) },
+        WAIT_OBJECT_0
+    );
+}
+
+fn close_host(host: support::HostProcess, fixture: Fixture) {
+    let host_dir = host.root.parent().unwrap().parent().unwrap().to_path_buf();
+    drop(host);
+    assert!(!host_dir.exists(), "host fixture directory still exists");
+    fixture.close();
 }
 
 fn fixture_args(test: &str) -> Vec<String> {
@@ -189,13 +215,21 @@ fn m34_suspended_child_is_enrolled() {
         NativeTerminal::spawn_observed(&fixture.spec("wait"), false, |step| trace.push(step))
             .unwrap(),
     );
-    let (child, _) = fixture.child();
+    let (child, child_handle) = fixture.child();
     let (root_pid, creation_time) = root.0.identity();
+    let root_handle = process_handle(root_pid);
     assert_ne!(creation_time, 0);
     assert!(!root.0.unjobbed());
     let pids = root.0.job_pids().unwrap();
     assert!(pids.contains(&root_pid) && pids.contains(&child));
     assert_eq!(trace, ["create_suspended", "assign_job", "resume"]);
+    // TerminateJobObject can return before the processes release their executable.
+    root.0.terminate().unwrap();
+    wait_for_exit(&root_handle);
+    wait_for_exit(&child_handle);
+    until(|| root.0.job_pids().unwrap().is_empty().then_some(()));
+    drop(root);
+    fixture.close();
 }
 
 #[test]
@@ -207,13 +241,14 @@ fn m34_job_failure_is_diagnostic_not_lost_ownership() {
             .unwrap(),
     );
     let (_, child) = fixture.child();
+    let root_handle = process_handle(root.0.identity().0);
     assert!(root.0.unjobbed());
     assert_eq!(trace, ["create_suspended", "assign_job", "resume"]);
     root.0.terminate().unwrap();
-    assert_eq!(
-        unsafe { WaitForSingleObject(child.as_raw_handle(), 5000) },
-        WAIT_OBJECT_0
-    );
+    wait_for_exit(&root_handle);
+    wait_for_exit(&child);
+    drop(root);
+    fixture.close();
 }
 
 struct Registered(Terminals);
@@ -254,11 +289,10 @@ fn m34_shell_exit_does_not_kill_background_child() {
         ErrorKind::StillRunning
     );
     registry.0.signal(ID, SignalKind::End).unwrap();
-    assert_eq!(
-        unsafe { WaitForSingleObject(child.as_raw_handle(), 5000) },
-        WAIT_OBJECT_0
-    );
+    wait_for_exit(&child);
     until(|| registry.0.forget(ID).ok());
+    drop(registry);
+    fixture.close();
 }
 
 #[test]
@@ -281,6 +315,7 @@ fn m34_native_echo_resize_interrupt_and_exit() {
     ));
     until(|| fixture.path().join("ready").exists().then_some(()));
     let before = until(|| Some(terminal_info(&mut client)).filter(|info| info.seq > 0));
+    let shell = process_handle(before.pid);
     assert!(matches!(
         terminal_request(
             &mut client,
@@ -331,6 +366,9 @@ fn m34_native_echo_resize_interrupt_and_exit() {
         )
         .then_some(())
     });
+    wait_for_exit(&shell);
+    drop(client);
+    close_host(host, fixture);
 }
 
 fn terminal_request(client: &mut File, message: Message, body: &[u8]) -> Message {
@@ -370,6 +408,7 @@ fn m34_wire_subscriptions_and_guard_on_native_output() {
     ));
     until(|| fixture.path().join("ready").exists().then_some(()));
     let original = until(|| Some(terminal_info(&mut client)).filter(|info| info.seq > 0));
+    let shell = process_handle(original.pid);
     let mut request = |message, body: &[u8]| {
         let terminal = (!matches!(&message, Message::List)).then(|| ID.into());
         exchange(
@@ -494,6 +533,9 @@ fn m34_wire_subscriptions_and_guard_on_native_output() {
         }
     }
     assert!(snapshot_ended && live_bytes > 0);
+    wait_for_exit(&shell);
+    drop(client);
+    close_host(host, fixture);
 }
 
 fn subscription_of(message: &Message) -> u64 {
@@ -557,6 +599,7 @@ fn m34_native_create_reply_loss_reuses_identity() {
             .parse()
             .ok()
     });
+    let root_handle = process_handle(root);
     drop(first);
 
     let mut retry = host.connect();
@@ -587,8 +630,8 @@ fn m34_native_create_reply_loss_reuses_identity() {
     );
     let reply = support::read_reply(&retry).unwrap().unwrap();
     assert!(matches!(reply.header.message, Message::Ok));
-    assert_eq!(
-        unsafe { WaitForSingleObject(child.as_raw_handle(), 5000) },
-        WAIT_OBJECT_0
-    );
+    wait_for_exit(&root_handle);
+    wait_for_exit(&child);
+    drop(retry);
+    close_host(host, fixture);
 }
