@@ -5,6 +5,7 @@ import { previewFake } from "../ipc/preview";
 import { renderWithApi } from "../test/render";
 import App from "./App";
 import { ChangesView } from "./ChangesView";
+import { FilesView } from "./FilesView";
 
 async function setup(remote = false) {
   const api = previewFake("changes");
@@ -16,6 +17,52 @@ async function setup(remote = false) {
   const show = async (name: string) => user.click(await pane.findByRole("button", { name }));
   return { api, pane, user, show };
 }
+
+// S-DT-4, S-DT-5, S-DT-10
+it("file_toolbar_orders_and_filters", async () => {
+  const api = previewFake("changes");
+  api.seed.filesBySession["s-run"] = { ".gitignore": "dist/", "README.md": "# Readme" };
+  api.seed.gitStatusBySession["s-run"]!.files.push({
+    path: ".gitignore", index: "M", worktree: ".", renamed_from: null,
+  });
+  const { user } = renderWithApi(<FilesView sessionId="s-run" />, api);
+  act(() => setLanguage("en"));
+  await screen.findByRole("treeitem", { name: /^\.gitignore/ });
+
+  const search = screen.getByRole("searchbox", { name: "Filter by name" });
+  await user.tab();
+  expect(search).toHaveFocus();
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Collapse all" })).toHaveFocus();
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Refresh" })).toHaveFocus();
+
+  await user.type(search, "gitignore");
+  await waitFor(() => expect(screen.queryByRole("treeitem", { name: "README.md" })).not.toBeInTheDocument());
+  expect(screen.getByRole("treeitem", { name: /^\.gitignore/ })).toBeVisible();
+});
+
+it.each(["empty", "no match", "read error"] as const)("Files shows a distinct %s state", async state => {
+  const api = previewFake("changes");
+  api.seed.filesBySession["s-run"] = state === "no match" ? { "README.md": "# Readme" } : {};
+  if (state === "read error") vi.spyOn(api, "filesList").mockRejectedValue(new Error("Read failed"));
+  const { user } = renderWithApi(<FilesView sessionId="s-run" />, api);
+  act(() => setLanguage("en"));
+  if (state === "no match") {
+    await screen.findByRole("treeitem", { name: "README.md" });
+    await user.type(screen.getByRole("searchbox", { name: "Filter by name" }), "missing");
+  }
+  const labels = {
+    empty: "This folder is empty",
+    "no match": "No file matches",
+    "read error": "Could not load the file list",
+  };
+  expect(await screen.findByText(labels[state])).toBeVisible();
+  for (const label of Object.values(labels).filter(label => label !== labels[state])) {
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+  }
+});
+
 it("bulk_actions_use_reviewed_group", async () => {
   const { api, pane, user, show } = await setup();
   await show("Changes");

@@ -121,6 +121,11 @@ export function FilesView(props: { sessionId: string }) {
             </Tooltip></span>
           ) : null}
         </div>
+        <Tooltip content={t("files.collapseAll")}>
+        <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("files.collapseAll")} onClick={() => useFiles.getState().collapseAll(sessionId)}>
+          <Icon name="collapse-all" size={14} />
+        </button>
+        </Tooltip>
         <Tooltip content={t("changes.refresh")}>
         <button
           type="button"
@@ -132,11 +137,6 @@ export function FilesView(props: { sessionId: string }) {
           }}
         >
           <Icon name="refresh" size={14} />
-        </button>
-        </Tooltip>
-        <Tooltip content={t("files.collapseAll")}>
-        <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("files.collapseAll")} onClick={() => useFiles.getState().collapseAll(sessionId)}>
-          <Icon name="collapse-all" size={14} />
         </button>
         </Tooltip>
       </header>
