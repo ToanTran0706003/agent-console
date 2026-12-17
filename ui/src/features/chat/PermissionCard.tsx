@@ -11,6 +11,7 @@ import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { StateGlyph } from "../../ui/StateGlyph";
 import { composing } from "../../ui/hotkeys";
+import { useRequestCaret, useRequestDraft } from "./requestDraft";
 import "./permission.css";
 
 /** `m:ss` for a time left in milliseconds. A second that has started still counts, and the time never goes below zero. */
@@ -102,9 +103,8 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
   const t = useT();
   const api = useApi();
   const agent = useSessions(s => s.byId[sessionId]?.agent);
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  const sending = useRef(false);
+  const { entry, draft: { reason, busy } } = useRequestDraft(sessionId, request, resolved === undefined);
+  const reasonRef = useRequestCaret(entry);
   const restoreFocus = useRef<HTMLButtonElement | null>(null);
   const [risk, setRisk] = useState<{ key: string; risky: boolean }>();
   const [armed, setArmed] = useState<{ key: string; type: PermissionDecision["type"]; until: number }>();
@@ -163,14 +163,13 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
   const plan = planOf(ask.tool, ask.input);
   const agentName = t(`agent.${agent ?? "claude"}`);
   const answer = (decision: PermissionDecision, button: HTMLButtonElement, confirmed = false) => {
-    if (sending.current) return;
+    if (entry.state.getState().busy) return;
     if (!confirmed && decision.type !== "deny" && risky && (armed?.key !== key || armed.type !== decision.type || Date.now() >= armed.until)) {
       setArmed({ key, type: decision.type, until: Date.now() + 5000 });
       return;
     }
     setArmed(undefined);
-    sending.current = true;
-    setBusy(true);
+    entry.state.setState({ busy: true });
     api
       .sessionPermission(sessionId, ask.request_id, decision)
       .catch(e => {
@@ -179,7 +178,7 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
           action: { label: t("error.retry"), onClick: () => answer(decision, button, true) },
         } : undefined);
       })
-      .finally(() => { sending.current = false; setBusy(false); });
+      .finally(() => entry.state.setState({ busy: false }));
   };
   return (
     <div className="permcard" role="group" tabIndex={-1} data-request-id={ask.request_id} onBlur={e => {
@@ -197,7 +196,7 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
       {shownInput.count > PERM_INPUT_HEAD && <button type="button" className="btn btn-ghost btn-sm" aria-expanded={expanded === key}
         onClick={() => setExpanded(expanded === key ? undefined : key)}>{expanded === key ? t("rs.perm.showLess") : t("rs.perm.showAll", { n: shownInput.count })}</button>}
       {ask.reason ? <p className="perm-reason">{t("look08.reason", { reason: ask.reason })}</p> : null}
-      <input className="input input-compact preason" aria-label={plan !== null ? t("plan.reason") : t("perm.reason")} placeholder={plan !== null ? t("plan.reason") : t("perm.reason")} value={reason} onChange={e => setReason(e.target.value)} />
+      <input ref={reasonRef} className="input input-compact preason" aria-label={plan !== null ? t("plan.reason") : t("perm.reason")} placeholder={plan !== null ? t("plan.reason") : t("perm.reason")} value={reason} onChange={e => entry.state.setState({ reason: e.target.value })} />
       <div className="acts" onKeyDown={e => {
         if (composing(e)) return;
         if (e.repeat && (e.key === "Enter" || e.key === " ") && e.target instanceof HTMLButtonElement && e.target.dataset.permissionAction !== "deny") e.preventDefault();

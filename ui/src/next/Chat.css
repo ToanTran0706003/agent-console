@@ -11,6 +11,22 @@ body[data-ui="next"] .chat {
 body[data-ui="next"] .chat :is(.tr-list, .composer) { width: calc(100% - 32px); max-width: var(--chat-max); }
 body[data-ui="next"] .chat .tr-list { scrollbar-width: auto; }
 body[data-ui="next"] .chat .composer { padding-bottom: 8px; }
+.chat-composer-dock[data-request-expanded="true"] .composer > :not(.queue-panel),
+.chat-composer-dock[data-request-expanded="true"] .composer:not(:has(.queue-panel)) { display: none; }
+body[data-ui="next"] .chat .chat-request-dock {
+  position: relative; flex: 0 1 auto; width: calc(100% - 32px); max-width: var(--chat-max);
+  margin: 4px auto 8px; max-block-size: 50%; overflow: auto;
+}
+body[data-ui="next"] .chat-request-dock[data-expanded="true"] .permcard { margin: 0; border-radius: var(--radius-container); }
+body[data-ui="next"] .chat-request-dock[data-expanded="true"] .ph::after { content: ""; flex: none; inline-size: 28px; }
+body[data-ui="next"] .chat-request-dock[data-expanded="true"] .perm-risk { margin-inline: 16px; }
+body[data-ui="next"] .chat-request-dock[data-expanded="true"] .chat-request-toggle { position: absolute; top: 8px; right: 4px; }
+body[data-ui="next"] .chat-request-dock[data-expanded="false"] {
+  display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 4px 0 12px;
+  border: 1px solid var(--rule); border-radius: var(--radius-container); background: var(--panel);
+}
+body[data-ui="next"] .chat-request-title { flex: 1; min-width: 0; overflow-x: clip; white-space: nowrap; text-overflow: ellipsis; }
+body[data-ui="next"] .chat-request-toggle { flex: none; }
 body[data-ui="next"] .chat .compose { border-radius: var(--radius-container); box-shadow: none; }
 body[data-ui="next"] .chat .compose textarea { font: inherit; color: var(--ink); }
 body[data-ui="next"] .chat .compose-input { gap: 8px; }

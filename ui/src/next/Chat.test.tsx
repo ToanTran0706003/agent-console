@@ -1,5 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import type { AskQuestion } from "../bindings/AskQuestion";
+import type { TranscriptItem } from "../bindings/TranscriptItem";
 import { previewFake } from "../ipc/preview";
 import { renderWithApi } from "../test/render";
 import App from "./App";
@@ -14,11 +16,164 @@ async function openChat() {
   return view;
 }
 
+function appendInChat(api: Awaited<ReturnType<typeof openChat>>["api"], item: TranscriptItem) {
+  api.seed.transcripts["s-wait"]!.push(item);
+  act(() => api.emit("transcript-appended", { session_id: "s-wait", item }));
+}
+
+function askInChat(api: Awaited<ReturnType<typeof openChat>>["api"], seq = 100, question = "Which branch?", options: AskQuestion["options"] = []) {
+  const item: TranscriptItem = {
+    seq, at: new Date().toISOString(),
+    event: {
+      type: "question_asked", request_id: `question-${seq}`, deadline: new Date(Date.now() + 60_000).toISOString(),
+      questions: [{ header: "", question, options, multi_select: options.length > 0, allow_other: true, secret: false }],
+    },
+  };
+  appendInChat(api, item);
+}
+
+it("collapse_request_preserves_both_drafts", async () => {
+  const { user, api } = await openChat();
+  const box = await screen.findByRole("textbox", { name: /Message/ });
+  await user.type(box, "message draft");
+  vi.spyOn(api, "pickFiles").mockResolvedValueOnce(["C:/demo/request-notes.txt"]);
+  await user.click(screen.getByRole("button", { name: "Attach files" }));
+  const attachment = await screen.findByRole("button", { name: "Remove request-notes.txt" });
+  askInChat(api);
+  const answer = await screen.findByRole("textbox", { name: "Your answer" });
+  await user.type(answer, "answer draft");
+  await user.click(screen.getByRole("button", { name: "Collapse request" }));
+
+  expect(screen.queryByRole("textbox", { name: "Your answer" })).toBeNull();
+  expect(box).toHaveFocus();
+  expect(box).toHaveValue("message draft");
+  expect(attachment).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Expand request" }));
+
+  expect(screen.queryByRole("textbox", { name: /Message/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Remove request-notes.txt" })).toBeNull();
+  expect(screen.getByRole("group", { name: /has a question/ })).toHaveFocus();
+  expect(screen.getByRole("textbox", { name: "Your answer" })).toHaveValue("answer draft");
+  expect(box).toHaveValue("message draft");
+  expect(api.calls.filter(c => c.name === "sessionSend" || c.name === "sessionAnswerQuestion")).toEqual([]);
+});
+
+it("leaves an IME composition in the composer when a request arrives", async () => {
+  const { user, api } = await openChat();
+  const box = await screen.findByRole("textbox", { name: /Message/ });
+  await user.click(box);
+  fireEvent.compositionStart(box);
+  askInChat(api);
+  expect(await screen.findByRole("button", { name: "Expand request" })).toBeVisible();
+  expect(box).toHaveFocus();
+  fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+  fireEvent.compositionEnd(box);
+  expect(api.calls.some(c => c.name === "sessionSend")).toBe(false);
+});
+
+it("keeps older requests answerable in the transcript until they move into the dock", async () => {
+  const { user, api } = await openChat();
+  await screen.findByRole("textbox", { name: /Message/ });
+  askInChat(api);
+  askInChat(api, 101, "Where should it go?");
+
+  const transcript = within(screen.getByRole("log", { name: "Chat" }));
+  const dock = within(screen.getByRole("button", { name: "Collapse request" }).parentElement!);
+  expect(dock.getByText("Where should it go?")).toBeVisible();
+  expect(transcript.queryByText("Where should it go?")).toBeNull();
+  expect(transcript.getByText("Which branch?")).toBeVisible();
+  await user.type(transcript.getByRole("textbox", { name: "Your answer" }), "release");
+  expect(transcript.getByRole("button", { name: "Answer" })).toBeEnabled();
+
+  await user.type(dock.getByRole("textbox", { name: "Your answer" }), "staging");
+  await user.click(dock.getByRole("button", { name: "Answer" }));
+  expect(await dock.findByText("Which branch?")).toBeVisible();
+  expect(transcript.queryByText("Which branch?")).toBeNull();
+  expect(api.calls.filter(c => c.name === "sessionAnswerQuestion")).toEqual([
+    { name: "sessionAnswerQuestion", args: ["s-wait", "question-101", [["staging"]]] },
+  ]);
+});
+
+it("retains a question draft and caret when a newer request moves it to the transcript", async () => {
+  const { user, api } = await openChat();
+  await screen.findByRole("textbox", { name: /Message/ });
+  askInChat(api, 100, "Which branch?", [{ label: "Release", description: "" }]);
+  await user.click(screen.getByRole("button", { name: "Release" }));
+  await user.click(screen.getByRole("button", { name: "Other…" }));
+  const answer = screen.getByRole<HTMLInputElement>("textbox", { name: "Your answer" });
+  await user.type(answer, "bản nháp");
+  answer.setSelectionRange(4, 6, "backward");
+
+  askInChat(api, 101, "Where should it go?");
+  const transcript = within(screen.getByRole("log", { name: "Chat" }));
+  const moved = transcript.getByRole<HTMLInputElement>("textbox", { name: "Your answer" });
+  expect(moved).toHaveValue("bản nháp");
+  expect(transcript.getByRole("button", { name: "Other…" })).toHaveAttribute("aria-pressed", "true");
+  expect(transcript.getByRole("button", { name: "Release" })).toHaveAttribute("aria-pressed", "true");
+  expect(moved).toHaveFocus();
+  expect([moved.selectionStart, moved.selectionEnd, moved.selectionDirection]).toEqual([4, 6, "backward"]);
+});
+
+it("retains a deny reason and caret when the older request moves to the dock", async () => {
+  const { user, api } = await openChat();
+  await screen.findByRole("textbox", { name: /Message/ });
+  appendInChat(api, {
+    seq: 100, at: new Date().toISOString(),
+    event: {
+      type: "permission_requested", request_id: "older-permission", deadline: new Date(Date.now() + 60_000).toISOString(),
+      tool: "Bash", input: { command: "git status" }, reason: null,
+    },
+  });
+  askInChat(api, 101);
+  const transcript = within(screen.getByRole("log", { name: "Chat" }));
+  const reason = transcript.getByRole<HTMLInputElement>("textbox", { name: /Reason \(optional\)/ });
+  await user.type(reason, "needs review");
+  reason.setSelectionRange(5, 5);
+  await user.click(screen.getByRole("button", { name: "Skip" }));
+
+  const dock = within(screen.getByRole("button", { name: "Collapse request" }).parentElement!);
+  const moved = await dock.findByRole<HTMLInputElement>("textbox", { name: /Reason \(optional\)/ });
+  expect(moved).toHaveValue("needs review");
+  expect([moved.selectionStart, moved.selectionEnd]).toEqual([5, 5]);
+});
+
+it("keeps a rejected answer, resets the dock for a newer request, and returns focus after completion", async () => {
+  const { user, api } = await openChat();
+  const box = await screen.findByRole("textbox", { name: /Message/ });
+  askInChat(api);
+  const answer = await screen.findByRole("textbox", { name: "Your answer" });
+  await user.type(answer, "draft answer");
+  const submit = screen.getByRole("button", { name: "Answer" });
+  const send = vi.spyOn(api, "sessionAnswerQuestion").mockRejectedValueOnce(new Error("[io] Answer rejected"));
+  await user.click(submit);
+  expect(send).toHaveBeenCalledExactlyOnceWith("s-wait", "question-100", [["draft answer"]]);
+  await waitFor(() => expect(submit).toBeEnabled());
+  expect(answer).toHaveValue("draft answer");
+
+  await user.click(screen.getByRole("button", { name: "Collapse request" }));
+  askInChat(api, 101, "Where should it go?");
+  expect(await screen.findByText("Where should it go?")).toBeVisible();
+  const dock = within(screen.getByRole("button", { name: "Collapse request" }).parentElement!);
+  expect(dock.getByRole("textbox", { name: "Your answer" })).toHaveValue("");
+  expect(screen.queryByRole("button", { name: "Expand request" })).toBeNull();
+  await user.click(dock.getByRole("button", { name: "Skip" }));
+  await waitFor(() => expect(send).toHaveBeenLastCalledWith("s-wait", "question-101", null));
+  // The previously unanswered question takes the dock once the newer one is complete.
+  expect(await screen.findByRole("textbox", { name: "Your answer" })).toHaveValue("draft answer");
+  await user.click(screen.getByRole("button", { name: "Answer" }));
+  await waitFor(() => expect(box).toHaveFocus());
+});
+
 it("preserves drafts by tab and sends once after composition", async () => {
   const { user, api } = await openChat();
   const box = await screen.findByRole("textbox", { name: /Message/ });
   await user.type(box, "draft");
   await user.click(screen.getByRole("button", { name: api.seed.sessions.find(s => s.id === "s-perm")!.title }));
+  const collapse = await screen.findByRole("button", { name: "Collapse request" });
+  await user.click(collapse);
+  screen.getByRole("log").focus();
+  await user.keyboard("ad");
+  expect(api.calls.some(c => c.name === "sessionPermission")).toBe(false);
   expect(await screen.findByRole("textbox", { name: /Message/ })).toHaveValue("");
   await user.click(screen.getByRole("tab", { name: /UAT-95/ }));
   const restored = await screen.findByDisplayValue("draft");
@@ -29,6 +184,21 @@ it("preserves drafts by tab and sends once after composition", async () => {
   fireEvent.keyDown(restored, { key: "Enter" });
   expect(send).toHaveBeenCalledTimes(1);
   expect(send.mock.calls[0]?.slice(0, 2)).toEqual(["s-wait", "draft"]);
+  const permissionSession = api.seed.sessions.find(s => s.id === "s-perm")!;
+  await user.click(screen.getByRole("tab", { name: new RegExp(permissionSession.title) }));
+  expect(await screen.findByRole("button", { name: "Collapse request" })).toBeVisible();
+});
+
+it("keeps queued rows visible while the request owns the message box", async () => {
+  const { api } = await openChat();
+  const box = await screen.findByRole("textbox", { name: /Message/ });
+  act(() => api.emit("queue-changed", { session_id: "s-wait", items: [
+    { id: "held-1", session_id: "s-wait", position: 0, text: "Queued before the request", attachments: [] },
+  ] }));
+  askInChat(api);
+  expect(await screen.findByText("Queued before the request")).toBeVisible();
+  expect(box.closest(".compose")).toHaveAttribute("inert");
+  expect(screen.queryByRole("textbox", { name: /Message/ })).toBeNull();
 });
 
 it("offers chat only to local providers and opens the created conversation", async () => {

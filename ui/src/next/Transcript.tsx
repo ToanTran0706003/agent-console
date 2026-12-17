@@ -192,7 +192,7 @@ export function ChatEmptyState({ transcript = false }: { transcript?: boolean })
  * then the agent's draft while it is still writing. It follows the end of the conversation while the
  * reader is at the bottom; a reader who scrolled up is left alone and gets a "Jump to latest" pill instead.
  */
-export function Transcript(props: { sessionId: string; sendCount?: number; deliveryRows?: DeliveryRow[] }) {
+export function Transcript(props: { sessionId: string; sendCount?: number; deliveryRows?: DeliveryRow[]; dockedRequestSeq?: number }) {
   const t = useT();
   const api = useApi();
   const deliveryRows = props.deliveryRows ?? NO_DELIVERIES;
@@ -458,7 +458,8 @@ export function Transcript(props: { sessionId: string; sendCount?: number; deliv
               {i === firstUnseen ? <div className="tr-new" role="separator" aria-label={t("chat.new")}><span>{t("chat.new")}</span></div> : null}
               <div className="tr-anchor" data-transcript-row={anchorKey(block)} tabIndex={-1}>
                 <ErrorBoundary fallback="row">
-                  <BlockView sessionId={props.sessionId} block={block} listRef={listRef} onToggleTurn={toggleTurn} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />
+                  {(block.kind === "permission" || block.kind === "question") && block.request.seq === props.dockedRequestSeq && !block.resolved
+                    ? null : <BlockView sessionId={props.sessionId} block={block} listRef={listRef} onToggleTurn={toggleTurn} first={i === firstUnseen || kindAt(i - 1) !== block.kind} last={i + 1 === firstUnseen || kindAt(i + 1) !== block.kind} />}
                   {deliveryRows.filter(row => row.seq === keyOf(block)).map(row => (
                     <DeliveryLabel key={row.item.id} failed={row.item.state === "failed"} />
                   ))}
