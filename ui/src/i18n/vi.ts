@@ -179,6 +179,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "next.projects.removeTitle": "Gỡ “{name}”?",
   "next.projects.removeDescription": "Thao tác này gỡ dự án cùng các phiên, nội dung trò chuyện và hàng đợi khỏi {app}. Các thư mục vẫn nằm trên đĩa.",
   "next.projects.removeEmpty": "Dự án này chưa có phiên nào.",
+  "next.projects.removeNoWorktree": "Không có worktree riêng (dùng thư mục của repo)",
   "next.projects.removeChecking": "Đang kiểm tra thay đổi…",
   "next.projects.removing": "Đang gỡ dự án…",
   "next.projects.removeChanged": "Danh sách đã thay đổi. Hãy kiểm tra lại trước khi gỡ dự án.",

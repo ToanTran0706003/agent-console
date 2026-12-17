@@ -142,7 +142,9 @@ export function RemoveProject({ project, hosts, write, close }: {
           <strong>{machine.id === "local" ? t("next.machine.local") : hosts.find(host => host.id === machine.id)?.name ?? machine.id}</strong>
           <ul className="project-removal-workspaces">
             {machine.workspaces.map(workspace => <li key={workspace.key}>
-              {workspace.path && <span className="project-path"><code title={workspace.path}><bdi>{workspace.path}</bdi></code></span>}
+              {workspace.path
+                ? <span className="project-path"><code title={workspace.path}><bdi>{workspace.path}</bdi></code></span>
+                : <span className="project-removal-no-worktree">{t("next.projects.removeNoWorktree")}</span>}
               <ul>{workspace.sessions.map(session => <li key={session.id} title={session.title}><bdi>{session.title}</bdi></li>)}</ul>
               {!!workspace.terminals.length && <small>{t("next.projects.removeTerminals", { n: workspace.terminals.length })}</small>}
             </li>)}

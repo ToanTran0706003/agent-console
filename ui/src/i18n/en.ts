@@ -179,6 +179,7 @@ export const en = {
   "next.projects.removeTitle": "Remove “{name}”?",
   "next.projects.removeDescription": "This removes the project and its sessions, transcripts and queues from {app}. Folders stay on disk.",
   "next.projects.removeEmpty": "This project has no sessions.",
+  "next.projects.removeNoWorktree": "No separate worktree (uses the repository folder)",
   "next.projects.removeChecking": "Checking for changes…",
   "next.projects.removing": "Removing project…",
   "next.projects.removeChanged": "The review changed. Check the updated list before removing the project.",

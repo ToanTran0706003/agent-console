@@ -250,7 +250,11 @@ it("groups checkouts and sessions by machine, including sessions without a workt
   expect(windows.getByText("2 terminal tabs will close")).toBeVisible();
   expect(ssh.getByText(remote.worktree!.path)).toBeVisible();
   expect(ssh.getByText(remote.title)).toBeVisible();
-  expect(ssh.getByText(noWorktree.title)).toBeVisible();
+  const noWorktreeLabel = ssh.getByText("No separate worktree (uses the repository folder)");
+  const noWorktreeWorkspace = within(noWorktreeLabel.closest("li")!);
+  expect(noWorktreeWorkspace.getByText(noWorktree.title)).toBeVisible();
+  const checkout = within(ssh.getByText(remote.worktree!.path).closest("li")!);
+  expect(checkout.queryByText(noWorktree.title)).toBeNull();
   expect(review.queryByText("1 terminal tab will close")).toBeNull();
 });
 
