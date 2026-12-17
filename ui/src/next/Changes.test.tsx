@@ -16,6 +16,73 @@ async function setup(remote = false) {
   const show = async (name: string) => user.click(await pane.findByRole("button", { name }));
   return { api, pane, user, show };
 }
+it("bulk_actions_use_reviewed_group", async () => {
+  const { api, pane, user, show } = await setup();
+  await show("Changes");
+  const changes = within(await pane.findByRole("group", { name: "Changes" }));
+  expect(changes.queryByRole("button", { name: "Stage all changes" })).toBeInTheDocument();
+
+  await user.click(pane.getByRole("button", { name: "Filter paths" }));
+  const field = pane.getByRole("searchbox", { name: "Filter paths" });
+  expect(field).toHaveFocus();
+  await user.type(field, "REPORT.SQL");
+  expect(pane.queryByRole("button", { name: "Stage all changes" })).not.toBeInTheDocument();
+  expect(pane.queryByRole("button", { name: "Unstage all staged files" })).not.toBeInTheDocument();
+  expect(pane.queryByRole("group", { name: "Untracked" })).not.toBeInTheDocument();
+  expect(changes.getByRole("button", { name: /^src\/queries\/report.sql,/ })).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(pane.getByRole("button", { name: "Filter paths" })).toHaveFocus();
+  expect(api.calls.filter(c => c.name === "gitStage" || c.name === "gitUnstage")).toHaveLength(0);
+
+  let finish!: () => void;
+  const pending = new Promise<void>(done => { finish = done; });
+  const gitStage = api.gitStage.bind(api);
+  const stage = vi.spyOn(api, "gitStage").mockImplementationOnce(async (...args) => {
+    await pending;
+    return gitStage(...args);
+  });
+  const stageAll = changes.getByRole("button", { name: "Stage all changes" });
+  const unstageAll = within(pane.getByRole("group", { name: "Staged" })).getByRole("button", { name: "Unstage all staged files" });
+  fireEvent.click(stageAll);
+  fireEvent.click(stageAll);
+  expect(stageAll).toBeDisabled();
+  expect(unstageAll).toBeDisabled();
+  await waitFor(() => expect(stage).toHaveBeenCalledExactlyOnceWith(
+    "s-run", ["src/queries/orders.sql", "src/queries/report.sql"],
+  ));
+  fireEvent.click(unstageAll);
+  expect(api.calls.filter(c => c.name === "gitUnstage")).toHaveLength(0);
+  await act(async () => finish());
+  await user.click(unstageAll);
+  await waitFor(() => expect(api.calls.filter(c => c.name === "gitUnstage").map(c => c.args)).toEqual([
+    ["s-run", ["src/queries/orders.sql", "src/queries/report.sql"]],
+  ]));
+});
+it.each(["branch", "membership"] as const)("rejects a bulk stage after the %s changed", async changed => {
+  const { api, pane, user, show } = await setup();
+  await show("Changes");
+  const stage = await pane.findByRole("button", { name: "Stage all changes" });
+  const latest = api.seed.gitStatusBySession["s-run"]!;
+  if (changed === "branch") latest.branch = "different-branch";
+  else latest.files.push({ path: "new-edit.txt", index: ".", worktree: "M", renamed_from: null });
+  await user.click(stage);
+  await screen.findByText("The branch or files changed. Review the group and try again.");
+  expect(api.calls.filter(c => c.name === "gitStage")).toHaveLength(0);
+});
+it("drops a bulk stage when the view switches sessions during review", async () => {
+  const api = previewFake("changes");
+  const status = api.seed.gitStatusBySession["s-run"]!;
+  api.seed.gitStatusBySession["s-wait"] = structuredClone(status);
+  const { user, rerender } = renderWithApi(<ChangesView sessionId="s-run" />, api);
+  act(() => setLanguage("en"));
+  const stage = await screen.findByRole("button", { name: "Stage all changes" });
+  let finish!: (fresh: typeof status) => void;
+  vi.spyOn(api, "gitStatus").mockReturnValueOnce(new Promise(done => { finish = done; }));
+  await user.click(stage);
+  rerender(<ChangesView sessionId="s-wait" />);
+  await act(async () => finish(structuredClone(status)));
+  expect(api.calls.filter(c => c.name === "gitStage")).toHaveLength(0);
+});
 
 it("opens independent staged and unstaged versions of the same path", async () => {
   const { api, pane, user, show } = await setup();

@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import type { GitFileStatus } from "../bindings/GitFileStatus";
 import type { GitStatus } from "../bindings/GitStatus";
 import { useT } from "../i18n";
 import { useApi } from "../ipc/context";
@@ -10,11 +12,21 @@ import { useUi } from "../state/ui";
 import { Icon } from "../ui/Icon";
 import { ErrorState } from "../ui/ErrorState";
 import { Tooltip } from "../ui/Tooltip";
+import { composing } from "../ui/hotkeys";
 import { CommitBox } from "./CommitBox";
 import { FileList } from "../features/changes/FileList";
-import { groupFiles, isRemoteWorktree, reconcile } from "../features/changes/diff";
+import { groupFiles, isRemoteWorktree, reconcile, type Group } from "../features/changes/diff";
 import { useSessionChanges } from "../features/changes/useSessionChanges";
 import "../features/changes/changes.css";
+
+function sameFiles(reviewed: GitFileStatus[], fresh: GitFileStatus[]) {
+  if (reviewed.length !== fresh.length) return false;
+  const byPath = new Map(fresh.map(file => [file.path, file]));
+  return reviewed.every(file => {
+    const current = byPath.get(file.path);
+    return current?.index === file.index && current.worktree === file.worktree && current.renamed_from === file.renamed_from;
+  });
+}
 
 /**
  * The Details pane's Changes tab (S-CG-1..4): the worktree's `git status` as Staged / Changes / Untracked, and a commit box
@@ -29,6 +41,31 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean })
   const [sourceControl] = useSettingsBlock("source_control");
   const { status, error, loading, busy, commandFailed, writeIssue } = useSessionChanges(sessionId);
   const remoteWorktree = useSessions(s => isRemoteWorktree(s.byId[sessionId]));
+  const view = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    view.current = {};
+    return () => { view.current = null; };
+  }, [api, sessionId]);
+  const [filterExpanded, setFilterExpanded] = useState(false);
+  const [filter, setFilter] = useState("");
+  const filterValue = useRef("");
+  const filterToggle = useRef<HTMLButtonElement>(null);
+  const returnFilterFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!filterExpanded && returnFilterFocus.current) {
+      filterToggle.current?.focus();
+      returnFilterFocus.current = false;
+    }
+  }, [filterExpanded]);
+  function editFilter(value: string) {
+    filterValue.current = value;
+    setFilter(value);
+  }
+  function closeFilter() {
+    returnFilterFocus.current = true;
+    editFilter("");
+    setFilterExpanded(false);
+  }
   const commitIssue = writeIssue?.code === "remote_commit_uncertain"
     ? { ...writeIssue, title: t("next.projects.commitOutcomeUnknown"), explanation: t("next.projects.refreshBeforeRetry") }
     : null;
@@ -63,7 +100,43 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean })
 
   const branch = status?.branch === "(detached)" ? t("next.changes.detached") : status?.branch;
   const groups = status ? groupFiles(status) : { staged: [], changes: [], untracked: [] };
+  const query = filter.trim().toLowerCase();
+  const matches = (file: GitFileStatus) => file.path.toLowerCase().includes(query);
+  const visible = query ? {
+    staged: groups.staged.filter(matches),
+    changes: groups.changes.filter(matches),
+    untracked: groups.untracked.filter(matches),
+  } : groups;
   const clean = status !== null && status.files.length === 0;
+  const groupBusy = loading || busy || writeIssue !== null;
+  function changeGroup(group: "staged" | "changes") {
+    const owner = view.current;
+    const entry = useChanges.getState().bySession[sessionId];
+    const files = groups[group];
+    if (!owner || !status || entry?.status !== status || entry.busy || entry.loading || entry.writeIssue ||
+      filterValue.current.trim() || files.length === 0) return;
+    void change(async () => {
+      const fresh = await api.gitStatus(sessionId);
+      if (owner !== view.current || filterValue.current.trim()) return fresh;
+      if (fresh.branch !== status.branch || !sameFiles(files, groupFiles(fresh)[group])) {
+        flash(t("next.changes.groupChanged"), { kind: "warning" });
+        return fresh;
+      }
+      const paths = files.map(file => file.path);
+      return group === "staged" ? api.gitUnstage(sessionId, paths) : api.gitStage(sessionId, paths);
+    });
+  }
+  function headerActions(group: Group) {
+    if (query || group === "untracked") return null;
+    const label = t(group === "staged" ? "next.changes.unstageGroup" : "next.changes.stageGroup");
+    return <span className="chg-group-acts">
+      <Tooltip content={label}>
+        <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={label} disabled={groupBusy} onClick={() => changeGroup(group)}>
+          <Icon name={group === "staged" ? "min" : "plus"} size={14} />
+        </button>
+      </Tooltip>
+    </span>;
+  }
 
   return (
     <section className="changes" aria-label={t("details.tab.changes")}>
@@ -101,6 +174,34 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean })
       {status && <CommitBox key={sessionId + ":" + status.branch} clean={clean} hasStaged={groups.staged.length > 0} busy={busy} refreshRequired={writeIssue !== null} commitIssue={commitIssue} onCommit={message => mutate(() => api.gitCommit(sessionId, message))}
         onSuggest={sourceControl.ai_enabled && sourceControl.recipes.commit_message.agent !== "none" ? () => api.commitMessageSuggest(sessionId) : undefined} />}
       <div className="chg-list">
+        {status && <div className="chg-scope">
+          {filterExpanded ? <>
+            <Icon name="search" size={14} />
+            <input type="search" autoFocus value={filter} aria-label={t("next.changes.filter")} placeholder={t("next.changes.filter")}
+              onChange={e => editFilter(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === "Escape" && !composing(e)) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  closeFilter();
+                }
+              }} />
+            <Tooltip content={t("next.changes.closeFilter")}>
+              <button type="button" className="btn btn-ghost btn-icon-xs" aria-label={t("next.changes.closeFilter")} onClick={closeFilter}>
+                <Icon name="x" size={14} />
+              </button>
+            </Tooltip>
+          </> : <>
+            <span className="chg-scope-label">{t("next.changes.uncommitted")}</span>
+            <span className="chg-scope-count">{status.files.length}</span>
+            <Tooltip content={t("next.changes.filter")}>
+              <button type="button" ref={filterToggle} className="btn btn-ghost btn-icon-xs" aria-label={t("next.changes.filter")}
+                aria-expanded={false} onClick={() => setFilterExpanded(true)}>
+                <Icon name="search" size={14} />
+              </button>
+            </Tooltip>
+          </>}
+        </div>}
         {listError !== null ? <ErrorState
           title={listError === writeIssue ? undefined : t(commandFailed ? "error.changesCommand" : "error.changesLoad")}
           error={listError}
@@ -112,14 +213,17 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean })
           <h3>{t("changes.clean")}</h3>
           <p>{t("changes.cleanDescription")}</p>
         </div> : null}
+        {!listError && !clean && query && !Object.values(visible).some(files => files.length > 0) &&
+          <p className="chg-no-match" role="status">{t("next.changes.noMatch")}</p>}
         <FileList
-          groups={groups}
+          groups={visible}
           groupOrder={props.stagedFirst ? "staged_first" : sourceControl.group_order}
           status={status}
           review={review}
           selected={selected}
           busy={busy || writeIssue !== null}
           discardReason={remoteWorktree ? t("next.projects.discardLocalOnly") : undefined}
+          headerActions={headerActions}
           onSelect={selection => useUi.getState().openViewer({ kind: "diff", sessionId, ...selection })}
           onStage={path => void change(() => api.gitStage(sessionId, [path]))}
           onUnstage={path => void change(() => api.gitUnstage(sessionId, [path]))}

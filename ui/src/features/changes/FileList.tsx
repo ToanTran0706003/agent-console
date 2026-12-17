@@ -1,6 +1,6 @@
 import { composing } from "../../ui/hotkeys";
 import type { GitStatus } from "../../bindings/GitStatus";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { GitFileStatus } from "../../bindings/GitFileStatus";
 import type { GroupOrder } from "../../bindings/GroupOrder";
 import { useT, type Key } from "../../i18n";
@@ -42,6 +42,7 @@ export function FileList(props: {
   selected: Selection | null;
   busy: boolean;
   discardReason?: string;
+  headerActions?(group: Group): ReactNode;
   onSelect(selection: Selection): void;
   onStage(path: string): void;
   onUnstage(path: string): void;
@@ -83,6 +84,7 @@ export function FileList(props: {
             <span className="chip-count chg-count" data-testid="group-count" aria-label={String(groups[g.id].length)}>
               {groups[g.id].length}
             </span>
+            {props.headerActions?.(g.id)}
           </h3>
           <ul className="chg-rows">
             {groups[g.id].map(f => {
