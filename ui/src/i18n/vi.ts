@@ -217,7 +217,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
 
   "next.frame.back": "Quay lại",
   "next.frame.forward": "Tiến tới",
-  "next.frame.left": "Ẩn hoặc hiện dự án",
+  "next.frame.left": "Ẩn hoặc hiện thanh bên",
   "next.frame.right": "Ẩn hoặc hiện cột phải",
   "next.frame.rightPanel": "Cột phải",
   "next.frame.rightActivities": "Công cụ cột phải",
@@ -327,6 +327,9 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "next.pane.closeOthers": "Đóng các thẻ khác",
   "next.pane.closeLeft": "Đóng các thẻ bên trái",
   "next.pane.closeRight": "Đóng các thẻ bên phải",
+  "next.pane.actions": "Thao tác với ngăn",
+  "next.pane.closePane": "Đóng ngăn",
+  "next.pane.agents": "Trợ lý",
   "next.pane.splitRight": "Chia sang phải",
   "next.pane.splitDown": "Chia xuống dưới",
   "next.pane.resize": "Đổi kích thước ngăn",

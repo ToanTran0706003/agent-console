@@ -67,13 +67,12 @@ body[data-ui="next"] .tools {
 body[data-ui="next"] :is(.tools, .destination-rail) button,
 body[data-ui="next"] .strip > button { width: 28px; flex: none; padding: 0; color: var(--mute); }
 body[data-ui="next"] .left-tools { grid-column: 1/3; gap: 4px; padding: 0 8px 0 16px; }
-body[data-ui="next"] .left-tools button:first-of-type { margin-left: auto; }
 body[data-ui="next"] .right-tools { grid-column: 4; justify-content: end; padding-left: 8px; }
 body[data-ui="next"] .right-tools button:not(:first-child) { width: 40px; height: 36px; border-radius: 0; }
 body[data-ui="next"] .right-tools button:first-child { margin-right: 8px; }
 body[data-ui="next"] .desktop[data-left="false"] .left-tools { grid-column: 1/4; justify-self: start; }
 body[data-ui="next"] .desktop[data-right="false"] .right-tools { grid-column: 3/5; justify-self: end; }
-body[data-ui="next"] .desktop[data-left="false"] .tree { --start: calc(36px * 2); }
+body[data-ui="next"] .desktop[data-left="false"] .tree { --start: calc(36px * 4); }
 body[data-ui="next"] .desktop[data-right="false"] .tree { --end: 164px; }
 body[data-ui="next"] .split[data-axis="right"] > div:last-child { --start: 0px; }
 body[data-ui="next"] .split[data-axis="right"] > div:first-child { --end: 0px; }
@@ -346,7 +345,7 @@ body[data-ui="next"] .strip::after { flex-basis: var(--end, 0px); }
 body[data-ui="next"] [role="tablist"] { display: flex; min-width: 0; height: 100%; overflow-x: auto; scrollbar-width: none; flex: 1; scroll-behavior: smooth; }
 body[data-ui="next"] .strip > [role="tablist"] { flex: 0 1 auto; }
 body[data-ui="next"] .strip [role="tablist"]:empty + .strip-new-tab { margin-inline-start: 4px; }
-body[data-ui="next"] .strip-new-tab + button { margin-inline-start: auto; }
+body[data-ui="next"] .strip-pane-actions { margin-inline-start: auto; }
 body[data-ui="next"] .strip-new-tab[aria-expanded="true"] { background: var(--selection); color: var(--ink); }
 body[data-ui="next"] .strip-new-tab-menu {
   z-index: var(--layer-menu);

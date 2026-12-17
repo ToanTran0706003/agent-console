@@ -22,6 +22,12 @@ import type { Action } from "./shortcuts";
 import { ProviderMark } from "./ProviderMark";
 
 const empty = reconcile(undefined, [], null);
+function removeEmptyPane(node: Node, key: string): Node | null {
+  if ("ids" in node) return node.key === key ? null : node;
+  const first = removeEmptyPane(node.first, key);
+  const second = removeEmptyPane(node.second, key);
+  return first && second ? { ...node, first, second } : first ?? second;
+}
 
 export type CreationTarget = { workspace: string | null; leaf: string; sessionId?: string };
 export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarget, pendingCreation, created, onCreatedFocus }: {
@@ -42,6 +48,7 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
   const [saved, setSaved] = useState<{ workspace?: Workspace; layouts: Map<string, Layout> }>({ layouts: new Map() });
   const drag = useRef<{ id: string; workspace: string } | null>(null);
   const [anchor, setAnchor] = useState<HTMLButtonElement>();
+  const [paneMenu, setPaneMenu] = useState<{ key: string; anchor: HTMLButtonElement }>();
   const [over, setOver] = useState<string | null>(null);
   const tabs = workspace?.tabs ?? [];
   const ids = tabs.map(tab => tab.id);
@@ -98,6 +105,7 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
   useLayoutEffect(() => {
     drag.current = null;
     setOver(null);
+    setPaneMenu(undefined);
   }, [workspace?.key]);
 
   function diffTitle(tab: TabRef) {
@@ -164,6 +172,16 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
   }
   const pinTab = (tab: TabRef) => useTabs.getState().pin(tab.id, !tab.pinned);
   const nextPane = (node: Leaf) => items[(items.indexOf(node) + 1) % items.length]!;
+  function closePane(node: Leaf) {
+    if (node.ids.length) {
+      close(...tabs.filter(tab => node.ids.includes(tab.id)));
+      return;
+    }
+    const tree = removeEmptyPane(layout.tree, node.key);
+    if (!tree) return;
+    restoreFocus.current = true;
+    commit(reconcile({ tree, focus: layout.focus }, ids, workspace?.active ?? null));
+  }
   const focused = items.find(item => item.key === layout.focus)!;
   const selected = tabs.find(tab => tab.id === focused.active);
   const workspaceTab = tabs.find(tab => tab.id === workspace?.active);
@@ -210,7 +228,9 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
     const active = tabs.find(tab => tab.id === node.active);
     const preview = active && active.kind !== "session" ? viewerOf(active) : null;
     const session = active && sessions[active.session_id];
-    const next = nextPane(node);
+    const paneMenuLabel = t("next.pane.actions");
+    const menuOpen = paneMenu?.key === node.key;
+    const canClosePane = items.length > 1 && !tabs.some(tab => node.ids.includes(tab.id) && tab.pinned) && node !== pendingLeaf;
     const terminal = active && (active.kind === "terminal" || (active.kind === "session" && session?.mode === "terminal"));
     return <section className="pane" key={node.key} data-focused={layout.focus === node.key}
       data-over={over === node.key} onDragOver={event => {
@@ -264,13 +284,28 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
         </div>
         <NewTabTrigger key={workspace?.key} actions={() => tabActions(session ?? workspaceSession, targetFor(node, session))}
           focusLeaf={() => activate(node)} />
-        {splits.map(({ axis, label, run }) => <button key={axis} disabled={!active}
-          title={label} onClick={node === focused ? run : () => splitPane(node, axis)}>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
-            <rect x="1.5" y="1.5" width="13" height="13" rx="1" />
-            <path d={axis === "right" ? "M8 2v12" : "M2 8h12"} />
-          </svg>
-        </button>)}
+        <button type="button" className="strip-pane-actions" title={paneMenuLabel}
+          aria-haspopup="menu" aria-expanded={menuOpen}
+          onClick={event => setPaneMenu(menuOpen ? undefined : { key: node.key, anchor: event.currentTarget })}
+          onKeyDown={event => {
+            if (composing(event)) {
+              if (event.key === "Enter" || event.key === " ") event.preventDefault();
+            } else if (event.key === "ArrowDown") {
+              event.preventDefault();
+              setPaneMenu({ key: node.key, anchor: event.currentTarget });
+            }
+          }}><Icon name="dots" size={14} /></button>
+        {menuOpen && <Menu label={paneMenuLabel} anchor={paneMenu.anchor} onClose={() => setPaneMenu(undefined)}
+          className="workspace-session-menu" align="end" returnFocusOnTab showClippedLabels items={[
+            ...splits.map(({ id, axis, label }): MenuItem => ({
+              kind: "item", id, label, disabled: !active, onSelect: () => splitPane(node, axis),
+            })),
+            { kind: "sep" },
+            { kind: "item", id: "move-pane", label: t("next.actions.move"), icon: "chevr",
+              disabled: !active || items.length < 2, onSelect: () => active && transfer(active.id, nextPane(node).key) },
+            { kind: "item", id: "close-pane", label: t("next.pane.closePane"), icon: "x",
+              disabled: !canClosePane, onSelect: () => closePane(node) },
+          ]} />}
       </div>
       <div className="pane-body" hidden={pendingLeaf === node} data-terminal={terminal && pendingLeaf !== node ? active.id : undefined}
         role="tabpanel" aria-label={t("next.pane.activate")} tabIndex={0}
@@ -321,7 +356,8 @@ function NewTabTrigger({ actions, focusLeaf }: {
       kind: "item", id: action.id, label: action.label, icon: action.icon,
       disabled: !!action.reason, description: action.reason, onSelect,
     });
-    rows.push(row(terminal, () => { focusLeaf(); terminal.run(); }), { kind: "sep" }, ...agents.map(action => row(action)));
+    rows.push(row(terminal, () => { focusLeaf(); terminal.run(); }), { kind: "sep" },
+      { kind: "head", label: t("next.pane.agents") }, ...agents.map(action => row(action)));
   }
   return <>
     <button ref={anchor} type="button" className="strip-new-tab" title={label} aria-label={label}

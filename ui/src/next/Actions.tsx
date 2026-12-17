@@ -38,7 +38,7 @@ function currentSession() {
   return id ? useSessions.getState().byId[id] : undefined;
 }
 
-const tabMenu = ["rename", "pin-tab", "split-right", "split-down", "move-pane", "move-tab-left", "move-tab-right", "close-tab", "close-others", "close-left", "close-right", "reopen-tab"];
+const tabMenu = ["rename", "pin-tab", "move-pane", "move-tab-left", "move-tab-right", "close-tab", "close-others", "close-left", "close-right", "reopen-tab"];
 
 export function Actions({ items, closeActions, active, workspace, anchor, closeMenu }: {
   items: Action[]; closeActions: Action[]; active?: TabRef; workspace?: Workspace; anchor?: HTMLButtonElement; closeMenu: () => void;

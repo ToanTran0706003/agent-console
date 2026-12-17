@@ -111,6 +111,9 @@ it("routes tab context menu, keyboard menu and palette through the same focused 
   const tab = await screen.findByRole("tab", { name: "Sửa lỗi đơn hàng" });
   fireEvent.contextMenu(tab);
   expect(useUi.getState().currentSessionId).toBe("s-a1");
+  expect(screen.queryByRole("menuitem", { name: "Split right" })).toBeNull();
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Pane actions" }));
   await user.click(screen.getByRole("menuitem", { name: "Split right" }));
   expect(screen.getAllByRole("tablist")).toHaveLength(2);
   expect(screen.queryByRole("menu")).toBeNull();

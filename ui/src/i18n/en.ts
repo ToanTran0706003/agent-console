@@ -218,7 +218,7 @@ export const en = {
 
   "next.frame.back": "Back",
   "next.frame.forward": "Forward",
-  "next.frame.left": "Toggle projects",
+  "next.frame.left": "Toggle sidebar",
   "next.frame.right": "Toggle right panel",
   "next.frame.rightPanel": "Right panel",
   "next.frame.rightActivities": "Right panel activities",
@@ -328,6 +328,9 @@ export const en = {
   "next.pane.closeOthers": "Close other tabs",
   "next.pane.closeLeft": "Close tabs to the left",
   "next.pane.closeRight": "Close tabs to the right",
+  "next.pane.actions": "Pane actions",
+  "next.pane.closePane": "Close pane",
+  "next.pane.agents": "Agents",
   "next.pane.splitRight": "Split right",
   "next.pane.splitDown": "Split down",
   "next.pane.resize": "Resize panes",

@@ -22,6 +22,10 @@ afterEach(() => localStorage.removeItem("ac.next.rightOpen"));
 
 const tabs = () => screen.getAllByRole("tablist");
 const button = (name: string) => screen.getByRole("button", { name });
+const paneCommand = async (user: Awaited<ReturnType<typeof setup>>["user"], name: string, index = 0) => {
+  await user.click(screen.getAllByRole("button", { name: "Pane actions" })[index]!);
+  return within(screen.getByRole("menu", { name: "Pane actions" })).getByRole("menuitem", { name });
+};
 const tabCommand = (tab: string, name: string) => {
   fireEvent.contextMenu(screen.getByRole("tab", { name: tab }));
   return within(screen.getByRole("menu")).getByRole("menuitem", { name });
@@ -64,7 +68,7 @@ describe("outer panel resize", () => {
     api.seed.settings.language = "en";
     const { container, user } = renderWithApi(<App />, api);
     await screen.findByRole("tab", { name: "Shell" });
-    await user.click(button("Split down"));
+    await user.click(await paneCommand(user, "Split down"));
     const inner = paneSeam();
     const terminal = container.querySelector(".term");
     expect(terminal).toBeInTheDocument();
@@ -118,11 +122,11 @@ describe("outer panel resize", () => {
     expect(leftSeam()).toHaveAttribute("aria-valuemax", "424");
     resizeWindow(1280);
     expect(widths()).toEqual(["408px", "424px"]);
-    await user.click(button("Toggle projects"));
+    await user.click(button("Toggle sidebar"));
     expect(screen.queryByRole("separator", { name: "Resize workspace sidebar" })).toBeNull();
     await user.click(button("Toggle right panel"));
     expect(screen.queryByRole("separator", { name: "Resize right panel" })).toBeNull();
-    await user.click(button("Toggle projects"));
+    await user.click(button("Toggle sidebar"));
     await user.click(button("Toggle right panel"));
     expect(widths()).toEqual(["408px", "424px"]);
 
@@ -177,13 +181,19 @@ describe("outer panel resize", () => {
 });
 
 it("rail_survives_list_toggle", async () => {
-  const { user } = await setup();
+  const { user, container } = await setup();
   expect(screen.getByRole("navigation", { name: "Projects" })).toBeVisible();
-  await user.click(button("Toggle projects"));
+  const header = within(container.querySelector(".left-tools")!);
+  const toggle = header.getByRole("button", { name: "Toggle sidebar" });
+  expect(header.getAllByRole("button")).toEqual([toggle, button("Back"), button("Forward")]);
+  expect(toggle).toHaveAttribute("aria-controls", "workspace-list");
+  await user.click(toggle);
+  expect(toggle).toHaveFocus();
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByRole("navigation", { name: "Projects" })).not.toBeInTheDocument();
 
   const rail = within(screen.getByRole("navigation", { name: "Destinations" }));
-  for (const name of ["Toggle projects", "Activity", "Projects", "Machines", "Accounts"])
+  for (const name of ["Workspaces", "Activity", "Projects", "Machines", "Accounts"])
     expect(rail.getByRole("button", { name })).toBeVisible();
   expect(rail.queryByRole("button", { name: "More" })).not.toBeInTheDocument();
   const projects = rail.getByRole("button", { name: "Projects" });
@@ -213,7 +223,7 @@ it("folds destinations into More only while the rail is too short", async () => 
     act(() => resizeRail!());
     const rail = within(screen.getByRole("navigation", { name: "Destinations" }));
     expect(rail.getAllByRole("button").map(item => item.getAttribute("aria-label")))
-      .toEqual(["Toggle projects", "Activity", "More", "Accounts"]);
+      .toEqual(["Workspaces", "Activity", "More", "Accounts"]);
     await user.click(rail.getByRole("button", { name: "More" }));
     const menu = within(screen.getByRole("menu", { name: "More" }));
     expect(menu.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["Projects", "Machines"]);
@@ -236,7 +246,7 @@ it("folds destinations into More only while the rail is too short", async () => 
 
 it("moves rail focus and opens Activity and Settings from the keyboard", async () => {
   const { user } = await setup();
-  const workspaces = button("Toggle projects");
+  const workspaces = button("Workspaces");
   const activity = button("Activity");
   const accounts = button("Accounts");
   act(() => workspaces.focus());
@@ -270,7 +280,13 @@ it("shows an empty Activity list and can switch back to Projects", async () => {
   await user.click(await screen.findByRole("button", { name: "Activity" }));
   const inbox = within(screen.getByRole("navigation", { name: "Activity" }));
   expect(await inbox.findByText("No sessions need your attention")).toBeVisible();
-  await user.click(button("Toggle projects"));
+  const toggle = button("Toggle sidebar");
+  await user.click(toggle);
+  expect(screen.queryByRole("navigation", { name: "Activity" })).toBeNull();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("navigation", { name: "Activity" })).toBeVisible();
+  expect(toggle).toHaveFocus();
+  await user.click(button("Workspaces"));
   expect(screen.getByRole("navigation", { name: "Projects" })).toBeVisible();
 });
 
@@ -378,7 +394,7 @@ it("keeps selection, collapsed project groups and Activity across workspace view
   const inbox = within(screen.getByRole("navigation", { name: "Activity" }));
   expect(inbox.getByRole("button", { name: "UAT-95 làm tròn tiền" })).toBeVisible();
   expect(inbox.queryByRole("button", { name: "Workspace options" })).not.toBeInTheDocument();
-  await user.click(button("Toggle projects"));
+  await user.click(button("Workspaces"));
   await user.click(within(screen.getByRole("navigation", { name: "Workspaces" })).getByRole("button", { name: "Workspace options" }));
   expect(menu().getByRole("menuitemradio", { name: "None" })).toBeChecked();
   await user.click(menu().getByRole("menuitemradio", { name: "Project" }));
@@ -440,7 +456,7 @@ it("keeps selection and focus independent, switches workspaces and closes only a
   const { user, api } = await setup();
   expect(within(document.querySelector("footer")!).getByTitle("Báo cáo doanh thu")).toBeVisible();
   expect(css).toMatch(/footer span\[title\]\s*\{[^}]*max-width: \d+%/);
-  await user.click(button("Split right"));
+  await user.click(await paneCommand(user, "Split right"));
   expect(names()).toEqual([["Sửa lỗi đơn hàng"], ["Báo cáo doanh thu"]]);
   expect(screen.getAllByRole("tab", { selected: true })).toHaveLength(2);
   await user.click(screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" }));
@@ -473,6 +489,37 @@ it("tab_row_moves_pin_and_move_to_context_menu", async () => {
   expect(menu.getByRole("menuitem", { name: "Pin" })).toBeEnabled();
   expect(menu.getByRole("menuitem", { name: "Move tab to next pane" })).toBeVisible();
 });
+it.each(["Close other tabs", "Close tabs to the left", "Close tabs to the right"])(
+  "%s skips pinned tabs",
+  async command => {
+    const { user } = await setup();
+    await user.click(tabCommand("Sửa lỗi đơn hàng", "Pin"));
+    await user.click(button("Tối ưu truy vấn"));
+    const newest = await screen.findByRole("tab", { name: "Tối ưu truy vấn" });
+    expect(newest).toHaveAttribute("aria-selected", "true");
+    const invoking = command.endsWith("right") ? "Báo cáo doanh thu" : "Tối ưu truy vấn";
+    await user.click(tabCommand(invoking, command));
+    expect(names()).toEqual([["Sửa lỗi đơn hàng", invoking]]);
+  },
+);
+it("runs move and close from the initiating pane menu", async () => {
+  const { user } = await setup();
+  expect(button("Pane actions")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Split right" })).toBeNull();
+  expect(await paneCommand(user, "Close pane")).toBeDisabled();
+  await user.keyboard("{Escape}");
+  await user.click(await paneCommand(user, "Split right"));
+  await user.click(await paneCommand(user, "Move tab to next pane", 0));
+  expect(names()).toEqual([["Báo cáo doanh thu", "Sửa lỗi đơn hàng"]]);
+  await user.click(await paneCommand(user, "Split down"));
+  await user.click(await paneCommand(user, "Close pane", 0));
+  expect(names()).toEqual([["Sửa lỗi đơn hàng"]]);
+
+  await user.click(await paneCommand(user, "Split right"));
+  expect(names()).toEqual([[], ["Sửa lỗi đơn hàng"]]);
+  await user.click(await paneCommand(user, "Close pane", 0));
+  expect(names()).toEqual([["Sửa lỗi đơn hàng"]]);
+});
 it("supports arrow navigation, nested splits, keyboard moves and bounded separators", async () => {
   const { user } = await setup();
   const first = screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" });
@@ -481,7 +528,7 @@ it("supports arrow navigation, nested splits, keyboard moves and bounded separat
   expect(screen.getByRole("tab", { name: "Báo cáo doanh thu" })).toHaveFocus();
   await user.keyboard("{ArrowRight}{Enter}");
   expect(useUi.getState().currentSessionId).toBe("s-a1");
-  await user.click(button("Split down"));
+  await user.click(await paneCommand(user, "Split down"));
   const seam = paneSeam();
   expect(seam).toHaveAttribute("aria-orientation", "horizontal");
   act(() => seam.focus());
@@ -489,7 +536,7 @@ it("supports arrow navigation, nested splits, keyboard moves and bounded separat
   expect(seam).toHaveAttribute("aria-valuenow", "62");
   await user.keyboard("{Shift>}{ArrowUp>6/}{/Shift}");
   expect(seam).toHaveAttribute("aria-valuenow", "15");
-  await user.click(screen.getAllByRole("button", { name: "Split right" })[1]!);
+  await user.click(await paneCommand(user, "Split right", 1));
   expect(tabs()).toHaveLength(3);
   await user.click(tabCommand("Sửa lỗi đơn hàng", "Move tab to next pane"));
   expect(tabs()).toHaveLength(2);
@@ -507,9 +554,9 @@ it("cancels drag, preserves order on rejected writes and reveals rail controls",
   await user.click(tabCommand("Báo cáo doanh thu", "Pin"));
   await waitFor(() => expect(useTabs.getState().pinned.size).toBe(0));
   expect(names()).toEqual(before);
-  await user.click(button("Toggle projects"));
+  await user.click(button("Toggle sidebar"));
   await user.click(button("Toggle right panel"));
-  expect(button("Toggle projects")).toBeVisible();
+  expect(button("Toggle sidebar")).toBeVisible();
   expect(button("Toggle right panel")).toBeVisible();
   await user.click(button("Minimize"));
   expect(api.calls.some(c => c.name === "windowMinimize")).toBe(true);
@@ -524,7 +571,7 @@ it("pins, reorders by keyboard, drops between panes and restores a single strip 
   act(() => screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" }).focus());
   await user.keyboard("{Control>}{Shift>}{ArrowLeft}{/Shift}{/Control}");
   expect(names()).toEqual([["Sửa lỗi đơn hàng", "Báo cáo doanh thu"]]);
-  await user.click(button("Split right"));
+  await user.click(await paneCommand(user, "Split right"));
   const source = screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" });
   const target = tabs().find(list => !list.contains(source))!;
   fireEvent.dragStart(source);
@@ -532,7 +579,7 @@ it("pins, reorders by keyboard, drops between panes and restores a single strip 
   fireEvent.drop(target);
   expect(tabs()).toHaveLength(1);
   expect(screen.getAllByRole("tab")).toHaveLength(2);
-  await user.click(button("Split right"));
+  await user.click(await paneCommand(user, "Split right"));
   expect(tabs()).toHaveLength(2);
   unmount();
   renderWithApi(<App />, api);
@@ -546,7 +593,7 @@ it("ignores composing key events and handles pointer cancellation without resizi
   const tab = screen.getByRole("tab", { name: "Báo cáo doanh thu" });
   fireEvent.keyDown(tab, { key: "Delete", isComposing: true });
   expect(screen.getAllByRole("tab")).toHaveLength(2);
-  await user.click(button("Split right"));
+  await user.click(await paneCommand(user, "Split right"));
   const seam = paneSeam();
   seam.setPointerCapture = vi.fn();
   seam.releasePointerCapture = vi.fn();
@@ -562,9 +609,9 @@ it("ignores composing key events and handles pointer cancellation without resizi
 
 it("keeps keyboard focus after a split and activates the other pane from its body", async () => {
   const { user } = await setup();
-  const split = button("Split right");
+  const split = button("Pane actions");
   act(() => split.focus());
-  await user.keyboard("{Enter}");
+  await user.keyboard("{Enter}{Enter}");
   expect(screen.getByRole("tab", { name: "Báo cáo doanh thu" })).toHaveFocus();
   await user.click(screen.getAllByRole("tabpanel")[0]!);
   expect(useUi.getState().currentSessionId).toBe("s-a1");
@@ -576,7 +623,7 @@ it("keeps keyboard focus after a split and activates the other pane from its bod
 
 it("new_tab_targets_invoking_leaf", async () => {
   const { user, api } = await setup();
-  await user.click(button("Split right"));
+  await user.click(await paneCommand(user, "Split right"));
   await user.click(screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" }));
   const other = screen.getByRole("tab", { name: "Báo cáo doanh thu" }).closest("section")!;
   const trigger = within(other).getByRole("button", { name: "New tab" });
@@ -606,7 +653,7 @@ it("new_tab_targets_invoking_leaf", async () => {
 
 it("pending_creation_tracks_one_leaf", async () => {
   const { api, user } = await setup();
-  await user.click(button("Split right"));
+  await user.click(await paneCommand(user, "Split right"));
   await user.click(screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" }));
   const target = () => screen.getByRole("tab", { name: "Báo cáo doanh thu" }).closest("section")!;
   const sidebar = within(screen.getByRole("navigation", { name: "Projects" }));
@@ -686,7 +733,7 @@ it("opens one terminal in an empty leaf using its workspace session", async () =
   await api.tabsOpen({ kind: "session", session_id: "s-a2", target: null });
   const { user } = renderWithApi(<App />, api);
   await screen.findByRole("tab", { name: "Báo cáo doanh thu" });
-  await user.click(button("Split right"));
+  await user.click(await paneCommand(user, "Split right"));
   expect(names()).toEqual([[], ["Báo cáo doanh thu"]]);
   const empty = tabs()[0]!.closest("section")!;
   const open = vi.spyOn(api, "tabsOpen");
@@ -724,7 +771,7 @@ it("asks the user to select a session when the frame has no open session", async
 
 it("keeps one registered launch action and returns focus to the invoking strip on Escape", async () => {
   const { user, api } = await setup();
-  await user.click(button("Split right"));
+  await user.click(await paneCommand(user, "Split right"));
   const trigger = screen.getAllByRole("button", { name: "New tab" })[0]!;
   const open = vi.spyOn(api, "tabsOpen");
   const shells = vi.spyOn(api, "terminalAvailableShells");
@@ -771,15 +818,21 @@ it("offers agent pickers in an empty strip without starting a session", async ()
   await api.tabsOpen({ kind: "session", session_id: "s-a2", target: null });
   const { user } = renderWithApi(<App />, api);
   await screen.findByRole("tab", { name: "Báo cáo doanh thu" });
-  await user.click(button("Split right"));
+  await user.click(await paneCommand(user, "Split right"));
   expect(names()).toEqual([[], ["Báo cáo doanh thu"]]);
   const empty = tabs()[0]!.closest("section")!;
-  expect(within(empty).getByRole("button", { name: "Split down" })).toBeDisabled();
+  expect(await paneCommand(user, "Split down")).toBeDisabled();
+  await user.keyboard("{Escape}");
   const trigger = within(empty).getByRole("button", { name: "New tab" });
 
   for (const agent of ["Codex", "Claude"]) {
     await user.click(trigger);
     const menu = screen.getByRole("menu", { name: "New tab" });
+    expect(within(menu).getByRole("separator")).toBeVisible();
+    expect(within(menu).getByText("Agents")).toBeVisible();
+    expect(within(menu).getAllByRole("menuitem").map(row => row.textContent)).toEqual([
+      expect.stringMatching(/^New terminal/), "New Claude session", "New Codex session",
+    ]);
     await user.click(within(menu).getByRole("menuitem", { name: `New ${agent} session` }));
     const picker = screen.getByRole("dialog", { name: "New session" });
     expect(within(picker).getByRole("radio", { name: agent })).toBeChecked();
@@ -813,7 +866,7 @@ it("keeps a narrow workspace reachable after selecting a session or opening deta
     const { user } = await setup();
     await user.click(button("Sửa lỗi đơn hàng"));
     expect(screen.queryByRole("navigation", { name: "Projects" })).toBeNull();
-    await user.click(button("Toggle projects"));
+    await user.click(button("Toggle sidebar"));
     await user.click(button("Toggle right panel"));
     expect(screen.queryByRole("navigation", { name: "Projects" })).toBeNull();
     expect(screen.getByRole("navigation", { name: "Destinations" })).toBeVisible();
