@@ -7,15 +7,18 @@ import { useUi } from "../state/ui";
 import { useTabs } from "../state/tabs";
 import App from "./App";
 
-async function setup() {
+async function setup(configure?: (api: ReturnType<typeof previewFake>) => void) {
   const api = previewFake("workspaces");
   api.seed.settings.language = "en";
+  configure?.(api);
   for (const id of ["s-wait", "s-a1", "s-a2"])
     await api.tabsOpen({ kind: "session", session_id: id, target: null });
   const result = renderWithApi(<App />, api);
   await screen.findByRole("tab", { name: "Báo cáo doanh thu" });
   return result;
 }
+
+afterEach(() => localStorage.removeItem("ac.next.rightOpen"));
 
 const tabs = () => screen.getAllByRole("tablist");
 const button = (name: string) => screen.getByRole("button", { name });
@@ -113,10 +116,10 @@ describe("outer panel resize", () => {
     expect(widths()).toEqual(["408px", "424px"]);
     await user.click(button("Toggle projects"));
     expect(screen.queryByRole("separator", { name: "Resize workspace sidebar" })).toBeNull();
-    await user.click(button("Toggle details"));
+    await user.click(button("Toggle right panel"));
     expect(screen.queryByRole("separator", { name: "Resize right panel" })).toBeNull();
     await user.click(button("Toggle projects"));
-    await user.click(button("Toggle details"));
+    await user.click(button("Toggle right panel"));
     expect(widths()).toEqual(["408px", "424px"]);
 
     const left = capture(leftSeam());
@@ -430,9 +433,9 @@ it("cancels drag, preserves order on rejected writes and reveals rail controls",
   await waitFor(() => expect(useTabs.getState().pinned.size).toBe(0));
   expect(names()).toEqual(before);
   await user.click(button("Toggle projects"));
-  await user.click(button("Toggle details"));
+  await user.click(button("Toggle right panel"));
   expect(button("Toggle projects")).toBeVisible();
-  expect(button("Toggle details")).toBeVisible();
+  expect(button("Toggle right panel")).toBeVisible();
   await user.click(button("Minimize"));
   expect(api.calls.some(c => c.name === "windowMinimize")).toBe(true);
 });
@@ -735,7 +738,7 @@ it("keeps a narrow workspace reachable after selecting a session or opening deta
     await user.click(button("Sửa lỗi đơn hàng"));
     expect(screen.queryByRole("navigation", { name: "Projects" })).toBeNull();
     await user.click(button("Toggle projects"));
-    await user.click(button("Toggle details"));
+    await user.click(button("Toggle right panel"));
     expect(screen.queryByRole("navigation", { name: "Projects" })).toBeNull();
     expect(screen.getByRole("navigation", { name: "Destinations" })).toBeVisible();
     expect(screen.getByRole("complementary")).toBeVisible();
@@ -747,15 +750,104 @@ it("uses the quiet rule until the separator is hovered or dragged", () => {
   expect(css).toMatch(/\.seam:hover,\s*[^{}]*\.seam:active\s*\{\s*background: var\(--mute\)/);
 });
 
-it("pairs the details state with the session list indicator", async () => {
-  await setup();
-  const details = within(screen.getByRole("complementary"));
-  const sections = within(details.getByRole("group", { name: "Details pane sections" })).getAllByRole("button");
-  expect(sections.map(section => section.textContent)).toEqual(["Details", "Changes", "Files"]);
-  expect(details.getByText("Error").querySelector(".indicator")).toHaveAttribute("data-state", "error");
+it("right_panel_is_activity_navigation (S-DT-7)", async () => {
+  const { user } = await setup();
+  const panel = within(screen.getByRole("complementary"));
+  const bar = within(panel.getByRole("toolbar", { name: "Right panel activities" }));
+  const [explorer, sourceControl] = bar.getAllByRole("button");
+  expect(bar.getAllByRole("button")).toHaveLength(2);
+  expect(explorer).toHaveAccessibleName("Explorer");
+  expect(sourceControl).toHaveAccessibleName("Source Control");
+  for (const activity of [explorer!, sourceControl!]) {
+    expect(activity.querySelector("svg")).toBeInTheDocument();
+  }
+  expect(explorer).toHaveAttribute("aria-pressed", "true");
+  expect(panel.getByRole("region", { name: "Files" })).toBeVisible();
+  explorer!.focus();
+  await user.keyboard("{ArrowRight} ");
+  expect(sourceControl).toHaveFocus();
+  expect(await screen.findByRole("tooltip", { name: "Source Control" })).toBeVisible();
+  expect(sourceControl).toHaveAttribute("aria-pressed", "true");
+  expect(panel.queryByRole("region", { name: "Files" })).not.toBeInTheDocument();
+  expect(panel.getByRole("region", { name: "Changes" })).toBeVisible();
+  await user.click(explorer!);
+  expect(panel.getByRole("region", { name: "Files" })).toBeVisible();
 });
 
-it("targets the sidebar row and the current Details and palette session, then selects a surviving tab", async () => {
+it("shows folder Explorer and an empty Source Control panel for a folder session", async () => {
+  const api = previewFake("workspaces");
+  api.seed.settings.language = "en";
+  const session = api.seed.sessions.find(session => session.id === "s-a1")!;
+  session.worktree = null;
+  await api.tabsOpen({ kind: "session", session_id: session.id, target: null });
+  const { user } = renderWithApi(<App />, api);
+  const panel = within(await screen.findByRole("complementary"));
+  await panel.findByRole("region", { name: "Files" });
+  await user.click(panel.getByRole("button", { name: "Source Control" }));
+  expect(panel.getByText("No Git worktree for this session")).toBeVisible();
+});
+
+it("keeps the right panel closed across mounts after a title bar toggle", async () => {
+  const { unmount, user } = await setup();
+  await user.click(button("Toggle right panel"));
+  expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+  unmount();
+  const second = await setup();
+  expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+  await second.user.click(button("Toggle right panel"));
+  expect(screen.getByRole("complementary")).toBeVisible();
+});
+
+it("shows session facts and the matching row state in card details", async () => {
+  const { api, user } = await setup(api => {
+    api.seed.sessions.find(session => session.id === "s-a2")!.ticket = "UI-42";
+  });
+  const session = api.seed.sessions.find(session => session.id === "s-a2")!;
+  const row = button(session.title);
+  row.focus();
+  await user.keyboard("{Shift>}{F10}{/Shift}");
+  await user.click(screen.getByRole("menuitem", { name: "Session details" }));
+  const details = within(screen.getByRole("dialog", { name: "Session details" }));
+  for (const fact of ["Project", "Host", "Repo", "Branch", "Base", "Worktree", "Agent", "Account", "Created", "Ticket"])
+    expect(details.getByText(fact, { selector: "dt" }).nextElementSibling).not.toBeEmptyDOMElement();
+  expect(details.getByText("UI-42")).toBeVisible();
+  expect(details.getByText(session.worktree!.path)).toBeVisible();
+  expect(details.getByRole("button", { name: "Copy path" })).toBeEnabled();
+  expect(details.getByText("Error").querySelector(".indicator")).toHaveAttribute("data-state", "error");
+  await user.keyboard("{Escape}");
+  expect(row).toHaveFocus();
+});
+
+it("edits the note from session card details", async () => {
+  const { api, user } = await setup();
+  fireEvent.contextMenu(button("Báo cáo doanh thu"));
+  await user.click(screen.getByRole("menuitem", { name: "Session details" }));
+  const note = within(screen.getByRole("dialog")).getByRole("textbox", { name: "Note" });
+  await user.clear(note);
+  await user.type(note, "Review the totals");
+  await user.tab();
+  await waitFor(() => expect(api.calls).toContainEqual({ name: "sessionUpdate", args: ["s-a2", { note: "Review the totals" }] }));
+});
+
+it("runs Find, Compact and Switch from the current chat's card menu", async () => {
+  const { api, user } = await setup(api => {
+    const session = api.seed.sessions.find(session => session.id === "s-a2")!;
+    Object.assign(session, { mode: "chat", state: "waiting_input", team: null });
+  });
+  const row = button("Báo cáo doanh thu");
+  async function choose(name: string) {
+    fireEvent.contextMenu(row);
+    await user.click(screen.getByRole("menuitem", { name }));
+  }
+  await choose("Find in chat");
+  expect(await screen.findByRole("searchbox", { name: "Find in chat" })).toHaveFocus();
+  await choose("Compact context");
+  expect(api.calls).toContainEqual({ name: "sessionCompact", args: ["s-a2"] });
+  await choose("Switch agent");
+  expect(screen.getByRole("dialog", { name: "Switch agent" })).toBeVisible();
+});
+
+it("targets the sidebar row and the current palette session, then selects a surviving tab", async () => {
   const { api, user } = await setup();
   const first = "Sửa lỗi đơn hàng";
   const second = "Báo cáo doanh thu";
@@ -769,12 +861,14 @@ it("targets the sidebar row and the current Details and palette session, then se
   await user.keyboard("{Escape}");
   expect(firstRow).toHaveFocus();
   await user.keyboard("{Shift>}{F10}{/Shift}");
+  expect(screen.getByRole("menuitem", { name: "Session details" })).toHaveFocus();
+  await user.keyboard("{ArrowDown}");
   expect(screen.getByRole("menuitem", { name: "Delete session" })).toHaveFocus();
   await user.keyboard("{Escape}");
   expect(firstRow).toHaveFocus();
 
-  const details = within(screen.getByRole("complementary"));
-  await user.click(details.getByRole("button", { name: "Delete session" }));
+  fireEvent.contextMenu(button(second));
+  await user.click(screen.getByRole("menuitem", { name: "Delete session" }));
   expect(dialog()).toHaveAccessibleDescription(new RegExp(second));
   await user.keyboard("{Escape}");
   await user.keyboard("{Control>}k{/Control}");

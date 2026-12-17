@@ -236,7 +236,13 @@ body[data-ui="next"] :is(button span, .summary span, dd, code, footer span) {
   text-overflow: ellipsis;
 }
 body[data-ui="next"] .session-state, body[data-ui="next"] .summary { display: flex; align-items: center; gap: 8px; color: var(--ink); max-width: 100%; min-width: 0; }
-body[data-ui="next"] .details .summary { margin: 12px 0; }
+body[data-ui="next"] .session-facts .summary { margin-bottom: 12px; }
+body[data-ui="next"] .session-facts .chat-folder { display: flex; overflow: visible; align-items: center; gap: 4px; }
+body[data-ui="next"] .session-facts .dt-note { margin-top: 16px; }
+body[data-ui="next"] .right-activities { display: flex; flex: none; gap: 4px; padding-bottom: 8px; }
+body[data-ui="next"] .right-activities .btn { width: 28px; height: 28px; padding: 0; color: var(--mute); }
+body[data-ui="next"] .right-activities .btn[aria-pressed="true"] { background: var(--selection); color: var(--ink); }
+body[data-ui="next"] .right-panel-empty { padding: 8px; color: var(--mute); }
 body[data-ui="next"] dl { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: baseline; gap: 8px 12px; margin-bottom: 12px; }
 body[data-ui="next"] dt { color: var(--mute); }
 body[data-ui="next"] footer { grid-column: 1/-1; grid-row: 3; background: var(--bar); border-top: 1px solid var(--rule); padding: 0 16px; display: flex; align-items: center; gap: 16px; }
@@ -370,7 +376,7 @@ body[data-ui="next"] .modal-head, body[data-ui="next"] .modal-footer { display: 
 body[data-ui="next"] .modal-footer { margin-top: 16px; justify-content: end; }
 body[data-ui="next"] .modal-footer button { height: 32px; background: var(--selection); }
 body[data-ui="next"] .modal-footer .btn-destructive { background: var(--removed); color: var(--frame); }
-body[data-ui="next"] .workspace-delete-menu {
+body[data-ui="next"] .workspace-session-menu {
   z-index: var(--layer-menu);
   width: 200px;
   padding: 4px;
@@ -378,8 +384,8 @@ body[data-ui="next"] .workspace-delete-menu {
   border-color: var(--rule);
   border-radius: var(--radius-container);
 }
-body[data-ui="next"] .workspace-delete-menu .menu-item { height: 32px; justify-content: start; }
-body[data-ui="next"] .workspace-delete-menu .menu-item:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+body[data-ui="next"] .workspace-session-menu .menu-item { height: 32px; justify-content: start; }
+body[data-ui="next"] .workspace-session-menu .menu-item:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 body[data-ui="next"] .modal:has(.delete-session) { gap: 12px; max-width: calc(100% - 32px); }
 body[data-ui="next"] .modal:has(.delete-session) > .modal-description {
   padding: 12px;

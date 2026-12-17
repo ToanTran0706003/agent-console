@@ -30,6 +30,7 @@ import { Pane, type CreationTarget } from "./Pane";
 import { SettingsPage } from "./Settings";
 import { SessionDetails } from "./SessionDetails";
 import { DeleteSession } from "./DeleteSession";
+import { Tooltip } from "../ui/Tooltip";
 import { workspaceKey } from "../features/sidebar/worktreeGroups";
 import type { Project } from "../bindings/Project";
 
@@ -37,6 +38,11 @@ const overlay = () => window.matchMedia("(max-width: 44em)").matches;
 const needsAttention = ({ state }: Session) => state === "needs_permission" || state === "waiting_input";
 const listId = "workspace-list";
 const detailsId = "workspace-details";
+const rightOpenKey = "ac.next.rightOpen";
+const rightActivities = [
+  { id: "files", icon: "folders", label: "next.frame.explorer" },
+  { id: "changes", icon: "branch", label: "next.frame.sourceControl" },
+] as const;
 const workspaceGroups = ["none", "project"] as const;
 const outerWidthsKey = "ac.next.outerWidths";
 type PendingCreation = { projectId: string; title: string; target: CreationTarget };
@@ -202,12 +208,14 @@ type RailEntry = {
 
 function moveRailFocus(event: KeyboardEvent<HTMLDivElement>) {
   if (composing(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+  const [previous, nextKey] = event.currentTarget.getAttribute("aria-orientation") === "vertical"
+    ? ["ArrowUp", "ArrowDown"] : ["ArrowLeft", "ArrowRight"];
+  if (![previous, nextKey, "Home", "End"].includes(event.key)) return;
   const buttons = [...event.currentTarget.querySelectorAll("button")];
   const index = buttons.indexOf(event.target as HTMLButtonElement);
   if (index < 0) return;
   const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
-    : (index + (event.key === "ArrowUp" ? -1 : 1) + buttons.length) % buttons.length;
+    : (index + (event.key === previous ? -1 : 1) + buttons.length) % buttons.length;
   event.preventDefault();
   buttons[next]?.focus();
 }
@@ -215,8 +223,15 @@ function moveRailFocus(event: KeyboardEvent<HTMLDivElement>) {
 export function Frame() {
   const api = useApi();
   const t = useT();
-  const [list, setList] = useState<SidebarView>(() => useUi.getState().sidebarCollapsed ? null : "projects");
-  const [right, setRight] = useState(() => !overlay() && window.innerWidth >= 900);
+  const [right, setRight] = useState(() => {
+    const defaultOpen = !overlay() && window.innerWidth >= 900;
+    try {
+      const saved = localStorage.getItem(rightOpenKey);
+      return saved === "true" || (saved !== "false" && defaultOpen);
+    } catch { return defaultOpen; }
+  });
+  const [list, setList] = useState<SidebarView>(() =>
+    useUi.getState().sidebarCollapsed || (right && overlay()) ? null : "projects");
   const [railTabStop, setRailTabStop] = useState("sidebar");
   const [railMenu, setRailMenu] = useState<"more" | "accounts">();
   const [railCapacity, setRailCapacity] = useState(Infinity);
@@ -241,6 +256,8 @@ export function Frame() {
   const hosts = useHosts(s => s.hosts);
   const rows = Object.values(sessions);
   const [deleting, setDeleting] = useState<string>();
+  const [inspecting, setInspecting] = useState<string>();
+  const inspectTarget = inspecting ? sessions[inspecting] : undefined;
   const deleteTarget = deleting ? sessions[deleting] : undefined;
   const deleteTree = deleteTarget?.worktree;
   const shared = !!deleteTree && rows.some(row => row.id !== deleting && row.worktree?.id === deleteTree.id);
@@ -250,8 +267,7 @@ export function Frame() {
   }
   const remove = selected ? [deleteAction(selected)] : [];
   const viewer = useUi(s => s.viewer);
-  const [section, select] = useState<"details" | "changes" | "files">("details");
-  const panel = selected?.worktree ? section : "details";
+  const [panel, selectPanel] = useState<typeof rightActivities[number]["id"]>("files");
   const [finding, find] = useState<string>();
   const [handoff, switchTo] = useState<string>();
   const [compacting, compact] = useState<string>();
@@ -395,7 +411,11 @@ export function Frame() {
   const anchor = menu === accountMenu ? accountsButton.current : moreButton.current;
   const menuActions = menu === accountMenu ? [accounts, settings] : folded.map(({ action }) => action);
   const details: Action = { id: "details", label: t("next.frame.right"), icon: "sidebarRight",
-    run: () => { setRight(!right); if (overlay()) setList(null); } };
+    run: () => {
+      setRight(!right);
+      try { localStorage.setItem(rightOpenKey, String(!right)); } catch { /* Storage can be unavailable. */ }
+      if (overlay()) setList(null);
+    } };
   const back: Action = { id: "nav-back", label: t("next.frame.back"), icon: "chevl",
     reason: !nav.canBack ? t("next.actions.disabled") : undefined, run: () => go(nav.back()) };
   const forward: Action = { id: "nav-forward", label: t("next.frame.forward"), icon: "chevr",
@@ -430,7 +450,11 @@ export function Frame() {
       returnFocusOnTab onClose={() => setRailMenu(undefined)}
       items={menuActions.map(action => ({ kind: "item", id: action.id, label: action.label,
         icon: action.icon, onSelect: action.run }))} />}
-    <ProjectList view={list} start={start} search={search} deleteAction={deleteAction} pendingCreation={pendingCreation}
+    <ProjectList view={list} start={start} search={search} pendingCreation={pendingCreation}
+      sessionActions={session => [deleteAction(session),
+        { id: "session-details", icon: "info", label: t("next.frame.sessionDetails"), run: () => setInspecting(session.id) },
+        ...(session.id === chat?.id ? chatActions : []),
+      ]}
       pendingCurrent={!!pendingCreation && pendingCreation.target.workspace === workspace} revealPending={revealPending}
       onSelect={id => { go(id); if (overlay()) setList(null); }} />
     {outerPanels.seam("left", t("next.frame.resizeWorkspaceSidebar"))}
@@ -438,7 +462,8 @@ export function Frame() {
       focusedTarget={focusedTarget} pendingCreation={pendingCreation} created={created} onCreatedFocus={() => setCreated(undefined)}
       frame={[...chatActions, manage, add, machines, settings, search, back, forward, sidebar, details, ...launch, ...remove]} /></main>
     <div className="tools right-tools" data-tauri-drag-region>
-      <button title={details.label} aria-pressed={right} onClick={details.run}><Icon name={details.icon!} /></button>
+      <button title={details.label} aria-pressed={right} aria-controls={right ? detailsId : undefined}
+        onClick={details.run}><Icon name={details.icon!} /></button>
       <button title={t("titlebar.minimize")} disabled={!!pending} aria-busy={pending === "windowMinimize"} onClick={() => void invoke("windowMinimize")}>
         <svg width="12" height="12" aria-hidden="true"><path d="M1 6h10" stroke="currentColor" /></svg>
       </button>
@@ -448,15 +473,19 @@ export function Frame() {
       <button title={t("titlebar.close")} disabled={!!pending} aria-busy={pending === "windowClose"} onClick={() => void invoke("windowClose")}><Icon name="x" size={14} /></button>
     </div>
     {outerPanels.seam("right", t("next.frame.resizeRightPanel"))}
-    {right && <aside id={detailsId} className="details" aria-label={t("details.title")}>
-      {selected?.worktree ? <div className="worktree-sections" role="group" aria-label={t("details.tabs")}>
-        {(["details", "changes", "files"] as const).map(id => <button key={id} aria-pressed={panel === id}
-          onClick={() => select(id)}>{t("details.tab." + id)}</button>)}
-      </div> : <h2>{t("details.title")}</h2>}
-      {selected && panel === "changes" ? <ChangesView stagedFirst key={selected.id} sessionId={selected.id} />
-        : selected && panel === "files" ? <FilesView key={selected.id} sessionId={selected.id} />
-        : selected ? <SessionDetails key={selected.id} session={selected} actions={[...chatActions, ...remove]} /> : t(rows.length ? "next.frame.empty" : "sidebar.noSessions")}
+    {right && <aside id={detailsId} className="details" aria-label={t("next.frame.rightPanel")}>
+      <div className="right-activities" role="toolbar" aria-label={t("next.frame.rightActivities")} onKeyDown={moveRailFocus}>
+        {rightActivities.map(({ id, icon, label }) => <Tooltip key={id} content={t(label)} side="bottom">
+          <button type="button" className="btn btn-ghost" aria-label={t(label)} aria-pressed={panel === id}
+            onClick={() => selectPanel(id)}><Icon name={icon} /></button>
+        </Tooltip>)}
+      </div>
+      {!selected ? <p className="right-panel-empty">{t(rows.length ? "next.frame.empty" : "sidebar.noSessions")}</p>
+        : panel === "files" ? <FilesView key={selected.id} sessionId={selected.id} />
+        : selected.worktree ? <ChangesView stagedFirst key={selected.id} sessionId={selected.id} />
+        : <p className="right-panel-empty">{t("next.frame.noWorktree")}</p>}
     </aside>}
+    {inspectTarget && <SessionDetails key={inspectTarget.id} session={inspectTarget} close={() => setInspecting(undefined)} />}
     {chat && handoff === chat.id && <Handoff key={chat.id} session={chat} close={() => switchTo(undefined)} />}
     <Accounts manage={manageAccounts} closeManage={() => setManageAccounts(false)} />
     {addingProject && <AddProject onDone={() => showAddProject(false)} onClose={() => showAddProject(false)} />}
@@ -478,8 +507,8 @@ export function Frame() {
   </>;
 }
 
-function ProjectList({ view, start, search, deleteAction, onSelect, pendingCreation, pendingCurrent, revealPending }: {
-  view: SidebarView; start: Action; search: Action; deleteAction: (session: Session) => Action; onSelect: (id: string) => void;
+function ProjectList({ view, start, search, sessionActions, onSelect, pendingCreation, pendingCurrent, revealPending }: {
+  view: SidebarView; start: Action; search: Action; sessionActions: (session: Session) => Action[]; onSelect: (id: string) => void;
   pendingCreation?: PendingCreation; pendingCurrent: boolean; revealPending: () => void;
 }) {
   const api = useApi();
@@ -527,7 +556,6 @@ function ProjectList({ view, start, search, deleteAction, onSelect, pendingCreat
   const empty = activity ? !attentionRows.length : !pendingCreation && !visibleProjects.some(p => cardsByProject.get(p.id)!.size);
 
   const menuSession = rowMenu ? sessions.byId[rowMenu.id] : undefined;
-  const menuAction = menuSession ? deleteAction(menuSession) : undefined;
   const sessionRow = (s: Session) => <button type="button" key={s.id} data-session={s.id} className="session-row" aria-haspopup="menu"
     aria-expanded={rowMenu?.id === s.id}
     aria-label={s.title} aria-current={s.id === current && (activity || !pendingCurrent)} title={s.title + " · " + t("state." + s.state)}
@@ -577,9 +605,12 @@ function ProjectList({ view, start, search, deleteAction, onSelect, pendingCreat
   };
 
   return <nav id={listId} className="project-list" aria-label={label}>
-    {rowMenu && menuSession && menuAction && <Menu key={rowMenu.id} anchor={rowMenu.anchor} label={menuSession.title}
-      className="workspace-delete-menu" returnFocusOnTab onClose={() => setRowMenu(undefined)}
-      items={[{ kind: "item", id: menuAction.id, icon: menuAction.icon, label: menuAction.label, danger: true, onSelect: menuAction.run }]} />}
+    {rowMenu && menuSession && <Menu key={rowMenu.id} anchor={rowMenu.anchor} label={menuSession.title}
+      className="workspace-session-menu" returnFocusOnTab onClose={() => setRowMenu(undefined)}
+      items={sessionActions(menuSession).map(action => ({
+        kind: "item", id: action.id, icon: action.icon, label: action.label, danger: action.id === "delete-session",
+        disabled: !!action.reason, onSelect: action.run,
+      }))} />}
     <div className="workspace-controls">
       {!activity && <button type="button" className="workspace-search" onClick={search.run}>
         <Icon name={search.icon!} size={14} />{search.label}
