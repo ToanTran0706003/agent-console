@@ -74,6 +74,7 @@ body[data-ui="next"] .next-settings .settings-search > input:focus-visible {
 body[data-ui="next"] .next-settings .settings-search > .kbd { display: none; }
 body[data-ui="next"] .next-settings .settings-search > .tooltip-trigger { right: var(--space-4); }
 body[data-ui="next"] .next-settings :is(.settings-nav, .settings-search-results) {
+  flex: 1;
   padding: var(--space-2) var(--space-4);
   gap: var(--space-3);
 }
@@ -92,6 +93,34 @@ body[data-ui="next"] .next-settings .settings-nav-heading {
   line-height: var(--secondary-line);
   color: var(--mute);
   padding: 0 var(--space-2);
+}
+body[data-ui="next"] .next-settings .settings-nav-expander { font-weight: var(--medium); }
+body[data-ui="next"] .next-settings .settings-nav-projects > .settings-nav-item { padding-inline-start: var(--space-4); }
+body[data-ui="next"] .next-settings .settings-nav-projects .mono {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin: 0;
+  border-radius: var(--radius-control);
+  background: var(--field);
+  color: var(--project-color, var(--ink));
+  font-size: var(--secondary-size);
+  line-height: 1;
+}
+body[data-ui="next"] .next-settings .settings-nav-end {
+  flex: none;
+  display: inline-flex;
+  margin-inline-start: auto;
+  color: var(--mute);
+  font-size: var(--secondary-size);
+  font-variant-numeric: tabular-nums;
+}
+body[data-ui="next"] .next-settings .settings-nav-footer {
+  flex: none;
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--sidebar-border);
 }
 body[data-ui="next"] .next-settings .settings-column { padding: var(--space-4); }
 body[data-ui="next"] .next-settings .settings-pane-heading {
