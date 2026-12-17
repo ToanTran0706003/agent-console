@@ -370,13 +370,30 @@ impl Core {
         sink: Arc<dyn EventSink>,
         host: host_client::HostPaths,
     ) -> Result<Core> {
-        Self::open_app(data_dir, sink, Some(host))
+        Self::open_app(data_dir, sink, Some(HostStartup::Native(host)))
+    }
+
+    #[doc(hidden)]
+    #[cfg(all(windows, feature = "testing"))]
+    pub fn open_with_host_fixture(
+        data_dir: &Path,
+        sink: Arc<dyn EventSink>,
+        pipe: Option<tokio::io::DuplexStream>,
+    ) -> Result<Core> {
+        Self::open_inner(
+            data_dir,
+            sink,
+            None,
+            None,
+            &[],
+            Some(HostStartup::Fixture(pipe)),
+        )
     }
 
     fn open_app(
         data_dir: &Path,
         sink: Arc<dyn EventSink>,
-        host: Option<host_client::HostPaths>,
+        host: Option<HostStartup>,
     ) -> Result<Core> {
         // Testing builds never discover the user's real Orca installation.
         #[cfg(any(test, feature = "testing"))]
@@ -421,10 +438,10 @@ impl Core {
         runtime: Option<Arc<dyn SessionRuntime>>,
         orca_root: Option<PathBuf>,
         primaries: &[(model::Provider, PathBuf)],
-        host: Option<host_client::HostPaths>,
+        host: Option<HostStartup>,
     ) -> Result<Core> {
         std::fs::create_dir_all(data_dir)?;
-        if let Some(paths) = &host {
+        if let Some(HostStartup::Native(paths)) = &host {
             if std::fs::canonicalize(&paths.root)? != std::fs::canonicalize(data_dir)? {
                 return Err(CoreError::coded(
                     error::ErrorCode::HostUnavailable,
@@ -456,9 +473,17 @@ impl Core {
         let hosts = Arc::new(HostService::new(db.clone()));
         hosts.ensure_local()?;
         let pty = PtyManager::with_settings(settings.clone());
-        if let Some(paths) = host {
-            pty.configure_host(paths, Arc::new(host_client::HostBindings::new(db.clone())))?;
-        }
+        let host_bindings = if let Some(host) = host {
+            let bindings = Arc::new(host_client::HostBindings::new(db.clone()));
+            match host {
+                HostStartup::Native(paths) => pty.configure_host(paths, bindings.clone())?,
+                #[cfg(all(windows, feature = "testing"))]
+                HostStartup::Fixture(pipe) => pty.configure_host_fixture(pipe, bindings.clone())?,
+            }
+            Some(bindings)
+        } else {
+            None
+        };
         let terminal = TerminalRuntime::new(pty.clone(), settings.clone());
         let accounts = Arc::new(AccountService::new(db.clone()));
         #[cfg(any(test, feature = "testing"))]
@@ -540,7 +565,15 @@ impl Core {
             sink.clone(),
         ));
         sessions.resume_deletions()?;
-        sessions.recover_after_restart()?;
+        if let Some(bindings) = host_bindings {
+            pty.with_startup_recovery(|| {
+                let hosted =
+                    host_client::reattach_bindings(&db, &sessions, &terminal, bindings.list()?)?;
+                sessions.recover_with_hosted(&hosted)
+            })?;
+        } else {
+            sessions.recover_after_restart()?;
+        }
         // An install that already holds a project or an account is not on its first run (S-OB-2): the welcome flow is not for it.
         if !settings.get()?.onboarding_done
             && (!projects.list()?.is_empty() || !accounts.list()?.is_empty())
@@ -1057,7 +1090,7 @@ impl Core {
         // Also close inactive handles and any chat started directly through Core::chat.
         self.chat.shutdown();
         self.login.shutdown();
-        self.pty.kill_all();
+        self.pty.shutdown();
         self.hosts.identities.shutdown();
         self.power
             .lock()
@@ -1066,13 +1099,21 @@ impl Core {
     }
 }
 
+enum HostStartup {
+    Native(host_client::HostPaths),
+    #[cfg(all(windows, feature = "testing"))]
+    Fixture(Option<tokio::io::DuplexStream>),
+}
+
 impl Drop for Core {
     fn drop(&mut self) {
         self.cancel_checks(None);
+        self.terminal.begin_shutdown();
         self.hosts.identities.shutdown();
         self.cleanup.stop();
         self.team.shutdown();
         self.reboots.shutdown();
+        self.pty.shutdown();
         // The agents' callbacks and the runtime's workers end here, while this Core still holds the chat runtime. One that
         // upgraded the runtime's weak self and ran on would hold its last reference: the runtime's drop (its agents ended,
         // its database closed) would then run on that thread after this one, with the data folder still in use.

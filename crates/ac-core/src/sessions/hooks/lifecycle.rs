@@ -79,10 +79,12 @@ pub(crate) fn recover_after_restart(
     db: &Db,
     sink: &dyn EventSink,
     remote: Option<&crate::recovery::RecoveryService>,
+    hosted: &std::collections::HashMap<String, crate::host_client::HostedRecovery>,
 ) -> Result<(Vec<Session>, Vec<String>)> {
     let (detected, remote_changed) = remote.map_or((Ok(()), false), |remote| remote.startup());
-    let result = detected
-        .and_then(|()| recover_after_restart_with_boot_marker(db, sink, windows_boot_marker));
+    let result = detected.and_then(|()| {
+        recover_after_restart_with_boot_marker(db, sink, windows_boot_marker, hosted)
+    });
     if remote_changed || result.as_ref().is_ok_and(|(_, _, changed)| *changed) {
         sink.emit(CoreEvent::LostChanged);
     }
@@ -94,6 +96,7 @@ fn recover_after_restart_with_boot_marker(
     db: &Db,
     sink: &dyn EventSink,
     boot_marker: fn() -> Option<String>,
+    hosted: &std::collections::HashMap<String, crate::host_client::HostedRecovery>,
 ) -> Result<(Vec<Session>, Vec<String>, bool)> {
     let (changed, resume, appended, lost_changed) = {
         let mut conn = db.conn();
@@ -103,6 +106,22 @@ fn recover_after_restart_with_boot_marker(
         let mut appended = Vec::new();
         let mut lost_changed = false;
         for mut session in queries::list(&tx)? {
+            if let Some(outcome) = hosted.get(&session.id) {
+                let state = match outcome {
+                    crate::host_client::HostedRecovery::Exited => {
+                        clear_team_live(&tx, &session.id)?;
+                        SessionState::Exited
+                    }
+                    _ => SessionState::Disconnected,
+                };
+                if session.state != state {
+                    session.state = state;
+                    session.updated_at = now_rfc3339();
+                    queries::save(&tx, &session)?;
+                    changed.push(session);
+                }
+                continue;
+            }
             let worker = matches!(session.team, Some(TeamRole::Worker { .. }));
             if !worker
                 && session.mode == SessionMode::Chat
@@ -369,9 +388,12 @@ mod tests {
             INSERT INTO sessions(id,project_id,host_id,title,creature,agent,mode,state,team_role,created_at,updated_at,boot_id) VALUES
             ('lead','p','local','lead','otter','claude','chat','working','lead','now','now','boot-a');").unwrap();
         // Same boot as recorded (the real marker is this computer's counter since T05).
-        super::recover_after_restart_with_boot_marker(&db, RecordingSink::new().as_ref(), || {
-            Some("boot-a".into())
-        })
+        super::recover_after_restart_with_boot_marker(
+            &db,
+            RecordingSink::new().as_ref(),
+            || Some("boot-a".into()),
+            &Default::default(),
+        )
         .unwrap();
         let reason: Option<String> = db
             .conn()
@@ -391,6 +413,7 @@ mod tests {
                 &db,
                 RecordingSink::new().as_ref(),
                 || Some("boot-b".into()),
+                &Default::default(),
             )
             .unwrap();
             let reason: Option<String> = db
@@ -412,9 +435,12 @@ mod tests {
                 [],
             )
             .unwrap();
-        super::recover_after_restart_with_boot_marker(&db, RecordingSink::new().as_ref(), || {
-            Some("boot-b".into())
-        })
+        super::recover_after_restart_with_boot_marker(
+            &db,
+            RecordingSink::new().as_ref(),
+            || Some("boot-b".into()),
+            &Default::default(),
+        )
         .unwrap();
         let reason: Option<String> = db
             .conn()
@@ -442,6 +468,7 @@ mod tests {
                     &db,
                     RecordingSink::new().as_ref(),
                     marker,
+                    &Default::default(),
                 )
                 .unwrap();
                 // S-TEAM-10 as before M13: a working chat lead resumes, a worker never does.
@@ -466,9 +493,12 @@ mod tests {
                 [],
             )
             .unwrap();
-        super::recover_after_restart_with_boot_marker(&db, RecordingSink::new().as_ref(), || {
-            Some("boot-b".into())
-        })
+        super::recover_after_restart_with_boot_marker(
+            &db,
+            RecordingSink::new().as_ref(),
+            || Some("boot-b".into()),
+            &Default::default(),
+        )
         .unwrap();
         let reason: String = db
             .conn()

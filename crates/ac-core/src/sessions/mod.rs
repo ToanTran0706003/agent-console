@@ -1307,12 +1307,19 @@ impl SessionService {
     }
 
     pub fn recover_after_restart(&self) -> Result<Vec<Session>> {
+        self.recover_with_hosted(&std::collections::HashMap::new())
+    }
+
+    pub fn recover_with_hosted(
+        &self,
+        hosted: &std::collections::HashMap<String, crate::host_client::HostedRecovery>,
+    ) -> Result<Vec<Session>> {
         let remote = self
             .runtime
             .supports_remote_terminal()
             .then(|| self.recovery_service());
         let (mut changed, resume) =
-            hooks::lifecycle::recover_after_restart(&self.db, &self.sink, remote.as_ref())?;
+            hooks::lifecycle::recover_after_restart(&self.db, &self.sink, remote.as_ref(), hosted)?;
         if self.settings.get()?.worktree.auto_resume_on_restart {
             for id in resume {
                 if self.deletion_pending(&id)? {
@@ -1346,7 +1353,9 @@ impl SessionService {
         match self.list() {
             Ok(sessions) => {
                 for session in sessions {
-                    if self.runtime.is_running(&session.id) {
+                    if self.runtime.is_running(&session.id)
+                        && !self.runtime.survives_app_exit(&session.id)
+                    {
                         if let Err(error) = self.record_team_stop(&session.id) {
                             tracing::warn!(id = %session.id, %error, "cannot record team app stop");
                         }

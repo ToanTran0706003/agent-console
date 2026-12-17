@@ -1419,6 +1419,120 @@ pub struct TerminalRuntime {
 }
 
 impl TerminalRuntime {
+    fn session_hooks(&self, id: &str, run: Arc<()>, team_session: bool) -> PtyHooks {
+        let bytes_runtime = self.weak_self.clone();
+        let exit_runtime = self.weak_self.clone();
+        let bytes_id = id.to_owned();
+        let exit_id = id.to_owned();
+        let bytes_run = run.clone();
+        PtyHooks {
+            on_bytes: Box::new(move |bytes| {
+                if let Some(runtime) = bytes_runtime.upgrade() {
+                    runtime.output(&bytes_id, &bytes_run, bytes);
+                }
+            }),
+            on_exit: Box::new(move |code| {
+                if let Some(runtime) = exit_runtime.upgrade() {
+                    runtime.process_exited(&exit_id, &run, team_session, code);
+                }
+            }),
+        }
+    }
+
+    pub fn reattach_hosted(
+        &self,
+        key: &str,
+        session: &Session,
+    ) -> Result<crate::host_client::HostedRecovery> {
+        use crate::host_client::HostedRecovery;
+        if session.host_id != "local" || key != terminal_key(session) {
+            return Ok(HostedRecovery::Unavailable);
+        }
+        let operation = self.operation(key);
+        let _held = operation.lock().unwrap_or_else(PoisonError::into_inner);
+        let outcome = if self.pty.is_alive(key) {
+            return Ok(if self.pty.is_hosted(key) {
+                HostedRecovery::Attached
+            } else {
+                HostedRecovery::Unavailable
+            });
+        } else if session.mode == SessionMode::Terminal {
+            let tracker = ActivityTracker::for_session(session.agent, None);
+            let run = tracker.run.clone();
+            self.trackers
+                .lock()
+                .unwrap()
+                .insert(key.to_owned(), tracker);
+            let outcome = self.pty.adopt_hosted(
+                key,
+                self.session_hooks(key, run.clone(), session.team.is_some()),
+            );
+            if !matches!(&outcome, Ok(HostedRecovery::Attached)) {
+                let mut trackers = self.trackers.lock().unwrap();
+                if trackers
+                    .get(key)
+                    .is_some_and(|tracker| Arc::ptr_eq(&tracker.run, &run))
+                {
+                    trackers.remove(key);
+                }
+            }
+            outcome?
+        } else {
+            self.pty.adopt_hosted(key, PtyHooks::none())?
+        };
+        if outcome == HostedRecovery::Attached {
+            self.routes.lock().unwrap().insert(
+                session.id.clone(),
+                InputRoute {
+                    key: key.to_owned(),
+                    hosts: vec![session.host_id.clone()],
+                },
+            );
+        }
+        Ok(outcome)
+    }
+
+    fn tab_hooks(tab_id: &str, sink: std::sync::Weak<dyn EventSink>) -> PtyHooks {
+        let tab_id = tab_id.to_owned();
+        PtyHooks {
+            on_exit: Box::new(move |code| {
+                if let Some(sink) = sink.upgrade() {
+                    sink.emit(CoreEvent::TermEnded { tab_id, code });
+                }
+            }),
+            ..PtyHooks::none()
+        }
+    }
+
+    pub(crate) fn reattach_hosted_tab(
+        &self,
+        tab_id: &str,
+        session: &Session,
+        sink: std::sync::Weak<dyn EventSink>,
+    ) -> Result<crate::host_client::HostedRecovery> {
+        if session.host_id != "local" {
+            return Ok(crate::host_client::HostedRecovery::Unavailable);
+        }
+        let key = tab_key(tab_id);
+        self.route_tab(&key, session);
+        let outcome = self.pty.adopt_hosted(&key, Self::tab_hooks(tab_id, sink))?;
+        Ok(outcome)
+    }
+
+    fn route_tab(&self, key: &str, session: &Session) {
+        self.tab_shells
+            .lock()
+            .unwrap()
+            .insert(key.to_owned(), session.id.clone());
+        self.routes.lock().unwrap().insert(
+            key.to_owned(),
+            InputRoute {
+                key: key.to_owned(),
+                hosts: vec![session.host_id.clone()],
+            },
+        );
+    }
+
     pub(crate) fn set_identities(&self, identities: Arc<crate::hosts::ssh_identity::AgentLeases>) {
         let _ = self.identities.set(identities);
     }
@@ -3571,6 +3685,17 @@ impl TerminalRuntime {
                 hosts,
             },
         );
+        if !self.pty.is_alive(&key) && self.pty.has_host_binding(&key)? {
+            match self.reattach_hosted(&key, session)? {
+                crate::host_client::HostedRecovery::Attached => {}
+                crate::host_client::HostedRecovery::Exited => {
+                    return Ok(PtyAttach { subscription: None })
+                }
+                crate::host_client::HostedRecovery::Unavailable => {
+                    return Err(crate::host_client::unavailable())
+                }
+            }
+        }
         if !self.pty.is_alive(&key) {
             // Viewing any owned remote session is offline. Only explicit create/wake/reconnect may spawn.
             if self.remote_context(session)?.is_some() {
@@ -3700,6 +3825,14 @@ impl TerminalRuntime {
         {
             let operation = self.operation(&key);
             let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+            if !self.pty.is_alive(&key)
+                && wsl.is_none()
+                && self.pty.has_host_binding(&key)?
+                && self.reattach_hosted_tab(tab_id, session, sink.clone())?
+                    != crate::host_client::HostedRecovery::Attached
+            {
+                return Err(crate::host_client::unavailable());
+            }
             if !self.pty.is_alive(&key) {
                 // S-UB-8: no shell starts in a distro under maintenance (a stop or a reboot holds it)
                 let _permit = wsl
@@ -3748,15 +3881,7 @@ impl TerminalRuntime {
                         spec.cwd = std::env::temp_dir();
                     }
                 }
-                let tab_id = tab_id.to_owned();
-                let hooks = PtyHooks {
-                    on_exit: Box::new(move |code| {
-                        if let Some(sink) = sink.upgrade() {
-                            sink.emit(CoreEvent::TermEnded { tab_id, code });
-                        }
-                    }),
-                    ..PtyHooks::none()
-                };
+                let hooks = Self::tab_hooks(tab_id, sink);
                 if wsl.is_some() {
                     self.pty.open(&key, spec, hooks)?;
                 } else {
@@ -3768,17 +3893,7 @@ impl TerminalRuntime {
                     )?;
                 }
             }
-            self.tab_shells
-                .lock()
-                .unwrap()
-                .insert(key.clone(), session.id.clone());
-            self.routes.lock().unwrap().insert(
-                key.clone(),
-                InputRoute {
-                    key: key.clone(),
-                    hosts: vec![session.host_id.clone()],
-                },
-            );
+            self.route_tab(&key, session);
         }
         self.pty.resize(&key, cols, rows)?;
         Ok(PtyAttach {
@@ -4444,7 +4559,6 @@ impl TerminalRuntime {
             };
             let tracker = ActivityTracker::for_session(session.agent, worker);
             let run = tracker.run.clone();
-            let bytes_run = run.clone();
             started = Some(run.clone());
             // Registered before the spawn, which runs without the lock: every other terminal's reader and the tick need
             // it, and a spawn (ConPTY, CreateProcess) takes a moment (S-RS-10). A failed spawn removes its own tracker only.
@@ -4452,11 +4566,6 @@ impl TerminalRuntime {
                 .lock()
                 .unwrap()
                 .insert(session.id.clone(), tracker);
-            let bytes_runtime = self.weak_self.clone();
-            let exit_runtime = self.weak_self.clone();
-            let bytes_id = session.id.clone();
-            let exit_id = session.id.clone();
-            let team_session = session.team.is_some();
             let end_mode = match session.agent {
                 AgentKind::Blank => termplex_host::protocol::EndMode::ShellExit,
                 _ => termplex_host::protocol::EndMode::CloseInput,
@@ -4464,20 +4573,7 @@ impl TerminalRuntime {
             self.pty.open_local(
                 &session.id,
                 spec,
-                PtyHooks {
-                    on_bytes: Box::new(move |bytes| {
-                        let Some(runtime) = bytes_runtime.upgrade() else {
-                            return;
-                        };
-                        runtime.output(&bytes_id, &bytes_run, bytes);
-                    }),
-                    on_exit: Box::new(move |code| {
-                        let Some(runtime) = exit_runtime.upgrade() else {
-                            return;
-                        };
-                        runtime.process_exited(&exit_id, &run, team_session, code);
-                    }),
-                },
+                self.session_hooks(&session.id, run, session.team.is_some()),
                 end_mode,
             )
         })();
@@ -4673,6 +4769,10 @@ impl SessionRuntime for TerminalRuntime {
 
     fn is_running(&self, session_id: &str) -> bool {
         self.pty.is_alive(session_id)
+    }
+
+    fn survives_app_exit(&self, id: &str) -> bool {
+        self.pty.is_hosted(id)
     }
 }
 

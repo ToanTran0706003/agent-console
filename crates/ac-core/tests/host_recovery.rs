@@ -1,0 +1,441 @@
+#![cfg(all(windows, feature = "testing"))]
+
+use std::{io, path::Path, thread};
+
+use ac_core::{
+    events::NullSink,
+    host_client::{BindingPhase, HostBinding, HostBindings},
+    model::{
+        AddMode, AddProjectInput, AgentKind, CreateSessionInput, Session, SessionMode,
+        SessionState, SettingsPatch, TabKind, TabTarget,
+    },
+    pty::{PtyHooks, PtySpec},
+    Core,
+};
+use std::sync::Arc;
+use termplex_host::protocol::{
+    decode, decode_lengths, encode, ErrorKind, Frame, Message, TerminalInfo, TerminalState,
+};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+
+enum Fixture {
+    Run,
+    LoseCreate,
+    Refused(ErrorKind),
+    NoReply,
+}
+
+fn connection(mode: Fixture) -> (DuplexStream, thread::JoinHandle<Vec<Frame>>) {
+    let (client, mut host) = tokio::io::duplex(64 * 1024);
+    let worker = thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let mut requests = Vec::new();
+                loop {
+                    let mut prefix = [0; 8];
+                    match host.read_exact(&mut prefix).await {
+                        Ok(_) => {}
+                        Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,
+                        Err(e) => panic!("{e}"),
+                    }
+                    let (head, body) = decode_lengths(prefix).unwrap();
+                    let mut header = vec![0; head];
+                    let mut bytes = vec![0; body];
+                    host.read_exact(&mut header).await.unwrap();
+                    host.read_exact(&mut bytes).await.unwrap();
+                    let request = decode(&header, bytes).unwrap();
+                    let message = match &request.header.message {
+                        Message::CreateOrAttach {
+                            attach_only: false, ..
+                        } if matches!(mode, Fixture::LoseCreate) => {
+                            requests.push(request);
+                            break;
+                        }
+                        Message::CreateOrAttach { attach_only, spec } => {
+                            if matches!(mode, Fixture::NoReply) {
+                                requests.push(request);
+                                continue;
+                            }
+                            if let Fixture::Refused(reason) = mode {
+                                let reply = Message::Refused { reason };
+                                write_reply(&mut host, &request, reply).await.unwrap();
+                                requests.push(request);
+                                continue;
+                            }
+                            assert_eq!(spec.is_none(), *attach_only);
+                            Message::Attached {
+                                created: !attach_only,
+                                info: TerminalInfo {
+                                    terminal: request.header.terminal.clone().unwrap(),
+                                    pid: 4242,
+                                    creation_time: 1,
+                                    state: TerminalState::Running,
+                                    cols: 80,
+                                    rows: 24,
+                                    seq: 0,
+                                    unjobbed: false,
+                                    history_error: false,
+                                    live_descendants: false,
+                                    exit: None,
+                                },
+                            }
+                        }
+                        Message::Subscribe { from_seq: 0 } => Message::Subscribed {
+                            subscription: request.header.id,
+                        },
+                        _ => Message::Ok,
+                    };
+                    let sent = write_reply(&mut host, &request, message).await;
+                    requests.push(request);
+                    if sent.is_err() {
+                        break;
+                    }
+                }
+                requests
+            })
+    });
+    (client, worker)
+}
+
+async fn write_reply(host: &mut DuplexStream, request: &Frame, message: Message) -> io::Result<()> {
+    let mut reply = ac_core::host_client::frame(
+        request.header.terminal.as_deref(),
+        request.header.epoch,
+        message,
+        Vec::new(),
+    );
+    reply.header.id = request.header.id;
+    let (prefix, header) = encode(&reply).unwrap();
+    host.write_all(&prefix).await?;
+    host.write_all(&header).await
+}
+
+fn open(path: &Path, pipe: Option<DuplexStream>) -> Core {
+    Core::open_with_host_fixture(path, Arc::new(NullSink), pipe).unwrap()
+}
+
+fn enable(core: &Core, enabled: bool) {
+    let mut terminal = core.settings.get().unwrap().terminal;
+    terminal.keep_terminals_running = enabled;
+    core.settings
+        .set(SettingsPatch {
+            terminal: Some(terminal),
+            ..Default::default()
+        })
+        .unwrap();
+}
+
+fn launch(core: &Core, path: &Path) -> Session {
+    let project = core
+        .projects
+        .add(AddProjectInput {
+            path: path.to_string_lossy().into_owned(),
+            mode: AddMode::Folder,
+        })
+        .unwrap()
+        .remove(0);
+    launch_in(core, project.id)
+}
+
+fn launch_in(core: &Core, project_id: String) -> Session {
+    core.sessions
+        .create(CreateSessionInput {
+            project_id,
+            agent: AgentKind::Blank,
+            mode: SessionMode::Terminal,
+            ..Default::default()
+        })
+        .unwrap()
+}
+
+fn binding(core: &Core, key: &str) -> HostBinding {
+    HostBindings::new(core.db.clone())
+        .get(key)
+        .unwrap()
+        .unwrap()
+}
+
+fn no_replay(requests: &[Frame]) {
+    assert!(!requests.iter().any(|request| matches!(
+        request.header.message,
+        Message::Write { .. } | Message::Signal { .. } | Message::Forget
+    )));
+}
+
+#[test]
+fn m34_reopen_reattaches_reserved_binding() {
+    let root = tempfile::tempdir().unwrap();
+    let (pipe, server) = connection(Fixture::LoseCreate);
+    let first = open(root.path(), Some(pipe));
+    enable(&first, true);
+    let session = launch(&first, root.path());
+    let original = binding(&first, &session.id);
+    assert_eq!(original.phase, BindingPhase::Reserved);
+    drop(first);
+    let original_requests = server.join().unwrap();
+    assert_eq!(original_requests.len(), 1);
+    assert!(matches!(
+        original_requests[0].header.message,
+        Message::CreateOrAttach {
+            attach_only: false,
+            ..
+        }
+    ));
+
+    let (pipe, server) = connection(Fixture::Run);
+    let second = open(root.path(), Some(pipe));
+    assert_ne!(
+        second.sessions.get(&session.id).unwrap().state,
+        SessionState::Exited
+    );
+    assert!(second.pty.is_hosted(&session.id));
+    assert_eq!(binding(&second, &session.id).terminal, original.terminal);
+    drop(second);
+    let requests = server.join().unwrap();
+    let attach: Vec<_> = requests
+        .iter()
+        .filter(|request| {
+            matches!(
+                request.header.message,
+                Message::CreateOrAttach {
+                    attach_only: true,
+                    spec: None
+                }
+            )
+        })
+        .collect();
+    assert_eq!(attach.len(), 1);
+    assert_eq!(
+        attach[0].header.terminal.as_deref(),
+        Some(original.terminal.as_str())
+    );
+    no_replay(&requests);
+}
+
+#[test]
+fn m34_shutdown_preserves_hosted_only() {
+    let root = tempfile::tempdir().unwrap();
+    let (pipe, server) = connection(Fixture::Run);
+    let first = open(root.path(), Some(pipe));
+    enable(&first, true);
+    let session = launch(&first, root.path());
+    let worker = launch_in(&first, session.project_id.clone());
+    let original = binding(&first, &session.id);
+    let worker_binding = binding(&first, &worker.id);
+    first
+        .db
+        .conn()
+        .execute(
+            "UPDATE sessions SET team_role='lead', state='working' WHERE id=?1",
+            [&session.id],
+        )
+        .unwrap();
+    first
+        .db
+        .conn()
+        .execute(
+            "UPDATE sessions SET team_role='worker', team_lead_id=?1, state='working' WHERE id=?2",
+            [&session.id, &worker.id],
+        )
+        .unwrap();
+    first.db.conn().execute(
+        "INSERT INTO delivery(id,session_id,seq,run_token,state,text) VALUES('attempt',?1,1,'old-run','attempted','pending')",
+        [&worker.id],
+    ).unwrap();
+    enable(&first, false);
+    let (owned_exited, exit) = std::sync::mpsc::channel();
+    first
+        .pty
+        .open(
+            "owned",
+            PtySpec {
+                program: std::env::var("COMSPEC").unwrap(),
+                args: vec!["/d".into(), "/q".into()],
+                cwd: root.path().to_owned(),
+                env: Vec::new(),
+                env_remove: Vec::new(),
+                cols: 80,
+                rows: 24,
+            },
+            PtyHooks {
+                on_exit: Box::new(move |code| {
+                    let _ = owned_exited.send(code);
+                }),
+                ..PtyHooks::none()
+            },
+        )
+        .unwrap();
+    assert!(first.pty.is_alive("owned"));
+    first.shutdown();
+    exit.recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    assert!(!first.pty.is_alive("owned"));
+    let cut: bool = first
+        .db
+        .conn()
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM settings WHERE key='team.cut:' || ?1)",
+            [&session.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!cut, "normal quit must not mark a hosted team lead stopped");
+    assert_eq!(binding(&first, &session.id), original);
+    drop(first);
+    no_replay(&server.join().unwrap());
+
+    let (pipe, server) = connection(Fixture::Run);
+    let reopened = open(root.path(), Some(pipe));
+    assert_eq!(reopened.pty.list()[0].pid, Some(4242));
+    assert_eq!(binding(&reopened, &session.id).terminal, original.terminal);
+    assert_eq!(
+        binding(&reopened, &worker.id).terminal,
+        worker_binding.terminal
+    );
+    assert!(reopened.pty.is_hosted(&worker.id));
+    let attempt: String = reopened
+        .db
+        .conn()
+        .query_row("SELECT state FROM delivery WHERE id='attempt'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(attempt, "attempted");
+    drop(reopened);
+    no_replay(&server.join().unwrap());
+}
+
+#[test]
+fn m34_unknown_host_never_marks_exited() {
+    let root = tempfile::tempdir().unwrap();
+    let (pipe, server) = connection(Fixture::Run);
+    let first = open(root.path(), Some(pipe));
+    enable(&first, true);
+    let session = launch(&first, root.path());
+    let original = binding(&first, &session.id);
+    drop(first);
+    server.join().unwrap();
+
+    let inaccessible = open(root.path(), None);
+    assert_eq!(
+        inaccessible.sessions.get(&session.id).unwrap().state,
+        SessionState::Disconnected
+    );
+    assert_eq!(binding(&inaccessible, &session.id), original);
+    drop(inaccessible);
+
+    for mode in [
+        Fixture::Refused(ErrorKind::Unauthenticated),
+        Fixture::Refused(ErrorKind::UnsupportedProtocol),
+        Fixture::NoReply,
+    ] {
+        let (pipe, server) = connection(mode);
+        let uncertain = open(root.path(), Some(pipe));
+        assert_eq!(
+            uncertain.sessions.get(&session.id).unwrap().state,
+            SessionState::Disconnected
+        );
+        assert_eq!(binding(&uncertain, &session.id), original);
+        drop(uncertain);
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert!(matches!(
+            requests[0].header.message,
+            Message::CreateOrAttach {
+                attach_only: true,
+                spec: None
+            }
+        ));
+    }
+
+    let (pipe, server) = connection(Fixture::Refused(ErrorKind::Missing));
+    let missing = open(root.path(), Some(pipe));
+    assert_eq!(
+        missing.sessions.get(&session.id).unwrap().state,
+        SessionState::Exited
+    );
+    assert_eq!(binding(&missing, &session.id).phase, BindingPhase::Ended);
+    missing.pty.forget(&session.id).unwrap();
+    assert!(HostBindings::new(missing.db.clone())
+        .get(&session.id)
+        .unwrap()
+        .is_none());
+    drop(missing);
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(matches!(
+        requests[0].header.message,
+        Message::CreateOrAttach {
+            attach_only: true,
+            spec: None
+        }
+    ));
+    assert!(matches!(requests[1].header.message, Message::Forget));
+}
+
+#[test]
+fn m34_reattaches_chat_associated_tab_without_touching_orphan() {
+    let root = tempfile::tempdir().unwrap();
+    let (pipe, server) = connection(Fixture::Run);
+    let first = open(root.path(), Some(pipe));
+    enable(&first, true);
+    let session = launch(&first, root.path());
+    let tab = first
+        .tabs_open(TabTarget {
+            session_id: session.id.clone(),
+            kind: TabKind::Terminal,
+            target: None,
+            shell: Some("cmd".into()),
+        })
+        .unwrap()
+        .active
+        .unwrap();
+    first
+        .term_open(&tab, 80, 24, Box::new(|_| true), Box::new(|| {}))
+        .unwrap();
+    let key = format!("tab:{tab}");
+    let terminal = binding(&first, &key).terminal;
+    let orphan = binding(&first, &session.id);
+    first
+        .db
+        .conn()
+        .execute(
+            "UPDATE sessions SET mode='chat', state='sleeping' WHERE id=?1",
+            [&session.id],
+        )
+        .unwrap();
+    drop(first);
+    no_replay(&server.join().unwrap());
+
+    let (pipe, server) = connection(Fixture::Run);
+    let second = open(root.path(), Some(pipe));
+    assert!(second.pty.is_hosted(&key));
+    assert_eq!(binding(&second, &key).terminal, terminal);
+    assert_eq!(binding(&second, &session.id), orphan);
+    assert!(!second.pty.is_hosted(&session.id));
+    second
+        .term_open(&tab, 80, 24, Box::new(|_| true), Box::new(|| {}))
+        .unwrap();
+    drop(second);
+    let requests = server.join().unwrap();
+    let attaches: Vec<_> = requests
+        .iter()
+        .filter(|r| matches!(r.header.message, Message::CreateOrAttach { .. }))
+        .collect();
+    assert_eq!(attaches.len(), 1);
+    assert_eq!(
+        attaches[0].header.terminal.as_deref(),
+        Some(terminal.as_str())
+    );
+    assert!(matches!(
+        attaches[0].header.message,
+        Message::CreateOrAttach {
+            attach_only: true,
+            spec: None
+        }
+    ));
+    no_replay(&requests);
+}

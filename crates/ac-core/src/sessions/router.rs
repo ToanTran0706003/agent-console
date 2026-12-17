@@ -88,6 +88,10 @@ impl SessionRuntime for RuntimeRouter {
         terminal || chat
     }
 
+    fn survives_app_exit(&self, id: &str) -> bool {
+        self.terminal.survives_app_exit(id) && !self.chat().is_running(id)
+    }
+
     fn with_delete_lock(
         &self,
         session_id: &str,
