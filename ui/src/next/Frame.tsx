@@ -227,7 +227,11 @@ export function Frame() {
   });
   const [list, setList] = useState<SidebarView>(() =>
     useUi.getState().sidebarCollapsed || (right && overlay()) ? null : "projects");
-  const [railTabStop, setRailTabStop] = useState("sidebar");
+  const lastList = useRef<NonNullable<SidebarView>>("projects");
+  useEffect(() => {
+    if (list) lastList.current = list;
+  }, [list]);
+  const [railTabStop, setRailTabStop] = useState("workspaces");
   const [railMenu, setRailMenu] = useState<"more" | "accounts">();
   const [railCapacity, setRailCapacity] = useState(Infinity);
   const toolbar = useRef<HTMLDivElement>(null);
@@ -384,7 +388,10 @@ export function Frame() {
     setList(currentList => currentList === destination ? null : destination);
     if (overlay()) setRight(false);
   }
-  const sidebar: Action = { id: "sidebar", label: t("next.frame.left"), icon: "layers", run: () => toggleList("projects") };
+  const sidebar: Action = { id: "sidebar", label: t("next.frame.left"), icon: "sidebar",
+    run: () => toggleList(list ?? lastList.current) };
+  const workspaces: Action = { id: "workspaces", label: t("next.frame.workspaces"), icon: "layers",
+    run: () => toggleList("projects") };
   const activity: Action = { id: "activity", label: t("next.frame.activity"), icon: "bell", run: () => toggleList("activity") };
   function toggleRailMenu(menu: "more" | "accounts") {
     setRailMenu(open => open === menu ? undefined : menu);
@@ -401,7 +408,7 @@ export function Frame() {
     : Math.max(0, railCapacity - pinnedCount - 1);
   const folded = destinations.slice(shownCount);
   const railEntries: RailEntry[] = [
-    { action: sidebar, expanded: list === "projects", controls: list === "projects" ? listId : undefined },
+    { action: workspaces, expanded: list === "projects", controls: list === "projects" ? listId : undefined },
     { action: activity, expanded: list === "activity", controls: list === "activity" ? listId : undefined },
     ...destinations.slice(0, shownCount),
     ...(folded.length ? [{ action: more, expanded: railMenu === "more", anchor: moreButton }] : []),
@@ -447,6 +454,8 @@ export function Frame() {
       <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
         <rect width="9" height="20" rx="3" /><rect x="11" width="9" height="9" rx="3" /><rect x="11" y="11" width="9" height="9" rx="3" />
       </svg>
+      <button type="button" title={sidebar.label} aria-expanded={!!list} aria-controls={list ? listId : undefined}
+        onClick={sidebar.run}><Icon name="sidebar" /></button>
       <button title={back.label} disabled={!!back.reason} onClick={back.run}><Icon name={back.icon!} /></button>
       <button title={forward.label} disabled={!!forward.reason} onClick={forward.run}><Icon name={forward.icon!} /></button>
     </header>

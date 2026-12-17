@@ -619,7 +619,8 @@ it("compacts only the current idle chat", async () => {
 it("routes file drops only to the active split and ignores the other permission card", async () => {
   const { api, user } = await openChat();
   await user.click(screen.getByRole("button", { name: api.seed.sessions.find(s => s.id === "s-perm")!.title }));
-  await user.click(screen.getByRole("button", { name: "Split right" }));
+  await user.click(screen.getByRole("button", { name: "Pane actions" }));
+  await user.click(screen.getByRole("menuitem", { name: "Split right" }));
   await user.click(screen.getByRole("tab", { name: /UAT-95/ }));
   expect(screen.getAllByRole("log", { name: "Chat" })).toHaveLength(2);
   act(() => api.dropFiles(["C:/project/only-this-pane.txt"]));
