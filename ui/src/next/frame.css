@@ -155,6 +155,7 @@ body[data-ui="next"] .workspace-options {
   color: var(--soft);
 }
 body[data-ui="next"] .workspace-options .menu-head { grid-column: 1 / -1; }
+body[data-ui="next"] .workspace-options .menu-item:last-child { grid-column: 1 / -1; }
 body[data-ui="next"] .workspace-options .menu-item { justify-content: start; }
 body[data-ui="next"] .workspace-options .menu-item:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 body[data-ui="next"] :is(.workspace-status, .workspace-error) { padding: 4px 16px; }
@@ -187,6 +188,15 @@ body[data-ui="next"] .project-list .project-row {
 }
 body[data-ui="next"] .project-row svg { color: var(--mute); transition: transform var(--duration); }
 body[data-ui="next"] .project-row[aria-expanded="false"] svg { transform: rotate(-90deg); }
+body[data-ui="next"] :is(.workspace-project-header, .workspace-agent) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+body[data-ui="next"] .workspace-project-header .project-row { justify-content: start; }
+body[data-ui="next"] .sidebar-item-actions { width: 24px; height: 28px; padding: 0; color: var(--mute); }
+body[data-ui="next"] .sidebar-item-actions:hover,
+body[data-ui="next"] .sidebar-item-actions[aria-expanded="true"] { color: var(--ink); }
 body[data-ui="next"] .workspace-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -200,6 +210,9 @@ body[data-ui="next"] .workspace-card {
 body[data-ui="next"] .workspace-card[data-current="true"] { background: var(--surface-hover); }
 body[data-ui="next"] .workspace-card-heading {
   display: flex;
+  width: 100%;
+  justify-content: start;
+  text-align: start;
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -207,6 +220,10 @@ body[data-ui="next"] .workspace-card-heading {
   color: var(--soft);
   font-weight: var(--medium);
 }
+body[data-ui="next"] .workspace-card-heading svg { flex: none; }
+body[data-ui="next"] .workspace-card-heading[aria-expanded="false"] svg:first-child { transform: rotate(-90deg); }
+body[data-ui="next"] .workspace-facts { display: grid; gap: 4px; max-width: min(32em, 75vw); }
+body[data-ui="next"] .workspace-facts > div { display: flex; flex-wrap: wrap; gap: 0 8px; overflow-wrap: anywhere; }
 body[data-ui="next"] :is(.workspace-card-heading span, .workspace-card-heading small, h2.project-row span) {
   min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap;
 }
