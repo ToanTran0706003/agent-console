@@ -282,7 +282,7 @@ export function Frame() {
     const host = hosts.find(h => h.id === session?.host_id);
     const allowed = host?.kind === "local" || host?.kind === "wsl";
     return { id: "new-terminal", label: t("settings.shortcut.new-terminal"), icon: "terminal",
-      reason: allowed ? undefined : t("next.terminal.local"),
+      reason: allowed ? undefined : t(session ? "next.terminal.local" : "next.frame.empty"),
       run: () => { if (allowed && session) pickShell(session.id); } };
   }
   function agentAction(agent: "claude" | "codex", session?: Session): Action {
@@ -290,8 +290,8 @@ export function Frame() {
       label: t(agent === "claude" ? "settings.shortcut.new-claude-session" : "settings.shortcut.new-codex-session"),
       run: () => create({ agent, session }) };
   }
-  function tabActions(session?: Session, context = session): [Action, Action, Action] {
-    return [terminalAction(session), agentAction("claude", context), agentAction("codex", context)];
+  function tabActions(session?: Session): [Action, Action, Action] {
+    return [terminalAction(session), agentAction("claude", session), agentAction("codex", session)];
   }
   const [extra, claude, codex] = tabActions(selected);
   const launch: Action[] = [start, extra, { id: "new-tab", label: t("settings.shortcut.new-tab"), run: start.run }, claude, codex];

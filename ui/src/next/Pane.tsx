@@ -24,7 +24,7 @@ const empty = reconcile(undefined, [], null);
 
 export function Pane({ frame, tabActions, finding, closeFind }: {
   frame: Action[];
-  tabActions: (session?: Session, context?: Session) => [Action, Action, Action];
+  tabActions: (session?: Session) => [Action, Action, Action];
   finding?: string;
   closeFind: () => void;
 }) {
@@ -214,7 +214,7 @@ export function Pane({ frame, tabActions, finding, closeFind }: {
             </div>;
           })}
         </div>
-        <NewTabTrigger key={workspace?.key} actions={() => tabActions(session, session ?? workspaceSession)}
+        <NewTabTrigger key={workspace?.key} actions={() => tabActions(session ?? workspaceSession)}
           focusLeaf={() => activate(node)} />
         {splits.map(({ axis, label, run }) => <button key={axis} disabled={!active}
           title={label} onClick={node === focused ? run : () => splitPane(node, axis)}>

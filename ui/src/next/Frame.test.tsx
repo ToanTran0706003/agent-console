@@ -517,6 +517,43 @@ it("new_tab_targets_invoking_leaf", async () => {
   expect(create).not.toHaveBeenCalled();
 });
 
+it("opens one terminal in an empty leaf using its workspace session", async () => {
+  const api = previewFake("workspaces");
+  api.seed.settings.language = "en";
+  await api.tabsOpen({ kind: "session", session_id: "s-a2", target: null });
+  const { user } = renderWithApi(<App />, api);
+  await screen.findByRole("tab", { name: "Báo cáo doanh thu" });
+  await user.click(button("Split right"));
+  expect(names()).toEqual([[], ["Báo cáo doanh thu"]]);
+  const empty = tabs()[0]!.closest("section")!;
+  const open = vi.spyOn(api, "tabsOpen");
+
+  await user.click(within(empty).getByRole("button", { name: "New tab" }));
+  const terminal = screen.getByRole("menuitem", { name: /^New terminal/ });
+  expect(terminal).toBeEnabled();
+  await user.click(terminal);
+  const picker = screen.getByRole("dialog", { name: "New terminal" });
+  const submit = within(picker).getByRole("button", { name: "Open shell" });
+  await waitFor(() => expect(submit).toBeEnabled());
+  await user.click(submit);
+
+  expect(await within(empty).findByRole("tab", { name: "Terminal 1" })).toBeVisible();
+  expect(names()).toEqual([["Terminal 1"], ["Báo cáo doanh thu"]]);
+  expect(open.mock.calls.map(([target]) => target).filter(target => target.kind === "terminal"))
+    .toEqual([{ kind: "terminal", session_id: "s-a2", target: null }]);
+});
+
+it("asks the user to select a session when the frame has no open session", async () => {
+  const api = previewFake("workspaces");
+  api.seed.settings.language = "en";
+  const { user } = renderWithApi(<App />, api);
+  await user.click(await screen.findByRole("button", { name: "New tab" }));
+  expect(names()).toEqual([[]]);
+  const terminal = screen.getByRole("menuitem", { name: /^New terminal/ });
+  expect(terminal).toBeDisabled();
+  expect(terminal).toHaveTextContent("Select a session from Projects");
+});
+
 it("keeps one registered launch action and returns focus to the invoking strip on Escape", async () => {
   const { user, api } = await setup();
   await user.click(button("Split right"));
@@ -575,7 +612,6 @@ it("offers agent pickers in an empty strip without starting a session", async ()
   for (const agent of ["Codex", "Claude"]) {
     await user.click(trigger);
     const menu = screen.getByRole("menu", { name: "New tab" });
-    expect(within(menu).getByRole("menuitem", { name: /^New terminal/ })).toBeDisabled();
     await user.click(within(menu).getByRole("menuitem", { name: `New ${agent} session` }));
     const picker = screen.getByRole("dialog", { name: "New session" });
     expect(within(picker).getByRole("radio", { name: agent })).toBeChecked();
