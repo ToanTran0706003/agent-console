@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { GitStatus } from "../bindings/GitStatus";
+import type { CommitResult } from "../bindings/CommitResult";
 import type { Api } from "../ipc/api";
 import { describeError, type DescribedError } from "../ipc/errorText";
 import { resetters } from "./registry";
@@ -14,8 +15,8 @@ type ChangesState = {
   bySession: Record<string, ChangesEntry | undefined>;
   /** `git status` of the session's worktree. A failure is the entry's `error`, not a throw. */
   load(api: Api, id: string, options?: { manual: boolean }): Promise<void>;
-  /** Runs one git command and keeps the status it answers with. Rejects with git's message; callers decide where it is shown. */
-  run(id: string, command: () => Promise<GitStatus>): Promise<void>;
+  /** Runs one Git command and keeps its status when included. Rejects with Git's message. */
+  run<T extends GitStatus | CommitResult | void>(id: string, command: () => Promise<T>): Promise<T>;
   fail(id: string, error: DescribedError | null): void;
   reset(): void;
 };
@@ -65,12 +66,17 @@ export const useChanges = create<ChangesState>()((set, get) => {
       next(id); // an older status request is stale from now on
       patch(id, { busy: true, loading: false });
       try {
-        const status = await command();
+        const result = await command();
         next(id); // and so is one that started while this ran
-        patch(id, { status, error: null, writeIssue: null, loading: false, commandFailed: false });
+        patch(id, {
+          ...(result && "files" in result ? { status: result } : {}),
+          error: null, writeIssue: null, loading: false, commandFailed: false,
+        });
+        return result;
       } catch (e) {
         const failure = describeError(e);
-        if (failure.code === "remote_commit_uncertain" || failure.code === "remote_index_write_uncertain" || failure.code === "git_changes_refresh_failed") {
+        if (failure.code === "remote_commit_uncertain" || failure.code === "remote_commit_undo_uncertain" ||
+            failure.code === "remote_index_write_uncertain" || failure.code === "git_changes_refresh_failed") {
           patch(id, { error: null, writeIssue: failure, commandFailed: false });
         }
         throw e;

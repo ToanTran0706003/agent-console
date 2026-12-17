@@ -682,7 +682,7 @@ mod tests {
         let path = &repo.path;
         std::fs::write(path.join("a.txt"), "reviewed").unwrap();
         run_git(path, &["add", "--", "a.txt"]).unwrap();
-        let review = review_commit_with_runner(&Runner::Local, path).unwrap();
+        let review = super::super::status::status(path).unwrap().review.unwrap();
         let original_head = run_git(path, &["rev-parse", "HEAD"]).unwrap();
 
         std::fs::write(path.join("b.txt"), "added after review").unwrap();

@@ -38,6 +38,8 @@ import type { DeletePreview } from "../bindings/DeletePreview";
 import type { LocalOnlyFiles } from "../bindings/LocalOnlyFiles";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
+import type { CommitReview } from "../bindings/CommitReview";
+import type { CommitResult } from "../bindings/CommitResult";
 import type { Host } from "../bindings/Host";
 import type { HostPatch } from "../bindings/HostPatch";
 import type { HostSnapshot } from "../bindings/HostSnapshot";
@@ -843,8 +845,11 @@ export class TauriApi implements Api {
     return invoke<GitStatus>("git_discard", { sessionId, paths });
   }
 
-  gitCommit(sessionId: string, message: string): Promise<GitStatus> {
-    return invoke<GitStatus>("git_commit", { sessionId, message });
+  gitCommit(sessionId: string, message: string, review: CommitReview): Promise<CommitResult> {
+    return invoke<CommitResult>("git_commit", { sessionId, message, review });
+  }
+  gitCommitUndo(sessionId: string, commit: string, review: CommitReview): Promise<void> {
+    return invoke<void>("git_commit_undo", { sessionId, commit, review });
   }
 
   commitMessageSuggest(sessionId: string): Promise<string> {

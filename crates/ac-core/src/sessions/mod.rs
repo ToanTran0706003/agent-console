@@ -1655,14 +1655,11 @@ impl SessionService {
         }
     }
 
-    pub fn change_git_worktree(
+    pub fn change_git_worktree<T>(
         &self,
         id: &str,
-        write: impl FnOnce(
-            &git::Runner,
-            &str,
-        ) -> std::result::Result<crate::model::GitStatus, git::GitError>,
-    ) -> Result<crate::model::GitStatus> {
+        write: impl FnOnce(&git::Runner, &str) -> std::result::Result<T, git::GitError>,
+    ) -> Result<T> {
         let (runner, worktree) = self.git_context(id)?;
         Ok(write(&runner, &worktree)?)
     }

@@ -320,6 +320,7 @@ fn main() {
             commands::git::git_unstage,
             commands::git::git_discard,
             commands::git::git_commit,
+            commands::git::git_commit_undo,
             commands::git::commit_message_suggest,
             commands::usage::usage_list,
             commands::usage::usage_stats,

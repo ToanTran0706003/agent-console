@@ -34,6 +34,8 @@ import type { DeletePreview } from "../bindings/DeletePreview";
 import type { LocalOnlyFiles } from "../bindings/LocalOnlyFiles";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { GitStatus } from "../bindings/GitStatus";
+import type { CommitReview } from "../bindings/CommitReview";
+import type { CommitResult } from "../bindings/CommitResult";
 import type { Host } from "../bindings/Host";
 import type { HostPatch } from "../bindings/HostPatch";
 import type { HostSnapshot } from "../bindings/HostSnapshot";
@@ -465,7 +467,8 @@ export interface Api {
   /** Throws the changes of the paths away (restores tracked files, deletes untracked ones). Rejects, before touching anything, when a path leaves the worktree. */
   gitDiscard(sessionId: string, paths: string[]): Promise<GitStatus>;
   /** Commits what is staged with `message` (kept as written, newlines and quotes included). Rejects on an empty message or nothing staged. Never pushes. */
-  gitCommit(sessionId: string, message: string): Promise<GitStatus>;
+  gitCommit(sessionId: string, message: string, review: CommitReview): Promise<CommitResult>;
+  gitCommitUndo(sessionId: string, commit: string, review: CommitReview): Promise<void>;
   /** S-SE-12: generate a message from staged changes; errors reject and may take about a minute. */
   commitMessageSuggest(sessionId: string): Promise<string>;
   /** The latest rate-limit reading of every account and window (the status bar). `usage-changed` brings the next ones. */

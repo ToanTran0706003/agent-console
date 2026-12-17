@@ -557,6 +557,9 @@ pub struct GitStatus {
     #[ts(type = "number")]
     pub behind: i64,
     pub files: Vec<GitFileStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub review: Option<CommitReview>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
