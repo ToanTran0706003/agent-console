@@ -1,5 +1,5 @@
 import { ErrorState } from "../ui/ErrorState";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AddProjectInput } from "../bindings/AddProjectInput";
 import type { Project } from "../bindings/Project";
 import type { ScanResult } from "../bindings/ScanResult";
@@ -121,16 +121,21 @@ export function AddProject(props: { onDone: (projects: Project[], machine?: stri
     body = (
       <>
         <p className="ap-sub">{t("addProject.startSub")}</p>
-        <div className="ap-opts">
+        <div className="ap-opts" onKeyDown={handleStartKeys}>
           <Option icon="folder" title={t("addProject.browse")} text={t("addProject.browseDesc")} disabled={busy} autoFocus onClick={() => void browse()} />
-          <Option icon="server" title={t("next.projects.addRemote")} text={t("next.projects.addRemoteDesc")} disabled={busy} onClick={() => {
-            if (!hostId && enabledHosts[0]) selectHost(enabledHosts[0].id);
-            goTo("remoteAdd");
-          }} />
-          <Option icon="download" title={t("addProject.clone")} text={t("addProject.cloneDesc")} disabled={busy} onClick={() => goTo("clone")} />
-          <Option icon="plus" title={t("addProject.create")} text={t("addProject.createDesc")} disabled={busy} onClick={() => goTo("create")} />
-          {!!projects.length && hosts.some(h => h.enabled) && <Option icon="server" title={t("next.worktrees.register")}
-            text={t("next.worktrees.remote")} disabled={busy} onClick={() => goTo("remote")} />}
+          <div>
+            <p id={`${uid}-other-ways`} className="ap-opt-label">{t("addProject.otherWays")}</p>
+            <ul className="ap-opt-list" aria-labelledby={`${uid}-other-ways`}>
+              <li><Option icon="download" title={t("addProject.clone")} text={t("addProject.cloneDesc")} disabled={busy} onClick={() => goTo("clone")} /></li>
+              <li><Option icon="server" title={t("next.projects.addRemote")} text={t("next.projects.addRemoteDesc")} disabled={busy} onClick={() => {
+                if (!hostId && enabledHosts[0]) selectHost(enabledHosts[0].id);
+                goTo("remoteAdd");
+              }} /></li>
+              <li><Option icon="plus" title={t("addProject.create")} text={t("addProject.createDesc")} disabled={busy} onClick={() => goTo("create")} /></li>
+              {!!projects.length && hosts.some(h => h.enabled) && <li><Option icon="server" title={t("next.worktrees.register")}
+                text={t("next.worktrees.remote")} disabled={busy} onClick={() => goTo("remote")} /></li>}
+            </ul>
+          </div>
         </div>
         {alert}
       </>
@@ -298,6 +303,15 @@ export function AddProject(props: { onDone: (projects: Project[], machine?: stri
   );
 }
 
+function handleStartKeys(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button.ap-opt"));
+  const current = buttons.findIndex(button => button === event.currentTarget.ownerDocument.activeElement);
+  const delta = event.key === "ArrowDown" ? 1 : -1;
+  const next = (current + delta + buttons.length) % buttons.length;
+  event.preventDefault();
+  buttons[next]?.focus();
+}
 function Option(props: { icon: IconName; title: string; text: string; disabled: boolean; autoFocus?: boolean; onClick: () => void }) {
   return (
     <button type="button" className="btn btn-outline ap-opt" disabled={props.disabled} autoFocus={props.autoFocus} onClick={props.onClick}>
