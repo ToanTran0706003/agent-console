@@ -2461,6 +2461,7 @@ export class FakeApi implements Api {
     const budget = custom ?? this.seed.settings.team.token_budget;
     return structuredClone({
       lead_id: leadId,
+      roster_state: "current",
       running: this.sessions.filter(s => s.team?.role === "worker" && s.team.lead_id === leadId && this.teamRunning(s)).length,
       per_session_limit: this.seed.settings.team.max_workers_per_session,
       tokens_used: used, token_budget: budget, budget_custom: custom !== undefined, paused: budget > 0 && used >= budget,

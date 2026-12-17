@@ -22,7 +22,7 @@ function showBudget(patch: Partial<TeamView> = {}, escapeBinding?: string[], app
     type: "turn_completed", input_tokens: 1_200_000, output_tokens: 0, duration_ms: null, cost_usd: null,
   } }];
   const initial: TeamView = {
-    lead_id: "lead", running: 0, per_session_limit: 4, queued: [], spawn_requests: [],
+    lead_id: "lead", roster_state: "current", running: 0, per_session_limit: 4, queued: [], spawn_requests: [],
     tokens_used: 1_200_000, token_budget: 2_000_000, budget_custom: false, paused: false, ...patch,
   };
   function Header() {
