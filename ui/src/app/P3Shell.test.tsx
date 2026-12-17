@@ -112,7 +112,7 @@ test("P3 a single host keeps the Hosts section; add host remains in the Workspac
   const local = await screen.findByRole("button", { name: /Máy này/ });
   expect(local.closest(".wsh")).toBeNull();
   expect(local.closest(".host-row")).not.toBeNull();
-  expect(local).toHaveAccessibleName(/CPU \d+%, RAM \d+%/);
+  await waitFor(() => expect(local).toHaveAccessibleName(/CPU \d+%, RAM \d+%/));
   expect(document.querySelector(".nsec")).toHaveTextContent("Máy");
   expect(screen.getByRole("button", { name: /^Thông tin máy / })).toBeInTheDocument();
   expect(document.querySelector(".wsh .host-row, .host-chip, .host-filter")).toBeNull();
