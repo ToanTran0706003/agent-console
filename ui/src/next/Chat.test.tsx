@@ -8,6 +8,43 @@ import { renderWithApi } from "../test/render";
 import App from "./App";
 import { Handoff } from "./Handoff";
 
+it("composer_controls_overflow_when_narrow", async () => {
+  const api = previewFake("composer-menu");
+  const originalRect = HTMLElement.prototype.getBoundingClientRect;
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.matches(".ctools")) return new DOMRect(0, 0, 270, 40);
+    const button = this.querySelector(":scope > button, :scope > .tooltip-trigger > button");
+    if (button?.matches(".cchip-model")) return new DOMRect(0, 0, 104, 28);
+    if (button?.matches(".composer-context-ring")) return new DOMRect(0, 0, 100, 28);
+    if (button) return new DOMRect(0, 0, 28, 28);
+    return originalRect.call(this);
+  });
+  try {
+    const { user } = await openChat(api);
+    const attach = await screen.findByRole("button", { name: "Attach files" });
+    const mode = screen.getByRole("button", { name: /^Permission mode:/i });
+    const more = screen.getByRole("button", { name: "More chat controls" });
+    expect(screen.queryByRole("button", { name: /context: 27%/i })).toBeNull();
+    attach.focus();
+    await user.tab();
+    expect(mode).toHaveFocus();
+    await user.tab();
+    expect(more).toHaveFocus();
+    await user.keyboard("{Enter}");
+    const context = screen.getByRole("button", { name: /context: 27%/i });
+    expect(context).toHaveFocus();
+    const model = screen.getByRole("button", { name: /^Model:/i });
+    expect(model).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(more).toHaveFocus();
+    expect(screen.queryByRole("button", { name: /context: 27%/i })).toBeNull();
+    await user.tab();
+    expect(model).toHaveFocus();
+  } finally {
+    rect.mockRestore();
+  }
+});
+
 async function openChat(api = previewFake("workspaces")) {
   api.seed.settings.language = "en";
   api.seed.sessions.find(s => s.id === "s-wait")!.host_id = "local";
@@ -214,6 +251,51 @@ function askInChat(api: Awaited<ReturnType<typeof openChat>>["api"], seq = 100, 
   appendInChat(api, item);
 }
 
+it("uses collapsible request headers and keeps fields and actions in dock and history", async () => {
+  const { user, api } = await openChat();
+  await screen.findByRole("textbox", { name: /Message/ });
+  askInChat(api, 100, "Which branch?", [{ label: "Release", description: "Last stable build" }]);
+  appendInChat(api, {
+    seq: 101, at: new Date().toISOString(),
+    event: {
+      type: "permission_requested", request_id: "new-permission", deadline: new Date(Date.now() + 60_000).toISOString(),
+      tool: "Bash", input: { command: "git status" }, reason: "Review the working tree",
+    },
+  });
+  const history = within(screen.getByRole("log", { name: "Chat" }));
+  expect(history.getByRole("heading", { name: "Which branch?" })).toBeVisible();
+  expect(history.getByRole("button", { name: /^Release/ })).toBeVisible();
+  await user.click(history.getByRole("button", { name: "Collapse request in history" }));
+  expect(history.queryByRole("button", { name: "Skip" })).toBeNull();
+  await user.click(history.getByRole("button", { name: "Expand request in history" }));
+  expect(history.getByRole("button", { name: "Skip" })).toBeVisible();
+  const dockToggle = screen.getByRole("button", { name: "Collapse request" });
+  expect(dockToggle.closest("header")).toContainElement(screen.getByRole("heading", { name: /wants to run/i }));
+  expect(screen.getByText("git status")).toBeVisible();
+  expect(screen.getByRole("textbox", { name: /Reason \(optional\)/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Allow A/ })).toBeVisible();
+});
+
+it("ignores composing and repeated activation keys on a question decision", async () => {
+  const { user, api } = await openChat();
+  await screen.findByRole("textbox", { name: /Message/ });
+  askInChat(api);
+  const response = await screen.findByRole("textbox", { name: "Your answer" });
+  await user.type(response, "bản nháp");
+  const answer = screen.getByRole("button", { name: "Answer" });
+  const send = vi.spyOn(api, "sessionAnswerQuestion").mockResolvedValue(undefined);
+  const activate = (event: KeyboardEventInit) => {
+    if (fireEvent.keyDown(answer, { key: "Enter", ...event })) fireEvent.click(answer);
+  };
+  answer.focus();
+  activate({ isComposing: true });
+  expect(send).not.toHaveBeenCalled();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(answer).toBeEnabled());
+  activate({ repeat: true });
+  expect(send).toHaveBeenCalledExactlyOnceWith("s-wait", "question-100", [["bản nháp"]]);
+});
+
 it("collapse_request_preserves_both_drafts", async () => {
   const { user, api } = await openChat();
   const box = await screen.findByRole("textbox", { name: /Message/ });
@@ -260,7 +342,7 @@ it("keeps older requests answerable in the transcript until they move into the d
   askInChat(api, 101, "Where should it go?");
 
   const transcript = within(screen.getByRole("log", { name: "Chat" }));
-  const dock = within(screen.getByRole("button", { name: "Collapse request" }).parentElement!);
+  const dock = within(screen.getByRole("button", { name: "Collapse request" }).closest(".chat-request-dock")!);
   expect(dock.getByText("Where should it go?")).toBeVisible();
   expect(transcript.queryByText("Where should it go?")).toBeNull();
   expect(transcript.getByText("Which branch?")).toBeVisible();
@@ -313,7 +395,7 @@ it("retains a deny reason and caret when the older request moves to the dock", a
   reason.setSelectionRange(5, 5);
   await user.click(screen.getByRole("button", { name: "Skip" }));
 
-  const dock = within(screen.getByRole("button", { name: "Collapse request" }).parentElement!);
+  const dock = within(screen.getByRole("button", { name: "Collapse request" }).closest(".chat-request-dock")!);
   const moved = await dock.findByRole<HTMLInputElement>("textbox", { name: /Reason \(optional\)/ });
   expect(moved).toHaveValue("needs review");
   expect([moved.selectionStart, moved.selectionEnd]).toEqual([5, 5]);
@@ -335,7 +417,7 @@ it("keeps a rejected answer, resets the dock for a newer request, and returns fo
   await user.click(screen.getByRole("button", { name: "Collapse request" }));
   askInChat(api, 101, "Where should it go?");
   expect(await screen.findByText("Where should it go?")).toBeVisible();
-  const dock = within(screen.getByRole("button", { name: "Collapse request" }).parentElement!);
+  const dock = within(screen.getByRole("button", { name: "Collapse request" }).closest(".chat-request-dock")!);
   expect(dock.getByRole("textbox", { name: "Your answer" })).toHaveValue("");
   expect(screen.queryByRole("button", { name: "Expand request" })).toBeNull();
   await user.click(dock.getByRole("button", { name: "Skip" }));

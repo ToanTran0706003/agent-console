@@ -145,9 +145,9 @@ const BlockView = memo(function BlockView(props: { sessionId: string; block: Blo
         </li>)}</ul>
       </section>;
     case "permission":
-      return <PermissionCard sessionId={sessionId} request={block.request} resolved={block.resolved} />;
+      return <PermissionCard sessionId={sessionId} request={block.request} resolved={block.resolved} inHistory />;
     case "question":
-      return <QuestionCard sessionId={sessionId} request={block.request} resolved={block.resolved} />;
+      return <QuestionCard sessionId={sessionId} request={block.request} resolved={block.resolved} inHistory />;
   }
 });
 

@@ -137,6 +137,13 @@ export function ChatView(props: { active?: boolean; sessionId?: string; composer
     focusNext.current = expanded ? "composer" : "request";
     setPresentation({ key: requestKey, collapsed: expanded });
   };
+  const requestToggle = (
+    <button type="button" className="btn btn-ghost btn-icon-sm chat-request-toggle"
+      aria-label={t(expanded ? "next.chat.collapseRequest" : "next.chat.expandRequest")}
+      aria-expanded={expanded} aria-controls={requestBodyId} onClick={toggleRequest}>
+      <Icon name={expanded ? "chevd" : "chevron-up"} size={16} />
+    </button>
+  );
 
   return (
     <section ref={root} className={`chat${session.mode === "chat" && shownViewer === null ? " chat-column" : ""}`} aria-label={session.title}
@@ -169,16 +176,11 @@ export function ChatView(props: { active?: boolean; sessionId?: string; composer
                 <div className="chat-request-card" id={requestBodyId} hidden={!expanded} inert={!expanded}>
                   <ErrorBoundary key={requestKey} fallback="row">
                     {requestEvent?.type === "question_asked"
-                      ? <QuestionCard sessionId={session.id} request={request} />
-                      : <PermissionCard sessionId={session.id} request={request} />}
+                      ? <QuestionCard sessionId={session.id} request={request} dockToggle={expanded ? requestToggle : undefined} />
+                      : <PermissionCard sessionId={session.id} request={request} dockToggle={expanded ? requestToggle : undefined} />}
                   </ErrorBoundary>
                 </div>
-                {!expanded && <span className="chat-request-title" title={requestTitle}>{requestTitle}</span>}
-                <button type="button" className="btn btn-ghost btn-icon-sm chat-request-toggle"
-                  aria-label={t(expanded ? "next.chat.collapseRequest" : "next.chat.expandRequest")}
-                  aria-expanded={expanded} aria-controls={requestBodyId} onClick={toggleRequest}>
-                  <Icon name={expanded ? "chevd" : "chevron-up"} size={16} />
-                </button>
+                {!expanded && <><span className="chat-request-title" title={requestTitle}>{requestTitle}</span>{requestToggle}</>}
               </div>
             ) : null}
             <div ref={composerDock} className="chat-composer-dock" data-request-expanded={expanded}>
