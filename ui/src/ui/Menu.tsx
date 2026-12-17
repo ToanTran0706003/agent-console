@@ -92,7 +92,7 @@ export function Menu(props: {
       const aboveSpace = rect ? rect.top - gap - MARGIN : 0;
       const desiredHeight = Math.max(el.scrollHeight, el.offsetHeight);
       const above = props.placement === "above" || (below < desiredHeight && aboveSpace > below);
-      if (anchored) el.style.maxHeight = `${Math.max(0, above ? aboveSpace : below)}px`;
+      if (anchored) el.style.maxHeight = `min(${Math.max(0, above ? aboveSpace : below)}px, var(--menu-height-limit, 100vh))`;
       const at = anchored
         ? { x: props.align === "end" ? rect.right - el.offsetWidth : rect.left, y: above ? rect.top - el.offsetHeight - gap : rect.bottom + gap }
         : props.point ?? { x: MARGIN, y: MARGIN };

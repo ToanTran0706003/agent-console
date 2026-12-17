@@ -84,8 +84,13 @@ it("lists sessions needing attention and opens the chosen session", async () => 
   expect(pill).toHaveTextContent("3");
   await user.click(pill);
   const menu = within(screen.getByRole("menu", { name: "Needs your attention" }));
-  expect(menu.getAllByRole("menuitem")).toHaveLength(3);
-  await user.click(menu.getByRole("menuitem", { name: /UAT-95 làm tròn tiền/ }));
+  expect(menu.getByText("Sessions")).toBeVisible();
+  const rows = menu.getAllByRole("menuitem");
+  expect(rows).toHaveLength(3);
+  expect(rows[0]).toHaveFocus();
+  await user.keyboard("{ArrowDown}");
+  expect(menu.getByRole("menuitem", { name: /UAT-95 làm tròn tiền/ })).toHaveFocus();
+  await user.keyboard("{Enter}");
   expect(await screen.findByRole("tab", { name: "UAT-95 làm tròn tiền", selected: true })).toBeVisible();
   expect(useUi.getState().currentSessionId).toBe("s-wait");
   expect(screen.queryByRole("menu", { name: "Needs your attention" })).toBeNull();

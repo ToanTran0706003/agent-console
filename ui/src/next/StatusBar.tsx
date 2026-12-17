@@ -14,7 +14,7 @@ import { useSettings } from "../state/settings";
 import { useUsage } from "../state/usage";
 import { flash } from "../ui/flash";
 import { Icon } from "../ui/Icon";
-import { Menu } from "../ui/Menu";
+import { Menu, type MenuItem } from "../ui/Menu";
 import "../features/statusbar/statusbar.css";
 
 type StatusMenu = { kind: "usage"; anchor: HTMLElement; provider?: Provider; compact: boolean }
@@ -130,9 +130,13 @@ export function StatusBar({ onAccounts, sessions, selected, onSession }: {
       })) : [{ kind: "head", label: t("vm22.emptyPorts") }]} />}
     {menu?.kind === "attention" && <Menu label={attentionLabel} anchor={menu.anchor} placement="above" align="end" gap={6}
       className="workspace-session-menu status-attention-menu" returnFocusOnTab showClippedLabels onClose={() => setMenu(undefined)}
-      items={awaiting.length ? awaiting.map(session => ({
-        kind: "item", id: session.id, label: session.title, description: t(`state.${session.state}`),
-        icon: session.state === "needs_permission" ? "alert" : "chat", onSelect: () => onSession(session.id),
-      })) : [{ kind: "head", label: t("next.frame.activityEmpty") }]} />}
+      items={awaiting.length ? [
+        { kind: "head", label: t("palette.sessions") },
+        ...awaiting.map<MenuItem>(session => ({
+          kind: "item", id: session.id, label: session.title, description: t(`state.${session.state}`),
+          icon: session.state === "needs_permission" ? "alert" : "chat",
+          onSelect: () => onSession(session.id),
+        })),
+      ] : [{ kind: "head", label: t("next.frame.activityEmpty") }]} />}
   </footer>;
 }
