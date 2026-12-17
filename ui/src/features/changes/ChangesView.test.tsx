@@ -166,7 +166,7 @@ test("shows_clean_state", async () => {
   expect(screen.queryAllByRole("group")).toHaveLength(0);
   expect(screen.getByText("Các tệp trong worktree đều đã được lưu vào git.")).toBeInTheDocument();
   expect(screen.queryByRole("textbox", { name: "Nội dung commit" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Commit" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Commit" })).toBeDisabled();
 });
 
 // S-CG-1, S-CG-3: use shared primitives and retain accessible state/action names.
