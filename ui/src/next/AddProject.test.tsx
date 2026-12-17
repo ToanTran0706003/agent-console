@@ -4,6 +4,8 @@ import { expect, test, vi } from "vitest";
 import App from "./App";
 import LegacyApp from "../app/App";
 import { FakeApi } from "../ipc/fake";
+import { useHosts } from "../state/hosts";
+import { useProjects } from "../state/projects";
 import { useUi } from "../state/ui";
 import { renderWithApi } from "../test/render";
 import { AddProject } from "./AddProject";
@@ -63,9 +65,13 @@ test("clone needs url and destination, shows git errors", async () => {
   renderWithApi(<AddProject onDone={() => {}} onClose={() => {}} />, api);
   await userEvent.click(screen.getByRole("button", { name: /Clone từ URL/ }));
   const go = screen.getByRole("button", { name: "Clone" });
+  const url = screen.getByLabelText("Git URL");
+  const destination = screen.getByRole("button", { name: "Chọn thư mục" });
+  expect(url).toHaveFocus();
+  expect(url.compareDocumentPosition(destination)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(go).toBeDisabled();
-  await userEvent.type(screen.getByLabelText("Git URL"), "https://host/org/missing.git");
-  await userEvent.click(screen.getByRole("button", { name: "Chọn thư mục" }));
+  await userEvent.type(url, "https://host/org/missing.git");
+  await userEvent.click(destination);
   expect(go).toBeEnabled();
   await userEvent.click(go);
   expect(await screen.findByRole("alert")).toHaveTextContent("repository not found");
@@ -260,6 +266,24 @@ test("the start step offers local and remote options even without projects", asy
   ] as const) {
     expect(screen.getByRole("button", { name })).toHaveTextContent(help);
   }
+});
+test.each(["empty", "populated"])("remote_between_clone_and_create (%s)", async projects => {
+  const api = new FakeApi();
+  if (projects === "empty") api.seed.projects = [];
+  renderWithApi(<AddProject onDone={() => {}} onClose={() => {}} />, api);
+  await act(async () => {
+    await Promise.all([useProjects.getState().load(api), useHosts.getState().load(api)]);
+  });
+
+  const options = screen.getAllByRole("button").filter(button => button !== screen.getByRole("button", { name: "Đóng" }));
+  expect(options.map(button => button.textContent)).toEqual([
+    expect.stringContaining("Duyệt thư mục"),
+    expect.stringContaining("Clone từ URL"),
+    expect.stringContaining("Thêm repo từ máy khác"),
+    expect.stringContaining("Tạo dự án mới"),
+    ...(projects === "populated" ? [expect.stringContaining("Đăng ký trên máy")] : []),
+  ]);
+  expect(options[0]).toHaveFocus();
 });
 
 // S-AP-1, S-AP-3: P7 keeps native form controls while using the shared primitives.
