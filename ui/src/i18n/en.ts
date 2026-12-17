@@ -228,6 +228,7 @@ export const en = {
   "next.frame.activityEmpty": "No sessions need your attention",
   "next.frame.empty": "Select a session from Projects",
   "next.settings.find": "Search settings",
+  "next.settings.searchRemaining": "{count} more matches. Keep typing to narrow your search.",
   "next.settings.reset": "Reset",
   "next.settings.saveFailed": "Could not save this setting.",
   "next.settings.conflict": "This setting changed elsewhere. Press Esc to load the saved value.",

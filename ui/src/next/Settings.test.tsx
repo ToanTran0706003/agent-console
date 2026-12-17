@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Profiler } from "react";
 import { expect, it, vi } from "vitest";
 import { setLanguage } from "../i18n";
 import { FakeApi } from "../ipc/fake";
@@ -16,6 +17,47 @@ async function ready(api = new FakeApi()) {
   await screen.findByRole("heading", { name: "General" });
   return view;
 }
+it("pending_search_blocks_stale_selection", async () => {
+  const api = new FakeApi();
+  api.seed.settings.language = "en";
+  const sample = api.seed.projects[0]!;
+  api.seed.projects = Array.from({ length: 53 }, (_, i) => ({
+    ...sample, id: `search-project-${i}`, name: `Needle ${i}`, sort: i,
+  }));
+  api.seed.sessions = [];
+  setLanguage("en");
+  let pending: { busy: string | null; disabled: boolean; active: string | null; announcement: string | null } | undefined;
+  const inspectPending = () => {
+    const search = screen.queryByRole<HTMLInputElement>("combobox", { name: "Search settings" });
+    if (search?.value !== "Needle" || pending) return;
+    const list = screen.getByRole("listbox");
+    const stale = within(list).queryByRole<HTMLButtonElement>("option", { name: "Terminal" });
+    if (!stale) return;
+    pending = {
+      busy: list.getAttribute("aria-busy"), disabled: stale.disabled,
+      active: search.getAttribute("aria-activedescendant"), announcement: screen.queryByText(/more matches/)
+        ?.textContent ?? null,
+    };
+    stale.click();
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  };
+  renderWithApi(<Profiler id="settings-search" onRender={inspectPending}><SettingsPage next /></Profiler>, api);
+  await screen.findByRole("heading", { name: "General" });
+  await screen.findByRole("button", { name: "Project settings 53" });
+  const search = screen.getByRole("combobox", { name: "Search settings" });
+  fireEvent.change(search, { target: { value: "Terminal" } });
+  fireEvent.keyDown(search, { key: "ArrowDown" });
+  expect(search).toHaveAttribute("aria-activedescendant");
+  fireEvent.change(search, { target: { value: "Needle" } });
+  expect(pending).toEqual({ busy: "true", disabled: true, active: null, announcement: null });
+  expect(screen.getByRole("heading", { name: "General" })).toBeVisible();
+  const list = screen.getByRole("listbox");
+  expect(list).toHaveAttribute("aria-busy", "false");
+  expect(within(list).getAllByRole("option")).toHaveLength(50);
+  expect(screen.getByText("3 more matches. Keep typing to narrow your search.")).toHaveAttribute("role", "status");
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(await screen.findByRole("heading", { name: "Needle 0" })).toBeVisible();
+});
 
 it("gives Data and Network a different icon from General", async () => {
   await ready();

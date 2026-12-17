@@ -88,6 +88,14 @@ body[data-ui="next"] .next-settings :is(.settings-nav-item[aria-current], .setti
   background: var(--selection);
   color: var(--ink);
 }
+body[data-ui="next"] .next-settings .settings-search-result:disabled {
+  opacity: 0.55;
+  cursor: default;
+  pointer-events: none;
+}
+body[data-ui="next"] .next-settings .settings-search-status:not(:empty) {
+  padding: var(--space-3) var(--space-2) var(--space-2);
+}
 body[data-ui="next"] .next-settings .settings-nav-heading {
   font-size: var(--secondary-size);
   line-height: var(--secondary-line);
