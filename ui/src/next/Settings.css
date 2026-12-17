@@ -40,13 +40,33 @@ body[data-ui="next"] .next-settings {
   --selection-fill: var(--selection);
   --destructive-text: var(--removed);
 }
-body[data-ui="next"] .next-settings .settings-sidebar { flex-basis: min(264px, 38%); width: min(264px, 38%); }
+body[data-ui="next"] .next-settings .settings-sidebar { position: relative; flex-basis: min(264px, 38%); width: min(264px, 38%); }
 body[data-ui="next"] .next-settings :is(.settings-back, .settings-header) {
   flex: 0 0 36px;
   background: var(--bar);
 }
 body[data-ui="next"] .next-settings .settings-back { padding: 0 var(--space-2); }
 body[data-ui="next"] .next-settings .settings-back button { gap: var(--space-2); }
+body[data-ui="next"] .next-settings .settings-skip {
+  position: absolute;
+  inset-inline: var(--space-4);
+  inset-block-start: calc(36px + var(--space-2));
+  z-index: var(--layer-content);
+  background: var(--ink);
+  color: var(--on-primary);
+}
+body[data-ui="next"] .next-settings .settings-skip:hover { background: var(--soft); }
+body[data-ui="next"] .next-settings .settings-skip:active { background: var(--mute); }
+body[data-ui="next"] .next-settings .settings-skip:not(:focus-visible) {
+  clip-path: inset(50%);
+}
+@media (width < 816px) {
+  body[data-ui="next"] .next-settings .settings-skip { display: none; }
+}
+body[data-ui="next"] .next-settings .settings-content:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
 body[data-ui="next"] .next-settings .settings-header { padding: 0 0 0 var(--space-4); }
 body[data-ui="next"] .next-settings .settings-header nav {
   padding: 0;

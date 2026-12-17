@@ -1,5 +1,5 @@
 import { ErrorMessage } from "../ui/ErrorState";
-import { createElement, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createElement, useDeferredValue, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { WindowControls } from "../app/WindowControls";
 import type { SettingsPatch } from "../bindings/SettingsPatch";
 import { setLanguage, t as translate, useT } from "../i18n";
@@ -10,6 +10,7 @@ import { useSettings } from "../state/settings";
 import { useUi, type SettingsTarget } from "../state/ui";
 import { anyOpen } from "../ui/overlay";
 import { Icon } from "../ui/Icon";
+import { clearFlash, flash } from "../ui/flash";
 import { Tooltip } from "../ui/Tooltip";
 import { composing, isLocalEscape, matchesHotkey, resolveCombo } from "../ui/hotkeys";
 import "../ui/primitives.css";
@@ -25,6 +26,8 @@ import "./Settings.css";
 import { SettingsWriteMode, saveSettings, settingsSaveError } from "./settings/saveSettings";
 
 export const SETTINGS_TARGET_HIGHLIGHT_MS = 3000;
+const SHORTCUTS_ESCAPE_WINDOW_MS = 2200;
+const SHORTCUTS_ESCAPE_HINT = "settings-shortcuts-escape";
 const searchAction = shortcutActions.find(action => action.id === "settings.search")!;
 const searchCombo = searchAction.defaults[0]!;
 
@@ -57,6 +60,7 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
   const resolved = next ? (missingRepo && hasOverview ? "projects" : section) :
     section === "projects" || missingRepo ? panes.find(p => p.projectId)?.id ?? section : section;
   const pane = panes.find(p => p.id === resolved) ?? panes.find(p => p.id === "general") ?? panes[0];
+  const activeSection = pane?.id ?? section;
   const isOverview = hasOverview && pane?.id === "projects";
   const overviewLoaded = isOverview && projectsLoaded;
   const repoPane = hasOverview && pane?.projectId ? pane : undefined;
@@ -66,6 +70,7 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
   const searchIndex = settingsIndexFor(language, panes, registry);
   const { results, remaining } = useMemo(() => searchSettingsWithRemaining(deferredQuery, searchIndex), [deferredQuery, searchIndex]);
   const close = onClose ?? useUi.getState().closeSettings;
+  const closeFromKeyboard = useEffectEvent(() => close());
   // Closing brings the shell back without the control that opened Settings (it went with the shell): a focus left on the
   // page goes to the sidebar's Settings entry, not to the top of the page (UI_AUDIT_3 finding 5).
   useEffect(() => () => void requestAnimationFrame(() => {
@@ -105,6 +110,14 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
     return () => { live = false; };
   }, [api, initialSection, next, hasOverview]);
   useEffect(() => {
+    let escapeUntil: number | undefined;
+    let escapeTimer: ReturnType<typeof setTimeout> | undefined;
+    const clearEscapeHint = () => {
+      if (escapeUntil === undefined) return;
+      escapeUntil = undefined;
+      clearTimeout(escapeTimer);
+      clearFlash(SHORTCUTS_ESCAPE_HINT);
+    };
     const keydown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || composing(e) || isLocalEscape(e) || anyOpen() || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [data-settings-key-recorder="armed"], [data-key-recorder-armed="true"]')) return;
       if (matchesHotkey(searchCombo, e, searchAction.id)) {
@@ -112,15 +125,29 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
       } else if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        if (projectWrite.current) return;
-        if (query) { setQuery(""); setActiveResult(-1); search.current?.focus(); }
-        else close();
+        if (projectWrite.current || (next && e.repeat)) return;
+        if (query) { setQuery(""); setActiveResult(-1); search.current?.focus(); return; }
+        if (next && activeSection === "shortcuts") {
+          const now = Date.now();
+          const withinWindow = escapeUntil !== undefined && now < escapeUntil;
+          clearEscapeHint();
+          if (!withinWindow) {
+            escapeUntil = now + SHORTCUTS_ESCAPE_WINDOW_MS;
+            flash(t("next.settings.escapeAgain"), { key: SHORTCUTS_ESCAPE_HINT });
+            escapeTimer = setTimeout(clearEscapeHint, SHORTCUTS_ESCAPE_WINDOW_MS);
+            return;
+          }
+        }
+        closeFromKeyboard();
       }
     };
     // Handle Escape before a focused control's tooltip can consume it.
     window.addEventListener("keydown", keydown, true);
-    return () => window.removeEventListener("keydown", keydown, true);
-  }, [query, close]);
+    return () => {
+      window.removeEventListener("keydown", keydown, true);
+      clearEscapeHint();
+    };
+  }, [query, next, activeSection, t]);
 
   useEffect(() => {
     const root = content.current;
@@ -197,13 +224,13 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
   const Component = pane?.Component;
   const pref = settings ? { next, settings, errors, save, visible: () => true, projectId: pane?.projectId } : null;
   const link = next && (pane?.id === "accounts" ? openAccounts : pane?.id === "hosts" ? openMachines : null);
-  const activeSection = pane?.id ?? section;
   const navigation = <SettingsNav next={next} section={activeSection} panes={panes} onSelect={navigate}
     projectsExpanded={projectsExpanded} onToggleProjects={() => setProjectsExpanded(expanded => !expanded)}
     noProjects={projectsLoaded && !projects.length && registry.panes.some(p => p.id === "projects")} />;
   return <div className={next ? "settings-page settings-view-shell next-settings" : "settings-page settings-view-shell"}>
     <aside className="settings-sidebar">
       <div className="settings-back"><button className="btn btn-ghost btn-sm" type="button" disabled={projectBusy} onClick={close}><Icon name="chevl" />{t("settings.back")}</button></div>
+      {next && <button className="btn btn-default btn-sm settings-skip" type="button" onClick={() => content.current?.focus()}>{t("next.settings.skipToContent")}</button>}
       <div className="settings-search">
         <Icon name="search" />
         <input ref={search} className="input" type="text" role="combobox" disabled={projectBusy} aria-label={t(next ? "next.settings.find" : "settings.search")} placeholder={t(next ? "next.settings.find" : "settings.search")} aria-autocomplete="list" aria-expanded={!!query} aria-controls={query ? listId : undefined} aria-activedescendant={query && !resultsDisabled && results[activeResult] ? `${listId}-${activeResult}` : undefined}
@@ -248,7 +275,7 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
           <WindowControls />
         </div>
       </header>
-      <div className={`settings-content${pane?.id === "setup-guide" ? " settings-content-setup-guide" : ""}`} ref={content}>
+      <div className={`settings-content${pane?.id === "setup-guide" ? " settings-content-setup-guide" : ""}`} ref={content} tabIndex={next ? -1 : undefined}>
         <div className={`settings-column${pane?.id === "setup-guide" ? " settings-column-setup-guide" : ""}`}>
           {loadError && <div role="alert" className="settings-error"><ErrorMessage error={loadError} /></div>}
           {!settings && settingsLoading && !loadError && <p className="settings-description">{t("settings.loading")}</p>}
