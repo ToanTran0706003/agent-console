@@ -47,6 +47,11 @@ it("footer_stays_below_scrolling_nav", async () => {
   const nav = screen.getByRole("navigation", { name: "Settings" });
   expect(within(nav).getByRole("button", { name: "Project 24" })).toBeVisible();
   const projects = screen.getByRole("button", { name: "Project settings 24" });
+  const disclosureIcon = within(nav).getByRole("button", { name: "Projects" }).querySelector("svg");
+  const footerIcon = projects.querySelector("svg");
+  expect(disclosureIcon).toBeVisible();
+  expect(footerIcon).toBeVisible();
+  expect(footerIcon?.innerHTML).not.toBe(disclosureIcon?.innerHTML);
   const footer = projects.closest<HTMLElement>(".settings-nav-footer")!;
   const setup = within(footer).getByRole("button", { name: /^Get started · \d\/7$/ });
   expect(nav).not.toContainElement(footer);

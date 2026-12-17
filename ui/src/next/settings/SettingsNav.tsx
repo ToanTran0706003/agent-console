@@ -71,7 +71,7 @@ export function SettingsNavFooter({ section, onSelect, count, showSetup, disable
   return <div className="settings-nav-footer">
     {count !== undefined && <button className="settings-nav-item" type="button" disabled={disabled}
       aria-current={section === "projects" ? "page" : undefined} onClick={() => onSelect("projects")}>
-      <Icon name="folder" /><span>{t("project.settings")}</span>{" "}<span className="settings-nav-end">{count}</span>
+      <Icon name="folders" /><span>{t("project.settings")}</span>{" "}<span className="settings-nav-end">{count}</span>
     </button>}
     {setupIncomplete && <button className="settings-nav-item" type="button" disabled={disabled}
       aria-label={t("sg.sidebar", { done: progress.done, total: progress.total })}
