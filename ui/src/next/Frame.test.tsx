@@ -246,7 +246,7 @@ it("moves rail focus and opens Activity and Settings from the keyboard", async (
   expect(workspaces).toHaveAttribute("aria-expanded", "false");
   const inbox = within(screen.getByRole("navigation", { name: "Activity" }));
   expect(inbox.getByRole("button", { name: "Sửa lỗi đơn hàng" })).toBeVisible();
-  expect(inbox.queryByRole("button", { name: "Báo cáo doanh thu" })).not.toBeInTheDocument();
+  expect(inbox.getByRole("button", { name: "Báo cáo doanh thu" })).toBeVisible();
 
   await user.keyboard("{End}{Enter}");
   expect(screen.getByRole("menu", { name: "Accounts" })).toBeVisible();
@@ -268,6 +268,42 @@ it("shows an empty Activity list and can switch back to Projects", async () => {
   expect(await inbox.findByText("No sessions need your attention")).toBeVisible();
   await user.click(button("Toggle projects"));
   expect(screen.getByRole("navigation", { name: "Projects" })).toBeVisible();
+});
+
+it("filters Activity by status and title with a count and an empty panel", async () => {
+  const { user } = await setup();
+  await user.click(button("Activity"));
+  const inbox = within(screen.getByRole("navigation", { name: "Activity" }));
+  const count = inbox.getByLabelText("Sessions shown");
+  const filter = inbox.getByRole("button", { name: "Filter by status" });
+  expect(Number(count.textContent)).toBeGreaterThan(3);
+  const examples = [
+    ["Needs permission", "Đẩy nhánh lên remote"],
+    ["Waiting for you", "UAT-95 làm tròn tiền"],
+    ["Error", "Báo cáo doanh thu"],
+    ["Working", "Tối ưu truy vấn"],
+  ];
+  for (const [state, title] of examples) {
+    await user.click(filter);
+    const menu = within(screen.getByRole("menu", { name: "Filter by status" }));
+    await user.click(menu.getByRole("menuitemradio", { name: state }));
+    expect(inbox.getByRole("button", { name: title! })).toBeVisible();
+    expect(inbox.queryByRole("button", { name: examples.find(pair => pair[0] !== state)![1] })).not.toBeInTheDocument();
+  }
+  await user.click(inbox.getByRole("button", { name: "Search Activity" }));
+  const input = inbox.getByRole("searchbox", { name: "Search Activity" });
+  expect(input).toHaveFocus();
+  await user.type(input, "TRUY VẤN");
+  expect(inbox.getByRole("button", { name: "Tối ưu truy vấn" })).toBeVisible();
+  expect(count).toHaveTextContent(/^1$/);
+  await user.clear(input);
+  await user.type(input, "Báo cáo");
+  expect(inbox.getByText("No matching sessions")).toBeVisible();
+  expect(count).toHaveTextContent(/^0$/);
+  await user.click(inbox.getByRole("button", { name: "Clear filters" }));
+  expect(input).toHaveValue("");
+  expect(input).toHaveFocus();
+  expect(inbox.getByRole("button", { name: "Báo cáo doanh thu" })).toBeVisible();
 });
 
 it("workspace_rows_nest_agents_under_worktree", async () => {

@@ -134,6 +134,20 @@ body[data-ui="next"] .workspace-controls { flex: none; padding: 8px 16px 0; }
 body[data-ui="next"] .workspace-header { display: flex; align-items: center; gap: 4px; }
 body[data-ui="next"] .workspace-header h2 { margin-inline-end: auto; }
 body[data-ui="next"] .workspace-header button { width: 28px; flex: none; padding: 0; }
+body[data-ui="next"] .activity-heading { gap: 8px; }
+body[data-ui="next"] .activity-heading h2 { margin-inline-end: 0; }
+body[data-ui="next"] .activity-heading output { color: var(--mute); font-size: var(--secondary-size); }
+body[data-ui="next"] .activity-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+body[data-ui="next"] .activity-toolbar > button { min-width: 0; gap: 4px; }
+body[data-ui="next"] .activity-toolbar > button span {
+  min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap;
+}
+body[data-ui="next"] .activity-search-toggle { width: 28px; padding: 0; }
+body[data-ui="next"] .activity-search { width: 100%; margin-block: 4px; }
+body[data-ui="next"] .activity-empty {
+  display: grid; justify-items: center; gap: 8px; padding: 16px 8px; margin-top: 16px;
+  color: var(--mute); text-align: center;
+}
 @media (hover: hover) {
   body[data-ui="next"] .workspace-options-trigger { opacity: 0; }
   body[data-ui="next"] .workspace-header:hover .workspace-options-trigger,
