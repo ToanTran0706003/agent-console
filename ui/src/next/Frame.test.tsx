@@ -487,6 +487,105 @@ it("keeps keyboard focus after a split and activates the other pane from its bod
   expect(useUi.getState().currentSessionId).toBe("s-a1");
 });
 
+it("new_tab_targets_invoking_leaf", async () => {
+  const { user, api } = await setup();
+  await user.click(button("Split right"));
+  await user.click(screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" }));
+  const other = screen.getByRole("tab", { name: "Báo cáo doanh thu" }).closest("section")!;
+  const trigger = within(other).getByRole("button", { name: "New tab" });
+  const open = vi.spyOn(api, "tabsOpen");
+  const shells = vi.spyOn(api, "terminalAvailableShells");
+  const create = vi.spyOn(api, "sessionCreate");
+
+  act(() => trigger.focus());
+  await user.keyboard("{Enter}");
+  const menu = screen.getByRole("menu", { name: "New tab" });
+  expect(within(menu).getByRole("menuitem", { name: "New terminal" })).toHaveFocus();
+  expect(shells).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
+
+  await user.keyboard("{Enter}");
+  const picker = screen.getByRole("dialog", { name: "New terminal" });
+  const submit = within(picker).getByRole("button", { name: "Open shell" });
+  await waitFor(() => expect(submit).toBeEnabled());
+  await user.click(submit);
+  expect(await within(other).findByRole("tab", { name: "Terminal 1" })).toBeVisible();
+  expect(open.mock.calls.map(([target]) => target).filter(target => target.kind === "terminal"))
+    .toEqual([{ kind: "terminal", session_id: "s-a2", target: null }]);
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("keeps one registered launch action and returns focus to the invoking strip on Escape", async () => {
+  const { user, api } = await setup();
+  await user.click(button("Split right"));
+  const trigger = screen.getAllByRole("button", { name: "New tab" })[0]!;
+  const open = vi.spyOn(api, "tabsOpen");
+  const shells = vi.spyOn(api, "terminalAvailableShells");
+  const create = vi.spyOn(api, "sessionCreate");
+  act(() => trigger.focus());
+  for (const key of ["{ArrowDown}", " "]) {
+    await user.keyboard(key);
+    const menu = screen.getByRole("menu", { name: "New tab" });
+    const [terminal, claude, codex] = within(menu).getAllByRole("menuitem");
+    expect(terminal).toHaveTextContent("New terminal");
+    expect(claude).toHaveTextContent("New Claude session");
+    expect(codex).toHaveTextContent("New Codex session");
+    expect(terminal).toHaveFocus();
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(codex).toHaveFocus();
+    await user.keyboard("{ArrowUp}");
+    expect(claude).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveFocus();
+    expect(screen.queryByRole("menu", { name: "New tab" })).toBeNull();
+  }
+  expect(open).not.toHaveBeenCalled();
+  expect(shells).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
+
+  await user.keyboard("{Control>}k{/Control}");
+  await user.type(screen.getByRole("combobox"), "new terminal");
+  expect(screen.getAllByRole("option", { name: /^New terminal\b/ })).toHaveLength(1);
+  await user.keyboard("{Escape}");
+  act(() => screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" }).focus());
+  await user.keyboard("{Control>}t{/Control}");
+  const picker = screen.getByRole("dialog", { name: "New terminal" });
+  const submit = within(picker).getByRole("button", { name: "Open shell" });
+  await waitFor(() => expect(submit).toBeEnabled());
+  await user.click(submit);
+  expect(await within(tabs()[0]!).findByRole("tab", { name: "Terminal 1" })).toBeVisible();
+  expect(open.mock.calls.map(([target]) => target).filter(target => target.kind === "terminal"))
+    .toEqual([{ kind: "terminal", session_id: "s-a1", target: null }]);
+});
+
+it("offers agent pickers in an empty strip without starting a session", async () => {
+  const api = previewFake("workspaces");
+  api.seed.settings.language = "en";
+  await api.tabsOpen({ kind: "session", session_id: "s-a2", target: null });
+  const { user } = renderWithApi(<App />, api);
+  await screen.findByRole("tab", { name: "Báo cáo doanh thu" });
+  await user.click(button("Split right"));
+  expect(names()).toEqual([[], ["Báo cáo doanh thu"]]);
+  const empty = tabs()[0]!.closest("section")!;
+  expect(within(empty).getByRole("button", { name: "Split down" })).toBeDisabled();
+  const trigger = within(empty).getByRole("button", { name: "New tab" });
+
+  for (const agent of ["Codex", "Claude"]) {
+    await user.click(trigger);
+    const menu = screen.getByRole("menu", { name: "New tab" });
+    expect(within(menu).getByRole("menuitem", { name: /^New terminal/ })).toBeDisabled();
+    await user.click(within(menu).getByRole("menuitem", { name: `New ${agent} session` }));
+    const picker = screen.getByRole("dialog", { name: "New session" });
+    expect(within(picker).getByRole("radio", { name: agent })).toBeChecked();
+    expect(within(picker).getByRole("combobox", { name: "Project" })).toHaveValue("a");
+    expect(within(picker).getByRole("combobox", { name: "Repository" })).toHaveValue("a-api");
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveFocus();
+  }
+  expect(api.calls.filter(call => call.name === "sessionCreate")).toHaveLength(0);
+});
+
 it("disables a pending window command and reports its rejection", async () => {
   const { user, api } = await setup();
   let reject!: (reason: Error) => void;

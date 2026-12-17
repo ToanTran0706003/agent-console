@@ -5,6 +5,27 @@ import { previewFake } from "../ipc/preview";
 import { renderWithApi } from "../test/render";
 import App from "./App";
 
+it("shows the unsupported host reason without launching a shell in that strip", async () => {
+  const api = previewFake("three-terminals");
+  api.seed.settings.language = "en";
+  const { user } = renderWithApi(<App />, api);
+  await screen.findByRole("tab", { name: "Shell" });
+  const shells = vi.spyOn(api, "terminalAvailableShells");
+  const open = vi.spyOn(api, "tabsOpen");
+  const trigger = screen.getByRole("button", { name: "New tab" });
+  await user.click(trigger);
+  const menu = screen.getByRole("menu", { name: "New tab" });
+  const terminal = within(menu).getByRole("menuitem", { name: /^New terminal/ });
+  expect(terminal).toBeDisabled();
+  expect(terminal).toHaveTextContent("Extra shells require a local or WSL session.");
+  expect(within(menu).getByRole("menuitem", { name: "New Claude session" })).toHaveFocus();
+  await user.click(terminal);
+  expect(shells).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  await user.keyboard("{Escape}");
+  expect(trigger).toHaveFocus();
+});
+
 it("keeps three independent SSH owners through splits, moves and transport loss without replay", async () => {
   const api = previewFake("three-terminals");
   api.seed.settings.language = "en";
