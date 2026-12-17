@@ -57,6 +57,8 @@ export function Menu(props: {
   showClippedLabels?: boolean;
   /** Pixels between the anchor and the menu (M27-T03: the "+" menu's 6). */
   gap?: number;
+  /** A CSS length that caps an anchored menu's available height. */
+  heightLimit?: string;
 }) {
   const { label } = props;
   const danger = props.items.filter(item => item.kind === "item" && item.danger);
@@ -92,7 +94,10 @@ export function Menu(props: {
       const aboveSpace = rect ? rect.top - gap - MARGIN : 0;
       const desiredHeight = Math.max(el.scrollHeight, el.offsetHeight);
       const above = props.placement === "above" || (below < desiredHeight && aboveSpace > below);
-      if (anchored) el.style.maxHeight = `min(${Math.max(0, above ? aboveSpace : below)}px, var(--menu-height-limit, 100vh))`;
+      if (anchored) {
+        const available = `${Math.max(0, above ? aboveSpace : below)}px`;
+        el.style.maxHeight = props.heightLimit ? `min(${available}, ${props.heightLimit})` : available;
+      }
       const at = anchored
         ? { x: props.align === "end" ? rect.right - el.offsetWidth : rect.left, y: above ? rect.top - el.offsetHeight - gap : rect.bottom + gap }
         : props.point ?? { x: MARGIN, y: MARGIN };

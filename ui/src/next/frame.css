@@ -436,7 +436,6 @@ body[data-ui="next"] .workspace-session-menu .menu-item {
 body[data-ui="next"] .workspace-session-menu .menu-sep { margin-inline: 0; }
 body[data-ui="next"] .workspace-session-menu .menu-item:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 body[data-ui="next"] .workspace-session-menu.status-attention-menu {
-  --menu-height-limit: 32rem;
   width: min(20rem, calc(100vw - 1rem));
 }
 body[data-ui="next"] .status-attention-menu .menu-head {

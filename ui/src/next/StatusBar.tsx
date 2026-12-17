@@ -128,7 +128,7 @@ export function StatusBar({ onAccounts, sessions, selected, onSession }: {
         kind: "item", id: String(port.port), label: t("vm22.openPort", { port: String(port.port) }), description: port.program ?? undefined,
         onSelect: () => void openDevServer(api, host, port.port).catch(error => flash(describeError(error))),
       })) : [{ kind: "head", label: t("vm22.emptyPorts") }]} />}
-    {menu?.kind === "attention" && <Menu label={attentionLabel} anchor={menu.anchor} placement="above" align="end" gap={6}
+    {menu?.kind === "attention" && <Menu label={attentionLabel} anchor={menu.anchor} placement="above" align="end" gap={6} heightLimit="32rem"
       className="workspace-session-menu status-attention-menu" returnFocusOnTab showClippedLabels onClose={() => setMenu(undefined)}
       items={awaiting.length ? [
         { kind: "head", label: t("palette.sessions") },
