@@ -244,6 +244,8 @@ export const en = {
   "next.frame.loading": "Loading…",
   "notice.branchRenamed": "Renamed branch {handle}",
   "next.chat.find": "Find in chat",
+  "next.chat.rail": "Your messages",
+  "next.chat.railMessage": "Message {index} of {count}: {text}",
   "next.chat.switched": "Switched from {from} to {to}",
   "next.chat.switch": "Switch agent",
   "next.chat.brief": "Handoff text",

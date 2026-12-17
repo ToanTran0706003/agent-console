@@ -3,11 +3,11 @@ import { expect, it, vi } from "vitest";
 import type { AskQuestion } from "../bindings/AskQuestion";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import { previewFake } from "../ipc/preview";
+import { useTranscript } from "../state/transcript";
 import { renderWithApi } from "../test/render";
 import App from "./App";
 
-async function openChat() {
-  const api = previewFake("workspaces");
+async function openChat(api = previewFake("workspaces")) {
   api.seed.settings.language = "en";
   api.seed.sessions.find(s => s.id === "s-wait")!.host_id = "local";
   await api.tabsOpen({ kind: "session", session_id: "s-wait", target: null });
@@ -15,6 +15,104 @@ async function openChat() {
   await screen.findByRole("tab");
   return view;
 }
+
+function railPrompt(seq: number, text: string): TranscriptItem {
+  return { seq, at: new Date().toISOString(), event: { type: "user_message", text, attachments: [], steered: false } };
+}
+
+it("rail_jump_survives_prepend", async () => {
+  const api = previewFake("workspaces");
+  api.seed.transcripts["s-wait"] = [railPrompt(1, "Earlier prompt"), railPrompt(2, "Target prompt"), railPrompt(3, "Latest prompt")];
+  const open = api.sessionOpen.bind(api);
+  vi.spyOn(api, "sessionOpen").mockImplementation(id => open(id, 2));
+  const pages = vi.spyOn(api, "sessionTranscriptPage");
+  const { user } = await openChat(api);
+  const rail = await screen.findByRole("toolbar", { name: "Your messages" });
+  const target = within(rail).getByRole("button", { name: /Target prompt/ });
+  await user.hover(target);
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Target prompt");
+  await user.unhover(target);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  act(() => target.focus());
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Target prompt");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  expect(target).toHaveFocus();
+
+  await user.click(screen.getByRole("button", { name: /earlier messages/i }));
+  await within(rail).findByRole("button", { name: /Earlier prompt/ });
+  expect(within(rail).getByRole("button", { name: /Target prompt/ })).toBe(target);
+  const list = screen.getByTestId("transcript-list");
+  const targetRow = within(list).getByText("Target prompt").closest<HTMLElement>("[data-transcript-row]")!;
+  const latestRow = within(list).getByText("Latest prompt").closest<HTMLElement>("[data-transcript-row]")!;
+  vi.spyOn(targetRow, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 120, 100, 20));
+  vi.spyOn(latestRow, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 300, 100, 20));
+  vi.spyOn(list, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 20, 100, 100));
+  Object.defineProperties(list, { clientHeight: { value: 100 }, scrollHeight: { value: 700 } });
+  list.scrollTop = 70;
+  const fetches = pages.mock.calls.length;
+  act(() => target.focus());
+  await user.keyboard("{Enter}");
+  expect(targetRow).toHaveAttribute("data-transcript-row", "2");
+  expect(list.scrollTop).toBe(170);
+  expect(pages).toHaveBeenCalledTimes(fetches);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+it("walks sampled prompts, reconciles a removed target, and clears the preview on session change", async () => {
+  const api = previewFake("workspaces");
+  api.seed.transcripts["s-wait"] = Array.from({ length: 38 }, (_, i) => railPrompt(i + 1, `Prompt ${i + 1}.`));
+  const { user } = await openChat(api);
+  const rail = within(await screen.findByRole("toolbar", { name: "Your messages" }));
+  const first = rail.getByRole("button", { name: /Prompt 1\./ });
+  expect(rail.getAllByRole("button").length).toBeLessThanOrEqual(20);
+  expect(rail.queryByRole("button", { name: /Prompt 2\./ })).toBeNull();
+  act(() => first.focus());
+  await user.keyboard("{ArrowDown}");
+  expect(rail.getByRole("button", { name: /Prompt 2\./ })).toHaveFocus();
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Prompt 2.");
+
+  const list = screen.getByTestId("transcript-list");
+  Object.defineProperties(list, { clientHeight: { value: 100 }, scrollHeight: { value: 700 } });
+  list.scrollTop = 80;
+  fireEvent.scroll(list);
+  act(() => useTranscript.setState(state => ({
+    bySession: { ...state.bySession, "s-wait": state.bySession["s-wait"]!.slice(2) },
+    lineage: { ...state.lineage, "s-wait": {} },
+  })));
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  expect(list.scrollTop).toBe(80);
+  expect(rail.getByRole("button", { name: /Prompt 3\./ })).toHaveAttribute("tabindex", "0");
+
+  act(() => rail.getByRole("button", { name: /Prompt 3\./ }).focus());
+  await user.keyboard("{End}");
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Prompt 38.");
+  await user.keyboard("{Home}");
+  expect(rail.getByRole("button", { name: /Prompt 3\./ })).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: api.seed.sessions.find(s => s.id === "s-perm")!.title }));
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Prompt 3\./ })).toBeNull();
+});
+
+it("keeps the unseen marker and lets the reader jump to the latest message after using the rail", async () => {
+  const api = previewFake("workspaces");
+  api.seed.sessions.find(session => session.id === "s-wait")!.last_seen_seq = 1;
+  api.seed.transcripts["s-wait"] = [railPrompt(1, "Read prompt"), railPrompt(2, "Unseen prompt")];
+  const { user } = await openChat(api);
+  const rail = within(await screen.findByRole("toolbar", { name: "Your messages" }));
+  const list = screen.getByTestId("transcript-list");
+  Object.defineProperties(list, { clientHeight: { value: 100 }, scrollHeight: { value: 700 } });
+  list.scrollTop = 80;
+  fireEvent.scroll(list);
+  await user.click(rail.getByRole("button", { name: /Read prompt/ }));
+  expect(within(list).getByRole("separator", { name: "New" })).toBeVisible();
+
+  appendInChat(api, railPrompt(3, "Incoming prompt"));
+  expect(list.scrollTop).toBe(80);
+  await user.click(screen.getByRole("button", { name: "1 new message" }));
+  expect(list.scrollTop).toBe(600);
+  expect(list).toHaveFocus();
+});
 
 function appendInChat(api: Awaited<ReturnType<typeof openChat>>["api"], item: TranscriptItem) {
   api.seed.transcripts["s-wait"]!.push(item);
@@ -260,6 +358,10 @@ it("finds in the current transcript and closes without stopping the session", as
   const find = screen.getByRole("searchbox", { name: "Find in chat" });
   await user.type(find, "KM-1108");
   expect(await screen.findByText("1/1")).toBeVisible();
+  const rail = within(screen.getByRole("toolbar", { name: "Your messages" }));
+  await user.hover(rail.getByRole("button", { name: /trường hợp có khuyến mại/ }));
+  expect(screen.getByRole("tooltip")).toHaveTextContent("KM-1108");
+  expect(screen.getByText("1/1")).toBeVisible();
   await user.keyboard("{Escape}");
   expect(find).not.toBeInTheDocument();
   expect(api.calls.some(c => c.name === "sessionStop")).toBe(false);

@@ -243,6 +243,8 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "next.frame.loading": "Đang tải…",
   "notice.branchRenamed": "Đã đổi tên nhánh {handle}",
   "next.chat.find": "Tìm trong cuộc trò chuyện",
+  "next.chat.rail": "Tin nhắn của bạn",
+  "next.chat.railMessage": "Tin nhắn {index}/{count}: {text}",
   "next.chat.switched": "Đã đổi từ {from} sang {to}",
   "next.chat.switch": "Đổi agent",
   "next.chat.brief": "Nội dung bàn giao",

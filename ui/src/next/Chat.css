@@ -10,6 +10,26 @@ body[data-ui="next"] .chat {
 }
 body[data-ui="next"] .chat :is(.tr-list, .composer) { width: calc(100% - 32px); max-width: var(--chat-max); }
 body[data-ui="next"] .chat .tr-list { scrollbar-width: auto; }
+.message-rail {
+  position: absolute; inset-block-start: 50%; inset-inline-end: 0; translate: 0 -50%;
+  z-index: var(--layer-floating); display: flex; flex-direction: column; max-block-size: 70%; inline-size: 16px;
+}
+.message-rail-slot { position: relative; min-block-size: 0; }
+body[data-ui="next"] .message-rail button {
+  display: grid; place-items: center; inline-size: 100%; block-size: 12px; max-block-size: 100%;
+  padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; cursor: pointer;
+}
+body[data-ui="next"] .message-rail button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.message-rail button span { inline-size: 8px; block-size: 2px; border-radius: var(--radius-control); background: var(--mute); }
+.message-rail button:is(:hover, :focus-visible, [aria-describedby]) span { inline-size: 12px; background: var(--ink); }
+.message-rail-preview {
+  position: absolute; inset-inline-end: 100%; inset-block-start: 50%; translate: 0 -50%;
+  inline-size: 256px; max-inline-size: 60vw; padding: 8px 12px; border: 1px solid var(--rule);
+  border-radius: var(--radius-container); background: var(--pop); color: var(--ink); font: 12px/16px var(--sans);
+  overflow-wrap: anywhere;
+}
+.message-rail-preview p { max-block-size: 2lh; margin: 0; overflow: hidden; }
+.message-rail-preview p + p { max-block-size: 3lh; margin-block-start: 4px; color: var(--soft); }
 body[data-ui="next"] .chat .composer { padding-bottom: 8px; }
 .chat-composer-dock[data-request-expanded="true"] .composer > :not(.queue-panel),
 .chat-composer-dock[data-request-expanded="true"] .composer:not(:has(.queue-panel)) { display: none; }

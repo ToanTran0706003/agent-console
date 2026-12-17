@@ -16,6 +16,7 @@ import { ErrorState } from "../ui/ErrorState";
 import { Tooltip } from "../ui/Tooltip";
 import { agentError, foldSubagentRuns, foldTurns, groupIncremental, noticeText, type Block, type GroupCache, type TaskBlock } from "../features/chat/group";
 import { DeliveryLabel } from "./Delivery";
+import { MessageRail, type RailMessage } from "./MessageRail";
 import { MessageBubble } from "../features/chat/MessageBubble";
 import { PendingSend } from "./PendingSend";
 import { PermissionCard } from "../features/chat/PermissionCard";
@@ -213,6 +214,20 @@ export function Transcript(props: { sessionId: string; sendCount?: number; deliv
   const [opened, setOpened] = useState<{ sessionId: string; seqs: ReadonlySet<number> }>({ sessionId: props.sessionId, seqs: NO_TURNS });
   const openTurns = opened.sessionId === props.sessionId ? opened.seqs : NO_TURNS;
   const blocks = useMemo(() => foldTurns(foldSubagentRuns(group.blocks), openTurns), [group.blocks, openTurns]);
+  const railMessages = useMemo(() => {
+    const messages: RailMessage[] = [];
+    let current: RailMessage | undefined;
+    for (const { seq, event } of items) {
+      if (event.type === "user_message") {
+        const prompt = event.text.trim() || (event.attachments.length ? t("next.queue.attachments") : "");
+        current = prompt ? { id: String(seq), prompt, reply: "" } : undefined;
+        if (current) messages.push(current);
+      } else if (event.type === "assistant_text" && current && !current.reply) {
+        current.reply = event.text.trim();
+      }
+    }
+    return messages;
+  }, [items, t]);
   const firstUnseen = useMemo(() => boundary !== null
     ? blocks.findIndex(block => (block.kind === "task-group" ? Math.max(...block.tasks.map(task => task.latestSeq)) : block.kind === "task" ? block.latestSeq : keyOf(block)) > boundary) : -1, [blocks, boundary]);
   const firstPending = useMemo(() => blocks.findIndex(block =>
@@ -246,6 +261,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number; deliv
   const sent = useRef(props.sendCount);
   // ponytail: the newest blocks only; a "Mới" line older than them shows once the reader asks for earlier blocks
   const [limit, setLimit] = useState(PAGE);
+  const [railJump, setRailJump] = useState<string | null>(null);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [earlierError, setEarlierError] = useState<EarlierError>();
   const earlierButton = useRef<HTMLButtonElement>(null);
@@ -406,6 +422,24 @@ export function Transcript(props: { sessionId: string; sendCount?: number; deliv
     setBehind(null);
     list.focus({ preventScroll: true }); // the pill goes away with the focus on it: the transcript takes it, not the page
   };
+  const jumpToMessage = (id: string) => {
+    const index = blocks.findIndex(block => block.kind === "user" && anchorKey(block) === id);
+    if (index < 0) return;
+    releaseAnchor();
+    following.current = false;
+    if (index < start) setLimit(blocks.length - index + PAGE);
+    setRailJump(id);
+  };
+  useLayoutEffect(() => {
+    if (railJump === null) return;
+    const list = listRef.current;
+    const row = list?.querySelector<HTMLElement>(`[data-transcript-row="${railJump}"]`);
+    if (list && row) {
+      list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      setBehind(behind => behind ?? 0);
+    }
+    setRailJump(null);
+  }, [railJump, start]);
   const earlier = (retry = false) => {
     const list = listRef.current;
     if (!list || loadingEarlier || (start === 0 && before === undefined)) return;
@@ -471,6 +505,7 @@ export function Transcript(props: { sessionId: string; sendCount?: number; deliv
         <ErrorBoundary fallback="inline"><PendingSend sessionId={props.sessionId} placement="transcript" /></ErrorBoundary>
         {draft ? <ErrorBoundary fallback="inline" resetKey={draft.id}><MessageBubble side="other" text={draft.text} first={kindAt(blocks.length - 1) !== "assistant"} last busy /></ErrorBoundary> : null}
       </div>
+      <MessageRail messages={railMessages} onJump={jumpToMessage} />
       <div className="sr-only" role="status">{draft ? <span key={draft.id}>{t("transcript.writing")}</span> : null}</div>
       {behind !== null ? (
         <button type="button" className="btn btn-default btn-sm tr-jump" onClick={jump}>
