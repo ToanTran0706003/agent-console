@@ -193,6 +193,48 @@ impl Runner {
     }
 
     pub(super) fn run_remote_index_write(&self, cwd: &str, args: &[&str]) -> Result<(), GitError> {
+        self.run_remote_write(
+            cwd,
+            args,
+            "index change",
+            GitError::RemoteIndexWriteUncertain,
+        )
+    }
+
+    pub(super) fn undo_commit_ref(
+        &self,
+        cwd: &Path,
+        branch: &str,
+        parent: &str,
+        commit: &str,
+    ) -> Result<(), GitError> {
+        let args = [
+            "update-ref",
+            "--no-deref",
+            "-m",
+            "termplex: undo commit",
+            branch,
+            parent,
+            commit,
+        ];
+        match self {
+            Self::Local => self.run_git(cwd, &args).map(|_| ()),
+            _ => self.run_remote_write(
+                cwd.to_str().ok_or_else(remote_refusal)?,
+                &args,
+                "commit undo",
+                GitError::RemoteCommitUndoUncertain,
+            ),
+        }
+    }
+
+    fn run_remote_write(
+        &self,
+        cwd: &str,
+        args: &[&str],
+        action: &str,
+        uncertain: GitError,
+    ) -> Result<(), GitError> {
         let Self::HostWorktree { host, .. } = self else {
             return Err(remote_refusal());
         };
@@ -209,9 +251,9 @@ impl Runner {
         );
         match capture {
             Ok(Some((output, Some(0)))) if output.success => Ok(()),
-            Ok(Some((output, Some(98)))) => Err(remote_write_failed("index change", output.stderr)),
+            Ok(Some((output, Some(98)))) => Err(remote_write_failed(action, output.stderr)),
             Ok(None | Some((_, Some(97)))) => Err(remote_refusal()),
-            _ => Err(GitError::RemoteIndexWriteUncertain),
+            _ => Err(uncertain),
         }
     }
 
@@ -223,8 +265,10 @@ impl Runner {
     ) -> Result<String, GitError> {
         match self {
             Self::Local => run_git_stdin(cwd, args, input),
-            Self::HostWorktree { host, .. } if args == ["commit", "-F", "-"] => {
-                let args = ["-c", "core.fsmonitor=false", "commit", "-F", "-"];
+            Self::HostWorktree { host, .. }
+                if args == ["commit", "-F", "-"] || args == diff::REVIEWED_COMMIT_ARGS =>
+            {
+                let args = [["-c", "core.fsmonitor=false"].as_slice(), args].concat();
                 let (program, argv) = self.host_argv_for(
                     cwd.to_str().ok_or_else(remote_refusal)?,
                     "git",
@@ -363,12 +407,22 @@ pub enum GitError {
     PathOutsideWorktree,
     #[error("Commit message is empty")]
     CommitMessageEmpty,
+    #[error("HEAD, branch or staged tree changed since review")]
+    CommitReviewChanged,
+    #[error("The reviewed branch moved; no changes were applied")]
+    CommitUndoBranchMoved,
+    #[error("HEAD was detached at review")]
+    CommitUndoDetached,
+    #[error("Undo requires a local branch and a commit with the reviewed HEAD as its only parent")]
+    CommitUndoUnavailable,
     #[error("Invalid base upstream: {0}")]
     InvalidBaseUpstream(String),
     #[error("Remote Git operation refused")]
     RemoteOperationRefused,
     #[error("Remote commit outcome is uncertain")]
     RemoteCommitUncertain,
+    #[error("Remote undo outcome is uncertain")]
+    RemoteCommitUndoUncertain,
     #[error("Remote index change outcome is uncertain")]
     RemoteIndexWriteUncertain,
     #[error("Git change succeeded, but status refresh failed: {0}")]
@@ -390,6 +444,11 @@ impl GitError {
             Self::Missing => ErrorCode::GitMissing,
             Self::PathOutsideWorktree => ErrorCode::PathOutsideWorktree,
             Self::CommitMessageEmpty => ErrorCode::CommitMessageEmpty,
+            Self::CommitReviewChanged => ErrorCode::CommitReviewChanged,
+            Self::CommitUndoBranchMoved => ErrorCode::CommitUndoBranchMoved,
+            Self::CommitUndoDetached => ErrorCode::CommitUndoDetached,
+            Self::CommitUndoUnavailable => ErrorCode::CommitUndoUnavailable,
+            Self::RemoteCommitUndoUncertain => ErrorCode::RemoteCommitUndoUncertain,
             Self::InvalidBaseUpstream(_) => ErrorCode::InvalidBaseUpstream,
             Self::RemoteOperationRefused => ErrorCode::RemoteGitOperationRefused,
             Self::RemoteCommitUncertain => ErrorCode::RemoteCommitUncertain,
@@ -890,6 +949,71 @@ mod changes_tests {
         let error = write(&sessions, "commit", &["message"]).unwrap_err();
         assert_eq!(error.code(), ErrorCode::GitChangesRefreshFailed);
         assert!(error.to_string().contains("succeeded"));
+        assert_calls_consumed();
+    }
+
+    #[test]
+    fn remote_reviewed_commit_and_undo_use_the_saved_worktree() {
+        const HEAD: &str = "1111111111111111111111111111111111111111";
+        const TREE: &str = "2222222222222222222222222222222222222222";
+        const COMMIT: &str = "3333333333333333333333333333333333333333";
+        const BRANCH: &str = "refs/heads/demo";
+        const CHECK: &[&str] = &[
+            "for-each-ref",
+            "--count=1",
+            "--format=%(refname)%00%(objectname)%00%(symref)",
+            BRANCH,
+        ];
+        const UPDATE: &[&str] = &[
+            "update-ref",
+            "--no-deref",
+            "-m",
+            "termplex: undo commit",
+            BRANCH,
+            HEAD,
+            COMMIT,
+        ];
+        const METADATA: &[&str] = &[
+            "--no-replace-objects",
+            "show",
+            "--no-patch",
+            "--no-notes",
+            "--no-show-signature",
+            "--format=%T%x00%P",
+            COMMIT,
+            "--",
+        ];
+        let (_, sessions) = session("ssh");
+        let (runner, path) = sessions.git_context("s1").unwrap();
+        let path = Path::new(&path);
+        let review = crate::model::CommitReview {
+            head: Some(HEAD.into()),
+            branch_ref: Some(BRANCH.into()),
+            tree: TREE.into(),
+        };
+        let metadata = format!("printf '%s\\000%s\\n' '{TREE}' '{HEAD}'");
+        let tip = format!("printf '%s\\000%s\\000\\n' '{BRANCH}' '{COMMIT}'");
+        expect_calls(&[
+            (&["rev-parse", "--verify", "--quiet", "HEAD"], &format!("printf '%s\\n' '{HEAD}'")),
+            (&["symbolic-ref", "--quiet", "--no-recurse", "HEAD"], &format!("printf '%s\\n' '{BRANCH}'")),
+            (&["write-tree"], &format!("printf '%s\\n' '{TREE}'")),
+            (diff::REVIEWED_COMMIT_ARGS, &format!("message=$(cat); [ \"$message\" = 'reviewed' ] && printf '[demo {COMMIT}] %s\\n' \"$message\"")),
+            (METADATA, &metadata),
+            (METADATA, &metadata),
+            (CHECK, &tip),
+            (UPDATE, "exit 0"),
+            (METADATA, &metadata),
+            (CHECK, &tip),
+            (UPDATE, "exit 255"),
+        ]);
+        let result = diff::commit_reviewed_with_runner(&runner, path, "reviewed", &review).unwrap();
+        assert_eq!(result.commit, COMMIT);
+        assert!(result.matches_review);
+        diff::undo_reviewed_commit_with_runner(&runner, path, &result.commit, &review).unwrap();
+        assert!(matches!(
+            diff::undo_reviewed_commit_with_runner(&runner, path, &result.commit, &review),
+            Err(GitError::RemoteCommitUndoUncertain)
+        ));
         assert_calls_consumed();
     }
 
