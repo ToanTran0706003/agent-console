@@ -81,6 +81,7 @@ export const en = {
   "sshAdd.error.save_failed": "Could not save the machine. Check again.",
   "next.create.title": "New session",
   "next.create.submit": "Create session",
+  "next.create.creating": "Creating session…",
   "next.create.machine": "Machine",
   "next.create.repo": "Repository",
   "next.create.path": "Repository path on this machine",

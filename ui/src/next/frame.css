@@ -214,6 +214,16 @@ body[data-ui="next"] .workspace-card-heading span { flex: 1; }
 body[data-ui="next"] .workspace-card-heading small { max-width: 40%; }
 body[data-ui="next"] .session-row svg { margin-left: auto; }
 body[data-ui="next"] .session-row[aria-current="true"] { background: var(--selection); color: var(--ink); font-weight: var(--medium); }
+body[data-ui="next"] .project-list .pending-session-row { height: auto; min-height: 32px; padding: 4px 8px; }
+body[data-ui="next"] .pending-session-row svg { flex: none; margin-left: 0; }
+body[data-ui="next"] .pending-session-row > span { min-width: 0; }
+body[data-ui="next"] :is(.pending-session-row strong, .pending-session-row small, .pending-pane strong) {
+  display: block; min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap;
+}
+body[data-ui="next"] :is(.pending-session-row, .pending-pane) strong { color: var(--ink); font-weight: var(--medium); }
+body[data-ui="next"] .pending-session-row small {
+  color: var(--mute); font-size: var(--secondary-size); line-height: var(--secondary-line);
+}
 body[data-ui="next"] .indicator { width: 6px; aspect-ratio: 1; border-radius: 50%; background: var(--mute); flex: none; }
 body[data-ui="next"] .indicator[data-state="working"] { background: var(--running); }
 body[data-ui="next"] .indicator:is([data-state="needs_permission"], [data-state="waiting_input"]) { background: var(--attention); }
@@ -327,6 +337,9 @@ body[data-ui="next"] .tab:hover .tab-action, body[data-ui="next"] .tab:focus-wit
 body[data-ui="next"] .tab [aria-pressed="true"], body[data-ui="next"] .tab[data-active="true"] .tab-close { opacity: 1; }
 body[data-ui="next"] :is(.tab button, .pane-body, .right-tools button):focus-visible { outline-offset: -4px; }
 body[data-ui="next"] .pane-body { flex: 1; padding: 16px; min-height: 0; overflow: auto; grid-template-columns: minmax(0,1fr); color: var(--mute); text-align: center; }
+body[data-ui="next"] .pane-body[hidden] { display: none; }
+body[data-ui="next"] .pending-pane strong { max-width: 100%; }
+body[data-ui="next"] .pending-pane [role="status"] { display: flex; align-items: center; gap: 8px; }
 body[data-ui="next"] code { font-family: var(--code-family); max-width: 100%; color: var(--soft); }
 
 @media (max-width: 56em) {

@@ -3,7 +3,7 @@ import { reconcile as reconcileDiff } from "../features/changes/diff";
 import { DiffPage } from "./DiffPage";
 import { FilePage } from "../features/files/FilePage";
 import { Chat } from "./Chat";
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import type { Session } from "../bindings/Session";
 import type { TabRef } from "../bindings/TabRef";
 import { useT } from "../i18n";
@@ -12,6 +12,7 @@ import { useTabs, type Workspace } from "../state/tabs";
 import { tabPath, useUi, viewerOf } from "../state/ui";
 import { composing } from "../ui/hotkeys";
 import { Icon } from "../ui/Icon";
+import { StateGlyph } from "../ui/StateGlyph";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { leaves, move, reconcile, resize, split, type Branch, type Layout, type Leaf, type Node } from "./panes";
 import { closeTerminals } from "../features/tabs/CloseTerminal";
@@ -22,11 +23,17 @@ import { ProviderMark } from "./ProviderMark";
 
 const empty = reconcile(undefined, [], null);
 
-export function Pane({ frame, tabActions, finding, closeFind }: {
+export type CreationTarget = { workspace: string | null; leaf: string; sessionId?: string };
+export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarget, pendingCreation, created, onCreatedFocus }: {
   frame: Action[];
-  tabActions: (session?: Session) => [Action, Action, Action];
+  tabActions: (session?: Session, target?: CreationTarget) => [Action, Action, Action];
   finding?: string;
   closeFind: () => void;
+  start: Action;
+  focusedTarget: RefObject<CreationTarget>;
+  pendingCreation?: { title: string; target: CreationTarget };
+  created?: { id: string; target: CreationTarget };
+  onCreatedFocus: () => void;
 }) {
   const t = useT();
   const workspace = useTabs(s => s.workspaces.find(w => w.key === s.current));
@@ -45,13 +52,39 @@ export function Pane({ frame, tabActions, finding, closeFind }: {
   // Keep only membership and focus here. The store owns order, pins and reconciliation after failed writes.
   if (workspace !== saved.workspace) {
     const layouts = new Map(saved.layouts);
-    if (workspace) layouts.set(workspace.key, reconcile(layouts.get(workspace.key), ids, workspace.active));
+    if (workspace) {
+      const existing = layouts.get(workspace.key);
+      const target = created?.target;
+      const createdIsActive = created && tabs.some(tab =>
+        tab.id === workspace.active && tab.kind === "session" && tab.session_id === created.id);
+      const focus = createdIsActive && target?.workspace === workspace.key && existing &&
+        leaves(existing.tree).some(leaf => leaf.key === target.leaf) ? { ...existing, focus: target.leaf } : existing;
+      layouts.set(workspace.key, reconcile(focus, ids, workspace.active));
+    }
     for (const key of layouts.keys()) if (!useTabs.getState().workspaces.some(w => w.key === key)) layouts.delete(key);
     setSaved({ workspace, layouts });
   }
   const items = leaves(layout.tree);
   const restoreFocus = useRef(false);
   const root = useRef<HTMLDivElement>(null);
+  const workspaceKey = workspace?.key ?? null;
+  const pendingLeaf = pendingCreation?.target.workspace === workspaceKey
+    ? items.find(item => item.key === pendingCreation.target.leaf) ?? items.find(item => item.key === layout.focus)
+    : undefined;
+  useEffect(() => {
+    if (pendingLeaf) root.current?.querySelector<HTMLElement>(".pending-pane")?.focus();
+  }, [pendingLeaf?.key, pendingCreation]);
+  useLayoutEffect(() => {
+    const tab = created && tabs.find(tab => tab.kind === "session" && tab.session_id === created.id && tab.id === workspace?.active);
+    if (!tab) return;
+    const stripTab = Array.from(root.current?.querySelectorAll<HTMLElement>("[data-tab]") ?? [])
+      .find(element => element.dataset.tab === tab.id);
+    const element = stripTab?.querySelector<HTMLElement>('[role="tab"]');
+    if (element) {
+      element.focus();
+      onCreatedFocus();
+    }
+  });
   useLayoutEffect(() => {
     if (restoreFocus.current) {
       restoreFocus.current = false;
@@ -131,6 +164,12 @@ export function Pane({ frame, tabActions, finding, closeFind }: {
   const selected = tabs.find(tab => tab.id === focused.active);
   const workspaceTab = tabs.find(tab => tab.id === workspace?.active);
   const workspaceSession = workspaceTab && sessions[workspaceTab.session_id];
+  function targetFor(leaf: Leaf, session?: Session): CreationTarget {
+    return { workspace: workspaceKey, leaf: leaf.key, sessionId: session?.id ?? workspaceSession?.id };
+  }
+  useLayoutEffect(() => {
+    focusedTarget.current = targetFor(focused, selected && sessions[selected.session_id]);
+  });
   const unavailable = t("next.actions.disabled");
   const splits = (["right", "down"] as const).map(axis => ({
     id: "split-" + axis, axis, label: t(axis === "right" ? "next.pane.splitRight" : "next.pane.splitDown"),
@@ -214,7 +253,7 @@ export function Pane({ frame, tabActions, finding, closeFind }: {
             </div>;
           })}
         </div>
-        <NewTabTrigger key={workspace?.key} actions={() => tabActions(session ?? workspaceSession)}
+        <NewTabTrigger key={workspace?.key} actions={() => tabActions(session ?? workspaceSession, targetFor(node, session))}
           focusLeaf={() => activate(node)} />
         {splits.map(({ axis, label, run }) => <button key={axis} disabled={!active}
           title={label} onClick={node === focused ? run : () => splitPane(node, axis)}>
@@ -224,22 +263,35 @@ export function Pane({ frame, tabActions, finding, closeFind }: {
           </svg>
         </button>)}
       </div>
-      <div className="pane-body" data-terminal={terminal ? active.id : undefined} role="tabpanel" aria-label={t("next.pane.activate")} tabIndex={0}
+      <div className="pane-body" hidden={pendingLeaf === node} data-terminal={terminal && pendingLeaf !== node ? active.id : undefined}
+        role="tabpanel" aria-label={t("next.pane.activate")} tabIndex={0}
         onPointerDown={() => activate(node)} onFocus={() => activate(node)}>
-        {terminal ? null : !active ? t(Object.keys(sessions).length ? "next.frame.empty" : "sidebar.noSessions") : preview?.kind === "diff" && session ? <DiffPage tabId={active.id} key={active.id} session={session} viewer={preview} />
+        {terminal ? null : !active ? <>
+          {t(Object.keys(sessions).length ? "next.frame.empty" : "sidebar.noSessions")}
+          {!workspace && <button type="button" className="btn" onClick={start.run} disabled={!!start.reason}>
+            <Icon name="plus" size={14} />{t("next.create.submit")}
+          </button>}
+        </> : preview?.kind === "diff" && session ? <DiffPage tabId={active.id} key={active.id} session={session} viewer={preview} />
           : preview?.kind === "file" && session ? <FilePage key={active.id} session={session} viewer={preview} />
           : active.kind !== "session" ? t("next.frame.unavailable") : session?.mode === "chat" && session.host_id === "local" ? (
-          <Chat key={session.id} session={session} active={node === focused} finding={finding === session.id} closeFind={closeFind} />
+          <Chat key={session.id} session={session} active={node === focused && node !== pendingLeaf}
+            finding={finding === session.id} closeFind={closeFind} />
         ) : session ? <>
           <div className="summary"><ProviderMark agent={session.agent} /><span title={session.title}>{session.title}</span></div>
           <span>{t("state." + session.state)}</span>
           {session.worktree && <code title={session.worktree.branch}>{session.worktree.branch}</code>}
         </> : t("next.frame.loading")}
       </div>
+      {pendingLeaf === node && pendingCreation && <div className="pane-body pending-pane" role="tabpanel"
+        aria-label={t("next.pane.activate")} tabIndex={0}>
+        <strong title={pendingCreation.title}>{pendingCreation.title}</strong>
+        <div role="status"><StateGlyph visual="work" size={12} />{t("next.create.creating")}</div>
+      </div>}
     </section>;
   }
   return <div className="tree" ref={root}>{renderNode(layout.tree)}
-    <TerminalTabs root={root} visible={items.map(i => i.active)} focused={selected?.id} />
+    <TerminalTabs root={root} visible={items.filter(item => item !== pendingLeaf).map(item => item.active)}
+      focused={selected?.id} />
     <Actions items={frame.concat(paneActions)} active={selected} workspace={workspace} anchor={anchor} closeMenu={() => setAnchor(undefined)} />
   </div>;
 }

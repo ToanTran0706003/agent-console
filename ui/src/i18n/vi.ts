@@ -82,6 +82,7 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "sshAdd.error.save_failed": "Không lưu được máy. Hãy kiểm tra lại.",
   "next.create.title": "Phiên mới",
   "next.create.submit": "Tạo phiên",
+  "next.create.creating": "Đang tạo phiên…",
   "next.create.machine": "Chạy trên máy",
   "next.create.repo": "Repo",
   "next.create.path": "Đường dẫn repo trên máy này",

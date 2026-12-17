@@ -517,6 +517,82 @@ it("new_tab_targets_invoking_leaf", async () => {
   expect(create).not.toHaveBeenCalled();
 });
 
+it("pending_creation_tracks_one_leaf", async () => {
+  const { api, user } = await setup();
+  await user.click(button("Split right"));
+  await user.click(screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" }));
+  const target = () => screen.getByRole("tab", { name: "Báo cáo doanh thu" }).closest("section")!;
+  const sidebar = within(screen.getByRole("navigation", { name: "Projects" }));
+  const originalCreate = api.sessionCreate.bind(api);
+  let finish!: () => void;
+  const create = vi.spyOn(api, "sessionCreate").mockImplementation(async input => {
+    await new Promise<void>(resolve => { finish = resolve; });
+    return originalCreate(input);
+  });
+  async function openDraft(title: string, branch: string) {
+    await user.click(within(target()).getByRole("button", { name: "New tab" }));
+    await user.click(screen.getByRole("menuitem", { name: "New Codex session" }));
+    const dialog = within(screen.getByRole("dialog", { name: "New session" }));
+    await user.type(await dialog.findByLabelText("Session name"), title);
+    await user.type(dialog.getByLabelText("Branch"), branch);
+    return dialog.getByRole("button", { name: "Create session" });
+  }
+
+  const submit = await openDraft("Release checks", "release-checks");
+  const form = submit.closest("form")!;
+  act(() => {
+    form.requestSubmit(submit);
+    form.requestSubmit(submit);
+  });
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+  expect(sidebar.queryAllByRole("button", { name: "Release checks" })).toHaveLength(1);
+  expect(sidebar.getByRole("button", { name: "Release checks" })).toHaveTextContent("Creating session…");
+  expect(within(target()).getByRole("status")).toHaveTextContent("Creating session…");
+  expect(within(screen.getByRole("main")).getAllByText("Creating session…")).toHaveLength(1);
+  expect(screen.queryByRole("dialog", { name: "New session" })).toBeNull();
+  await user.click(within(target()).getByRole("button", { name: "New tab" }));
+  expect(screen.getByRole("menuitem", { name: /^New Codex session/ })).toBeDisabled();
+  await user.keyboard("{Escape}");
+  await user.click(sidebar.getByRole("button", { name: "UAT-95 làm tròn tiền" }));
+  expect(within(screen.getByRole("main")).queryByText("Creating session…")).toBeNull();
+  await user.click(sidebar.getByRole("button", { name: "Release checks" }));
+  expect(within(target()).getByRole("status")).toHaveTextContent("Creating session…");
+  expect(create).toHaveBeenCalledTimes(1);
+
+  await act(async () => finish());
+  const id = api.seed.sessions.at(-1)!.id;
+  const row = await sidebar.findByRole("button", { name: "Release checks" });
+  expect(row).toHaveAttribute("data-session", id);
+  expect(row).toHaveAttribute("aria-current", "true");
+  expect(sidebar.getAllByRole("button", { name: "Release checks" })).toHaveLength(1);
+  expect(await screen.findByRole("tab", { name: "Release checks", selected: true })).toHaveFocus();
+  expect(screen.queryByText("Creating session…")).toBeNull();
+
+  await user.click(sidebar.getByRole("button", { name: "Báo cáo doanh thu" }));
+  await user.click(screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" }));
+  await user.click(await openDraft("Retry this draft", "retry-this-draft"));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+  expect(sidebar.getByRole("button", { name: "Retry this draft" })).toHaveTextContent("Creating session…");
+  api.failNext("sessionCreate", "[setup_failed] setup exited with code 1");
+  await act(async () => finish());
+  expect(sidebar.queryByRole("button", { name: "Retry this draft" })).toBeNull();
+  const restored = within(await screen.findByRole("dialog", { name: "New session" }));
+  expect(restored.getByRole("alert")).toHaveTextContent("Setup failed");
+  expect(restored.getByLabelText("Session name")).toHaveValue("Retry this draft");
+  expect(restored.getByLabelText("Branch")).toHaveValue("retry-this-draft");
+  expect(restored.getByLabelText("Project")).toHaveValue("a");
+  expect(restored.getByLabelText("Repository")).toHaveValue("a-api");
+  expect(restored.getByLabelText("Machine")).toHaveValue("local");
+  expect(restored.getByRole("radio", { name: "Codex" })).toBeChecked();
+  const existingWorktree = api.seed.sessions.find(session => session.id === "s-a2")!.worktree!;
+  await user.selectOptions(restored.getByLabelText("Worktree"), existingWorktree.id);
+  await user.click(restored.getByRole("button", { name: "Create session" }));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
+  await act(async () => finish());
+  expect(await sidebar.findByRole("button", { name: "Retry this draft" })).toHaveAttribute("aria-current", "true");
+  expect(within(target()).getByRole("tab", { name: "Retry this draft", selected: true })).toHaveFocus();
+});
+
 it("opens one terminal in an empty leaf using its workspace session", async () => {
   const api = previewFake("workspaces");
   api.seed.settings.language = "en";
@@ -552,6 +628,11 @@ it("asks the user to select a session when the frame has no open session", async
   const terminal = screen.getByRole("menuitem", { name: /^New terminal/ });
   expect(terminal).toBeDisabled();
   expect(terminal).toHaveTextContent("Select a session from Projects");
+  await user.keyboard("{Escape}");
+  await user.click(within(screen.getByRole("main")).getByRole("button", { name: "Create session" }));
+  expect(screen.getByRole("dialog", { name: "New session" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "New session" })).toBeNull();
 });
 
 it("keeps one registered launch action and returns focus to the invoking strip on Escape", async () => {
@@ -661,6 +742,8 @@ it("uses the quiet rule until the separator is hovered or dragged", () => {
 it("pairs the details state with the session list indicator", async () => {
   await setup();
   const details = within(screen.getByRole("complementary"));
+  const sections = within(details.getByRole("group", { name: "Details pane sections" })).getAllByRole("button");
+  expect(sections.map(section => section.textContent)).toEqual(["Details", "Changes", "Files"]);
   expect(details.getByText("Error").querySelector(".indicator")).toHaveAttribute("data-state", "error");
 });
 

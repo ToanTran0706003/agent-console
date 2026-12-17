@@ -11,20 +11,23 @@ import { useHosts } from "../state/hosts";
 import { useNav } from "../state/nav";
 import { useProjects } from "../state/projects";
 import { useSessions } from "../state/sessions";
+import { useTabs } from "../state/tabs";
 import { useUi } from "../state/ui";
 import { flash } from "../ui/flash";
 import { Icon } from "../ui/Icon";
+import { StateGlyph } from "../ui/StateGlyph";
 import { Menu } from "../ui/Menu";
 import type { Action } from "./shortcuts";
 import { NewSession, ShellPicker } from "./NewSession";
 import type { AgentKind } from "../bindings/AgentKind";
+import type { CreateSessionInput } from "../bindings/CreateSessionInput";
 import type { Session } from "../bindings/Session";
 import { AddProject } from "./AddProject";
 import { Projects } from "./Projects";
 import { Machines } from "./Machines";
 import { Handoff } from "./Handoff";
 import { composing, useHotkey } from "../ui/hotkeys";
-import { Pane } from "./Pane";
+import { Pane, type CreationTarget } from "./Pane";
 import { SettingsPage } from "./Settings";
 import { SessionDetails } from "./SessionDetails";
 import { DeleteSession } from "./DeleteSession";
@@ -37,6 +40,8 @@ const listId = "workspace-list";
 const detailsId = "workspace-details";
 const workspaceGroups = ["none", "project"] as const;
 const outerWidthsKey = "ac.next.outerWidths";
+type PendingCreation = { projectId: string; title: string; target: CreationTarget };
+type CreationDraft = { agent: AgentKind; session?: Session; target: CreationTarget; pending?: PendingCreation };
 const defaultOuterWidths = { left: 264, right: 256 };
 const minOuterWidth = 220;
 const maxLeftWidth = 500;
@@ -284,10 +289,48 @@ export function Frame() {
   const add: Action = { id: "add-project", label: t("sidebar.addProject"), icon: "folder", run: () => showProjects("add") };
   const manage: Action = { id: "projects", label: t("next.frame.projects"), icon: "folder", run: () => showProjects("manage") };
   const [showMachines, setMachines] = useState(false);
-  const [creating, create] = useState<{ agent: AgentKind; session?: Session }>();
+  const [creation, setCreation] = useState<CreationDraft>();
+  const [created, setCreated] = useState<{ id: string; target: CreationTarget }>();
+  const workspace = useTabs(s => s.current);
+  const focusedTarget = useRef<CreationTarget>({ workspace: null, leaf: "root" });
+  const inFlight = useRef<CreateSessionInput | undefined>(undefined);
+  useEffect(() => () => { inFlight.current = undefined; }, []);
+  const pendingCreation = creation?.pending;
+  function startDraft(agent: AgentKind, session?: Session, target = focusedTarget.current) {
+    setCreation(current => current ?? { agent, session, target });
+  }
+  async function submitDraft(draft: CreationDraft, input: CreateSessionInput) {
+    if (inFlight.current) return;
+    inFlight.current = input;
+    const title = input.name ?? input.branch ?? t("next.create.title");
+    setCreation({ ...draft, pending: { projectId: input.project_id, title, target: draft.target } });
+    setList(overlay() ? null : "projects");
+    try {
+      const session = await api.sessionCreate(input);
+      if (inFlight.current !== input) return;
+      useSessions.getState().upsert(session);
+      setCreation(undefined);
+      setCreated({ id: session.id, target: draft.target });
+      go(session.id);
+    } catch (e) {
+      if (inFlight.current === input) setCreation(draft);
+      throw e;
+    } finally {
+      if (inFlight.current === input) inFlight.current = undefined;
+    }
+  }
+  function revealPending() {
+    const target = pendingCreation?.target;
+    if (target && target.workspace !== workspace) {
+      if (target.sessionId && sessions[target.sessionId]) go(target.sessionId);
+      else setCreation(draft => draft?.pending ? { ...draft, pending: { ...draft.pending, target: focusedTarget.current } } : draft);
+    }
+    if (overlay()) setList(null);
+  }
+  const createReason = creation ? t(pendingCreation ? "next.create.creating" : "next.actions.disabled") : undefined;
   const [shell, pickShell] = useState<string>();
   const start: Action = { id: "create", label: t("next.create.title"), icon: "plus",
-    run: () => create({ agent: "claude", session: selected }) };
+    reason: createReason, run: () => startDraft("claude", selected) };
   function terminalAction(session?: Session): Action {
     const host = hosts.find(h => h.id === session?.host_id);
     const allowed = host?.kind === "local" || host?.kind === "wsl";
@@ -295,16 +338,16 @@ export function Frame() {
       reason: allowed ? undefined : t(session ? "next.terminal.local" : "next.frame.empty"),
       run: () => { if (allowed && session) pickShell(session.id); } };
   }
-  function agentAction(agent: "claude" | "codex", session?: Session): Action {
+  function agentAction(agent: "claude" | "codex", session?: Session, target?: CreationTarget): Action {
     return { id: `new-${agent}-session`, icon: agent,
       label: t(agent === "claude" ? "settings.shortcut.new-claude-session" : "settings.shortcut.new-codex-session"),
-      run: () => create({ agent, session }) };
+      reason: createReason, run: () => startDraft(agent, session, target) };
   }
-  function tabActions(session?: Session): [Action, Action, Action] {
-    return [terminalAction(session), agentAction("claude", session), agentAction("codex", session)];
+  function tabActions(session?: Session, target?: CreationTarget): [Action, Action, Action] {
+    return [terminalAction(session), agentAction("claude", session, target), agentAction("codex", session, target)];
   }
   const [extra, claude, codex] = tabActions(selected);
-  const launch: Action[] = [start, extra, { id: "new-tab", label: t("settings.shortcut.new-tab"), run: start.run }, claude, codex];
+  const launch: Action[] = [start, extra, { id: "new-tab", label: t("settings.shortcut.new-tab"), reason: createReason, run: start.run }, claude, codex];
   const machines: Action = { id: "machines", label: t("next.machine.title"), icon: "monitor", run: () => setMachines(true) };
   const search: Action = { id: "palette", label: t("next.actions.search"), icon: "search", run: () => useUi.getState().setPaletteOpen(true) };
   function toggleList(destination: NonNullable<typeof list>) {
@@ -378,10 +421,12 @@ export function Frame() {
       returnFocusOnTab onClose={() => setRailMenu(undefined)}
       items={menuActions.map(action => ({ kind: "item", id: action.id, label: action.label,
         icon: action.icon, onSelect: action.run }))} />}
-    <ProjectList view={list} start={start} search={search} deleteAction={deleteAction}
+    <ProjectList view={list} start={start} search={search} deleteAction={deleteAction} pendingCreation={pendingCreation}
+      pendingCurrent={!!pendingCreation && pendingCreation.target.workspace === workspace} revealPending={revealPending}
       onSelect={id => { go(id); if (overlay()) setList(null); }} />
     {outerPanels.seam("left", t("next.frame.resizeWorkspaceSidebar"))}
-    <main><Pane finding={finding} closeFind={() => find(undefined)} tabActions={tabActions}
+    <main><Pane finding={finding} closeFind={() => find(undefined)} tabActions={tabActions} start={start}
+      focusedTarget={focusedTarget} pendingCreation={pendingCreation} created={created} onCreatedFocus={() => setCreated(undefined)}
       frame={[...chatActions, manage, add, machines, settings, search, back, forward, sidebar, details, ...launch, ...remove]} /></main>
     <div className="tools right-tools" data-tauri-drag-region>
       <button title={details.label} aria-pressed={right} onClick={details.run}><Icon name={details.icon!} /></button>
@@ -407,7 +452,8 @@ export function Frame() {
     <Accounts manage={manageAccounts} closeManage={() => setManageAccounts(false)} />
     {projectDialog === "add" && <AddProject onDone={() => showProjects(undefined)} onClose={() => showProjects(undefined)} />}
     {projectDialog === "manage" && <Projects initial={selected?.project_id} close={() => showProjects(undefined)} />}
-    {creating && <NewSession initial={creating.agent} selected={creating.session} close={() => create(undefined)} />}
+    {creation && <NewSession initial={creation.agent} selected={creation.session} creating={!!pendingCreation}
+      create={input => submitDraft(creation, input)} close={() => { if (!inFlight.current) setCreation(undefined); }} />}
     {shell && <ShellPicker id={shell} close={() => pickShell(undefined)} />}
     {showMachines && <Machines close={() => setMachines(false)} />}
     {deleteTarget && <DeleteSession
@@ -424,8 +470,9 @@ export function Frame() {
   </>;
 }
 
-function ProjectList({ view, start, search, deleteAction, onSelect }: {
+function ProjectList({ view, start, search, deleteAction, onSelect, pendingCreation, pendingCurrent, revealPending }: {
   view: SidebarView; start: Action; search: Action; deleteAction: (session: Session) => Action; onSelect: (id: string) => void;
+  pendingCreation?: PendingCreation; pendingCurrent: boolean; revealPending: () => void;
 }) {
   const api = useApi();
   const t = useT();
@@ -440,6 +487,11 @@ function ProjectList({ view, start, search, deleteAction, onSelect }: {
   const [rowMenu, setRowMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const optionsButton = useRef<HTMLButtonElement>(null);
   const hiddenListId = useId();
+  const pendingStatusId = useId();
+  const pendingProjectId = pendingCreation?.projectId;
+  useEffect(() => {
+    if (pendingProjectId) setCollapsed(ids => ids.includes(pendingProjectId) ? ids.filter(id => id !== pendingProjectId) : ids);
+  }, [pendingProjectId]);
   if (!view) return null;
 
   const activity = view === "activity";
@@ -464,13 +516,13 @@ function ProjectList({ view, start, search, deleteAction, onSelect }: {
     if (members) members.push(session);
     else cards.set(key, [session]);
   }
-  const empty = activity ? !attentionRows.length : !visibleProjects.some(p => cardsByProject.get(p.id)!.size);
+  const empty = activity ? !attentionRows.length : !pendingCreation && !visibleProjects.some(p => cardsByProject.get(p.id)!.size);
 
   const menuSession = rowMenu ? sessions.byId[rowMenu.id] : undefined;
   const menuAction = menuSession ? deleteAction(menuSession) : undefined;
   const sessionRow = (s: Session) => <button type="button" key={s.id} data-session={s.id} className="session-row" aria-haspopup="menu"
     aria-expanded={rowMenu?.id === s.id}
-    aria-label={s.title} aria-current={s.id === current} title={s.title + " · " + t("state." + s.state)}
+    aria-label={s.title} aria-current={s.id === current && (activity || !pendingCurrent)} title={s.title + " · " + t("state." + s.state)}
     onClick={() => { setRowMenu(undefined); onSelect(s.id); }}
     onContextMenu={event => { event.preventDefault(); setRowMenu({ id: s.id, anchor: event.currentTarget }); }}
     onKeyDown={event => {
@@ -483,7 +535,12 @@ function ProjectList({ view, start, search, deleteAction, onSelect }: {
     <span>{s.title}</span><ProviderMark agent={s.agent} />
   </button>;
 
-  const workspaceCards = (project: Project) => Array.from(cardsByProject.get(project.id)!, ([key, members]) => {
+  const workspaceCards = (project: Project) => [pendingCreation?.projectId === project.id &&
+    <button type="button" key="creating" className="session-row pending-session-row" aria-current={pendingCurrent}
+      aria-label={pendingCreation.title} aria-describedby={pendingStatusId} title={pendingCreation.title} onClick={revealPending}>
+      <StateGlyph visual="work" size={12} />
+      <span><strong>{pendingCreation.title}</strong><small id={pendingStatusId}>{t("next.create.creating")}</small></span>
+    </button>, ...Array.from(cardsByProject.get(project.id)!, ([key, members]) => {
     const first = members[0]!;
     const worktree = first.worktree;
     const title = worktree?.branch ?? (project.kind === "folder" ? project.name : undefined);
@@ -498,9 +555,9 @@ function ProjectList({ view, start, search, deleteAction, onSelect }: {
       </div>}
       {members.map(sessionRow)}
     </div>;
-  });
+  })];
   const projectSection = (project: Project) => {
-    const hasCards = cardsByProject.get(project.id)!.size > 0;
+    const hasCards = cardsByProject.get(project.id)!.size > 0 || pendingProjectId === project.id;
     const open = !collapsed.includes(project.id);
     return <section key={project.id} aria-label={project.name}>
       {hasCards ? <button type="button" className="project-row" aria-expanded={open} title={project.name}
@@ -525,7 +582,8 @@ function ProjectList({ view, start, search, deleteAction, onSelect }: {
           <button type="button" className="workspace-options-trigger" ref={optionsButton} title={t("sidebar.options")}
             aria-label={t("sidebar.options")} aria-haspopup="menu" aria-expanded={optionsOpen}
             onClick={() => setOptionsOpen(!optionsOpen)}><Icon name="sliders" size={14} /></button>
-          <button type="button" title={start.label} aria-label={start.label} onClick={start.run}><Icon name={start.icon!} /></button>
+          <button type="button" title={start.reason ?? start.label} aria-label={start.label} disabled={!!start.reason}
+            onClick={start.run}><Icon name={start.icon!} /></button>
           {optionsOpen && optionsButton.current && <Menu anchor={optionsButton.current} align="end"
             label={t("sidebar.options")} className="workspace-options" returnFocusOnTab onClose={() => setOptionsOpen(false)}
             items={[
