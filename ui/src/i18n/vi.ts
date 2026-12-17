@@ -726,6 +726,9 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "m33.startedNotRecorded": "Đã chạy nhưng chưa ghi nhận",
   "m33.startedNotRecordedDetail": "Agent đã chạy nhưng chưa lưu được kết quả khôi phục. Mở terminal để kiểm tra.",
   "m33.closeFailed": "Chưa dừng được terminal này. Tab vẫn mở để bạn thử lại.",
+
+  "m33.loadBeforeSave": "Chưa đọc được dữ liệu đã lưu. Chỉ lưu thay đổi sau khi đọc dữ liệu thành công.",
+  "m33.retryLoad": "Thử đọc lại",
   "grid.replyTo": "Trả lời {title}",
   "grid.openTerminal": "Mở terminal",
   "grid.typeTerminal": "Gõ vào terminal…",

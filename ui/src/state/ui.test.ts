@@ -1,12 +1,14 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { setCurrentApi } from "../ipc/context";
 import { FakeApi } from "../ipc/fake";
+import { useSettings } from "./settings";
 import { sidebarIsCollapsed, useUi } from "./ui";
 
 let api: FakeApi;
 beforeEach(() => {
   api = new FakeApi();
   setCurrentApi(api);
+  useSettings.getState().reset();
   useUi.setState({ theme: "system", language: "vi" });
   useUi.getState().reset();
 });
@@ -42,14 +44,37 @@ test("reset clears the ui state but keeps the language and theme", () => {
   expect(useUi.getState()).toMatchObject({ language: "en", theme: "dark", view: "chat", paletteOpen: false, hostFilter: null });
 });
 
-test("setLanguage and setTheme change the store and save the choice", () => {
+test("setLanguage and setTheme change the store and save the choice", async () => {
   useUi.getState().setLanguage("en");
   useUi.getState().setTheme("dark");
   expect(useUi.getState()).toMatchObject({ language: "en", theme: "dark" });
-  expect(api.calls).toEqual([
-    { name: "settingsSet", args: [{ language: "en" }] },
-    { name: "settingsSet", args: [{ theme: "dark" }] },
-  ]);
+  await vi.waitFor(() => expect(api.seed.settings).toMatchObject({ language: "en", theme: "dark" }));
+});
+
+test("sidebar reload preserves invalid bytes and applies only dirty sidebar choices to a valid read", () => {
+  const widthKey = "ac.sidebar.width";
+  const projectKey = "ac.sidebar.expandedProjects";
+  localStorage.setItem(widthKey, "invalid");
+  localStorage.setItem(projectKey, '{"unreadable": true}');
+  try {
+    useUi.getState().reset();
+    useUi.getState().toggleProjectSessions("edited");
+    useUi.getState().setSidebarWidth(330);
+    useUi.getState().retrySidebarLoad();
+    expect(localStorage.getItem(widthKey)).toBe("invalid");
+    expect(localStorage.getItem(projectKey)).toBe('{"unreadable": true}');
+    expect(useUi.getState()).toMatchObject({ sidebarWidthLoadState: "error", expandedProjectsLoadState: "error" });
+
+    localStorage.setItem(widthKey, "290");
+    localStorage.setItem(projectKey, '["saved"]');
+    useUi.getState().retrySidebarLoad();
+    expect(localStorage.getItem(widthKey)).toBe("330");
+    expect(JSON.parse(localStorage.getItem(projectKey)!)).toEqual(["saved", "edited"]);
+  } finally {
+    localStorage.removeItem(widthKey);
+    localStorage.removeItem(projectKey);
+    useUi.getState().reset();
+  }
 });
 
 test("setSidebarCollapsed saves collapsed without losing the other sidebar options", async () => {

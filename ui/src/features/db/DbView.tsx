@@ -54,9 +54,9 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
   const [dialog, setDialog] = useState<DialogTarget>();
   const [filter, setFilter] = useState("");
   const tabs: TabsState = { all: workspace.tabs, active: workspace.activeTabId };
-  function setTabs(change: TabsState | ((state: TabsState) => TabsState)) {
+  function setTabs(change: (state: TabsState) => TabsState) {
     update(w => {
-      const next = typeof change === "function" ? change({ all: w.tabs, active: w.activeTabId }) : change;
+      const next = change({ all: w.tabs, active: w.activeTabId });
       return { ...w, tabs: next.all, activeTabId: next.active };
     });
   }
@@ -301,8 +301,8 @@ export default function DbView({ visible = true }: { visible?: boolean }) {
             ...state, all: state.all.map(tab => tab.id === id && !("location" in tab) ? { ...tab, name } : tab),
           }))}
           onCatalogRefresh={(id, database) => readCatalog(id, database, true)}
-          onClose={(tab, next) => {
-            setTabs(next);
+          onClose={tab => {
+            setTabs(state => withoutTabs(state, item => item.id === tab.id));
             closeTab(tab);
           }} />
       </section>
@@ -348,7 +348,7 @@ function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, on
   onPin(id: string): void; takeRunRequest(id: string): boolean;
   visible: boolean;
   state: TabsState; connections: DbConnection[]; reconnectNotice(id: string): JSX.Element | undefined;
-  onFocusTree(): void; onSelect(id: string): void; onClose(tab: Tab, state: TabsState): void;
+  onFocusTree(): void; onSelect(id: string): void; onClose(tab: Tab): void;
   onNew(): void; newDisabled: boolean; currentName: string; onRename(id: string, name: string): void;
   catalog: Record<string, QueryCatalog>; catalogs: Record<string, Load<DbCatalog>>; onCatalogRefresh(connectionId: string, database: string): void;
   closeFailure?: JSX.Element;
@@ -374,7 +374,7 @@ function DbTabs({ state, connections, reconnectNotice, onFocusTree, onSelect, on
       if (active) active.focus();
       else onFocusTree();
     }
-    onClose(tab, next);
+    onClose(tab);
   }
 
   function finishRename(id: string, value?: string, focus = true) {

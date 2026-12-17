@@ -38,7 +38,7 @@ async function ready(api: FakeApi) {
   };
   renderWithApi(<App />, api);
   await screen.findByRole("navigation");
-  await waitFor(() => expect(useTabs.getState().loaded).toBe(true));
+  await waitFor(() => expect(useTabs.getState().loadState).toBe("ready"));
   await act(tick);
   return spies;
 }

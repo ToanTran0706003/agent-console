@@ -36,6 +36,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry, next
   const selected = useUi(s => s.settingsSection);
   const target = useUi(s => s.settingsTarget);
   const settings = useSettings(s => s.settings);
+  const settingsLoading = useSettings(s => s.loadState === "loading");
   const projects = useProjects(s => s.projects);
   const projectsLoaded = useProjects(s => s.loaded);
   const [section, setSection] = useState(initialSection ?? selected ?? "general");
@@ -68,7 +69,10 @@ export function SettingsPage({ initialSection, registry = settingsRegistry, next
   }, [target]);
   useEffect(() => {
     let live = true;
-    if (!useSettings.getState().settings) api.settingsGet().then(s => { if (live) useSettings.getState().set(s); }, e => { if (live) setLoadError(describeError(e)); });
+    const state = useSettings.getState();
+    if (!state.settings && state.loadState === "loading") {
+      void state.load(api).catch(e => { if (live) setLoadError(describeError(e)); });
+    }
     if (!useProjects.getState().loaded) useProjects.getState().load(api).catch(e => { if (live) setLoadError(describeError(e)); });
     if (!initialSection && (next || !useUi.getState().settingsTarget)) search.current?.focus();
     return () => { live = false; };
@@ -181,7 +185,7 @@ export function SettingsPage({ initialSection, registry = settingsRegistry, next
       <div className={`settings-content${pane?.id === "setup-guide" ? " settings-content-setup-guide" : ""}`} ref={content}>
         <div className={`settings-column${pane?.id === "setup-guide" ? " settings-column-setup-guide" : ""}`}>
           {loadError && <div role="alert" className="settings-error"><ErrorMessage error={loadError} /></div>}
-          {!settings && !loadError && <p className="settings-description">{t("settings.loading")}</p>}
+          {!settings && settingsLoading && !loadError && <p className="settings-description">{t("settings.loading")}</p>}
           {pane && Component && pref && <section aria-labelledby={`settings-${pane.id}`}>
             <header className="settings-pane-heading"><h2 id={`settings-${pane.id}`}>{pane.title ?? t(pane.id === "accounts" ? "accounts.pageTitle" : pane.titleKey)}</h2><p className="settings-description">{t(pane.descKey)}</p></header>
             {link && <button className="settings-destination" type="button" onClick={link}><Icon name="external-link" size={14} />{t(pane.id === "hosts" ? "next.settings.openMachines" : "next.settings.openAccounts")}</button>}
