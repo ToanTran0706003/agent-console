@@ -20,6 +20,10 @@ async function setup(remote = false) {
   }));
   return { api, pane, user, show };
 }
+async function refreshChanges(user: ReturnType<typeof renderWithApi>["user"]) {
+  await user.click(screen.getByRole("button", { name: "More source control actions" }));
+  await user.click(screen.getByRole("menuitem", { name: "Refresh" }));
+}
 
 // S-DT-4, S-DT-5, S-DT-10
 it("file_toolbar_orders_and_filters", async () => {
@@ -32,17 +36,21 @@ it("file_toolbar_orders_and_filters", async () => {
   act(() => setLanguage("en"));
   await screen.findByRole("treeitem", { name: /^\.gitignore/ });
 
-  const search = screen.getByRole("searchbox", { name: "Filter by name" });
+  const search = screen.getByRole("button", { name: "Search files" });
   await user.tab();
   expect(search).toHaveFocus();
   await user.tab();
   expect(screen.getByRole("button", { name: "Collapse all" })).toHaveFocus();
   await user.tab();
   expect(screen.getByRole("button", { name: "Refresh" })).toHaveFocus();
+  await user.tab();
+  expect(screen.getByRole("button", { name: "More file actions" })).toHaveFocus();
 
-  await user.type(search, "gitignore");
-  await waitFor(() => expect(screen.queryByRole("treeitem", { name: "README.md" })).not.toBeInTheDocument());
-  expect(screen.getByRole("treeitem", { name: /^\.gitignore/ })).toBeVisible();
+  await user.click(search);
+  await user.type(screen.getByRole("searchbox", { name: "Filter by name" }), "gitignore");
+  const results = within(screen.getByRole("region", { name: "File search results" }));
+  expect(await results.findByRole("treeitem", { name: /^\.gitignore/ })).toBeVisible();
+  expect(screen.queryByRole("treeitem", { name: "README.md" })).not.toBeInTheDocument();
 });
 
 it.each(["empty", "no match", "read error"] as const)("Files shows a distinct %s state", async state => {
@@ -53,6 +61,7 @@ it.each(["empty", "no match", "read error"] as const)("Files shows a distinct %s
   act(() => setLanguage("en"));
   if (state === "no match") {
     await screen.findByRole("treeitem", { name: "README.md" });
+    await user.click(screen.getByRole("button", { name: "Search files" }));
     await user.type(screen.getByRole("searchbox", { name: "Filter by name" }), "missing");
   }
   const labels = {
@@ -283,7 +292,7 @@ it("commit_before_groups_survives_clean", async () => {
   expect(submit).toBeEnabled();
 
   api.seed.gitStatusBySession["s-run"]!.files = [];
-  await user.click(pane.getByRole("button", { name: "Refresh" }));
+  await refreshChanges(user);
   await waitFor(() => expect(header).not.toBeInTheDocument());
   expect(submit).toBeVisible();
   expect(submit).toBeDisabled();
@@ -429,7 +438,7 @@ it("keeps an uncertain remote commit blocked until manual refresh", async () => 
   expect(input).toHaveValue("remote draft");
   expect(button).toBeDisabled();
   expect(api.calls.filter(call => call.name === "gitStatus")).toHaveLength(reads);
-  await user.click(pane.getByRole("button", { name: "Refresh" }));
+  await refreshChanges(user);
   await waitFor(() => expect(button).toBeEnabled());
   expect(api.calls.filter(call => call.name === "gitCommit")).toHaveLength(1);
 });
@@ -454,7 +463,7 @@ it.each(["branch", "session"] as const)("drops a pending commit message suggesti
 
   if (context === "branch") {
     status.branch = "another-branch";
-    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    await refreshChanges(user);
     await screen.findByText("another-branch");
   } else {
     rerender(<ChangesView sessionId="s-wait" />);
@@ -493,7 +502,7 @@ it("scopes commit drafts to the session and branch when a commit completes late"
   expect(editor).toHaveValue("Second session draft");
 
   api.seed.gitStatusBySession["s-wait"]!.branch = "another-branch";
-  await user.click(screen.getByRole("button", { name: "Refresh" }));
+  await refreshChanges(user);
   await screen.findByText("another-branch");
   expect(screen.getByRole("textbox", { name: "Commit message" })).toHaveValue("");
 });
@@ -536,7 +545,7 @@ it("updates the diff tab side after staging and drops a previous branch preview"
   expect(screen.getByRole("tab", { name: /^Staged · report.sql/ })).toBeVisible();
   api.seed.gitStatusBySession["s-run"]!.branch = "other";
   vi.spyOn(api, "gitDiff").mockReturnValue(new Promise(() => {}));
-  await user.click(pane.getByRole("button", { name: "Refresh" }));
+  await refreshChanges(user);
   await pane.findByText("other");
   expect(screen.queryByText(/added by the stage/)).toBeNull();
 });

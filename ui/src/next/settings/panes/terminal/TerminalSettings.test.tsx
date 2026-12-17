@@ -23,6 +23,18 @@ import { colourSlots } from "./rows";
 
 beforeEach(() => setLanguage("en"));
 
+test("terminal hosting is opt-in and the setting applies to new local terminals", async () => {
+  const { api, user } = renderWithApi(<SettingsPage initialSection="terminal" />);
+  const control = await screen.findByRole("switch", { name: "Keep terminals running after Termplex closes" });
+  expect(control).not.toBeChecked();
+  expect(screen.getByText("Applies to new local terminals.")).toBeVisible();
+  expect(api.calls.filter(c => c.name === "settingsSet")).toEqual([]);
+  await user.click(control);
+  await waitFor(() => expect(api.seed.settings.terminal.keep_terminals_running).toBe(true));
+  await user.click(control);
+  await waitFor(() => expect(api.seed.settings.terminal.keep_terminals_running).toBe(false));
+});
+
 // S-SE-3 (terminal.5/5a/5b)
 test("contrast modes save the whole block and show target and slider only for Custom", async () => {
   const { api, user } = renderWithApi(<SettingsPage initialSection="terminal" />);
@@ -270,7 +282,7 @@ test("kill all requires confirmation with count, allows cancel and refreshes wit
 // S-SE-3
 test("running terminal rows show program and the known session title including auxiliary shells", async () => {
   const api = new FakeApi();
-  api.ptyList = async () => [{ id: "s-run:shell", title: "pwsh.exe", pid: 42, started_at: "2026-11-19T00:00:00Z" }];
+  api.ptyList = async () => [{ id: "s-run:shell", title: "pwsh.exe", pid: 42, started_at: "2026-11-19T00:00:00Z", hosted: false }];
   renderWithApi(<SettingsPage initialSection="terminal" />, api);
   act(() => useSessions.getState().upsert({ ...api.sessions.find(s => s.id === "s-run")!, title: "Fix build" }));
   expect(await screen.findByRole("cell", { name: "pwsh.exe · Fix build" })).toBeInTheDocument();

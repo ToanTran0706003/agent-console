@@ -7,7 +7,7 @@ import { ErrorBoundary } from "../app/ErrorBoundary";
 import { QuitConfirm } from "../app/QuitConfirm";
 import { setLanguage, t as translate, useT } from "../i18n";
 import { ApiProvider, useApi } from "../ipc/context";
-import { describeError } from "../ipc/errorText";
+import { describeError, isTerminalHostForeignLogon } from "../ipc/errorText";
 import { useAccounts } from "../state/accounts";
 import { useHosts } from "../state/hosts";
 import { useProjects } from "../state/projects";
@@ -18,6 +18,7 @@ import { applyLoadedSettings, useLoadBeforeSaveNotice, useUi } from "../state/ui
 import { hydrateDraft } from "../state/unsent";
 import { wireStores } from "../state/wire";
 import { flash, Flash } from "../ui/flash";
+import { Modal } from "../ui/Modal";
 import { Frame } from "./Frame";
 import "./tokens.css";
 import "./frame.css";
@@ -36,7 +37,7 @@ export default function App() {
 function Startup() {
   const api = useApi();
   const t = useT();
-  const [phase, setPhase] = useState<"loading" | "ready">("loading");
+  const [phase, setPhase] = useState<"loading" | "ready" | "foreignLogon">("loading");
   useLoadBeforeSaveNotice(api);
   const language = useUi(s => s.language);
   const session = useUi(s => s.currentSessionId);
@@ -63,10 +64,10 @@ function Startup() {
       if (!live) return;
       applyLoadedSettings(value);
       setPhase("ready");
-    }, () => {
+    }, error => {
       if (!live) return;
       setLanguage("system");
-      setPhase("ready");
+      setPhase(isTerminalHostForeignLogon(error) ? "foreignLogon" : "ready");
     });
     const info = api.appInfo();
     void info.then(appInfo => { if (live) useAccounts.setState({ appInfo }); }, () => undefined);
@@ -92,5 +93,10 @@ function Startup() {
   }, [api, session, phase]);
 
   if (phase === "loading") return <div className="startup" role="status" aria-busy="true">{t("next.frame.loading")}</div>;
+  if (phase === "foreignLogon") {
+    const quit = () => void api.appQuit(true).catch(error => flash(describeError(error)));
+    return <Modal title={t("m34.foreignLogon")} role="alertdialog" size="confirm" onClose={quit}
+      footer={<button className="btn btn-primary" type="button" onClick={quit}>{t("quit.quit")}</button>}>{null}</Modal>;
+  }
   return <><BackgroundLayer /><Frame /></>;
 }

@@ -1,3 +1,5 @@
+import { APP_NAME } from "../../app/constants";
+
 // --- T terminal, spawn environment, proxy ---
 export default {
   "settings.t.missingShell": "Chưa cài. Hãy cài {name} để sử dụng.",
@@ -70,6 +72,8 @@ export default {
   "settings.t.shell.cmd": "Command Prompt",
   "settings.t.shell.git_bash": "Git Bash",
   "settings.t.shell.custom": "Tuỳ chỉnh",
+  "m34.keepTerminalsRunning": `Giữ terminal chạy sau khi đóng ${APP_NAME}`,
+  "m34.keepTerminalsRunningDescription": "Áp dụng cho terminal cục bộ mở sau khi đổi cài đặt.",
   "settings.t.running": "Terminal đang chạy",
   "settings.t.refresh": "Làm mới danh sách",
   "settings.t.title": "Tên",

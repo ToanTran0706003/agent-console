@@ -4,9 +4,9 @@
   "version": "0.3.0",
   "identifier": "com.agentconsole.app",
   "build": {
-    "beforeDevCommand": "npm --prefix ui run dev",
+    "beforeDevCommand": "npm run stage-host && npm --prefix ui run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm --prefix ui run build",
+    "beforeBuildCommand": "npm run stage-host && npm --prefix ui run build",
     "frontendDist": "../ui/dist"
   },
   "app": {
@@ -27,6 +27,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "resources": ["host"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

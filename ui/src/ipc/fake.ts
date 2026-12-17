@@ -492,7 +492,7 @@ export class FakeApi implements Api {
     const key = `host-provision:${crypto.randomUUID()}`;
     this.provisionPtys.set(key, { hostId, items: [...items] });
     this.ptys.set(key, onData);
-    this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null });
+    this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null, hosted: false });
     onData("provision ready\r\n");
     return key;
   }
@@ -1820,7 +1820,7 @@ export class FakeApi implements Api {
     if (!match || `${match[1]}@${match[2]}`.length > 64 || (match[3] !== undefined && !(Number(match[3]) >= 1 && Number(match[3]) <= 65535)) || !(this.seed.sshKeys ?? []).some(key => key.name === name) || !cols || !rows) throw new Error("[ssh_key_refused] SSH key operation refused");
     const key = `ssh-key-install:${crypto.randomUUID()}`;
     if (this.ptys.size >= this.seed.settings.terminal.max_terminals) throw new Error(`[terminal_limit] Too many terminals open (limit ${this.seed.settings.terminal.max_terminals}). Close one or raise the limit in Settings.`);
-    this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null });
+    this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null, hosted: false });
     this.ptys.set(key, onData);
     onData("Password: ");
     return key;
@@ -1993,7 +1993,7 @@ export class FakeApi implements Api {
       switch: noSwitch(),
     };
     session.ticket = this.ledgerTicket(project, session.title) ?? this.ledgerTicket(project, worktree?.branch ?? "");
-    if (this.isRemoteTerminal(session)) this.startRemotePty(session);
+    if (session.mode === "terminal" && (this.isRemoteTerminal(session) || session.agent !== "blank")) this.startTerminalPty(session);
     if (worktree && location?.workRoot) this.sessionWorktreeRepos.set(worktree.id, location.path);
     this.seed.sessions.push(session);
     this.sessionsCreated++;
@@ -2307,7 +2307,8 @@ export class FakeApi implements Api {
       const limit = this.seed.settings.terminal.max_terminals;
       if (this.ptyInfos.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
       this.tabInput.delete(tabId);
-      this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: `Terminal ${tab.target}` });
+      this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: `Terminal ${tab.target}`,
+        hosted: !wsl && this.seed.settings.terminal.keep_terminals_running });
     }
     this.ptys.set(key, onData);
     const subscription = this.nextPtySubscription++;
@@ -2437,6 +2438,11 @@ export class FakeApi implements Api {
     this.log("sessionSleep", id);
     if (this.demoTasks.has(id)) this.cancelTurn(id);
     const session = this.moveTo(id, "sleeping");
+    if (session.mode === "terminal" && session.host_id === "local") {
+      this.ptys.delete(id);
+      this.ptyInfos.delete(id);
+      this.ptySubscriptions.delete(id);
+    }
     if (session.team?.role === "worker" && this.clearLostEntries([id])) {
       this.emit("lost-changed", null);
     }
@@ -2692,7 +2698,7 @@ export class FakeApi implements Api {
     this.log("sessionWake", id);
     const session = this.sessionById(id);
     if (session.state === "disconnected") throw new Error("Session cannot wake");
-    if (this.isRemoteTerminal(session)) this.startRemotePty(session);
+    if (session.mode === "terminal" && (this.isRemoteTerminal(session) || session.agent !== "blank")) this.startTerminalPty(session);
     const woke = this.moveTo(id, "starting");
     setTimeout(() => {
       if (this.seed.sessions.find(s => s.id === id)?.state === "starting") this.moveTo(id, "waiting_input");
@@ -2709,7 +2715,7 @@ export class FakeApi implements Api {
       || !host?.enabled || host.kind === "local" || !session.worktree) {
       throw new Error("[remote_terminal_refused] Remote terminal operation refused");
     }
-    this.startRemotePty(session);
+    this.startTerminalPty(session);
     session.reconnect = null;
     this.moveTo(id, "waiting_input");
   }
@@ -2718,12 +2724,14 @@ export class FakeApi implements Api {
     return session.mode === "terminal" && this.seed.hosts.some(h => h.id === session.host_id && h.kind !== "local");
   }
 
-  private startRemotePty(session: Session): void {
+  private startTerminalPty(session: Session): void {
     const host = this.seed.hosts.find(h => h.id === session.host_id);
     if (!host?.enabled) throw new Error("[remote_terminal_refused] Remote terminal operation refused");
+    if (host.kind === "local" && this.ptys.has(session.id)) return;
     const limit = this.seed.settings.terminal.max_terminals;
     if (!this.ptys.has(session.id) && this.ptys.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
-    this.ptyInfos.set(session.id, { id: session.id, pid: null, started_at: new Date().toISOString(), title: session.title });
+    this.ptyInfos.set(session.id, { id: session.id, pid: null, started_at: new Date().toISOString(), title: session.title,
+      hosted: host.kind === "local" && this.seed.settings.terminal.keep_terminals_running });
     this.ptys.set(session.id, () => {});
   }
 
@@ -2736,7 +2744,7 @@ export class FakeApi implements Api {
     const key = `host-quick:${crypto.randomUUID()}`;
     const limit = this.seed.settings.terminal.max_terminals;
     if (this.ptys.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
-    this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null });
+    this.ptyInfos.set(key, { id: key, pid: null, started_at: new Date().toISOString(), title: null, hosted: false });
     this.ptys.set(key, onData);
     onData("fake shell\r\n> ");
     return key;
@@ -2849,7 +2857,7 @@ export class FakeApi implements Api {
       if ((session.state !== "exited" && session.state !== "error") || !session.worktree) {
         throw new Error("[remote_terminal_refused] Remote terminal operation refused");
       }
-      this.startRemotePty(session);
+      this.startTerminalPty(session);
       this.moveTo(sessionId, "waiting_input");
     }
     // S-RS-4: viewing an owned remote session that is not running starts nothing: there is nothing to attach to
@@ -2858,7 +2866,8 @@ export class FakeApi implements Api {
     if (!this.ptys.has(sessionId)) {
       const limit = this.seed.settings.terminal.max_terminals;
       if (this.ptys.size >= limit) throw new Error(`[terminal_limit] Too many terminals open (limit ${limit}). Close one or raise the limit in Settings.`);
-      this.ptyInfos.set(sessionId, { id: sessionId, pid: null, started_at: new Date().toISOString(), title: this.seed.sessions.find(s => s.id === sessionId)?.title ?? null });
+      this.ptyInfos.set(sessionId, { id: sessionId, pid: null, started_at: new Date().toISOString(), title: session?.title ?? null,
+        hosted: session?.mode === "terminal" && session.host_id === "local" && this.seed.settings.terminal.keep_terminals_running });
     }
     this.ptys.set(sessionId, onData);
     const subscription = this.nextPtySubscription++;
@@ -2948,7 +2957,10 @@ export class FakeApi implements Api {
 
   async terminalSendText(id: string, text: string): Promise<void> {
     this.log("terminalSendText", id, text);
-    throw new Error("[input_refused_prompt] terminal input refused");
+    if (!this.ptyInfos.get(id)?.hosted || this.sessionById(id).state !== "waiting_input") {
+      throw new Error("[input_refused_prompt] terminal input refused");
+    }
+    this.ptys.get(id)?.(`${text}\r\n> `);
   }
 
   async ptyWrite(sessionId: string, data: string): Promise<void> {

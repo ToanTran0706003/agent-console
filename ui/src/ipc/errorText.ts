@@ -114,6 +114,9 @@ const TITLES: Record<ErrorCode, Key> = {
   pty_input_stalled: "error.code.pty_input_stalled",
   pty_not_attached: "error.code.pty_not_attached",
   input_refused_prompt: "m33.inputRefused",
+  host_unavailable: "error.code.host_unavailable",
+  host_protocol_newer: "error.code.host_protocol_newer",
+  host_replaced: "error.code.host_replaced",
   pty_not_found: "error.code.pty_not_found",
   pty_start_cancelled: "error.code.pty_start_cancelled",
   reauth_other_account: "error.code.reauth_other_account",
@@ -198,8 +201,13 @@ function isErrorCode(code: string): code is ErrorCode {
   return Object.hasOwn(TITLES, code);
 }
 
+export function isTerminalHostForeignLogon(e: unknown): boolean {
+  return message(e) === "[host_unavailable] foreign_logon";
+}
+
 export function describeError(e: unknown): DescribedError {
   if (isDbError(e)) return { code: null, title: t(dbErrorTitleKey(e.kind)), detail: e.message };
+  if (isTerminalHostForeignLogon(e)) return { code: "host_unavailable", title: t("m34.foreignLogon"), detail: "" };
 
   const detail = message(e);
   const prefix = /^\[([a-z][a-z0-9_]*)\] /.exec(detail);

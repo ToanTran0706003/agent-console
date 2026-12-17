@@ -1,6 +1,6 @@
 import { FontPicker } from "../../../../features/fonts/FontPicker";
 import { ErrorMessage } from "../../../../ui/ErrorState";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { AvailableShells } from "../../../../bindings/AvailableShells";
 import type { ShellChoice } from "../../../../bindings/ShellChoice";
 import type { PtyInfo } from "../../../../bindings/PtyInfo";
@@ -17,10 +17,10 @@ import { terminalColour } from "../../../../features/terminal/theme";
 import type { SettingsPane } from "../../../settingsSections";
 import { ColorField, Disclosure, NumberField, Segmented, SettingsGroup, SettingsRow } from "../../primitives";
 import { NumberInput, TextRow, useBlockEditor } from "./fields";
-import { colourSlots, flags, numbers, terminalEntries } from "./rows";
+import { colourSlots, flags, hostSetting, numbers, terminalEntries } from "./rows";
 import "./terminal-settings.css";
 
-function RunningTerminals() {
+function RunningTerminals({ children }: { children: ReactNode }) {
   const api = useApi(), t = useT();
   const [list, setList] = useState<PtyInfo[]>([]);
   const [error, setError] = useState<string | DescribedError>("");
@@ -54,6 +54,7 @@ function RunningTerminals() {
     <button ref={refreshButton} className="btn btn-outline btn-sm" type="button" disabled={busy} aria-busy={busy} onClick={() => void refresh()}><Icon name="refresh" />{t("settings.t.refresh")}</button>
     <button className="btn btn-destructive btn-sm" type="button" disabled={busy || !list.length} onClick={() => { setError(""); setConfirm(true); }}><Icon name="stop" />{t("settings.t.killAll")}</button>
   </div>}>
+    {children}
     <div data-row="terminal.running" data-settings-section="terminal.running" data-settings-search-title={t("settings.t.running")} className="terminal-processes">
       {error && !confirm && <div role="alert" className="settings-error"><ErrorMessage error={error} /></div>}
       {stopped !== null && <p role="status" className="settings-description">{t("settings.t.stopped", { n: stopped })}</p>}
@@ -219,7 +220,11 @@ export function TerminalPane() {
       {(customShell || s.shell.kind === "custom") && <TextRow id={row("shell_path")} label={label("shell_path")} description={description("shell_path")} value={s.shell.kind === "custom" ? s.shell.path : ""} error={errors[row("shell")]}
         onCommit={path => change("shell", { kind: "custom", path })} />}
     </SettingsGroup>
-    <RunningTerminals />
+    <RunningTerminals>
+      <SettingsRow id={hostSetting.id} label={t(hostSetting.titleKey)} description={t(hostSetting.descKey)} error={errors[hostSetting.id]}>
+        <Switch id={hostSetting.id} aria-label={t(hostSetting.titleKey)} checked={s.keep_terminals_running} onCheckedChange={v => void change("keep_terminals_running", v)} />
+      </SettingsRow>
+    </RunningTerminals>
     <SettingsGroup title={label("limits")}>{numeric("limits")}</SettingsGroup>
   </div>;
 }

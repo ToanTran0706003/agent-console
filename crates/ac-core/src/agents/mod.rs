@@ -25,6 +25,7 @@ pub const UNSENT: &str = "agent input is closed";
 /// reached the agent. Any other error may follow a partial delivery.
 pub fn is_unsent(error: &CoreError) -> bool {
     matches!(error, CoreError::Process(text) if text.starts_with(UNSENT))
+        || matches!(error, CoreError::Coded { code: crate::error::ErrorCode::HostReplaced, detail } if detail == UNSENT)
 }
 
 pub trait AgentHandle: Send {

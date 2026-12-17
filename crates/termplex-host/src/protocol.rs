@@ -273,7 +273,7 @@ pub fn write_frame<W: Write>(writer: &mut W, frame: &Frame) -> HostResult<()> {
     writer.write_all(&frame.body).map_err(HostError::io)
 }
 
-pub(crate) fn decode_lengths(prefix: [u8; 8]) -> HostResult<(usize, usize)> {
+pub fn decode_lengths(prefix: [u8; 8]) -> HostResult<(usize, usize)> {
     let header = u32::from_le_bytes(prefix[..4].try_into().unwrap()) as usize;
     let body = u32::from_le_bytes(prefix[4..].try_into().unwrap()) as usize;
     if !(1..=MAX_HEADER).contains(&header) || body > MAX_BODY {
@@ -285,14 +285,14 @@ pub(crate) fn decode_lengths(prefix: [u8; 8]) -> HostResult<(usize, usize)> {
     Ok((header, body))
 }
 
-pub(crate) fn decode(header: &[u8], body: Vec<u8>) -> HostResult<Frame> {
+pub fn decode(header: &[u8], body: Vec<u8>) -> HostResult<Frame> {
     let header = serde_json::from_slice(header)
         .map_err(|_| HostError::new(ErrorKind::BadFrame, "invalid frame header"))?;
     validate(&header, body.len())?;
     Ok(Frame { header, body })
 }
 
-pub(crate) fn encode(frame: &Frame) -> HostResult<([u8; 8], Vec<u8>)> {
+pub fn encode(frame: &Frame) -> HostResult<([u8; 8], Vec<u8>)> {
     validate(&frame.header, frame.body.len())?;
     let header = serde_json::to_vec(&frame.header)
         .map_err(|_| HostError::new(ErrorKind::BadFrame, "invalid frame header"))?;
