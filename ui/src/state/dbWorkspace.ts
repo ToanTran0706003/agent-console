@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { DbConnection } from "../bindings/DbConnection";
 import type { ObjectLocation } from "../features/db/catalog";
 import { resetters } from "./registry";
+import type { LoadState } from "./settings";
 
 export type DbRunMeta = { keyword: string; rows: number | null; durationMs: number; finishedAt: string; sqlstate?: string; failed: boolean };
 export type DbTabState =
@@ -11,6 +12,7 @@ export type DbTabState =
 export interface DbWorkspace { version: 1; currentConnectionId: string | null; selectedDatabase: Record<string, string>; tabs: DbTabState[]; activeTabId: string | null; recent: Record<string, ObjectLocation[]>; panelWidth: number }
 export const DB_WORKSPACE_KEY = "ac.db.workspace";
 const NOTICE_KEY = `${DB_WORKSPACE_KEY}.trimmed`;
+const LEGACY_WIDTH_KEY = "ac.db.panelWidth";
 const empty = (): DbWorkspace => ({ version: 1, currentConnectionId: null, selectedDatabase: {}, tabs: [], activeTabId: null, recent: {}, panelWidth: 280 });
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -69,10 +71,15 @@ export function persistable(w: DbWorkspace): DbWorkspace {
   if (!result.tabs.some(tab => tab.id === result.activeTabId)) result.activeTabId = result.tabs.at(-1)?.id ?? null;
   return result;
 }
-export function restore(raw: string | null, connections: DbConnection[]): { workspace: DbWorkspace; dropped: number } {
+type RestoredWorkspace = { workspace: DbWorkspace; dropped: number; loadState: "ready" | "error"; hasPanelWidth: boolean };
+
+export function restore(raw: string | null, connections: DbConnection[]): RestoredWorkspace {
+  if (raw === null) return { workspace: empty(), dropped: 0, loadState: "ready", hasPanelWidth: false };
+  const failed: RestoredWorkspace = { workspace: empty(), dropped: 0, loadState: "error", hasPanelWidth: false };
   try {
-    const value: unknown = JSON.parse(raw ?? "null");
-    if (!record(value) || value.version !== 1 || !Array.isArray(value.tabs)) return { workspace: empty(), dropped: 0 };
+    const value: unknown = JSON.parse(raw);
+    if (!record(value) || value.version !== 1 || !Array.isArray(value.tabs)) return failed;
+    const hasPanelWidth = typeof value.panelWidth === "number" && Number.isFinite(value.panelWidth);
     const w: DbWorkspace = { ...empty(), tabs: value.tabs.filter(validTab),
       currentConnectionId: text(value.currentConnectionId) ? value.currentConnectionId : null,
       activeTabId: text(value.activeTabId) ? value.activeTabId : null,
@@ -85,32 +92,70 @@ export function restore(raw: string | null, connections: DbConnection[]): { work
     workspace.recent = Object.fromEntries(Object.entries(w.recent).filter(([id, entries]) => ids.has(id) && Array.isArray(entries)).map(([id, entries]) => [id, (entries as unknown[]).filter(location).slice(0, 10).map(cleanLocation)]));
     workspace.currentConnectionId = ids.has(w.currentConnectionId ?? "") ? w.currentConnectionId : connections[0]?.id ?? null;
     workspace.tabs = workspace.tabs.map(tab => tab.kind === "object" ? { ...tab, mode: "structure" as const } : tab);
-    return { workspace: persistable(workspace), dropped: value.tabs.length - tabs.length };
-  } catch { return { workspace: empty(), dropped: 0 }; }
+    const valid = value.tabs.every(validTab)
+      && (value.panelWidth === undefined || hasPanelWidth)
+      && (value.currentConnectionId == null || text(value.currentConnectionId))
+      && (value.activeTabId == null || text(value.activeTabId))
+      && (value.selectedDatabase === undefined || (record(value.selectedDatabase) && Object.values(value.selectedDatabase).every(text)))
+      && (value.recent === undefined || (record(value.recent) && Object.values(value.recent).every(entries => Array.isArray(entries) && entries.every(location))));
+    const loadState = valid ? "ready" : "error";
+    return { workspace: persistable(workspace), dropped: value.tabs.length - tabs.length, loadState, hasPanelWidth };
+  } catch { return failed; }
 }
-export function migratePanelWidth(w: DbWorkspace): DbWorkspace {
-  try {
-    const old = localStorage.getItem("ac.db.panelWidth");
-    if (old === null) return w;
-    localStorage.removeItem("ac.db.panelWidth");
-    return { ...w, panelWidth: width(Number(old)) };
-  } catch { return w; }
-}
-function read(key: string) { try { return localStorage.getItem(key); } catch { return null; } }
+
 let timer: ReturnType<typeof setTimeout> | undefined;
-type WorkspaceState = { workspace: DbWorkspace; initialized: boolean; dropped: number; trimmed: boolean; memory: Record<string, unknown>;
-  initialize(connections: DbConnection[]): void; update(change: (w: DbWorkspace) => DbWorkspace): void;
+let connections: DbConnection[] = [];
+let pending: ((w: DbWorkspace) => DbWorkspace)[] = [];
+let dirty = false;
+let migratedWidth: string | null = null;
+type WorkspaceState = { workspace: DbWorkspace; initialized: boolean; loadState: LoadState; dropped: number; trimmed: boolean; memory: Record<string, unknown>;
+  initialize(connections: DbConnection[]): void; retryLoad(): void; update(change: (w: DbWorkspace) => DbWorkspace): void;
   patchTab(id: string, patch: Partial<DbTabState>): void };
-export const useDbWorkspace = create<WorkspaceState>((set, get) => ({ workspace: empty(), initialized: false, dropped: 0, trimmed: false, memory: {},
-  initialize(connections) {
-    if (get().initialized) return;
-    const restored = restore(read(DB_WORKSPACE_KEY), connections);
-    restored.workspace.currentConnectionId ??= connections[0]?.id ?? null;
-    set({ ...restored, workspace: migratePanelWidth(restored.workspace), initialized: true, trimmed: read(NOTICE_KEY) === "1" });
-    try { localStorage.removeItem(NOTICE_KEY); } catch { /* Memory state remains usable. */ }
+export const useDbWorkspace = create<WorkspaceState>((set, get) => ({ workspace: empty(), initialized: false, loadState: "loading", dropped: 0, trimmed: false, memory: {},
+  initialize(available) {
+    connections = available;
+    if (get().loadState === "loading") get().retryLoad();
+  },
+  retryLoad() {
+    if (get().loadState === "ready") return;
+    const first = !get().initialized;
+    let restored: RestoredWorkspace | undefined;
+    let legacy: string | null;
+    let trimmed: boolean;
+    try {
+      restored = restore(localStorage.getItem(DB_WORKSPACE_KEY), connections);
+      legacy = localStorage.getItem(LEGACY_WIDTH_KEY);
+      trimmed = localStorage.getItem(NOTICE_KEY) === "1";
+      if (restored.loadState === "error" || (legacy !== null && (!legacy.trim() || !Number.isFinite(Number(legacy))))) {
+        throw new Error("Unreadable database workspace");
+      }
+    } catch {
+      const workspace = restored?.workspace ?? empty();
+      workspace.currentConnectionId ??= connections[0]?.id ?? null;
+      set({ initialized: true, loadState: "error", ...(first && { workspace: pending.reduce((w, change) => change(w), workspace) }) });
+      return;
+    }
+    const { workspace, dropped, hasPanelWidth } = restored;
+    workspace.currentConnectionId ??= connections[0]?.id ?? null;
+    if (legacy !== null && !hasPanelWidth) workspace.panelWidth = width(Number(legacy));
+    migratedWidth = legacy;
+    dirty = pending.length > 0;
+    const edited = pending.reduce((w, change) => change(w), workspace);
+    pending = [];
+    set({ workspace: edited, dropped, initialized: true, loadState: "ready", trimmed });
+    if (trimmed) {
+      try { localStorage.removeItem(NOTICE_KEY); } catch { /* Memory state remains usable. */ }
+    }
+    if (dirty || migratedWidth !== null) timer = setTimeout(flushDbWorkspace, 500);
   },
   update(change) {
     set(state => ({ workspace: change(state.workspace) }));
+    if (get().loadState !== "ready") {
+      // Replay edits on the decoded workspace. A fallback snapshot can omit saved tabs.
+      pending.push(change);
+      return;
+    }
+    dirty = true;
     clearTimeout(timer); timer = setTimeout(flushDbWorkspace, 500);
   },
   patchTab(id, patch) { get().update(w => ({ ...w, tabs: w.tabs.map(tab => tab.id === id ? { ...tab, ...patch,
@@ -120,11 +165,20 @@ export const useDbWorkspace = create<WorkspaceState>((set, get) => ({ workspace:
 export function flushDbWorkspace() {
   clearTimeout(timer);
   const state = useDbWorkspace.getState();
-  if (!state.initialized) return;
+  if (state.loadState !== "ready" || (!dirty && migratedWidth === null)) return;
   const clean = persistable(state.workspace);
   try {
     localStorage.setItem(DB_WORKSPACE_KEY, JSON.stringify(clean));
-  } catch { /* Full or unavailable storage must not interrupt editing. */ }
+    dirty = false;
+  } catch {
+    return;
+  }
+  if (migratedWidth !== null) {
+    try {
+      if (localStorage.getItem(LEGACY_WIDTH_KEY) === migratedWidth) localStorage.removeItem(LEGACY_WIDTH_KEY);
+      migratedWidth = null;
+    } catch { /* Leave the legacy key until a later flush can remove it. */ }
+  }
   try {
     if (clean.tabs.length !== state.workspace.tabs.length || clean.tabs.some(tab => tab.kind === "query" && tab.sql !== (state.workspace.tabs.find(item => item.id === tab.id) as { sql?: string })?.sql)) localStorage.setItem(NOTICE_KEY, "1");
   } catch { /* A notice must not prevent saving the user's SQL. */ }
@@ -137,4 +191,11 @@ export function useDbMemory<T>(key: string): [T | undefined, (value: SetStateAct
   } })), [key]);
   return [current, set];
 }
-resetters.push(() => { clearTimeout(timer); useDbWorkspace.setState({ workspace: empty(), initialized: false, dropped: 0, trimmed: false, memory: {} }); });
+resetters.push(() => {
+  clearTimeout(timer);
+  connections = [];
+  pending = [];
+  dirty = false;
+  migratedWidth = null;
+  useDbWorkspace.setState({ workspace: empty(), initialized: false, loadState: "loading", dropped: 0, trimmed: false, memory: {} });
+});

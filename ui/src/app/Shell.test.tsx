@@ -168,16 +168,14 @@ test("the commands menu opens the palette; Split view and Settings switch the vi
   expect(useUi.getState().view).toBe("settings");
 });
 
-test("a failing settings_get shows the error panel, and its Close button closes the frameless window", async () => {
+test("a failed settings read leaves the frameless window controls usable", async () => {
   vi.spyOn(navigator, "language", "get").mockReturnValue("vi-VN");
   const api = new FakeApi();
   api.settingsGet = () => Promise.reject("unable to open database file");
   const { user } = renderWithApi(<App />, api);
-  const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("Đã xảy ra lỗi");
-  await user.click(within(alert).getByText("Chi tiết", { selector: "summary" }));
-  expect(within(alert).getByText("unable to open database file")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "Đóng" }));
+  await screen.findByRole("button", { name: "Thử đọc lại" });
+  expect(screen.queryByText("unable to open database file")).toBeNull();
+  await user.click(within(screen.getByRole("banner")).getByRole("button", { name: "Đóng" }));
   expect(api.calls.map(c => c.name)).toContain("windowClose");
 });
 

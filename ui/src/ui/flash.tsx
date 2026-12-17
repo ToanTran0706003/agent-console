@@ -30,6 +30,10 @@ function dismiss(id: number) {
     return { messages, text: messages.at(-1)?.text ?? null };
   });
 }
+export function clearFlash(key: string): void {
+  const message = useFlash.getState().messages.find(item => item.key === key);
+  if (message) dismiss(message.id);
+}
 
 function startTimer(message: Message) {
   timers.set(message.id, setTimeout(() => dismiss(message.id), message.action ? 8000 : 5000));

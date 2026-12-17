@@ -89,32 +89,20 @@ test("app_info_success_shows_the_about_version_line", async () => {
 });
 
 // S-GL-12
-test("settings_failure_offers_restart_and_copy", async () => {
+test("settings failure keeps the legacy shell open and offers Retry load", async () => {
   const browserLanguage = vi.spyOn(navigator, "language", "get").mockReturnValue("vi-VN");
   onTestFinished(() => { browserLanguage.mockRestore(); });
   const api = new FakeApi();
   api.failNext("settingsGet", "[io] Database file is locked");
   const { user } = renderWithApi(<App />, api);
 
-  const failure = await screen.findByRole("alert");
-  expect(failure).toHaveTextContent("Không mở được dữ liệu của ứng dụng");
-  const actions = within(failure);
-  expect(actions.getAllByRole("heading")).toHaveLength(1);
-  expect(actions.getByRole("heading", { name: "Không mở được dữ liệu của ứng dụng" }).querySelector("svg")).toBeInTheDocument();
-  expect(actions.getByText("Không đọc hoặc ghi được tệp").tagName).toBe("P");
-  const restart = actions.queryByRole("button", { name: "Khởi động lại ứng dụng" });
-  expect(restart, "the fatal startup screen should offer to restart the app").toBeInTheDocument();
-  expect(screen.queryByRole("navigation")).toBeNull();
-  await user.click(actions.getByText("Chi tiết"));
-  expect(actions.getByText("Database file is locked")).toBeVisible();
-  const copy = vi.spyOn(navigator.clipboard, "writeText");
-  const copyButton = actions.getByRole("button", { name: "Sao chép chi tiết" });
-  expect(copyButton).toHaveClass("btn-outline");
-  await user.click(copyButton);
-  expect(copy).toHaveBeenCalledWith("Không đọc hoặc ghi được tệp\n\n[io] Database file is locked");
-  await user.click(restart!);
-  await user.click(actions.getByRole("button", { name: "Đóng" }));
-  expect(api.calls.map(call => call.name)).toEqual(expect.arrayContaining(["appRestart", "windowClose"]));
+  const retry = await screen.findByRole("button", { name: "Thử đọc lại" });
+  expect(screen.getByRole("main")).toBeVisible();
+  expect(screen.queryByText(/Database file is locked/)).toBeNull();
+  act(() => useUi.getState().setSidebarCollapsed(true));
+  expect(api.calls.some(call => call.name === "settingsSet")).toBe(false);
+  await user.click(retry);
+  await waitFor(() => expect(api.seed.settings.sidebar.collapsed).toBe(true));
 });
 
 // S-GL-12
@@ -124,10 +112,11 @@ test("settings_failure_uses_system_language_and_retranslates", async () => {
   onTestFinished(() => { browserLanguage.mockRestore(); });
   renderWithApi(<App />, previewFake("startup-settings-error"));
 
-  const failure = await screen.findByRole("alert");
-  expect.soft(failure, "startup error follows the browser language").toHaveTextContent("Couldn't read or write a file");
+  await screen.findByRole("button", { name: "Retry load" });
+  expect(screen.getByText(/^Saved data could not be loaded/)).toBeVisible();
   act(() => setLanguage("vi"));
-  expect(failure).toHaveTextContent("Không đọc hoặc ghi được tệp");
+  await screen.findByRole("button", { name: "Thử đọc lại" });
+  expect(screen.getByText(/^Chưa đọc được dữ liệu đã lưu/)).toBeVisible();
 });
 
 // S-GL-12

@@ -1,17 +1,21 @@
+import { useEffect, useState } from "react";
 import { create } from "zustand";
 import type { AgentKind } from "../bindings/AgentKind";
 import type { Language } from "../bindings/Language";
-import type { SettingsPatch } from "../bindings/SettingsPatch";
 import type { Session } from "../bindings/Session";
+import type { Settings } from "../bindings/Settings";
 import type { TabRef } from "../bindings/TabRef";
 import type { Theme } from "../bindings/Theme";
-import { setLanguage as applyLanguage, type UiLanguage } from "../i18n";
+import { setLanguage as applyLanguage, useT, type UiLanguage } from "../i18n";
 import type { Group, Selection } from "../features/changes/diff";
 import { currentApi } from "../ipc/context";
+import type { Api } from "../ipc/api";
 import { describeError } from "../ipc/errorText";
-import { flash } from "../ui/flash";
+import { clearFlash, flash } from "../ui/flash";
 import { anyOpen } from "../ui/overlay";
 import { resetters } from "./registry";
+import { savePreferences, saveSidebarPrefs, useSettings, type LoadState } from "./settings";
+import { useDbWorkspace } from "./dbWorkspace";
 import { useSessions } from "./sessions";
 import { itemTab, tabById, useTabs, type TabItem } from "./tabs";
 import { useNav } from "./nav";
@@ -83,6 +87,7 @@ type UiData = {
   sidebarReveal: string | null;
   /** The open sidebar's width in px (S-SB-12), always within `SIDEBAR_WIDTH`; the 60 px rail ignores it. */
   sidebarWidth: number;
+  sidebarWidthLoadState: LoadState;
   hostFilter: string | null;
   theme: Theme;
   /** Resolved display language; the saved choice can also follow Windows. */
@@ -101,6 +106,7 @@ type UiData = {
   openProjects: Set<string>;
   /** Projects showing more than the first ten sidebar sessions. */
   expandedSessionProjects: Set<string>;
+  expandedProjectsLoadState: LoadState;
   /** Projects that show their finished sessions even when `settings.sidebar.show_done` is off. */
   showDoneProjects: Set<string>;
 };
@@ -113,6 +119,7 @@ type UiState = UiData & {
   openSession(id: string): void;
   /** What a click on a tab does: a session tab opens its session, a file, diff or terminal tab shows it. */
   openTab(tab: TabRef): void;
+  restoreTab(tab: TabRef): void;
   /** Takes the session's tab off its workspace (S-SH-4) and shows the tab used before it, or the home screen when none is left. Ending the session is not its job. */
   closeTab(id: string): void;
   /** `closeTab` for several sessions; with `everyTab` (a deleted session) their file, diff and terminal tabs go too. */
@@ -151,6 +158,7 @@ type UiState = UiData & {
   closeSettings(): void;
   toggleProject(id: string): void;
   toggleProjectSessions(id: string): void;
+  retrySidebarLoad(): void;
   toggleShowDone(id: string): void;
   reset(): void;
 };
@@ -161,24 +169,28 @@ const SIDEBAR_WIDTH_KEY = "ac.sidebar.width";
 export const SIDEBAR_WIDTH = { min: 220, max: 480, default: 272, step: 16 } as const;
 const clampSidebarWidth = (width: number) => Math.max(SIDEBAR_WIDTH.min, Math.min(SIDEBAR_WIDTH.max, Math.round(width)));
 
-function restoreSidebarWidth(): number {
+function restoreSidebarWidth(): Pick<UiData, "sidebarWidth" | "sidebarWidthLoadState"> {
   try {
-    const saved = Number.parseFloat(localStorage.getItem(SIDEBAR_WIDTH_KEY) ?? "");
-    if (Number.isFinite(saved)) return clampSidebarWidth(saved);
+    const raw = localStorage.getItem(SIDEBAR_WIDTH_KEY);
+    if (raw === null) return { sidebarWidth: SIDEBAR_WIDTH.default, sidebarWidthLoadState: "ready" };
+    const saved = Number(raw);
+    if (raw.trim() && Number.isFinite(saved)) return { sidebarWidth: clampSidebarWidth(saved), sidebarWidthLoadState: "ready" };
   } catch {
     // Unavailable storage leaves the default width.
   }
-  return SIDEBAR_WIDTH.default;
+  return { sidebarWidth: SIDEBAR_WIDTH.default, sidebarWidthLoadState: "error" };
 }
 
-function restoreExpandedProjects(): Set<string> {
+function restoreExpandedProjects(): Pick<UiData, "expandedSessionProjects" | "expandedProjectsLoadState"> {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(EXPANDED_PROJECTS_KEY) ?? "[]");
-    if (Array.isArray(stored)) return new Set(stored.filter((id): id is string => typeof id === "string"));
+    if (Array.isArray(stored) && stored.every((id): id is string => typeof id === "string")) {
+      return { expandedSessionProjects: new Set(stored), expandedProjectsLoadState: "ready" };
+    }
   } catch {
     // Invalid or unavailable storage leaves every list capped at startup.
   }
-  return new Set();
+  return { expandedSessionProjects: new Set(), expandedProjectsLoadState: "error" };
 }
 
 const initial = (): UiData => ({
@@ -192,7 +204,7 @@ const initial = (): UiData => ({
   sidebarNarrow: false,
   sidebarPinnedOpen: false,
   sidebarReveal: null,
-  sidebarWidth: restoreSidebarWidth(),
+  ...restoreSidebarWidth(),
   hostFilter: null,
   theme: "system",
   language: "vi",
@@ -207,7 +219,7 @@ const initial = (): UiData => ({
   settingsTarget: null,
   settingsReturnView: "chat",
   openProjects: new Set(),
-  expandedSessionProjects: restoreExpandedProjects(),
+  ...restoreExpandedProjects(),
   showDoneProjects: new Set(),
 });
 
@@ -217,11 +229,11 @@ function toggled(set: Set<string>, id: string): Set<string> {
   return next;
 }
 
-/** Saving a preference must not break the UI: the choice still applies for this run if it fails. */
-function save(patch: SettingsPatch): void {
-  currentApi()
-    .settingsSet(patch)
-    .catch(e => console.error("could not save the setting", patch, e));
+let pendingWidth: number | undefined;
+const pendingExpanded = new Map<string, boolean>();
+
+function writeSidebarStorage(key: string, value: string): void {
+  try { localStorage.setItem(key, value); } catch { /* Keep the choice in memory. */ }
 }
 
 export const useUi = create<UiState>()((set, get) => ({
@@ -241,6 +253,7 @@ export const useUi = create<UiState>()((set, get) => ({
   },
   openSession: id => show(id, null),
   openTab: tab => (tab.kind === "session" ? show(tab.session_id, null) : show(tab.session_id, viewerOf(tab))),
+  restoreTab: tab => show(tab.session_id, tab.kind === "session" ? null : viewerOf(tab), false),
   closeTab: id => get().closeTabs([id]),
   closeTabs: (ids, everyTab = false) => {
     if (!ids.length) return;
@@ -285,31 +298,24 @@ export const useUi = create<UiState>()((set, get) => ({
   setSidebarCollapsed: collapsed => {
     set({ sidebarCollapsed: collapsed, sidebarPinnedOpen: !collapsed });
     // `settings.sidebar` is saved whole, so start from what is stored now: it also holds the M2 list options.
-    const api = currentApi();
-    api
-      .settingsGet()
-      .then(s => api.settingsSet({ sidebar: { ...s.sidebar, collapsed } }))
-      .catch(e => console.error("could not save the sidebar state", e));
+    void saveSidebarPrefs(currentApi(), { collapsed }).catch(() => undefined);
   },
   setSidebarWidth: (width, persist = true) => {
     if (!Number.isFinite(width)) return;
     const sidebarWidth = clampSidebarWidth(width);
     set({ sidebarWidth });
     if (!persist) return;
-    try {
-      localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth));
-    } catch {
-      // The width still applies for this run if storage is unavailable.
-    }
+    if (get().sidebarWidthLoadState === "ready") writeSidebarStorage(SIDEBAR_WIDTH_KEY, String(sidebarWidth));
+    else pendingWidth = sidebarWidth;
   },
   setHostFilter: hostFilter => set({ hostFilter }),
   setTheme: theme => {
     set({ theme });
-    save({ theme });
+    void savePreferences(currentApi(), { theme }).catch(() => undefined);
   },
   setLanguage: language => {
     applyLanguage(language);
-    save({ language });
+    void savePreferences(currentApi(), { language }).catch(() => undefined);
   },
   setPaletteOpen: (paletteOpen, mode = "all") => {
     if (!paletteOpen || !anyOpen()) set({ paletteOpen, paletteMode: paletteOpen ? mode : "all" });
@@ -341,22 +347,88 @@ export const useUi = create<UiState>()((set, get) => ({
   toggleProjectSessions: id => {
     const expandedSessionProjects = toggled(get().expandedSessionProjects, id);
     set({ expandedSessionProjects });
-    try {
-      localStorage.setItem(EXPANDED_PROJECTS_KEY, JSON.stringify([...expandedSessionProjects]));
-    } catch {
-      // The choice still applies for this run if storage is unavailable.
+    if (get().expandedProjectsLoadState === "ready") {
+      writeSidebarStorage(EXPANDED_PROJECTS_KEY, JSON.stringify([...expandedSessionProjects]));
+    } else {
+      pendingExpanded.set(id, expandedSessionProjects.has(id));
+    }
+  },
+  retrySidebarLoad: () => {
+    if (get().sidebarWidthLoadState === "error") {
+      const restored = restoreSidebarWidth();
+      if (restored.sidebarWidthLoadState === "ready") {
+        set(restored);
+        if (pendingWidth !== undefined) get().setSidebarWidth(pendingWidth);
+        pendingWidth = undefined;
+      }
+    }
+    if (get().expandedProjectsLoadState === "error") {
+      const restored = restoreExpandedProjects();
+      if (restored.expandedProjectsLoadState === "ready") {
+        const expanded = restored.expandedSessionProjects;
+        for (const [id, open] of pendingExpanded) {
+          if (open) expanded.add(id);
+          else expanded.delete(id);
+        }
+        set(restored);
+        if (pendingExpanded.size) writeSidebarStorage(EXPANDED_PROJECTS_KEY, JSON.stringify([...expanded]));
+        pendingExpanded.clear();
+      }
     }
   },
   toggleShowDone: id => set(s => ({ showDoneProjects: toggled(s.showDoneProjects, id) })),
   // Theme and language are the user's saved preferences, not session state: a test picks the
   // language in `beforeEach` (`setLanguage("en")`) and `renderWithApi` resets the stores after that.
-  reset: () => set(s => ({ ...initial(), theme: s.theme, language: s.language, languageSetting: s.languageSetting })),
+  reset: () => {
+    pendingWidth = undefined;
+    pendingExpanded.clear();
+    set(s => ({ ...initial(), theme: s.theme, language: s.language, languageSetting: s.languageSetting }));
+  },
 }));
 
 resetters.push(() => useUi.getState().reset());
 
+export function applyLoadedSettings(settings: Settings): void {
+  applyLanguage(settings.language);
+  useUi.setState({ theme: settings.theme, sidebarCollapsed: settings.sidebar.collapsed });
+}
+
+export function useLoadBeforeSaveNotice(api: Api): void {
+  const t = useT();
+  const language = useUi(s => s.language);
+  const settingsFailed = useSettings(s => s.loadState === "error");
+  const tabsFailed = useTabs(s => s.loadState === "error");
+  const sidebarFailed = useUi(s => s.sidebarWidthLoadState === "error" || s.expandedProjectsLoadState === "error");
+  const dbFailed = useDbWorkspace(s => s.loadState === "error");
+  const [retrying, setRetrying] = useState(false);
+  const key = "m33.loadBeforeSave";
+
+  useEffect(() => () => clearFlash(key), []);
+
+  useEffect(() => {
+    if (retrying || !(settingsFailed || tabsFailed || sidebarFailed || dbFailed)) {
+      clearFlash(key);
+      return;
+    }
+    async function retry() {
+      setRetrying(true);
+      const reads: Promise<unknown>[] = [];
+      if (settingsFailed) reads.push(useSettings.getState().load(api).then(applyLoadedSettings));
+      if (tabsFailed) reads.push(useTabs.getState().load(api).then(tab => {
+        const ui = useUi.getState();
+        if (tab && ui.currentSessionId === null) ui.restoreTab(tab);
+      }));
+      if (sidebarFailed) useUi.getState().retrySidebarLoad();
+      if (dbFailed) useDbWorkspace.getState().retryLoad();
+      await Promise.allSettled(reads);
+      setRetrying(false);
+    }
+    flash(t(key), { key, kind: "warning", persistent: true, action: { label: t("m33.retryLoad"), onClick: () => void retry() } });
+  }, [api, t, language, settingsFailed, tabsFailed, sidebarFailed, dbFailed, retrying]);
+}
+
 /** Show a session's own tab (`viewer` null) or one of its file or diff tabs, and open that tab in its workspace. */
-function show(id: string, viewer: Viewer | null): void {
+function show(id: string, viewer: Viewer | null, openTab = true): void {
   const switching = id !== useUi.getState().currentSessionId;
   if (switching) flushDrafts();
   const reveal = (s: Session) => ({ openProjects: new Set(useUi.getState().openProjects).add(s.project_id) });
@@ -380,7 +452,7 @@ function show(id: string, viewer: Viewer | null): void {
       .catch(e => flash(describeError(e)));
   }
   // S-SH-4 (M28-T07): every way to open a session ends here, so every way opens its workspace at its tab; nothing sleeps
-  useTabs.getState().open(id, viewer ? viewerItem(viewer) : undefined);
+  if (openTab) useTabs.getState().open(id, viewer ? viewerItem(viewer) : undefined);
   useNav.getState().push(id);
 }
 /** The tab on screen was closed: `next` shows in the chat; with none, or elsewhere (Split view, Database), no session is open. */

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { applyTheme } from "../app/theme";
 import { BackgroundLayer } from "../features/background/BackgroundLayer";
 import useAppearanceEffects from "./settings/panes/appearance/effects";
@@ -6,44 +6,37 @@ import "../styles/tokens.css";
 import { ErrorBoundary } from "../app/ErrorBoundary";
 import { QuitConfirm } from "../app/QuitConfirm";
 import { setLanguage, t as translate, useT } from "../i18n";
-import { useApi } from "../ipc/context";
+import { ApiProvider, useApi } from "../ipc/context";
 import { describeError } from "../ipc/errorText";
 import { useAccounts } from "../state/accounts";
 import { useHosts } from "../state/hosts";
 import { useProjects } from "../state/projects";
 import { useSessions } from "../state/sessions";
-import { useSettings } from "../state/settings";
+import { useSettings, withSettingsLoadGate } from "../state/settings";
 import { useTabs } from "../state/tabs";
-import { useUi } from "../state/ui";
+import { applyLoadedSettings, useLoadBeforeSaveNotice, useUi } from "../state/ui";
 import { wireStores } from "../state/wire";
-import { ErrorMessage } from "../ui/ErrorState";
 import { flash, Flash } from "../ui/flash";
 import { Frame } from "./Frame";
 import "./tokens.css";
 import "./frame.css";
 
 export default function App() {
+  const api = useApi();
+  const guarded = useMemo(() => withSettingsLoadGate(api), [api]);
   // Shared dialogs and flash notices portal to the body.
   useLayoutEffect(() => {
     document.body.dataset.ui = "next";
     return () => { delete document.body.dataset.ui; };
   }, []);
-  return <><ErrorBoundary><Startup /></ErrorBoundary><QuitConfirm /><Flash /></>;
+  return <ApiProvider api={guarded}><ErrorBoundary><Startup /></ErrorBoundary><QuitConfirm /><Flash /></ApiProvider>;
 }
 
 function Startup() {
   const api = useApi();
   const t = useT();
-  const [attempt, retry] = useState(0);
-  const [phase, setPhase] = useState<"loading" | "ready" | { error: unknown }>("loading");
-  const [pending, setPending] = useState<"appRestart" | "windowClose">();
-  async function recover(action: "appRestart" | "windowClose") {
-    if (pending) return;
-    setPending(action);
-    try { await api[action](); }
-    catch (error) { flash(describeError(error)); }
-    finally { setPending(undefined); }
-  }
+  const [phase, setPhase] = useState<"loading" | "ready">("loading");
+  useLoadBeforeSaveNotice(api);
   const language = useUi(s => s.language);
   const session = useUi(s => s.currentSessionId);
   const theme = useSettings(s => s.settings?.theme);
@@ -64,17 +57,15 @@ function Startup() {
   }, [api, scale]);
   useEffect(() => {
     let live = true;
-    const settings = api.settingsGet();
+    const settings = useSettings.getState().load(api);
     void settings.then(value => {
       if (!live) return;
-      useSettings.getState().set(value);
-      setLanguage(value.language);
-      useUi.setState({ theme: value.theme, sidebarCollapsed: value.sidebar.collapsed });
+      applyLoadedSettings(value);
       setPhase("ready");
-    }, error => {
+    }, () => {
       if (!live) return;
       setLanguage("system");
-      setPhase({ error });
+      setPhase("ready");
     });
     const info = api.appInfo();
     void info.then(appInfo => { if (live) useAccounts.setState({ appInfo }); }, () => undefined);
@@ -85,10 +76,10 @@ function Startup() {
     for (const store of [useProjects, useHosts, useSessions])
       void store.getState().load(api).catch(() => undefined);
     void useTabs.getState().load(api).then(tab => {
-      if (live && tab && useUi.getState().currentSessionId === null) useUi.getState().openTab(tab);
+      if (live && tab && useUi.getState().currentSessionId === null) useUi.getState().restoreTab(tab);
     });
     return () => { live = false; };
-  }, [api, attempt]);
+  }, [api]);
 
   useEffect(() => wireStores(api), [api]);
   useEffect(() => api.on("open-session", ({ id }) => useUi.getState().openSession(id)), [api]);
@@ -97,16 +88,5 @@ function Startup() {
   }, [api, session, phase]);
 
   if (phase === "loading") return <div className="startup" role="status" aria-busy="true">{t("next.frame.loading")}</div>;
-  if (phase !== "ready") return <div className="startup" role="alert" data-tauri-drag-region>
-    <section className="startup-error">
-      <h1>{t("next.frame.failed")}</h1>
-      <ErrorMessage error={describeError(phase.error)} />
-      <div className="modal-footer">
-        <button disabled={!!pending} aria-busy={pending === "appRestart"} onClick={() => void recover("appRestart")}>{t("app.restart")}</button>
-        <button disabled={!!pending} aria-busy={pending === "windowClose"} onClick={() => void recover("windowClose")}>{t("common.close")}</button>
-        <button className="btn-default" disabled={!!pending} onClick={() => { setPhase("loading"); retry(attempt + 1); }}>{t("next.frame.retry")}</button>
-      </div>
-    </section>
-  </div>;
   return <><BackgroundLayer /><Frame /></>;
 }

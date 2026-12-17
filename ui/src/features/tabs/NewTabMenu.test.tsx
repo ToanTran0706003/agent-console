@@ -363,7 +363,7 @@ test("a_new_terminal_from_the_menu_gets_the_keyboard", async () => {
   const focus = vi.spyOn(Terminal.prototype, "focus");
   renderWithApi(<App />, api);
   await screen.findByRole("navigation");
-  await waitFor(() => expect(useTabs.getState().loaded).toBe(true));
+  await waitFor(() => expect(useTabs.getState().loadState).toBe("ready"));
   await act(tick);
   const plus = screen.getByRole("button", { name: MENU });
   const { menu } = await open(plus);
@@ -758,7 +758,7 @@ test("the_keyboard_goes_to_the_new_composer_or_terminal", async () => {
   const focus = vi.spyOn(Terminal.prototype, "focus");
   renderWithApi(<App />, api);
   await screen.findByRole("navigation");
-  await waitFor(() => expect(useTabs.getState().loaded).toBe(true));
+  await waitFor(() => expect(useTabs.getState().loadState).toBe("ready"));
   await act(tick);
   const plus = screen.getByRole("button", { name: MENU });
   let { menu } = await open(plus);

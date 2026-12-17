@@ -157,9 +157,12 @@ fn write_order(conn: &Connection, order: &[&str]) -> Result<()> {
 
 /// Every workspace that has tabs, with its tabs in order, and the open one.
 pub fn get(db: &Db) -> Result<TabsState> {
-    let conn = db.conn();
+    read(&db.conn())
+}
+
+fn read(conn: &Connection) -> Result<TabsState> {
     let mut grouped: Vec<(String, Vec<TabRef>)> = Vec::new();
-    for (key, tab) in tabs(&conn, None)? {
+    for (key, tab) in tabs(conn, None)? {
         match grouped.iter_mut().find(|(k, _)| *k == key) {
             Some((_, tabs)) => tabs.push(tab),
             None => grouped.push((key, vec![tab])),
@@ -174,7 +177,7 @@ pub fn get(db: &Db) -> Result<TabsState> {
         .optional()?;
     let workspaces = grouped
         .into_iter()
-        .map(|(key, tabs)| workspace(&conn, key, tabs))
+        .map(|(key, tabs)| workspace(conn, key, tabs))
         .collect::<Result<Vec<_>>>()?;
     let current = current.filter(|key| workspaces.iter().any(|w| &w.key == key));
     Ok(TabsState {
@@ -209,6 +212,7 @@ pub fn open(db: &Db, target: TabTarget) -> Result<WorkspaceTabs> {
     }
     let mut conn = db.conn();
     let tx = conn.transaction()?;
+    read(&tx)?;
     let (key, host, host_kind): (String, String, Option<String>) = tx
         .query_row(
             &format!(
@@ -286,6 +290,7 @@ pub fn terminal(db: &Db, id: &str) -> Result<(String, Option<String>)> {
 pub fn activate(db: &Db, tab: Option<&str>) -> Result<Option<WorkspaceTabs>> {
     let mut conn = db.conn();
     let tx = conn.transaction()?;
+    read(&tx)?;
     let opened = match tab {
         None => {
             tx.execute(
@@ -312,6 +317,7 @@ pub fn close(db: &Db, ids: &[String]) -> Result<()> {
     }
     let mut conn = db.conn();
     let tx = conn.transaction()?;
+    read(&tx)?;
     {
         let mut delete = tx.prepare_cached("DELETE FROM workspace_tabs WHERE id = ?1")?;
         for id in ids {
@@ -333,6 +339,7 @@ pub fn close(db: &Db, ids: &[String]) -> Result<()> {
 pub fn pin(db: &Db, id: &str, pinned: bool) -> Result<WorkspaceTabs> {
     let mut conn = db.conn();
     let tx = conn.transaction()?;
+    read(&tx)?;
     let key = key_of_tab(&tx, id)?;
     let tabs = one(&tx, &key)?.tabs;
     let others = || tabs.iter().filter(|tab| tab.id != id);
@@ -360,6 +367,7 @@ pub fn pin(db: &Db, id: &str, pinned: bool) -> Result<WorkspaceTabs> {
 pub fn move_to(db: &Db, id: &str, to: usize) -> Result<WorkspaceTabs> {
     let mut conn = db.conn();
     let tx = conn.transaction()?;
+    read(&tx)?;
     let key = key_of_tab(&tx, id)?;
     let tabs = one(&tx, &key)?.tabs;
     let pinned_count = tabs.iter().filter(|tab| tab.pinned).count();

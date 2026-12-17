@@ -85,6 +85,15 @@ impl SettingsService {
     /// The defaults with every stored value laid over them. A key this build does not know
     /// (written by a newer build) or a value it cannot decode is skipped with a warning.
     pub fn get(&self) -> Result<Settings> {
+        self.read(false)
+    }
+
+    /// Read settings for editing. An unreadable block leaves the whole editor's save gate closed.
+    pub fn get_for_editing(&self) -> Result<Settings> {
+        self.read(true)
+    }
+
+    fn read(&self, strict: bool) -> Result<Settings> {
         let defaults = to_map(&Settings::default())?;
         let mut map = defaults.clone();
         for (key, raw) in self.stored()? {
@@ -92,16 +101,14 @@ impl SettingsService {
                 tracing::warn!("ignoring unknown setting {key:?}");
                 continue;
             }
-            let Ok(value) = serde_json::from_str::<Value>(&raw) else {
-                tracing::warn!(key = ?key, value_len = raw.len(), "ignoring setting: stored value is not JSON");
-                continue;
-            };
-            let mut candidate = map.clone();
-            candidate.insert(key.clone(), value);
-            if serde_json::from_value::<Settings>(Value::Object(candidate.clone())).is_ok() {
-                map = candidate;
-            } else {
-                tracing::warn!(key = ?key, value_len = raw.len(), "ignoring setting: cannot decode stored value");
+            match decode_stored(&map, &key, &raw) {
+                Ok(value) => {
+                    map.insert(key, value);
+                }
+                Err(error) if strict => return Err(error),
+                Err(_) => {
+                    tracing::warn!(key = ?key, "ignoring setting: cannot decode stored value")
+                }
             }
         }
         let mut settings: Settings = serde_json::from_value(Value::Object(map)).map_err(invalid)?;
@@ -259,6 +266,7 @@ impl SettingsService {
                 }
             }
         }
+        let mut cleanup_rules_changed = false;
         if let Some(block) = &mut patch.cleanup {
             let old = self.get()?.cleanup;
             if !trusted_cleanup {
@@ -268,7 +276,7 @@ impl SettingsService {
                 block.confirmed_session_ids = old.confirmed_session_ids.clone();
             }
             if block.rules_hash() != old.rules_hash() {
-                self.cleanup_revision.fetch_add(1, Ordering::SeqCst);
+                cleanup_rules_changed = true;
                 // The cleanup service owns the confirmation it writes (it re-hashes after dropping dead pins).
                 if !trusted_cleanup {
                     let reviewed =
@@ -319,6 +327,7 @@ impl SettingsService {
         let search_enabled = next.usage.session_search;
         let usage = next.usage.clone();
         let next = to_map(&next)?;
+        let defaults = to_map(&Settings::default())?;
         let mut moved_projects = 0;
         let mut backfill_search = false;
         #[cfg(test)]
@@ -328,6 +337,18 @@ impl SettingsService {
         {
             let mut conn = self.db.conn();
             let tx = conn.transaction()?;
+            for key in touched.keys() {
+                let raw: Option<String> = tx
+                    .query_row(
+                        "SELECT value_json FROM settings WHERE key = ?1",
+                        [key],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                if let Some(raw) = raw {
+                    decode_stored(&defaults, key, &raw)?;
+                }
+            }
             if touched.contains_key("usage") {
                 // Decide from the flag protected by this write transaction, not the earlier snapshot.
                 let stored: Option<String> = tx
@@ -368,6 +389,9 @@ impl SettingsService {
                 )?;
             }
             tx.commit()?;
+        }
+        if cleanup_rules_changed {
+            self.cleanup_revision.fetch_add(1, Ordering::SeqCst);
         }
         if backfill_search {
             if let Err(error) = crate::session_index::backfill(&self.db, |_rows| {
@@ -424,6 +448,15 @@ impl SettingsService {
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
+}
+
+fn decode_stored(map: &Map<String, Value>, key: &str, raw: &str) -> Result<Value> {
+    let unreadable = |_| CoreError::Invalid(format!("could not read stored setting {key}"));
+    let value: Value = serde_json::from_str(raw).map_err(unreadable)?;
+    let mut candidate = map.clone();
+    candidate.insert(key.to_owned(), value.clone());
+    serde_json::from_value::<Settings>(Value::Object(candidate)).map_err(unreadable)?;
+    Ok(value)
 }
 
 fn to_json<T: serde::Serialize>(v: &T) -> Result<String> {
@@ -1085,6 +1118,46 @@ mod tests {
                 .unwrap(),
             "\"en\""
         );
+    }
+
+    #[test]
+    fn m33_settings_editing_read_reports_corruption_without_exposing_bytes() {
+        let (svc, db, _) = service();
+        assert_eq!(svc.get_for_editing().unwrap(), Settings::default());
+        db.conn()
+            .execute(
+                "INSERT INTO settings VALUES ('future_setting', '{unknown')",
+                [],
+            )
+            .unwrap();
+        assert_eq!(svc.get_for_editing().unwrap(), Settings::default());
+        db.conn()
+            .execute("INSERT INTO settings VALUES ('terminal', '{broken')", [])
+            .unwrap();
+        let error = svc.get_for_editing().unwrap_err().to_string();
+        assert!(error.contains("terminal"));
+        assert!(!error.contains("{broken"));
+        assert_eq!(svc.get().unwrap(), Settings::default());
+    }
+
+    #[test]
+    fn m33_settings_rechecks_the_replaced_key_in_the_write_transaction() {
+        let (mut svc, db, _) = service();
+        let before_write_db = db.clone();
+        svc.before_write_hook = Some(Box::new(move || {
+            before_write_db
+                .conn()
+                .execute("INSERT INTO settings VALUES ('terminal', '{}{}')", [])
+                .unwrap();
+        }));
+        assert!(svc
+            .set(SettingsPatch {
+                terminal: Some(Default::default()),
+                ..Default::default()
+            })
+            .is_err());
+        let stored = svc.stored().unwrap();
+        assert_eq!(stored, vec![("terminal".into(), "{}{}".into())]);
     }
 
     // S-SE-9
