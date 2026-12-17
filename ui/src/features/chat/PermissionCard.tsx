@@ -6,11 +6,11 @@ import { useT } from "../../i18n";
 import { useApi } from "../../ipc/context";
 import { describeError } from "../../ipc/errorText";
 import { DeadlineError } from "../../ipc/deadline";
+import { RequestCardSections, type RequestCardPlacement } from "../../next/RequestCardSections";
 import { useSessions } from "../../state/sessions";
 import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { StateGlyph } from "../../ui/StateGlyph";
-import { composing } from "../../ui/hotkeys";
 import { useRequestCaret, useRequestDraft } from "./requestDraft";
 import "./permission.css";
 
@@ -98,8 +98,8 @@ function Answered(props: { request: Asked; asked: string; resolved: Answer }) {
  * message box had it), and the time left before the core refuses on its own (it only shows the clock: the core decides).
  * Once answered it is one line.
  */
-export function PermissionCard(props: { sessionId: string; request: TranscriptItem; resolved?: TranscriptItem }) {
-  const { sessionId, request, resolved } = props;
+export function PermissionCard(props: RequestCardPlacement & { sessionId: string; request: TranscriptItem; resolved?: TranscriptItem }) {
+  const { sessionId, request, resolved, dockToggle, inHistory } = props;
   const t = useT();
   const api = useApi();
   const agent = useSessions(s => s.byId[sessionId]?.agent);
@@ -185,34 +185,35 @@ export function PermissionCard(props: { sessionId: string; request: TranscriptIt
       // Moving from the focused card to Allow keeps A → click confirmation; leaving a button disarms it.
       if (e.target instanceof HTMLButtonElement || !e.currentTarget.contains(e.relatedTarget as Node | null)) setArmed(undefined);
     }} aria-label={plan !== null ? t("plan.needs", { agent: agentName }) : t("perm.needs", { agent: agentName, tool: ask.tool })}>
-      <div className="ph">
-        <StateGlyph visual="attention" size={12} />
-        <b>{plan !== null ? t("plan.needs", { agent: agentName }) : t(typeof ask.input === "object" && ask.input !== null && typeof (ask.input as { command?: unknown }).command === "string" ? "look08.permission" : "look08.permissionUse", { agent: agentName })}</b>
-        {plan === null ? <code className="perm-tool">{ask.tool}</code> : null}
-        <Countdown deadline={ask.deadline} startedAt={request.at} labelKey="perm.countdown" />
-      </div>
-      {risk?.key === key && risk.risky && <p className="perm-risk"><Icon name="alert" size={14} />{t("perm.risky")}</p>}
-      <pre className={plan !== null ? "plan" : undefined}>{expanded === key ? shownInput.full : shownInput.head}</pre>
-      {shownInput.count > PERM_INPUT_HEAD && <button type="button" className="btn btn-ghost btn-sm" aria-expanded={expanded === key}
-        onClick={() => setExpanded(expanded === key ? undefined : key)}>{expanded === key ? t("rs.perm.showLess") : t("rs.perm.showAll", { n: shownInput.count })}</button>}
-      {ask.reason ? <p className="perm-reason">{t("look08.reason", { reason: ask.reason })}</p> : null}
-      <input ref={reasonRef} className="input input-compact preason" aria-label={plan !== null ? t("plan.reason") : t("perm.reason")} placeholder={plan !== null ? t("plan.reason") : t("perm.reason")} value={reason} onChange={e => entry.state.setState({ reason: e.target.value })} />
-      <div className="acts" onKeyDown={e => {
-        if (composing(e)) return;
-        if (e.repeat && (e.key === "Enter" || e.key === " ") && e.target instanceof HTMLButtonElement && e.target.dataset.permissionAction !== "deny") e.preventDefault();
-      }}>
-        <button type="button" data-permission-action="allow" className={`btn btn-sm perm-allow ${armedType === "allow" ? "btn-outline perm-armed" : "btn-default"}`} disabled={busy} onClick={e => answer({ type: "allow" }, e.currentTarget)}>
-          <span className="perm-label"><span aria-hidden="true" className="perm-sizer">{t("perm.allowAgain")}</span><span>{armedType === "allow" ? t("perm.allowAgain") : plan !== null ? t("plan.approve") : t("perm.allow")}</span></span>
-          {" "}<kbd className="kbd">A</kbd>
-        </button>
-        {(ask.choices ?? []).filter(d => d.type === "allow_always" || d.type === "allow_for_session" || d.type === "allow_with_execpolicy").map(d => (
-          <button key={d.type} type="button" className={`btn btn-sm ${armedType === d.type ? "btn-outline perm-armed" : "btn-ghost"}`} disabled={busy} onClick={e => answer(d, e.currentTarget)}><span className="perm-label"><span aria-hidden="true" className="perm-sizer">{t("perm.allowAgain")}</span><span>{armedType === d.type ? t("perm.allowAgain") : t(`perm.${d.type}`)}</span><span aria-hidden="true" className="perm-sizer">{t(`perm.${d.type}`)}</span></span></button>
-        ))}
-        <button type="button" data-permission-action="deny" className="btn btn-outline btn-sm" disabled={busy} onClick={e => answer({ type: "deny", reason: reason.trim() === "" ? null : reason.trim() }, e.currentTarget)}>
-          {plan !== null ? t("plan.revise") : t("perm.deny")}
-          {" "}<kbd className="kbd">D</kbd>
-        </button>
-      </div>
+      <RequestCardSections dockToggle={dockToggle} inHistory={inHistory}
+        title={<>
+          <StateGlyph visual="attention" size={12} />
+          <span>{plan !== null ? t("plan.needs", { agent: agentName }) : t(typeof ask.input === "object" && ask.input !== null && typeof (ask.input as { command?: unknown }).command === "string" ? "look08.permission" : "look08.permissionUse", { agent: agentName })}</span>
+          {plan === null ? <code className="perm-tool">{ask.tool}</code> : null}
+        </>}
+        meta={<Countdown deadline={ask.deadline} startedAt={request.at} labelKey="perm.countdown" />}
+        actions={<>
+          <button type="button" data-permission-action="allow" className={`btn btn-sm perm-allow ${armedType === "allow" ? "btn-outline perm-armed" : "btn-default"}`} disabled={busy} onClick={e => answer({ type: "allow" }, e.currentTarget)}>
+            <span className="perm-label">
+              <span aria-hidden={armedType === "allow"}>{t(plan !== null ? "plan.approve" : "perm.allow")}{" "}<kbd className="kbd">A</kbd></span>
+              <span aria-hidden={armedType !== "allow"}>{t("perm.allowAgain")}{" "}<kbd className="kbd">A</kbd></span>
+            </span>
+          </button>
+          {(ask.choices ?? []).filter(d => d.type === "allow_always" || d.type === "allow_for_session" || d.type === "allow_with_execpolicy").map(d => (
+            <button key={d.type} type="button" className={`btn btn-sm ${armedType === d.type ? "btn-outline perm-armed" : "btn-ghost"}`} disabled={busy} onClick={e => answer(d, e.currentTarget)}><span className="perm-label"><span aria-hidden="true" className="perm-sizer">{t("perm.allowAgain")}</span><span>{armedType === d.type ? t("perm.allowAgain") : t(`perm.${d.type}`)}</span><span aria-hidden="true" className="perm-sizer">{t(`perm.${d.type}`)}</span></span></button>
+          ))}
+          <button type="button" data-permission-action="deny" className="btn btn-outline btn-sm" disabled={busy} onClick={e => answer({ type: "deny", reason: reason.trim() === "" ? null : reason.trim() }, e.currentTarget)}>
+            {plan !== null ? t("plan.revise") : t("perm.deny")}
+            {" "}<kbd className="kbd">D</kbd>
+          </button>
+        </>}>
+        {risk?.key === key && risk.risky && <p className="perm-risk"><Icon name="alert" size={14} />{t("perm.risky")}</p>}
+        {ask.reason ? <p className="perm-reason">{t("look08.reason", { reason: ask.reason })}</p> : null}
+        <pre className={plan !== null ? "plan" : undefined}>{expanded === key ? shownInput.full : shownInput.head}</pre>
+        {shownInput.count > PERM_INPUT_HEAD && <button type="button" className="btn btn-ghost btn-sm" aria-expanded={expanded === key}
+          onClick={() => setExpanded(expanded === key ? undefined : key)}>{expanded === key ? t("rs.perm.showLess") : t("rs.perm.showAll", { n: shownInput.count })}</button>}
+        <input ref={reasonRef} className="input input-compact preason" aria-label={plan !== null ? t("plan.reason") : t("perm.reason")} placeholder={plan !== null ? t("plan.reason") : t("perm.reason")} value={reason} onChange={e => entry.state.setState({ reason: e.target.value })} />
+      </RequestCardSections>
       <span className="sr-only" aria-live="polite">{armedType ? t("perm.allowAgain") : ""}</span>
     </div>
   );

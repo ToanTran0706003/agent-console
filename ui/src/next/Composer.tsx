@@ -313,22 +313,7 @@ export function Composer(props: {
       <Queue key={id} sessionId={id} onEdit={edit} deliveries={props.deliveries} composer={input}
         pending={queueSending ? <PendingSend sessionId={id} placement="queue" /> : undefined}
         uncertainty={uncertain ? <PendingSendStatus sessionId={id} busy={busyHint} /> : undefined} />
-      {!uncertain && (sending || session?.state === "needs_permission" || session?.state === "error" || session?.state === "working") ? <div className="composer-status">{sending
-          ? <PendingSendStatus sessionId={id} busy={busyHint} />
-          : session?.state === "needs_permission" || session?.state === "error" ? <HintLine sessionId={id} kind="state" />
-          : <LiveActivity sessionId={id} />}</div> : null}
       <div className="compose">
-      {attachments.length > 0 ? (
-        <div className="catts">
-          {attachments.map(path => (
-            <AttachmentChip key={path} sessionId={id} path={path} missing={unavailable.includes(path)}
-              onRemove={() => change({ attachments: attachments.filter(p => p !== path) })} />
-          ))}
-        </div>
-      ) : null}
-        {unavailable.filter(path => attachments.includes(path)).map(path => (
-          <div className="catts composer-status" key={path} role="alert">{t("m33.attachmentMissing", { path })}</div>
-        ))}
         {mention ? (
           <><ComposerMenu id={listId} label={t("composer.mention.label")} items={paths} active={index}
             onActive={setActive} onPick={insertPath} itemKey={path => path} renderItem={fileRow} status={mentionStatus} files />{result?.error && <div role="alert"><ErrorMessage error={result.error} /></div>}</>
@@ -338,6 +323,32 @@ export function Composer(props: {
         ) : hint ? (
           <div className="slash slash-none" role="status">
             {t("composer.commands.none")}
+          </div>
+        ) : null}
+        {!uncertain && (sending || session?.state === "needs_permission" || session?.state === "error" || session?.state === "working") ? (
+          <div className="composer-status composer-notice">{sending
+            ? <PendingSendStatus sessionId={id} busy={busyHint} />
+            : session?.state === "needs_permission" || session?.state === "error" ? <HintLine sessionId={id} kind="state" />
+            : <LiveActivity sessionId={id} />}</div>
+        ) : null}
+        {(loadFailed || saveFailed) && (
+          <div className="catts composer-status" role="alert">
+            <Icon name="alert" size={14} />
+            <span>{t(loadFailed ? "m33.loadBeforeSave" : "m33.draftSaveFailed")}</span>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => void retryDraft()}>
+              {t(loadFailed ? "m33.retryLoad" : "m33.retrySave")}
+            </button>
+          </div>
+        )}
+        {unavailable.filter(path => attachments.includes(path)).map(path => (
+          <div className="catts composer-status" key={path} role="alert">{t("m33.attachmentMissing", { path })}</div>
+        ))}
+        {attachments.length > 0 ? (
+          <div className="catts">
+            {attachments.map(path => (
+              <AttachmentChip key={path} sessionId={id} path={path} missing={unavailable.includes(path)}
+                onRemove={() => change({ attachments: attachments.filter(p => p !== path) })} />
+            ))}
           </div>
         ) : null}
         <div className="compose-input"><textarea
@@ -387,15 +398,6 @@ export function Composer(props: {
             </button>
           </Tooltip>
         } />
-        {(loadFailed || saveFailed) && (
-          <div className="catts composer-status" role="alert">
-            <Icon name="alert" size={14} />
-            <span>{t(loadFailed ? "m33.loadBeforeSave" : "m33.draftSaveFailed")}</span>
-            <button type="button" className="btn btn-outline btn-sm" onClick={() => void retryDraft()}>
-              {t(loadFailed ? "m33.retryLoad" : "m33.retrySave")}
-            </button>
-          </div>
-        )}
       </div>
       <div className="composer-location"><PromptLine host={location.host} dir={location.dir} branch={location.branch} remote={location.remote} /></div>
       {text.trim() && running ? <HintLine sessionId={id} kind="keys" /> : null}

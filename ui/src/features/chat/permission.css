@@ -77,8 +77,11 @@
 .tr-sys .request-answer-label, .tr-sys code { min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
 .tr-sys code { color: var(--muted-foreground); }
 .permcard .perm-label { display: grid; }
-.permcard .perm-label > span { grid-area: 1 / 1; white-space: nowrap; }
-.permcard .perm-sizer { visibility: hidden; }
+.permcard .perm-label > span {
+  grid-area: 1 / 1; display: flex; justify-content: center; align-items: center;
+  gap: var(--space-1h); white-space: nowrap;
+}
+.permcard .perm-label > [aria-hidden="true"] { visibility: hidden; }
 .permcard .perm-armed { color: var(--destructive-text); border-color: var(--destructive-text); }
 .perm-risk { display: flex; align-items: center; gap: var(--space-1); color: var(--destructive-text); margin: 0 14px var(--space-3); }
 .perm-reason { margin: 0 14px 12px; color: var(--muted-foreground); font-size: 12px; line-height: 20px; }

@@ -47,7 +47,8 @@ test("context is absent until data and displays zero as a real reading in the to
   expect(container.querySelector(".ctools-trailing")).toContainElement(ring);
   expect(ring.querySelector("svg")).toHaveAttribute("width", "16");
   // Beside the model chip, before Send; a small readout with no resting fill of its own.
-  expect(ring.closest(".tooltip-trigger")?.previousElementSibling).toContainElement(container.querySelector(".cchip-model"));
+  const model = screen.getByRole("button", { name: /^Model:/ });
+  expect(model.compareDocumentPosition(ring) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(toolbarCss).toMatch(/\.ctools \.composer-context-ring\s*\{[^}]*background:\s*transparent/s);
 });
 
