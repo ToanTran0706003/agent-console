@@ -104,6 +104,22 @@ body[data-ui="next"] .repo-confirm { display: grid; gap: 8px; }
 body[data-ui="next"] .repo-confirm ul { display: grid; gap: 8px; max-block-size: 32vh; overflow: auto; list-style: none; padding: 8px; border: 1px solid var(--rule); border-radius: var(--radius-control); }
 body[data-ui="next"] .repo-confirm li { display: grid; gap: 4px; overflow-wrap: anywhere; }
 body[data-ui="next"] .repo-confirm code { font-family: var(--code-family); color: var(--soft); }
+body[data-ui="next"] .modal:has(.project-removal-review) .modal-title { overflow-wrap: anywhere; }
+body[data-ui="next"] .project-removal-review { display: grid; gap: var(--space-2); overflow-wrap: anywhere; }
+body[data-ui="next"] .project-removal-review p { margin: 0; }
+body[data-ui="next"] .project-removal-review ul { list-style: none; margin: 0; padding: 0; }
+body[data-ui="next"] .project-removal-review .project-removal-machines {
+  display: grid; gap: var(--space-3); max-block-size: 32vh; overflow: auto;
+  padding: var(--space-3); border: 1px solid var(--rule); border-radius: var(--radius-control);
+}
+body[data-ui="next"] .project-removal-machines:focus-visible { outline-offset: -2px; }
+body[data-ui="next"] .project-removal-workspaces { display: grid; gap: var(--space-2); }
+body[data-ui="next"] .project-removal-workspaces > li { min-width: 0; }
+body[data-ui="next"] .project-removal-workspaces li li {
+  min-width: 0; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; color: var(--soft);
+}
+body[data-ui="next"] .project-removal-workspaces small,
+body[data-ui="next"] .project-removal-changed { color: var(--attention); }
 body[data-ui="next"] .projects-overview .startup-error .btn-default { margin-top: var(--space-2); }
 body[data-ui="next"] .modal .machines.mapping-panel { padding: 12px 0 0; height: auto; block-size: auto; }
 body[data-ui="next"] :is(.projects, .mapping-panel) label { min-width: 0; }

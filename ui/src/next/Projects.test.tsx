@@ -184,14 +184,29 @@ it("edits by id through refresh and requires explicit removal with a safe cancel
     { name: "projectUpdate", args: ["b", { name: "Renamed" }] },
   ]));
   await user.click(button("Remove project"));
-  expect(await screen.findByRole("region", { name: "Renamed" })).toHaveTextContent(/files.*disk/i);
-  expect(button("Cancel")).toHaveFocus();
+  const dialog = await screen.findByRole("dialog", { name: "Remove “Renamed”?" });
+  expect(dialog).toHaveAccessibleDescription(/folders.*disk/i);
+  expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
   await user.keyboard("{Enter}");
   expect(api.calls.some(c => c.name === "projectRemove")).toBe(false);
+  expect(button("Remove project")).toHaveFocus();
   await user.click(button("Remove project"));
-  await user.click(button("Remove project"));
+  await user.click(await within(screen.getByRole("dialog")).findByRole("button", { name: "Remove project" }));
   await waitFor(() => expect(api.calls.filter(c => c.name === "projectRemove")).toEqual([{ name: "projectRemove", args: ["b"] }]));
   expect(api.calls.some(c => c.name === "sessionDelete" || c.name === "cleanupRun")).toBe(false);
+});
+
+it("changed_checkout_set_blocks_removal", async () => {
+  const { api, user } = await setup();
+  const project = await openRepository(user);
+  await user.click(project.getByRole("button", { name: "Remove project" }));
+  const review = screen.getByRole("dialog", { name: "Remove “Project A”?" });
+  const confirm = within(review).getByRole("button", { name: "Remove project" });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  await api.tabsOpen({ kind: "terminal", session_id: "s-a1", target: null });
+  await user.click(confirm);
+  expect(api.calls.filter(call => call.name === "projectRemove")).toHaveLength(0);
+  expect(await within(review).findByText("1 terminal tab will close")).toBeVisible();
 });
 
 it("opens Projects from the palette, rejects relative paths and registers the selected remote repository", async () => {

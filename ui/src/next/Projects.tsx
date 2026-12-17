@@ -10,6 +10,7 @@ import { ErrorMessage } from "../ui/ErrorState";
 import { Icon } from "../ui/Icon";
 import { AddProject } from "./AddProject";
 import { Machines } from "./Machines";
+import { RemoveProject } from "./RemoveProject";
 import { ConfirmRepoLocation, remoteHost, RepoMapping, RepoRemovalButton, type Mapping } from "./RepoMapping";
 import { SettingsGroup } from "./settings/primitives/SettingsGroup";
 import type { SettingsPane } from "./settingsSections";
@@ -71,7 +72,7 @@ export function ProjectsOverview({ panes, onOpen }: { panes: SettingsPane[]; onO
   </>;
 }
 
-type WriteLock = { busy: boolean; lock: (busy: boolean) => boolean };
+export type WriteLock = { busy: boolean; lock: (busy: boolean) => boolean };
 export const ProjectWriteLock = createContext<WriteLock | null>(null);
 
 type Location = Mapping & { machine: string; enabled: boolean; local: boolean };
@@ -89,12 +90,12 @@ export function ProjectEditor({ project, write, identity, configuration }: {
   const local = hosts.find(host => host.kind === "local");
   const remote = hosts.filter(remoteHost);
   const [editing, edit] = useState<LocationEdit>();
-  const [confirm, ask] = useState<LocationRemoval | "project">();
+  const [confirm, ask] = useState<LocationRemoval>();
+  const [reviewId, reviewRemoval] = useState<string>();
   const [machineSetup, openMachineSetup] = useState(false);
   const [paths, setPaths] = useState<Mapping[]>();
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
-  const [failure, fail] = useState<ReturnType<typeof describeError>>();
   useEffect(() => {
     let live = true;
     setPaths(undefined);
@@ -106,15 +107,6 @@ export function ProjectEditor({ project, write, identity, configuration }: {
     void Promise.all(reads).then(rows => { if (live) setPaths(rows.flat()); }, () => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [api, hosts, project.repos, attempt]);
-  async function remove() {
-    if (!lock(true)) return;
-    fail(undefined);
-    try {
-      await api.projectRemove(project.id);
-      ask(undefined);
-    } catch (cause) { fail(describeError(cause)); }
-    finally { lock(false); }
-  }
   function refreshLocations() { retry(value => value + 1); }
   function locationsFor(repo: Repo): Location[] {
     const locations: Location[] = [];
@@ -127,7 +119,6 @@ export function ProjectEditor({ project, write, identity, configuration }: {
     }
     return locations;
   }
-  const alert = failure && <div role="alert"><ErrorMessage error={failure} /></div>;
   let mappingForm: ReactNode;
   if (editing) {
     const mapping = editing.kind === "editPath" ? editing.location : undefined;
@@ -185,21 +176,14 @@ export function ProjectEditor({ project, write, identity, configuration }: {
     {configuration}
     <SettingsGroup title={t("next.projects.removal")}>
       <div className="machines machine-stack projects project-editor">
-        {confirm === "project" ? <>
-          <p>{t("next.worktrees.remove", { name: project.name })}</p>
-          {alert}
-          <div className="machine-row machine-actions">
-            <button autoFocus disabled={busy} onClick={() => { ask(undefined); fail(undefined); }}>{t("common.cancel")}</button>
-            <button className="danger" disabled={busy} aria-busy={busy} onClick={() => void remove()}>{t("project.remove")}</button>
-          </div>
-        </> : <>
-          <p>{t("next.worktrees.kept")}</p>
-          <button className="danger" disabled={busy} onClick={() => { fail(undefined); ask("project"); }}>{t("project.remove")}</button>
-        </>}
+        <p>{t("next.worktrees.kept")}</p>
+        <button className="danger" disabled={busy} aria-haspopup="dialog" onClick={() => reviewRemoval(project.id)}>{t("project.remove")}</button>
       </div>
     </SettingsGroup>
+    {reviewId === project.id && <RemoveProject key={reviewId} project={project} hosts={hosts} write={write}
+      close={() => reviewRemoval(undefined)} />}
     {machineSetup && <Machines close={() => openMachineSetup(false)} />}
-    {confirm && confirm !== "project" && <ConfirmRepoLocation kind={confirm.kind} name={confirm.repo.name}
+    {confirm && <ConfirmRepoLocation kind={confirm.kind} name={confirm.repo.name}
       locations={confirm.kind === "detachRepo" ? confirm.locations : [confirm.location]} cancel={() => ask(undefined)}
       change={async () => {
         if (!lock(true)) return;
