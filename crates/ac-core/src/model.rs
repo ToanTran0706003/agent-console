@@ -561,6 +561,22 @@ pub struct GitStatus {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
+pub struct CommitReview {
+    pub head: Option<String>,
+    pub branch_ref: Option<String>,
+    pub tree: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CommitResult {
+    pub commit: String,
+    pub matches_review: bool,
+    pub differing_paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub struct Worktree {
     pub id: String,
     pub repo_id: String,

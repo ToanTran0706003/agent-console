@@ -1,7 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use super::{run_git, run_git_allow_codes, GitError, Runner};
-use crate::model::GitStatus;
+use crate::model::{CommitResult, CommitReview, GitStatus};
 
 pub fn ensure_inside(worktree: &Path, rel: &str) -> Result<PathBuf, GitError> {
     let path = Path::new(rel);
@@ -476,6 +476,196 @@ fn write_commit(runner: &Runner, worktree: &Path, message: &str) -> Result<(), G
         .map(|_| ())
 }
 
+pub(super) const REVIEWED_COMMIT_ARGS: &[&str] = &[
+    "-c",
+    "core.abbrev=no",
+    "-c",
+    "color.ui=never",
+    "commit",
+    "-F",
+    "-",
+];
+
+pub fn review_commit_with_runner(
+    runner: &Runner,
+    worktree: &Path,
+) -> Result<CommitReview, GitError> {
+    let head = runner.run_git_allow_codes(
+        worktree,
+        &["rev-parse", "--verify", "--quiet", "HEAD"],
+        &[0, 1],
+    )?;
+    let branch_ref = runner.run_git_allow_codes(
+        worktree,
+        &["symbolic-ref", "--quiet", "--no-recurse", "HEAD"],
+        &[0, 1],
+    )?;
+    let tree = runner.run_git(worktree, &["write-tree"])?;
+    let nonempty = |text: String| (!text.is_empty()).then_some(text);
+    Ok(CommitReview {
+        head: nonempty(head.trim_end_matches(['\r', '\n']).into()),
+        branch_ref: nonempty(branch_ref.trim_end_matches(['\r', '\n']).into()),
+        tree: tree.trim().into(),
+    })
+}
+
+fn object_id(value: &str) -> bool {
+    matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn commit_summary_id(output: &str) -> Option<&str> {
+    let (_, details) = output.lines().next()?.strip_prefix('[')?.split_once(' ')?;
+    let (header, _) = details.split_once("] ")?;
+    let commit = header.split_whitespace().next_back()?;
+    object_id(commit).then_some(commit)
+}
+
+fn commit_tree_and_parents(
+    runner: &Runner,
+    worktree: &Path,
+    commit: &str,
+) -> Result<(String, String), GitError> {
+    let metadata = runner.run_git(
+        worktree,
+        &[
+            "--no-replace-objects",
+            "show",
+            "--no-patch",
+            "--no-notes",
+            "--no-show-signature",
+            "--format=%T%x00%P",
+            commit,
+            "--",
+        ],
+    )?;
+    let (tree, parents) = metadata
+        .trim_end_matches(['\r', '\n'])
+        .split_once('\0')
+        .ok_or_else(|| {
+            GitError::Invalid("Git did not return the commit tree and parents".into())
+        })?;
+    Ok((tree.into(), parents.into()))
+}
+
+pub fn commit_reviewed_with_runner(
+    runner: &Runner,
+    worktree: &Path,
+    message: &str,
+    review: &CommitReview,
+) -> Result<CommitResult, GitError> {
+    if message.trim().is_empty() {
+        return Err(GitError::CommitMessageEmpty);
+    }
+    if review_commit_with_runner(runner, worktree)? != *review {
+        return Err(GitError::CommitReviewChanged);
+    }
+
+    let output = runner.run_git_stdin(worktree, REVIEWED_COMMIT_ARGS, message)?;
+    // A hook or another process can move HEAD before we read it again.
+    let commit = commit_summary_id(&output).ok_or_else(|| {
+        GitError::ChangesRefreshFailed(Box::new(GitError::Invalid(
+            "Git did not report the new commit ID".into(),
+        )))
+    })?;
+    let comparison = (|| {
+        let (tree, parents) = commit_tree_and_parents(runner, worktree, commit)?;
+        let differing_paths = if tree == review.tree {
+            Vec::new()
+        } else {
+            runner
+                .run_git(
+                    worktree,
+                    &[
+                        "--no-replace-objects",
+                        "diff-tree",
+                        "-r",
+                        "--no-renames",
+                        "--name-only",
+                        "--no-commit-id",
+                        "-z",
+                        &review.tree,
+                        &tree,
+                        "--",
+                    ],
+                )?
+                .split_terminator('\0')
+                .map(str::to_owned)
+                .collect()
+        };
+        Ok::<_, GitError>(CommitResult {
+            commit: commit.into(),
+            matches_review: tree == review.tree && parents == review.head.as_deref().unwrap_or(""),
+            differing_paths,
+        })
+    })();
+    comparison.map_err(|error| {
+        GitError::ChangesRefreshFailed(Box::new(GitError::Invalid(format!(
+            "Could not compare commit {commit} with its review: {error}"
+        ))))
+    })
+}
+
+pub fn undo_reviewed_commit_with_runner(
+    runner: &Runner,
+    worktree: &Path,
+    commit: &str,
+    review: &CommitReview,
+) -> Result<(), GitError> {
+    undo_reviewed_commit(runner, worktree, commit, review, || {})
+}
+
+fn undo_reviewed_commit(
+    runner: &Runner,
+    worktree: &Path,
+    commit: &str,
+    review: &CommitReview,
+    before_update: impl FnOnce(),
+) -> Result<(), GitError> {
+    let branch = review
+        .branch_ref
+        .as_deref()
+        .ok_or(GitError::CommitUndoDetached)?;
+    let parent = review
+        .head
+        .as_deref()
+        .ok_or(GitError::CommitUndoUnavailable)?;
+    if !branch.starts_with("refs/heads/") || !object_id(parent) || !object_id(commit) {
+        return Err(GitError::CommitUndoUnavailable);
+    }
+    let (_, actual_parents) = commit_tree_and_parents(runner, worktree, commit)?;
+    if actual_parents != parent {
+        return Err(GitError::CommitUndoUnavailable);
+    }
+    let still_at_commit = || {
+        let output = runner.run_git(
+            worktree,
+            &[
+                "for-each-ref",
+                "--count=1",
+                "--format=%(refname)%00%(objectname)%00%(symref)",
+                branch,
+            ],
+        )?;
+        Ok::<_, GitError>(
+            output
+                .trim_end_matches(['\r', '\n'])
+                .split('\0')
+                .eq([branch, commit, ""]),
+        )
+    };
+    if !still_at_commit()? {
+        return Err(GitError::CommitUndoBranchMoved);
+    }
+
+    before_update();
+    match runner.undo_commit_ref(worktree, branch, parent, commit) {
+        Err(GitError::Failed { .. }) if still_at_commit().is_ok_and(|current| !current) => {
+            Err(GitError::CommitUndoBranchMoved)
+        }
+        result => result,
+    }
+}
+
 pub fn commit_command_text(message: &str) -> String {
     format!("git commit -m '{}'", message.replace('\'', "''"))
 }
@@ -485,6 +675,243 @@ mod tests {
     use super::*;
     use crate::testing::TestRepo;
     use std::sync::Mutex;
+
+    #[test]
+    fn m33_commit_rejects_changed_index() {
+        let repo = TestRepo::new();
+        let path = &repo.path;
+        std::fs::write(path.join("a.txt"), "reviewed").unwrap();
+        run_git(path, &["add", "--", "a.txt"]).unwrap();
+        let review = review_commit_with_runner(&Runner::Local, path).unwrap();
+        let original_head = run_git(path, &["rev-parse", "HEAD"]).unwrap();
+
+        std::fs::write(path.join("b.txt"), "added after review").unwrap();
+        run_git(path, &["add", "--", "b.txt"]).unwrap();
+        assert!(matches!(
+            commit_reviewed_with_runner(&Runner::Local, path, "reviewed", &review),
+            Err(GitError::CommitReviewChanged)
+        ));
+        assert_eq!(
+            run_git(path, &["rev-parse", "HEAD"]).unwrap(),
+            original_head
+        );
+
+        let review = review_commit_with_runner(&Runner::Local, path).unwrap();
+        run_git(
+            path,
+            &["commit", "--allow-empty", "--only", "-m", "advance HEAD"],
+        )
+        .unwrap();
+        let advanced_head = run_git(path, &["rev-parse", "HEAD"]).unwrap();
+        assert_ne!(advanced_head, original_head);
+        assert_eq!(run_git(path, &["write-tree"]).unwrap().trim(), review.tree);
+        assert!(matches!(
+            commit_reviewed_with_runner(&Runner::Local, path, "reviewed", &review),
+            Err(GitError::CommitReviewChanged)
+        ));
+        assert_eq!(
+            run_git(path, &["rev-parse", "HEAD"]).unwrap(),
+            advanced_head
+        );
+
+        let review = review_commit_with_runner(&Runner::Local, path).unwrap();
+        run_git(path, &["switch", "-c", "same-tip"]).unwrap();
+        assert!(matches!(
+            commit_reviewed_with_runner(&Runner::Local, path, "reviewed", &review),
+            Err(GitError::CommitReviewChanged)
+        ));
+        assert_eq!(
+            run_git(path, &["rev-parse", "HEAD"]).unwrap(),
+            advanced_head
+        );
+    }
+
+    #[test]
+    fn m33_commit_postcheck_detects_hook_change() {
+        let repo = TestRepo::new();
+        let path = &repo.path;
+        std::fs::write(path.join("a.txt"), "reviewed").unwrap();
+        std::fs::write(path.join("b.txt"), "staged by hook").unwrap();
+        run_git(path, &["add", "--", "a.txt"]).unwrap();
+        let review = review_commit_with_runner(&Runner::Local, path).unwrap();
+        install_hook(&repo, "pre-commit", "git add -- b.txt\ntouch hook-ran\n");
+
+        let result =
+            commit_reviewed_with_runner(&Runner::Local, path, "reviewed", &review).unwrap();
+        assert!(path.join("hook-ran").is_file());
+        assert_eq!(
+            result.commit,
+            run_git(path, &["rev-parse", "HEAD"]).unwrap().trim()
+        );
+        assert!(!result.matches_review);
+        assert_eq!(result.differing_paths, ["b.txt"]);
+
+        let head = run_git(path, &["rev-parse", "HEAD"]).unwrap();
+        std::fs::write(path.join("a.txt"), "another review").unwrap();
+        run_git(path, &["add", "--", "a.txt"]).unwrap();
+        let review = review_commit_with_runner(&Runner::Local, path).unwrap();
+        install_hook(&repo, "pre-commit", "echo 'hook refused' >&2\nexit 1\n");
+        let error =
+            commit_reviewed_with_runner(&Runner::Local, path, "reviewed", &review).unwrap_err();
+        assert!(error.to_string().contains("hook refused"));
+        assert_eq!(run_git(path, &["rev-parse", "HEAD"]).unwrap(), head);
+    }
+
+    #[test]
+    fn m33_commit_returns_created_id_when_a_post_commit_hook_moves_head() {
+        let repo = TestRepo::new();
+        let path = &repo.path;
+        std::fs::write(path.join("a.txt"), "reviewed").unwrap();
+        run_git(path, &["add", "--", "a.txt"]).unwrap();
+        let review = review_commit_with_runner(&Runner::Local, path).unwrap();
+        install_hook(
+            &repo,
+            "post-commit",
+            "git update-ref refs/heads/main HEAD^ HEAD\n",
+        );
+
+        let result =
+            commit_reviewed_with_runner(&Runner::Local, path, "reviewed", &review).unwrap();
+        let head = run_git(path, &["rev-parse", "HEAD"]).unwrap();
+        assert_eq!(Some(head.trim()), review.head.as_deref());
+        assert_ne!(result.commit, head.trim());
+        assert_eq!(
+            run_git(path, &["log", "-1", "--format=%s", &result.commit])
+                .unwrap()
+                .trim(),
+            "reviewed"
+        );
+        assert!(result.matches_review);
+    }
+
+    fn install_hook(repo: &TestRepo, name: &str, script: &str) {
+        run_git(&repo.path, &["config", "core.hooksPath", ".git/hooks"]).unwrap();
+        let path = repo.path.join(".git").join("hooks").join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+
+    fn reviewed_commit_on_a(repo: &TestRepo) -> (CommitReview, CommitResult) {
+        let path = &repo.path;
+        run_git(path, &["switch", "-c", "A"]).unwrap();
+        std::fs::write(path.join("a.txt"), "reviewed").unwrap();
+        run_git(path, &["add", "--", "a.txt"]).unwrap();
+        let review = review_commit_with_runner(&Runner::Local, path).unwrap();
+        let result =
+            commit_reviewed_with_runner(&Runner::Local, path, "reviewed", &review).unwrap();
+        assert!(result.matches_review);
+        (review, result)
+    }
+
+    #[test]
+    fn m33_undo_refuses_competing_update() {
+        let repo = TestRepo::new();
+        let path = &repo.path;
+        let (review, result) = reviewed_commit_on_a(&repo);
+        run_git(path, &["switch", "-c", "B"]).unwrap();
+        run_git(path, &["commit", "--allow-empty", "-m", "competing"]).unwrap();
+        let competing = run_git(path, &["rev-parse", "B"]).unwrap();
+        std::fs::write(path.join("other.txt"), "staged and kept").unwrap();
+        run_git(path, &["add", "--", "other.txt"]).unwrap();
+        std::fs::write(path.join("other.txt"), "working copy").unwrap();
+        let index = run_git(path, &["ls-files", "--stage"]).unwrap();
+        let error = undo_reviewed_commit(&Runner::Local, path, &result.commit, &review, || {
+            run_git(
+                path,
+                &[
+                    "update-ref",
+                    "refs/heads/A",
+                    competing.trim(),
+                    &result.commit,
+                ],
+            )
+            .unwrap();
+        })
+        .unwrap_err();
+        assert!(matches!(error, GitError::CommitUndoBranchMoved));
+        for branch in ["A", "B", "HEAD"] {
+            assert_eq!(run_git(path, &["rev-parse", branch]).unwrap(), competing);
+        }
+        assert_eq!(repo.current_branch(), "B");
+        assert_eq!(run_git(path, &["ls-files", "--stage"]).unwrap(), index);
+        assert_eq!(read(&repo, "other.txt"), "working copy");
+    }
+
+    #[test]
+    fn m33_undo_targets_reviewed_branch_after_switch() {
+        let repo = TestRepo::new();
+        let path = &repo.path;
+        let (review, result) = reviewed_commit_on_a(&repo);
+        run_git(path, &["switch", "-c", "B"]).unwrap();
+        let index = run_git(path, &["ls-files", "--stage"]).unwrap();
+        undo_reviewed_commit_with_runner(&Runner::Local, path, &result.commit, &review).unwrap();
+        assert_eq!(
+            run_git(path, &["rev-parse", "A"]).unwrap().trim(),
+            review.head.as_deref().unwrap()
+        );
+        assert_eq!(repo.current_branch(), "B");
+        assert_eq!(
+            run_git(path, &["rev-parse", "B"]).unwrap().trim(),
+            result.commit
+        );
+        assert_eq!(run_git(path, &["ls-files", "--stage"]).unwrap(), index);
+        assert_eq!(read(&repo, "a.txt"), "reviewed");
+
+        run_git(path, &["commit", "--allow-empty", "-m", "advance A"]).unwrap();
+        let advanced = run_git(path, &["rev-parse", "B"]).unwrap();
+        run_git(path, &["update-ref", "refs/heads/A", advanced.trim()]).unwrap();
+        assert!(matches!(
+            undo_reviewed_commit_with_runner(&Runner::Local, path, &result.commit, &review),
+            Err(GitError::CommitUndoBranchMoved)
+        ));
+        for branch in ["A", "B"] {
+            assert_eq!(run_git(path, &["rev-parse", branch]).unwrap(), advanced);
+        }
+
+        run_git(path, &["switch", "--detach"]).unwrap();
+        std::fs::write(path.join("a.txt"), "detached review").unwrap();
+        run_git(path, &["add", "--", "a.txt"]).unwrap();
+        let detached = review_commit_with_runner(&Runner::Local, path).unwrap();
+        assert_eq!(detached.branch_ref, None);
+        let result =
+            commit_reviewed_with_runner(&Runner::Local, path, "detached", &detached).unwrap();
+        run_git(path, &["switch", "-c", "attached"]).unwrap();
+        assert!(matches!(
+            undo_reviewed_commit_with_runner(&Runner::Local, path, &result.commit, &detached),
+            Err(GitError::CommitUndoDetached)
+        ));
+        assert_eq!(
+            run_git(path, &["rev-parse", "HEAD"]).unwrap().trim(),
+            result.commit
+        );
+        for branch in ["A", "B"] {
+            assert_eq!(run_git(path, &["rev-parse", branch]).unwrap(), advanced);
+        }
+    }
+
+    #[test]
+    fn m33_unborn_commit_has_no_undo() {
+        let repo = TestRepo::new();
+        let path = &repo.path;
+        run_git(path, &["symbolic-ref", "HEAD", "refs/heads/unborn"]).unwrap();
+        let review = review_commit_with_runner(&Runner::Local, path).unwrap();
+        assert_eq!(review.head, None);
+        assert_eq!(review.branch_ref.as_deref(), Some("refs/heads/unborn"));
+        let result = commit_reviewed_with_runner(&Runner::Local, path, "first", &review).unwrap();
+        assert!(result.matches_review);
+        assert!(matches!(
+            undo_reviewed_commit_with_runner(&Runner::Local, path, &result.commit, &review),
+            Err(GitError::CommitUndoUnavailable)
+        ));
+        assert_eq!(
+            run_git(path, &["rev-parse", "HEAD"]).unwrap().trim(),
+            result.commit
+        );
+    }
 
     /// A trash that records `(path inside the repo, text)` and then removes the path, the way the Recycle Bin moves it
     /// away.
