@@ -1,8 +1,10 @@
 import { act, fireEvent, waitFor, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { setLanguage } from "../i18n";
 import { previewFake } from "../ipc/preview";
 import { renderWithApi } from "../test/render";
 import App from "./App";
+import { ChangesView } from "./ChangesView";
 
 async function setup(remote = false) {
   const api = previewFake("changes");
@@ -60,7 +62,39 @@ it("rechecks before discard and refreshes even after a failed write", async () =
   expect(discard).toBeEnabled();
 });
 
-it("ignores a late suggestion, retains a failed commit and refreshes once after success", async () => {
+it("commit_before_groups_survives_clean", async () => {
+  const { api, pane, user, show } = await setup();
+  await show("Changes");
+  const input = await pane.findByRole("textbox", { name: "Commit message" });
+  const submit = pane.getByRole("button", { name: "Commit" });
+  const copy = pane.getByRole("button", { name: "Copy git command" });
+  const header = pane.getByRole("heading", { name: /^Staged/ });
+  expect(submit.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(submit).toBeDisabled();
+  await user.type(input, "   ");
+  expect(submit).toBeDisabled();
+  expect(copy).toBeDisabled();
+  await user.clear(input);
+  await user.type(input, "Draft while the list changes");
+  expect(submit).toBeEnabled();
+
+  api.seed.gitStatusBySession["s-run"]!.files = [];
+  await user.click(pane.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(header).not.toBeInTheDocument());
+  expect(submit).toBeVisible();
+  expect(submit).toBeDisabled();
+  expect(pane.getByRole("textbox", { name: "Commit message" })).toHaveValue("Draft while the list changes");
+  expect(copy).toBeEnabled();
+  await user.click(copy);
+  expect(await navigator.clipboard.readText()).toBe("git commit -m 'Draft while the list changes'");
+
+  await user.clear(input);
+  expect(pane.queryByRole("textbox", { name: "Commit message" })).not.toBeInTheDocument();
+  expect(submit).toBeVisible();
+  expect(copy).toBeDisabled();
+});
+
+it("ignores a late suggestion, retains a pending or failed commit and refreshes once after success", async () => {
   const { api, pane, user, show } = await setup();
   await show("Changes");
   let resolve!: (value: string) => void;
@@ -73,13 +107,58 @@ it("ignores a late suggestion, retains a failed commit and refreshes once after 
   const submit = pane.getByRole("button", { name: "Commit" });
   api.failNext("gitCommit", "author missing");
   await user.click(submit);
-  await pane.findByRole("alert");
+  const error = await pane.findByRole("alert");
+  expect(submit.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(input).toHaveValue("my message");
+  let finish!: () => void;
+  const pending = new Promise<void>(done => { finish = done; });
+  const gitCommit = api.gitCommit.bind(api);
+  const commit = vi.spyOn(api, "gitCommit").mockImplementationOnce(async (...args) => {
+    await pending;
+    return gitCommit(...args);
+  });
   const start = api.calls.length;
   fireEvent.click(submit);
   fireEvent.click(submit);
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(submit).toBeDisabled();
+  expect(submit).toHaveAttribute("aria-busy", "true");
+  expect(input).toHaveAttribute("readonly");
+  expect(input).toHaveValue("my message");
+  await act(async () => finish());
   await waitFor(() => expect(input).toHaveValue(""));
+  expect(submit).toHaveAttribute("aria-busy", "false");
   expect(api.calls.slice(start).filter(c => c.name.startsWith("git")).map(c => c.name)).toEqual(["gitCommit", "gitStatus"]);
+});
+
+it("scopes commit drafts to the session and branch when a commit completes late", async () => {
+  const api = previewFake("changes");
+  const status = api.seed.gitStatusBySession["s-run"]!;
+  api.seed.gitStatusBySession["s-wait"] = structuredClone(status);
+  const { user, rerender } = renderWithApi(<ChangesView sessionId="s-run" />, api);
+  act(() => setLanguage("en"));
+
+  let finish!: () => void;
+  const pending = new Promise<void>(done => { finish = done; });
+  const gitCommit = api.gitCommit.bind(api);
+  vi.spyOn(api, "gitCommit").mockImplementationOnce(async (...args) => {
+    await pending;
+    return gitCommit(...args);
+  });
+  await user.type(await screen.findByRole("textbox", { name: "Commit message" }), "First session draft");
+  await user.click(screen.getByRole("button", { name: "Commit" }));
+
+  rerender(<ChangesView sessionId="s-wait" />);
+  const editor = await screen.findByRole("textbox", { name: "Commit message" });
+  expect(editor).toHaveValue("");
+  await user.type(editor, "Second session draft");
+  await act(async () => finish());
+  expect(editor).toHaveValue("Second session draft");
+
+  api.seed.gitStatusBySession["s-wait"]!.branch = "another-branch";
+  await user.click(screen.getByRole("button", { name: "Refresh" }));
+  await screen.findByText("another-branch");
+  expect(screen.getByRole("textbox", { name: "Commit message" })).toHaveValue("");
 });
 
 it("drops an old diff response after changing selection", async () => {
