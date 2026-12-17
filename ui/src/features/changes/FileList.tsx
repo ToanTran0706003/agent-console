@@ -1,6 +1,6 @@
 import { composing } from "../../ui/hotkeys";
 import type { GitStatus } from "../../bindings/GitStatus";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { GitFileStatus } from "../../bindings/GitFileStatus";
 import type { GroupOrder } from "../../bindings/GroupOrder";
 import { useT, type Key } from "../../i18n";
@@ -31,21 +31,24 @@ const CONFIRM_MS = 3000;
 
 /**
  * The three lists of the Changes tab, each a labelled group with its count; an empty one is not drawn. A row picks the
- * file (its diff opens beside the list) and carries the buttons: Stage or Unstage, and Discard, which asks twice
- * (S-GL-5: no browser dialogs). Only one row asks at a time, and it stops asking after 3 s.
+ * file (its diff opens beside the list) and carries Stage, Unstage or Discard actions for its group.
+ * The legacy inline discard asks for a second click within 3 s. The next view owns its discard dialog.
  */
 export function FileList(props: {
   status: GitStatus | null;
-  review(path: string): Promise<GitStatus | null>;
   groups: Record<Group, GitFileStatus[]>;
   groupOrder: GroupOrder;
   selected: Selection | null;
   busy: boolean;
   discardReason?: string;
+  headerActions?(group: Group): ReactNode;
   onSelect(selection: Selection): void;
   onStage(path: string): void;
   onUnstage(path: string): void;
-  onDiscard(path: string): void;
+  discard: { request(group: Group, path: string): void } | {
+    review(path: string): Promise<GitStatus | null>;
+    write(path: string): void;
+  };
 }) {
   const { groups, selected, busy } = props;
   const orderedGroups = props.groupOrder === "changes_first" ? [GROUPS[1]!, GROUPS[0]!, GROUPS[2]!] : GROUPS;
@@ -61,14 +64,19 @@ export function FileList(props: {
   useEffect(() => () => { request.current++; clearTimeout(timer.current); }, []);
 
   async function discard(group: Group, path: string) {
+    const action = props.discard;
+    if ("request" in action) {
+      action.request(group, path);
+      return;
+    }
     const key = `${group}:${path}`;
     cancel();
     if (asking?.key === key && asking.status === props.status) {
-      props.onDiscard(path);
+      action.write(path);
       return;
     }
     const id = request.current;
-    const status = await props.review(path);
+    const status = await action.review(path);
     if (!status || id !== request.current) return;
     setAsking({ key, status });
     timer.current = setTimeout(() => setAsking(null), CONFIRM_MS);
@@ -83,6 +91,7 @@ export function FileList(props: {
             <span className="chip-count chg-count" data-testid="group-count" aria-label={String(groups[g.id].length)}>
               {groups[g.id].length}
             </span>
+            {props.headerActions?.(g.id)}
           </h3>
           <ul className="chg-rows">
             {groups[g.id].map(f => {
