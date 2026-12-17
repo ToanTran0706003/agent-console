@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { AskQuestion } from "../../bindings/AskQuestion";
 import type { TranscriptItem } from "../../bindings/TranscriptItem";
 import { useT } from "../../i18n";
@@ -10,26 +10,26 @@ import { flash } from "../../ui/flash";
 import { Icon } from "../../ui/Icon";
 import { StateGlyph } from "../../ui/StateGlyph";
 import { Countdown } from "./PermissionCard";
+import { useRequestCaret, useRequestDraft, type QuestionDraft, type RequestDraftEntry } from "./requestDraft";
 import "./permission.css";
 import "./question.css";
 
-/** What the user has done to one question so far. */
-type Draft = { picked: string[]; other: string; otherOn: boolean };
-const EMPTY: Draft = { picked: [], other: "", otherOn: false };
+const EMPTY: QuestionDraft = { picked: [], other: "", otherOn: false };
 
 /** A question without options can only be answered by typing. */
 const typedOnly = (q: AskQuestion) => q.options.length === 0;
 
 /** What goes back for one question: the labels picked, then the text typed (when it is in use). */
-function answerOf(q: AskQuestion, d: Draft): string[] {
+function answerOf(q: AskQuestion, d: QuestionDraft): string[] {
   const typed = d.otherOn || typedOnly(q) ? d.other.trim() : "";
   return [...d.picked, ...(typed === "" ? [] : [typed])];
 }
 
 /** One question: its chip, the text, and the options as toggles (one at a time, unless the agent allows several), then "Other…". */
-function Ask(props: { question: AskQuestion; draft: Draft; busy: boolean; onChange: (d: Draft) => void }) {
+function Ask(props: { question: AskQuestion; draft: QuestionDraft; busy: boolean; onChange: (d: QuestionDraft) => void; entry: RequestDraftEntry; index: number }) {
   const t = useT();
   const { question: q, draft, busy, onChange } = props;
+  const inputRef = useRequestCaret(props.entry, props.index);
   const pick = (label: string) => {
     const on = draft.picked.includes(label);
     const picked = q.multi_select ? (on ? draft.picked.filter(l => l !== label) : [...draft.picked, label]) : on ? [] : [label];
@@ -61,6 +61,7 @@ function Ask(props: { question: AskQuestion; draft: Draft; busy: boolean; onChan
       ) : null}
       {typing ? (
         <input
+          ref={inputRef}
           className="input input-compact ask-other"
           type={q.secret ? "password" : "text"}
           autoComplete="off"
@@ -103,9 +104,7 @@ export function QuestionCard(props: { sessionId: string; request: TranscriptItem
   const api = useApi();
   const agent = useSessions(s => s.byId[sessionId]?.agent);
   const ask = request.event;
-  const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [busy, setBusy] = useState(false);
-  const sending = useRef(false);
+  const { entry, draft: { answers: drafts, busy } } = useRequestDraft(sessionId, request, resolved === undefined);
   const restoreFocus = useRef<HTMLButtonElement | null>(null);
 
   useLayoutEffect(() => {
@@ -122,9 +121,8 @@ export function QuestionCard(props: { sessionId: string; request: TranscriptItem
   const answers = ask.questions.map((q, i) => answerOf(q, draftAt(i)));
   const complete = answers.every(a => a.length > 0);
   const send = (given: string[][] | null, button: HTMLButtonElement) => {
-    if (sending.current) return;
-    sending.current = true;
-    setBusy(true);
+    if (entry.state.getState().busy) return;
+    entry.state.setState({ busy: true });
     api
       .sessionAnswerQuestion(sessionId, ask.request_id, given)
       .catch(e => {
@@ -133,7 +131,7 @@ export function QuestionCard(props: { sessionId: string; request: TranscriptItem
           action: { label: t("error.retry"), onClick: () => send(given, button) },
         } : undefined);
       })
-      .finally(() => { sending.current = false; setBusy(false); });
+      .finally(() => entry.state.setState({ busy: false }));
   };
   const name = t("ask.needs", { agent: t(`agent.${agent ?? "claude"}`) });
   return (
@@ -144,7 +142,8 @@ export function QuestionCard(props: { sessionId: string; request: TranscriptItem
         <Countdown deadline={ask.deadline} startedAt={request.at} labelKey="ask.countdown" />
       </div>
       {ask.questions.map((q, i) => (
-        <Ask key={i} question={q} draft={draftAt(i)} busy={busy} onChange={d => setDrafts(ds => ask.questions.map((_, j) => (j === i ? d : (ds[j] ?? EMPTY))))} />
+        <Ask key={i} question={q} draft={draftAt(i)} busy={busy} entry={entry} index={i}
+          onChange={d => entry.state.setState(state => ({ answers: ask.questions.map((_, j) => j === i ? d : (state.answers[j] ?? EMPTY)) }))} />
       ))}
       <div className="acts">
         <button type="button" className="btn btn-default btn-sm" disabled={busy || !complete} onClick={e => send(answers, e.currentTarget)}>
