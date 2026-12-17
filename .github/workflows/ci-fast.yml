@@ -1,0 +1,230 @@
+name: CI Fast (shadow)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-fast-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      route: ${{ steps.classify.outputs.route }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - name: Classify changes against main
+        id: classify
+        run: |
+          head=$(git rev-parse --verify HEAD)
+          args=(--head "$head")
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            args+=(--force-full)
+          elif main=$(git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}'); then
+            if base=$(git merge-base "$main" "$head"); then
+              args+=(--base "$base")
+            elif (( $? != 1 )); then
+              exit 1
+            fi
+          elif (( $? != 1 )); then
+            exit 1
+          fi
+          result=$(node scripts/ci-route.mjs "${args[@]}")
+          printf '%s\n' "$result"
+          route=$(node -e 'const { route } = JSON.parse(process.argv[1]); if (!["ui", "full"].includes(route)) process.exit(1); console.log(route)' "$result")
+          printf 'route=%s\n' "$route" >> "$GITHUB_OUTPUT"
+
+  project:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - run: node scripts/check-version.mjs
+      - run: node --test "scripts/*.test.mjs"
+      - run: node scripts/traceability.mjs --check
+
+  guards:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Run and verify source guards
+        run: |
+          node scripts/cargo-test-tmp.mjs --test source_guards | tee source-guards.log
+          grep -Eq '^test result: ok\. [1-9][0-9]* passed;' source-guards.log
+
+  rust:
+    needs: route
+    if: needs.route.outputs.route == 'full'
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - name: Rust toolchain (rust-toolchain.toml) with clippy and rustfmt
+        run: |
+          rustup toolchain install
+          rustup component add clippy rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: node scripts/cargo-test-tmp.mjs
+      - name: Check generated bindings for drift
+        run: |
+          changes=$(git status --porcelain --untracked-files=all -- ui/src/bindings)
+          if [[ -n "$changes" ]]; then
+            printf '%s\n' "$changes"
+            exit 1
+          fi
+
+  ui:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ui/package-lock.json
+      - run: npm --prefix ui ci
+      - if: matrix.shard == 1
+        run: npm --prefix ui run typecheck
+      - name: Run Vitest shard
+        run: npm --prefix ui test -- --shard=${{ matrix.shard }}/3 --reporter=default --reporter=json --outputFile.json=ci-test-results.json
+      - name: List the full Windows Vitest inventory
+        if: matrix.shard == 1
+        working-directory: ui
+        run: npm exec -- vitest list --filesOnly --json=ci-test-files.json
+      - name: Record workspace-relative test files
+        working-directory: ui
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+          import { isAbsolute, relative, sep } from 'node:path';
+
+          const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
+          const relativeFile = (path) => {
+            const file = relative(process.cwd(), path);
+            assert(file && !isAbsolute(file) && file !== '..' && !file.startsWith(`..${sep}`), `Invalid test path: ${path}`);
+            return file.split(sep).join('/');
+          };
+          const report = read('ci-test-results.json');
+          assert.equal(report.success, true, 'Vitest report did not record success');
+          mkdirSync('ci-inventory', { recursive: true });
+          writeFileSync('ci-inventory/shard.json', JSON.stringify(report.testResults.map(({ name }) => relativeFile(name))));
+          if (process.env.SHARD === '1') {
+            const full = read('ci-test-files.json').map(({ file }) => relativeFile(file));
+            writeFileSync('ci-inventory/full.json', JSON.stringify(full));
+          }
+          NODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ui-shard-${{ matrix.shard }}
+          path: ui/ci-inventory/
+          if-no-files-found: error
+          overwrite: true
+
+  gate:
+    needs: [route, project, guards, rust, ui]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify route and job conclusions
+        env:
+          ROUTE: ${{ needs.route.outputs.route }}
+          ROUTE_RESULT: ${{ needs.route.result }}
+          PROJECT_RESULT: ${{ needs.project.result }}
+          GUARDS_RESULT: ${{ needs.guards.result }}
+          RUST_RESULT: ${{ needs.rust.result }}
+          UI_RESULT: ${{ needs.ui.result }}
+        run: |
+          printf 'route=%s route_job=%s project=%s guards=%s rust=%s ui=%s\n' \
+            "$ROUTE" "$ROUTE_RESULT" "$PROJECT_RESULT" "$GUARDS_RESULT" "$RUST_RESULT" "$UI_RESULT"
+          [[ "$ROUTE_RESULT" == success && "$PROJECT_RESULT" == success && "$GUARDS_RESULT" == success && "$UI_RESULT" == success ]]
+          case "$ROUTE:$RUST_RESULT" in
+            ui:skipped|full:success) ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: ui-shard-*
+          path: ui-artifacts
+      - name: Verify all three shards covered the full Windows test inventory
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+
+          const readInventory = (shard, file) => {
+            const path = `ui-artifacts/ui-shard-${shard}/${file}.json`;
+            const files = JSON.parse(readFileSync(path, 'utf8'));
+            assert(Array.isArray(files) && files.length && files.every((file) => typeof file === 'string' && file.length),
+              `Missing or invalid test list: ${path}`);
+            return files;
+          };
+          const expected = readInventory(1, 'full');
+          assert.equal(new Set(expected).size, expected.length, 'Duplicate files in the full Vitest list');
+          const actual = new Set();
+          for (const shard of [1, 2, 3]) {
+            const files = readInventory(shard, 'shard');
+            for (const file of files) {
+              assert(!actual.has(file), `Duplicate test file across the shard reports: ${file}`);
+              actual.add(file);
+            }
+            console.log(`UI shard ${shard}: ${files.length} test files`);
+          }
+          assert.deepEqual(actual, new Set(expected), 'UI shards differ from the full Windows Vitest list');
+          console.log(`Verified ${actual.size} UI test files against the full list`);
+          NODE
