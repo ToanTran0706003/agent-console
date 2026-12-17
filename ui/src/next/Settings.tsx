@@ -7,7 +7,7 @@ import { useApi } from "../ipc/context";
 import { describeError, type DescribedError } from "../ipc/errorText";
 import { useProjects } from "../state/projects";
 import { useSettings } from "../state/settings";
-import { useUi, type SettingsTarget } from "../state/ui";
+import { applyLoadedSettings, useUi, type SettingsTarget } from "../state/ui";
 import { anyOpen } from "../ui/overlay";
 import { Icon } from "../ui/Icon";
 import { clearFlash, flash } from "../ui/flash";
@@ -40,7 +40,9 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
   const selected = useUi(s => s.settingsSection);
   const target = useUi(s => s.settingsTarget);
   const settings = useSettings(s => s.settings);
-  const settingsLoading = useSettings(s => s.loadState === "loading");
+  const settingsLoadState = useSettings(s => s.loadState);
+  const firstRead = next && !settings;
+  const firstReadFailed = firstRead && settingsLoadState === "error";
   const projects = useProjects(s => s.projects);
   const projectsLoaded = useProjects(s => s.loaded);
   const [section, setSection] = useState(initialSection ?? selected ?? "general");
@@ -98,7 +100,7 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
     let live = true;
     const state = useSettings.getState();
     if (!state.settings && state.loadState === "loading") {
-      void state.load(api).catch(e => { if (live) setLoadError(describeError(e)); });
+      void state.load(api).catch(e => { if (live && !next) setLoadError(describeError(e)); });
     }
     const projectState = useProjects.getState();
     if (!projectState.loaded) {
@@ -106,9 +108,12 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
         if (!projectState.loading && !projectState.error) void projectState.load(api).catch(() => undefined);
       } else void projectState.load(api).catch(e => { if (live) setLoadError(describeError(e)); });
     }
-    if (!initialSection && (next || !useUi.getState().settingsTarget)) search.current?.focus();
+    if (!next && !initialSection && !useUi.getState().settingsTarget) search.current?.focus();
     return () => { live = false; };
   }, [api, initialSection, next, hasOverview]);
+  useEffect(() => {
+    if (next && !firstRead && !initialSection) search.current?.focus();
+  }, [api, firstRead, initialSection, next]);
   useEffect(() => {
     let escapeUntil: number | undefined;
     let escapeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -120,6 +125,14 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
     };
     const keydown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || composing(e) || isLocalEscape(e) || anyOpen() || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [data-settings-key-recorder="armed"], [data-key-recorder-armed="true"]')) return;
+      if (firstRead) {
+        if (firstReadFailed && e.key === "Escape" && !e.repeat) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeFromKeyboard();
+        }
+        return;
+      }
       if (matchesHotkey(searchCombo, e, searchAction.id)) {
         e.preventDefault(); search.current?.focus(); search.current?.select();
       } else if (e.key === "Escape") {
@@ -147,7 +160,7 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
       window.removeEventListener("keydown", keydown, true);
       clearEscapeHint();
     };
-  }, [query, next, activeSection, t]);
+  }, [query, next, activeSection, t, firstRead, firstReadFailed]);
 
   useEffect(() => {
     const root = content.current;
@@ -228,7 +241,7 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
     projectsExpanded={projectsExpanded} onToggleProjects={() => setProjectsExpanded(expanded => !expanded)}
     noProjects={projectsLoaded && !projects.length && registry.panes.some(p => p.id === "projects")} />;
   return <div className={next ? "settings-page settings-view-shell next-settings" : "settings-page settings-view-shell"}>
-    <aside className="settings-sidebar">
+    {!firstRead && <aside className="settings-sidebar">
       <div className="settings-back"><button className="btn btn-ghost btn-sm" type="button" disabled={projectBusy} onClick={close}><Icon name="chevl" />{t("settings.back")}</button></div>
       {next && <button className="btn btn-default btn-sm settings-skip" type="button" onClick={() => content.current?.focus()}>{t("next.settings.skipToContent")}</button>}
       <div className="settings-search">
@@ -262,23 +275,31 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
       {next && <SettingsNavFooter section={activeSection} onSelect={navigate}
         count={hasOverview && panes.some(p => p.id === "projects") ? projects.length : undefined}
         showSetup={!!settings && panes.some(p => p.id === "setup-guide")} disabled={projectBusy} />}
-    </aside>
+    </aside>}
     <div className="settings-main">
       {/* App.tsx leaves the title bar out while Settings is open, and the window has no native frame: this header is the frame (S-SH-1) */}
       <header className="settings-header" data-tauri-drag-region="deep">
-        <nav aria-label={t("settings.breadcrumb")}><span>{t("sidebar.settings")}</span><span aria-hidden="true">/</span>
+        {firstRead ? <span>{t("sidebar.settings")}</span> : <nav aria-label={t("settings.breadcrumb")}><span>{t("sidebar.settings")}</span><span aria-hidden="true">/</span>
           {repoPane && <><button type="button" className="btn btn-ghost btn-sm project-breadcrumb" disabled={projectBusy} onClick={() => navigate("projects", repoPane.id)}>{t("settings.section.projects")}</button><span aria-hidden="true">/</span></>}
-          <span aria-current="page">{pane?.title ?? (pane ? t(pane.titleKey) : "")}</span></nav>
+          <span aria-current="page">{pane?.title ?? (pane ? t(pane.titleKey) : "")}</span></nav>}
         <div className="settings-header-actions">
           {!next && <><Tooltip content={t("settings.close")}><button className="btn btn-ghost btn-icon-sm" aria-label={t("settings.close")} type="button" onClick={close}><Icon name="x" /></button></Tooltip>
           <span className="settings-header-sep" aria-hidden="true" /></>}
           <WindowControls />
         </div>
       </header>
-      <div className={`settings-content${pane?.id === "setup-guide" ? " settings-content-setup-guide" : ""}`} ref={content} tabIndex={next ? -1 : undefined}>
+      {firstRead ? <div className="settings-first-read">
+        {firstReadFailed ? <>
+          <p role="alert">{t("next.settings.loadFailed")}</p>
+          <div className="settings-first-read-actions">
+            <button className="btn btn-outline" type="button" onClick={() => void useSettings.getState().load(api).then(applyLoadedSettings).catch(() => undefined)}>{t("next.frame.retry")}</button>
+            <button className="btn btn-ghost" type="button" onClick={close}>{t("settings.back")}</button>
+          </div>
+        </> : <p role="status">{t("settings.loading")}</p>}
+      </div> : <div className={`settings-content${pane?.id === "setup-guide" ? " settings-content-setup-guide" : ""}`} ref={content} tabIndex={next ? -1 : undefined}>
         <div className={`settings-column${pane?.id === "setup-guide" ? " settings-column-setup-guide" : ""}`}>
           {loadError && <div role="alert" className="settings-error"><ErrorMessage error={loadError} /></div>}
-          {!settings && settingsLoading && !loadError && <p className="settings-description">{t("settings.loading")}</p>}
+          {!settings && settingsLoadState === "loading" && !loadError && <p className="settings-description">{t("settings.loading")}</p>}
           {pane && Component && pref && <section aria-labelledby={`settings-${pane.id}`}>
             <header className="settings-pane-heading"><h2 id={`settings-${pane.id}`}>{pane.title ?? t(pane.id === "accounts" ? "accounts.pageTitle" : pane.titleKey)}</h2>
               {!isOverview && !repoPane && <p className="settings-description">{t(pane.descKey)}</p>}</header>
@@ -291,7 +312,7 @@ export function SettingsPage({ initialSection, next = false, registry = next ? n
             </SettingsWriteMode.Provider>}
           </section>}
         </div>
-      </div>
+      </div>}
     </div>
   </div>;
 }
