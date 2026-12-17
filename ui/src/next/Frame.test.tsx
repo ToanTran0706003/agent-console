@@ -517,6 +517,72 @@ it("new_tab_targets_invoking_leaf", async () => {
   expect(create).not.toHaveBeenCalled();
 });
 
+it("pending_creation_tracks_one_leaf", async () => {
+  const { api, user } = await setup();
+  await user.click(button("Split right"));
+  await user.click(screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" }));
+  const target = () => screen.getByRole("tab", { name: "Báo cáo doanh thu" }).closest("section")!;
+  const sidebar = within(screen.getByRole("navigation", { name: "Projects" }));
+  const originalCreate = api.sessionCreate.bind(api);
+  let finish!: () => void;
+  const create = vi.spyOn(api, "sessionCreate").mockImplementation(async input => {
+    await new Promise<void>(resolve => { finish = resolve; });
+    return originalCreate(input);
+  });
+  async function openDraft(title: string, branch: string) {
+    await user.click(within(target()).getByRole("button", { name: "New tab" }));
+    await user.click(screen.getByRole("menuitem", { name: "New Codex session" }));
+    const dialog = within(screen.getByRole("dialog", { name: "New session" }));
+    await user.type(await dialog.findByLabelText("Session name"), title);
+    await user.type(dialog.getByLabelText("Branch"), branch);
+    return dialog.getByRole("button", { name: "Create session" });
+  }
+
+  const submit = await openDraft("Release checks", "release-checks");
+  const form = submit.closest("form")!;
+  await user.click(submit);
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+  expect(sidebar.queryAllByRole("button", { name: "Release checks" })).toHaveLength(1);
+  expect(sidebar.getByRole("button", { name: "Release checks" })).toHaveTextContent("Creating session…");
+  expect(within(target()).getByRole("status")).toHaveTextContent("Creating session…");
+  expect(within(screen.getByRole("main")).getAllByText("Creating session…")).toHaveLength(1);
+  expect(screen.queryByRole("dialog", { name: "New session" })).toBeNull();
+  fireEvent.submit(form);
+  await user.click(within(target()).getByRole("button", { name: "New tab" }));
+  expect(screen.getByRole("menuitem", { name: "New Codex session" })).toHaveAttribute("aria-disabled", "true");
+  await user.keyboard("{Escape}");
+  expect(create).toHaveBeenCalledTimes(1);
+
+  await act(async () => finish());
+  const id = api.seed.sessions.at(-1)!.id;
+  const row = await sidebar.findByRole("button", { name: "Release checks" });
+  expect(row).toHaveAttribute("data-session", id);
+  expect(row).toHaveAttribute("aria-current", "true");
+  expect(sidebar.getAllByRole("button", { name: "Release checks" })).toHaveLength(1);
+  expect(await screen.findByRole("tab", { name: "Release checks", selected: true })).toBeVisible();
+  expect(screen.queryByText("Creating session…")).toBeNull();
+
+  await user.click(sidebar.getByRole("button", { name: "Báo cáo doanh thu" }));
+  await user.click(await openDraft("Retry this draft", "retry-this-draft"));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+  expect(sidebar.getByRole("button", { name: "Retry this draft" })).toHaveTextContent("Creating session…");
+  api.failNext("sessionCreate", "[setup_failed] setup exited with code 1");
+  await act(async () => finish());
+  expect(sidebar.queryByRole("button", { name: "Retry this draft" })).toBeNull();
+  const restored = within(await screen.findByRole("dialog", { name: "New session" }));
+  expect(restored.getByRole("alert")).toHaveTextContent("Setup failed");
+  expect(restored.getByLabelText("Session name")).toHaveValue("Retry this draft");
+  expect(restored.getByLabelText("Branch")).toHaveValue("retry-this-draft");
+  expect(restored.getByLabelText("Project")).toHaveValue("a");
+  expect(restored.getByLabelText("Repository")).toHaveValue("a-api");
+  expect(restored.getByLabelText("Machine")).toHaveValue("local");
+  expect(restored.getByRole("radio", { name: "Codex" })).toBeChecked();
+  await user.click(restored.getByRole("button", { name: "Create session" }));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
+  await act(async () => finish());
+  expect(await sidebar.findByRole("button", { name: "Retry this draft" })).toHaveAttribute("aria-current", "true");
+});
+
 it("opens one terminal in an empty leaf using its workspace session", async () => {
   const api = previewFake("workspaces");
   api.seed.settings.language = "en";
