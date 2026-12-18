@@ -1,7 +1,8 @@
 // What the Files tab knows of a session's folder: the folders it has loaded and which are open (S-DT-4).
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { FileEntry } from "../bindings/FileEntry";
 import { FakeApi } from "../ipc/fake";
-import { useFiles } from "./files";
+import { useFiles, watchFiles } from "./files";
 
 const SID = "s-run";
 let api: FakeApi;
@@ -9,8 +10,75 @@ beforeEach(() => {
   api = new FakeApi();
   useFiles.getState().reset();
 });
+afterEach(() => {
+  useFiles.getState().reset();
+  vi.useRealTimers();
+});
 const entry = (id = SID) => useFiles.getState().bySession[id];
 const lists = () => api.calls.filter(c => c.name === "filesList").map(c => c.args[1]);
+
+test("visible explorers share reads, keep malformed and timed-out snapshots, and drop old replies", async () => {
+  vi.useFakeTimers();
+  const first = watchFiles(api, SID);
+  const second = watchFiles(api, SID);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(lists()).toEqual([""]);
+  const snapshot = entry()!.dirs;
+  const reads = vi.spyOn(api, "filesList").mockResolvedValueOnce(null as unknown as FileEntry[]);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(entry()).toMatchObject({ dirs: snapshot, error: { code: "invalid" }, refreshing: false });
+  let late!: (files: FileEntry[]) => void;
+  reads.mockReturnValueOnce(new Promise(resolve => { late = resolve; }));
+  await vi.advanceTimersByTimeAsync(2000);
+  const count = reads.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(4999);
+  expect(reads).toHaveBeenCalledTimes(count);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(entry()).toMatchObject({ dirs: snapshot, error: { code: "timeout" }, refreshing: false });
+  await useFiles.getState().refresh(api, SID);
+  const fresh = entry()!.dirs;
+  late([{ name: "late.txt", path: "late.txt", kind: "file", ignored: false }]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(entry()!.dirs).toEqual(fresh);
+  reads.mockReturnValueOnce(new Promise(resolve => { late = resolve; }));
+  await vi.advanceTimersByTimeAsync(1000);
+  first();
+  second();
+  const reopen = watchFiles(api, SID);
+  await vi.advanceTimersByTimeAsync(0);
+  late([{ name: "old-owner.txt", path: "old-owner.txt", kind: "file", ignored: false }]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(entry()!.dirs[""]!.some(file => file.name === "old-owner.txt")).toBe(false);
+  reopen();
+});
+
+test("hidden windows stop folder reads and discard a reply from before hiding", async () => {
+  vi.useFakeTimers();
+  const stop = watchFiles(api, SID);
+  await vi.advanceTimersByTimeAsync(0);
+  let late!: (files: FileEntry[]) => void;
+  const reads = vi.spyOn(api, "filesList").mockReturnValueOnce(new Promise(resolve => { late = resolve; }));
+  await vi.advanceTimersByTimeAsync(2000);
+  api.emit("window-visible", false);
+  late([{ name: "hidden.txt", path: "hidden.txt", kind: "file", ignored: false }]);
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(reads).toHaveBeenCalledTimes(1);
+  expect(entry()!.dirs[""]!.some(file => file.name === "hidden.txt")).toBe(false);
+  api.emit("window-visible", true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(reads).toHaveBeenCalledTimes(2);
+  stop();
+});
+
+test("automatic folder polling does not stack uncancellable reads after the deadline", async () => {
+  vi.useFakeTimers();
+  const reads = vi.spyOn(api, "filesList").mockReturnValue(new Promise(() => {}));
+  const stop = watchFiles(api, SID);
+  await vi.advanceTimersByTimeAsync(12000);
+  expect(entry()).toMatchObject({ refreshing: false, error: { code: "timeout" } });
+  expect(reads).toHaveBeenCalledTimes(1);
+  stop();
+});
 
 // S-DT-4
 test("refresh loads the root of the folder, and says nothing is wrong", async () => {

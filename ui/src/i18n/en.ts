@@ -1414,4 +1414,11 @@ export const en = {
   "error.code.last_repository": "You can only detach the last repository by removing the project",
   "error.code.last_location": "A repository must keep at least one location",
   "error.code.project_folder_only": "Folder projects cannot contain repositories",
+  // M39b-T02: read-only Git and file refresh.
+  "m39b.files.stale": "File list may be out of date",
+  "m39b.files.refreshTimeout": "The file list did not respond within 5 seconds. Retry to refresh.",
+  "m39b.files.invalidList": "The folder returned an unreadable file list. Retry to refresh.",
+  "m39b.changes.stale": "Git status may be out of date",
+  "m39b.changes.refreshTimeout": "Git status did not respond within 5 seconds. Retry to refresh.",
+  "m39b.changes.invalidStatus": "Git returned an unreadable status. Retry to refresh.",
 } as const;

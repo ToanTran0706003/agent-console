@@ -85,7 +85,7 @@ test("another session's files and the agent's other events refresh nothing", asy
   await vi.advanceTimersByTimeAsync(0);
   api.emit("transcript-appended", { session_id: "other", item: { seq: 1, at: "", event: { type: "file_changed", id: "x", path: "a", kind: "add", diff: null } } });
   api.emit("transcript-appended", { session_id: SID, item: { seq: 2, at: "", event: { type: "notice", text: "hi" } } });
-  await vi.advanceTimersByTimeAsync(5000);
+  await vi.advanceTimersByTimeAsync(999);
   expect(calls(api, "gitStatus")).toHaveLength(1);
   stop();
 });
@@ -123,4 +123,93 @@ test("a command that fails rejects with git's message and leaves the list as it 
   await expect(useChanges.getState().run(SID, () => api.gitStage(SID, ["b.txt"]))).rejects.toThrow("index.lock");
   expect(entry()?.status?.files[0]).toMatchObject({ index: ".", worktree: "M" });
   expect(entry()?.busy).toBe(false);
+});
+
+// S-CG-4: external HEAD/index changes do not require transcript events.
+test("changes_refreshes_external_git_without_transcript", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  api.seed.gitStatusBySession[SID] = status(file("staged.txt", "M", "."));
+  const stop = watchChanges(api, SID);
+  await vi.advanceTimersByTimeAsync(0);
+  api.seed.gitStatusBySession[SID] = { ...status(file("new-index.txt", "A", ".")), branch: "external-head" };
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(entry()?.status?.branch).toBe("external-head");
+  expect(entry()?.status?.files).toEqual([file("new-index.txt", "A", ".")]);
+  const snapshot = entry()?.status;
+  vi.spyOn(api, "gitStatus").mockResolvedValueOnce({ ...status(), files: null } as unknown as GitStatus);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(entry()).toMatchObject({ status: snapshot, stale: true, loading: false });
+  api.failNext("gitStatus", "read failed");
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(entry()).toMatchObject({ status: snapshot, stale: true, error: { detail: "read failed" } });
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(entry()).toMatchObject({ stale: false, error: null });
+  stop();
+  const count = calls(api, "gitStatus").length;
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(calls(api, "gitStatus")).toHaveLength(count);
+});
+
+test("visible refreshes coalesce, time out at five seconds and discard late and old-owner replies", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  const snapshot = status(file("staged.txt", "A", "."));
+  api.seed.gitStatusBySession[SID] = snapshot;
+  const stop = watchChanges(api, SID);
+  await vi.advanceTimersByTimeAsync(0);
+  let late!: (value: GitStatus) => void;
+  const reads = vi.spyOn(api, "gitStatus").mockReturnValueOnce(new Promise(resolve => { late = resolve; }));
+  await vi.advanceTimersByTimeAsync(2000);
+  fileChanged(api);
+  await vi.advanceTimersByTimeAsync(4999);
+  expect(reads).toHaveBeenCalledTimes(1);
+  expect(entry()?.loading).toBe(true);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(entry()).toMatchObject({ status: snapshot, stale: true, loading: false, error: { code: "timeout" } });
+  api.seed.gitStatusBySession[SID] = { ...snapshot, branch: "newest" };
+  await useChanges.getState().load(api, SID, { manual: true });
+  late({ ...snapshot, branch: "too-late" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(entry()?.status?.branch).toBe("newest");
+  reads.mockReturnValueOnce(new Promise(resolve => { late = resolve; }));
+  await vi.advanceTimersByTimeAsync(1000);
+  stop();
+  const reopen = watchChanges(api, SID);
+  await vi.advanceTimersByTimeAsync(0);
+  late({ ...snapshot, branch: "old-owner" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(entry()?.status?.branch).toBe("newest");
+  reopen();
+});
+
+test("hidden windows stop Git reads and discard a reply from before hiding", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  const stop = watchChanges(api, SID);
+  await vi.advanceTimersByTimeAsync(0);
+  let late!: (value: GitStatus) => void;
+  const reads = vi.spyOn(api, "gitStatus").mockReturnValueOnce(new Promise(resolve => { late = resolve; }));
+  await vi.advanceTimersByTimeAsync(2000);
+  api.emit("window-visible", false);
+  fileChanged(api);
+  late({ ...status(), branch: "hidden-reply" });
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(reads).toHaveBeenCalledTimes(1);
+  expect(entry()?.status?.branch).not.toBe("hidden-reply");
+  api.emit("window-visible", true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(reads).toHaveBeenCalledTimes(2);
+  stop();
+});
+
+test("automatic Git polling does not stack uncancellable reads after the deadline", async () => {
+  vi.useFakeTimers();
+  const api = new FakeApi();
+  const reads = vi.spyOn(api, "gitStatus").mockReturnValue(new Promise(() => {}));
+  const stop = watchChanges(api, SID);
+  await vi.advanceTimersByTimeAsync(12000);
+  expect(entry()).toMatchObject({ stale: true, loading: false, error: { code: "timeout" } });
+  expect(reads).toHaveBeenCalledTimes(1);
+  stop();
 });

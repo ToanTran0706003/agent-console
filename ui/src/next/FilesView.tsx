@@ -4,7 +4,7 @@ import type { Api } from "../ipc/api";
 import { useApi } from "../ipc/context";
 import { describeError, type DescribedError } from "../ipc/errorText";
 import { useChanges } from "../state/changes";
-import { EMPTY_FILES, useFiles } from "../state/files";
+import { EMPTY_FILES, useFiles, watchFiles } from "../state/files";
 import { useProjects } from "../state/projects";
 import { useSessions } from "../state/sessions";
 import { useSettings } from "../state/settings";
@@ -60,6 +60,7 @@ export function FilesView(props: { sessionId: string }) {
   const t = useT();
   const api = useApi();
   const session = useSessions(s => s.byId[sessionId]);
+  const remote = Boolean(session && session.host_id !== "local");
   const projectName = useProjects(s => s.projects.find(project => project.id === session?.project_id)?.name);
   const { dirs, open, error, failedDir, refreshing } = useFiles(s => s.bySession[sessionId]) ?? EMPTY_FILES;
   const { status } = useSessionChanges(sessionId);
@@ -77,18 +78,18 @@ export function FilesView(props: { sessionId: string }) {
   const [menu, setMenu] = useState<{ row: EntryRow; x: number; y: number; anchor?: HTMLElement } | null>(null);
   const [overflow, setOverflow] = useState<HTMLElement>();
 
-  useEffect(() => {
-    void useFiles.getState().refresh(api, sessionId);
-  }, [api, sessionId]);
+  useEffect(() => watchFiles(api, sessionId), [api, sessionId]);
 
   // The agent writes in this folder. A new or a removed file shows in the worktree's status, so when the changed files are
   // no longer the same ones the folders that were read are read again. (The first status is not a change.)
   const changed = useMemo(() => (status ? JSON.stringify(status.files) : null), [status]);
   const before = useRef<string | null>(null);
   useEffect(() => {
-    if (before.current !== null && changed !== null && changed !== before.current) void useFiles.getState().refresh(api, sessionId);
+    if (!remote && before.current !== null && changed !== null && changed !== before.current) {
+      void useFiles.getState().refresh(api, sessionId, { coalesce: true });
+    }
     before.current = changed;
-  }, [api, sessionId, changed]);
+  }, [api, sessionId, changed, remote]);
 
   const marks = useMemo(() => marksOf(status), [status]);
   const rows = useMemo(() => rowsOf(dirs, open, appearance.show_git_ignored, limits), [dirs, open, appearance.show_git_ignored, limits]);
@@ -157,7 +158,7 @@ export function FilesView(props: { sessionId: string }) {
           aria-busy={refreshing}
           onClick={() => {
             void useFiles.getState().refresh(api, sessionId);
-            void useChanges.getState().load(api, sessionId);
+            void useChanges.getState().load(api, sessionId, { manual: true });
             if (searching) setAttempt(n => n + 1);
           }}
         >
@@ -193,6 +194,10 @@ export function FilesView(props: { sessionId: string }) {
         </div>
       </div>}
       <div className="fl-body" hidden={searching}>
+        {(remote || error !== null) && <p className="fl-note" role="status">{t("m39b.files.stale")}
+          {error === null && <button type="button" className="btn btn-ghost btn-sm" disabled={refreshing}
+            onClick={() => void useFiles.getState().refresh(api, sessionId)}>{t("error.retry")}</button>}
+        </p>}
         {error !== null ? <ErrorState title={t(failedDir ? "error.folderLoad" : "error.filesLoad")} error={error}
           retrying={failedDir ? open.has(failedDir) : refreshing}
           onRetry={() => {
@@ -200,7 +205,7 @@ export function FilesView(props: { sessionId: string }) {
             const current = files.bySession[sessionId];
             if (!failedDir) void files.refresh(api, sessionId);
             else if (!current?.open.has(failedDir)) void files.toggle(api, sessionId, failedDir);
-          }} /> : !dirs[""] ? <p className="fl-note" role="status">{t("next.files.loading")}</p> : null}
+          }} /> : !dirs[""] && !remote ? <p className="fl-note" role="status">{t("next.files.loading")}</p> : null}
         <FileTree
           rows={rows}
           label={t("files.tree")}

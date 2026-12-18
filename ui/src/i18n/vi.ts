@@ -1386,4 +1386,11 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "error.code.last_repository": "Không thể tháo repo cuối cùng khỏi dự án",
   "error.code.last_location": "Repo phải còn ít nhất một vị trí",
   "error.code.project_folder_only": "Dự án thư mục không thể chứa repo",
+  // M39b-T02: read-only Git and file refresh.
+  "m39b.files.stale": "Danh sách tệp có thể đã thay đổi",
+  "m39b.files.refreshTimeout": "Danh sách tệp không phản hồi trong 5 giây. Thử lại để làm mới.",
+  "m39b.files.invalidList": "Thư mục trả về danh sách tệp không đọc được. Thử lại để làm mới.",
+  "m39b.changes.stale": "Trạng thái Git có thể đã thay đổi",
+  "m39b.changes.refreshTimeout": "Trạng thái Git không phản hồi trong 5 giây. Thử lại để làm mới.",
+  "m39b.changes.invalidStatus": "Git trả về trạng thái không đọc được. Thử lại để làm mới.",
 };

@@ -54,15 +54,16 @@ function discardFiles(status: GitStatus, { group, path }: DiscardTarget) {
 /**
  * The Details pane's Changes tab (S-CG-1..4): the worktree's `git status` as Staged / Changes / Untracked, and a commit box
  * above the file groups. A row opens that file's diff in the main area (S-DT-3); the row of the open diff is marked. The status is
- * the session's shared one (state/changes.ts): it loads when the pane opens, on Refresh, and one second after the last
- * `file_changed` event of this session. Git failures are shown in the view.
+ * the session's shared one (state/changes.ts): local status loads while visible every two seconds and after file events;
+ * remote status needs explicit refresh. Failed reads retain the last snapshot and mark it stale.
  */
 export function ChangesView(props: { sessionId: string; stagedFirst?: boolean; legacy?: boolean }) {
   const { sessionId } = props;
   const t = useT();
   const api = useApi();
   const [sourceControl] = useSettingsBlock("source_control");
-  const { status, error, loading, busy, commandFailed, writeIssue } = useSessionChanges(sessionId);
+  const { status, error, loading, busy, commandFailed, writeIssue, stale } = useSessionChanges(sessionId);
+  const remoteStatus = useSessions(s => Boolean(s.byId[sessionId] && s.byId[sessionId].host_id !== "local"));
   const remoteWorktree = useSessions(s => isRemoteWorktree(s.byId[sessionId]));
   const view = useRef<object | null>(null);
   useLayoutEffect(() => {
@@ -369,6 +370,12 @@ export function ChangesView(props: { sessionId: string; stagedFirst?: boolean; l
         <span className="chg-scope-count">{status.files.length}</span>
       </div>}
       <div className="chg-list">
+        {(stale || remoteStatus) && <p className="chg-reading" role="status">
+          {t("m39b.changes.stale")}
+          {listError === null && <button type="button" className="btn btn-ghost btn-sm" disabled={loading || busy} onClick={refresh}>
+            {t("error.retry")}
+          </button>}
+        </p>}
         {!props.legacy && loading && listError === null &&
           <p className={status ? "chg-reading" : "chg-no-match"} role="status">{t("next.changes.loading")}</p>}
         {listError !== null ? <ErrorState

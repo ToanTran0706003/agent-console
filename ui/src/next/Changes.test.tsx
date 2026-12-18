@@ -7,7 +7,39 @@ import { useSettings } from "../state/settings";
 import App from "./App";
 import { ChangesView } from "./ChangesView";
 import { FilesView } from "./FilesView";
-afterEach(() => localStorage.removeItem("ac.next.rightOpen"));
+import { useChanges } from "../state/changes";
+import { useSessions } from "../state/sessions";
+afterEach(() => {
+  vi.useRealTimers();
+  localStorage.removeItem("ac.next.rightOpen");
+});
+
+it("marks a retained Git snapshot stale after a failed refresh", async () => {
+  const api = previewFake("changes");
+  renderWithApi(<ChangesView sessionId="s-run" />, api);
+  act(() => setLanguage("en"));
+  await screen.findByRole("group", { name: "Staged" });
+  api.failNext("gitStatus", "read failed");
+  await act(() => useChanges.getState().load(api, "s-run", { manual: true }));
+  expect(screen.getByText("Git status may be out of date")).toBeVisible();
+  expect(screen.getByRole("group", { name: "Staged" })).toBeVisible();
+});
+
+it("remote Git stays stale until explicit Retry and does not poll", async () => {
+  const api = previewFake("changes");
+  const { rerender } = renderWithApi(<div />, api);
+  useSessions.getState().upsert({ ...api.sessions.find(s => s.id === "s-run")!, host_id: "ssh:build" });
+  vi.useFakeTimers();
+  rerender(<ChangesView sessionId="s-run" />);
+  act(() => setLanguage("en"));
+  await act(() => vi.advanceTimersByTimeAsync(6000));
+  expect(api.calls.filter(c => c.name === "gitStatus")).toHaveLength(0);
+  expect(screen.getByText("Git status may be out of date")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(api.calls.filter(c => c.name === "gitStatus")).toHaveLength(1);
+  vi.useRealTimers();
+});
 
 async function setup(remote = false) {
   const api = previewFake("changes");
@@ -432,6 +464,7 @@ it("shows a moved branch warning and removes the Undo action", async () => {
 it("keeps an uncertain remote commit blocked until manual refresh", async () => {
   const { api, pane, user, show } = await setup(true);
   await show("Changes");
+  await user.click(await pane.findByRole("button", { name: "Try again" }));
   const input = await pane.findByRole("textbox", { name: "Commit message" });
   await user.type(input, "remote draft");
   api.failNext("gitCommit", "[remote_commit_uncertain] git: Remote commit outcome is uncertain");
@@ -526,6 +559,7 @@ it("drops an old diff response after changing selection", async () => {
 it.each([false, true])("opens a file on the right host and only exposes local folders (remote %s)", async remote => {
   const { api, pane, user, show } = await setup(remote);
   await show("Files");
+  if (remote) await user.click(await pane.findByRole("button", { name: "Try again" }));
   await user.click(await pane.findByRole("treeitem", { name: /package.json/ }));
   const header = within(await screen.findByRole("tabpanel"));
   await user.click(await header.findByRole("button", { name: "Open in VS Code" }));

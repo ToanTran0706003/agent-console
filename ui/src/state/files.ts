@@ -3,6 +3,8 @@ import type { FileEntry } from "../bindings/FileEntry";
 import type { Api } from "../ipc/api";
 import { describeError, type DescribedError } from "../ipc/errorText";
 import { resetters } from "./registry";
+import { useSessions } from "./sessions";
+import { t } from "../i18n";
 
 /** What the Files tab knows of one session's folder: the folders it has read (by path, "" is the root), which are open, and what went wrong. */
 export type FilesEntry = { dirs: Record<string, FileEntry[] | undefined>; open: Set<string>; error: DescribedError | null; failedDir?: string; refreshing?: boolean };
@@ -21,7 +23,7 @@ type FilesState = {
   /** Shuts every open folder of the session. What was read stays read. */
   collapseAll(id: string): void;
   /** Reads the root again and every folder read before, open or not. A folder that is gone is forgotten quietly; the root failing is the entry's `error`. */
-  refresh(api: Api, id: string): Promise<void>;
+  refresh(api: Api, id: string, options?: { coalesce: boolean }): Promise<void>;
   reset(): void;
 };
 
@@ -29,6 +31,15 @@ type FilesState = {
 const MAX_CHAIN = 32;
 /** Bumped when the store is reset: a read that was on its way then belongs to state that is gone, and must not bring it back. */
 let epoch = 0;
+const latestRefresh = new Map<string, symbol>();
+// A timed-out IPC read still runs; only an explicit refresh may supersede it.
+const inFlight = new Map<string, { request: symbol; remaining: number }>();
+const watching = new Map<string, { views: number; stop(): void }>();
+
+function validEntries(entries: FileEntry[]): boolean {
+  return Array.isArray(entries) && entries.every(entry => entry && typeof entry.name === "string" &&
+    typeof entry.path === "string" && (entry.kind === "file" || entry.kind === "dir") && typeof entry.ignored === "boolean");
+}
 
 const without = (set: ReadonlySet<string>, item: string) => new Set([...set].filter(x => x !== item));
 
@@ -37,7 +48,6 @@ const without = (set: ReadonlySet<string>, item: string) => new Set([...set].fil
  * make the user open them again. A folder is read when it is first opened and whenever the tab refreshes.
  */
 export const useFiles = create<FilesState>()((set, get) => {
-  const latestRefresh = new Map<string, symbol>();
   const patch = (id: string, change: (entry: FilesEntry) => Partial<FilesEntry>) =>
     set(s => {
       const entry = s.bySession[id] ?? EMPTY_FILES;
@@ -76,20 +86,36 @@ export const useFiles = create<FilesState>()((set, get) => {
     collapseAll: id => {
       if (get().bySession[id]?.open.size) patch(id, () => ({ open: new Set() }));
     },
-    refresh: async (api, id) => {
+    refresh: async (api, id, options) => {
+      if (options?.coalesce && (inFlight.has(id) || get().bySession[id]?.refreshing)) return;
       const request = Symbol();
       latestRefresh.set(id, request);
       const loaded = Object.keys(get().bySession[id]?.dirs ?? {}).filter(dir => dir !== "");
+      inFlight.set(id, { request, remaining: loaded.length + 1 });
       patch(id, () => ({ refreshing: true }));
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        deadline = setTimeout(() => reject(new Error("[timeout] " + t("m39b.files.refreshTimeout"))), 5000);
+      });
       const answers = await Promise.all(
         ["", ...loaded].map(async dir => {
           try {
-            return { dir, entries: await api.filesList(id, dir) };
+            const read = (async () => {
+              try { return await api.filesList(id, dir); }
+              finally {
+                const pending = inFlight.get(id);
+                if (pending?.request === request && --pending.remaining === 0) inFlight.delete(id);
+              }
+            })();
+            const entries = await Promise.race([read, timeout]);
+            if (!validEntries(entries)) throw new Error("[invalid] " + t("m39b.files.invalidList"));
+            return { dir, entries };
           } catch (e) {
             return { dir, error: describeError(e) };
           }
         }),
       );
+      clearTimeout(deadline);
       if (latestRefresh.get(id) !== request) return;
       latestRefresh.delete(id);
       patch(id, entry => {
@@ -99,20 +125,66 @@ export const useFiles = create<FilesState>()((set, get) => {
         for (const answer of answers) {
           if ("entries" in answer) dirs[answer.dir] = answer.entries;
           else if (answer.dir === "") error = answer.error;
-          else {
+          else if (answer.error.code === "folder_missing" || answer.error.code === "not_found") {
             delete dirs[answer.dir];
             open = without(open, answer.dir);
-          }
+          } else error ??= answer.error;
         }
         return { dirs, open, error, failedDir: undefined, refreshing: false };
       });
     },
     reset: () => {
+      for (const entry of watching.values()) entry.stop();
+      watching.clear();
       epoch++;
       latestRefresh.clear();
+      inFlight.clear();
       set({ bySession: {} });
     },
   };
 });
 
 resetters.push(() => useFiles.getState().reset());
+
+/** Coalesce local folder reads across visible explorers; remote folders need an explicit Retry. */
+export function watchFiles(api: Api, id: string): () => void {
+  let entry = watching.get(id);
+  if (!entry) {
+    let windowVisible = true;
+    const invalidate = () => {
+      latestRefresh.delete(id);
+      inFlight.delete(id);
+      useFiles.setState(s => s.bySession[id]?.refreshing
+        ? { bySession: { ...s.bySession, [id]: { ...s.bySession[id]!, refreshing: false } } }
+        : s);
+    };
+    const refresh = () => {
+      const session = useSessions.getState().byId[id];
+      if (windowVisible && document.visibilityState !== "hidden" && (!session || session.host_id === "local")) {
+        void useFiles.getState().refresh(api, id, { coalesce: true });
+      }
+    };
+    const visibility = () => !windowVisible || document.visibilityState === "hidden" ? invalidate() : refresh();
+    refresh();
+    const timer = setInterval(refresh, 2000);
+    document.addEventListener("visibilitychange", visibility);
+    const offWindow = api.on("window-visible", visible => { windowVisible = visible; visibility(); });
+    entry = { views: 0, stop: () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", visibility);
+      offWindow();
+      invalidate();
+    } };
+    watching.set(id, entry);
+  }
+  const mine = entry;
+  mine.views++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (--mine.views > 0) return;
+    mine.stop();
+    if (watching.get(id) === mine) watching.delete(id);
+  };
+}
