@@ -36,7 +36,7 @@ const ID: &str = "b3598e01-ac8d-4bae-9b75-0a8517753f21";
 
 #[track_caller]
 fn until<T>(mut check: impl FnMut() -> Option<T>) -> T {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(8);
     loop {
         if let Some(value) = check() {
             return value;
@@ -117,7 +117,7 @@ fn process_handle(pid: u32) -> OwnedHandle {
 
 fn wait_for_exit(process: &OwnedHandle) {
     assert_eq!(
-        unsafe { WaitForSingleObject(process.as_raw_handle(), 5000) },
+        unsafe { WaitForSingleObject(process.as_raw_handle(), 8000) },
         WAIT_OBJECT_0
     );
 }
@@ -255,6 +255,7 @@ struct Registered(Terminals);
 impl Drop for Registered {
     fn drop(&mut self) {
         let _ = self.0.signal(ID, SignalKind::End);
+        self.0.tick(Instant::now() + Duration::from_secs(5));
     }
 }
 
@@ -289,7 +290,10 @@ fn m34_shell_exit_does_not_kill_background_child() {
         ErrorKind::StillRunning
     );
     registry.0.signal(ID, SignalKind::End).unwrap();
-    wait_for_exit(&child);
+    until(|| {
+        registry.0.tick(Instant::now());
+        (unsafe { WaitForSingleObject(child.as_raw_handle(), 0) } == WAIT_OBJECT_0).then_some(())
+    });
     until(|| registry.0.forget(ID).ok());
     drop(registry);
     fixture.close();

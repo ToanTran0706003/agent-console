@@ -1,5 +1,6 @@
 pub mod backend;
 pub mod controller;
+pub mod end;
 mod history;
 mod input;
 #[cfg(windows)]
