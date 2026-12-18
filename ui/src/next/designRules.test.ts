@@ -81,6 +81,16 @@ const tabStripExceptions = new Set([
   '.tab-action { height: 16px',
   '.tab-action { border-radius: 5px',
 ]);
+// The approved sessions board reserves 44 px of controls, 34 px card headers and a 6 px gutter.
+const boardExceptions = new Set([
+  '.session-board { margin: 0 6px 6px 0',
+  '.session-board { gap: 6px',
+  '.board-grid { gap: 6px',
+  '.board-grid { grid-auto-rows: minmax(228px, 1fr)',
+  '.board-controls { height: 44px',
+  '.board-card-head { height: 34px',
+  '.board-tail { font-size: 11.5px',
+]);
 it("allows the approved 26px tab height only in the tab strip", () => {
   expect(violations("./frame.css", 'body[data-ui="next"] .tab { height: 26px; }')).toEqual([]);
   expect(violations("./frame.css", 'body[data-ui="next"] .pane-body { height: 26px; }')).not.toEqual([]);
@@ -116,12 +126,12 @@ function violations(path: string, source: string): string[] {
     const value = raw.trim();
     const tokens = path === "./tokens.css";
     const bad = () => report(match.index!, property);
-    if (path === "./frame.css") {
+    if (path === "./frame.css" || path === "./Board.css") {
       const open = text.lastIndexOf("{", match.index!);
       const prefix = 'body[data-ui="next"] ';
       const selector = text.slice(text.lastIndexOf("}", open) + 1, open).trim();
       if (selector.startsWith(prefix) &&
-          tabStripExceptions.has(`${selector.slice(prefix.length)} { ${property}: ${value}`)) continue;
+          (path === "./frame.css" ? tabStripExceptions : boardExceptions).has(`${selector.slice(prefix.length)} { ${property}: ${value}`)) continue;
     }
     if (tokens && property === "--active-tab" && value === "rgba(255,255,255,.085)") continue;
     if (literal.test(value) && !(tokens && (glow.test(property) ||

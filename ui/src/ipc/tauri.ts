@@ -1030,8 +1030,8 @@ export class TauriApi implements Api {
   }
 
   // ---- M7 split view: peek ----
-  sessionPeek(id: string): Promise<SessionPeek> {
-    return invoke<SessionPeek>("session_peek", { sessionId: id });
+  sessionPeek(id: string, lines?: number): Promise<SessionPeek> {
+    return invoke<SessionPeek>("session_peek", { sessionId: id, lines });
   }
 
   // ---- slash commands (S-CH-10) ----

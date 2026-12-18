@@ -3691,13 +3691,62 @@ mod tests {
                 .unwrap()
                 .insert(key, Slot::Ready(entry.clone()));
             let before = core.sessions.get(&session.id).unwrap();
-            let peek = serde_json::to_value(core.session_peek(&session.id).unwrap()).unwrap();
+            let peek = serde_json::to_value(core.session_peek(&session.id, None).unwrap()).unwrap();
             assert_eq!(
                 peek["terminal_tail"], expected,
                 "agent={agent:?}/mode={mode:?}"
             );
             let after = core.sessions.get(&session.id).unwrap();
             assert_eq!((after.unread, after.state), (before.unread, before.state));
+        }
+    }
+
+    // S-SV-5
+    #[test]
+    fn session_peek_returns_up_to_requested_shell_lines() {
+        use crate::model::{AddMode, AddProjectInput, AgentKind, CreateSessionInput, SessionMode};
+        let dir = crate::testing::temp_dir();
+        let mut core = crate::Core::open_with_runtime(
+            dir.path(),
+            crate::events::RecordingSink::new(),
+            Arc::new(crate::sessions::runtime::NoopRuntime),
+        )
+        .unwrap();
+        let folder = dir.path().join("project");
+        std::fs::create_dir(&folder).unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: folder.to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let session = core
+            .sessions
+            .create(CreateSessionInput {
+                project_id: project.id,
+                agent: AgentKind::Blank,
+                mode: SessionMode::Terminal,
+                ..Default::default()
+            })
+            .unwrap();
+        let (manager, entry) = ended_pty("board-tail");
+        core.pty = manager;
+        let lines: Vec<String> = (1..=20).map(|n| format!("line {n}")).collect();
+        *entry.backlog.lock().unwrap() = Backlog::new(BACKLOG_CAP);
+        entry.backlog.lock().unwrap().push(&lines.join("\n"));
+        core.pty.entries.lock().unwrap().insert(
+            crate::sessions::terminal::terminal_key(&session),
+            Slot::Ready(entry),
+        );
+        for (requested, expected) in [(Some(10), 10), (Some(99), 14), (None, 3), (Some(0), 1)] {
+            assert_eq!(
+                core.session_peek(&session.id, requested)
+                    .unwrap()
+                    .terminal_tail,
+                lines[20 - expected..]
+            );
         }
     }
 }

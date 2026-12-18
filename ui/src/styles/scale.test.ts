@@ -84,7 +84,8 @@ describe("design scale (C3)", () => {
   it.each(checked.map(([path, text]) => [path.replace(/^\.\.\//, ""), text]))("%s uses only scale values", (_name, text) => {
     const bad = declarations(text)
       .map((d) => ({ ...d, why: violation(d.prop, d.value) }))
-      .filter((d) => d.why && !(_name === "next/frame.css" && tabStripExceptions.has(`${d.selector} { ${d.prop}: ${d.value}`)))
+      .filter((d) => d.why && !(_name === "next/frame.css" && tabStripExceptions.has(`${d.selector} { ${d.prop}: ${d.value}`)) &&
+        !(_name === "next/Board.css" && d.selector === 'body[data-ui="next"] .board-tail' && d.prop === "font-size" && d.value === "11.5px"))
       .map((d) => `${d.line}: ${d.prop}: ${d.value} — ${d.why}`);
     expect(bad).toEqual([]);
   });

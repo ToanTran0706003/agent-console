@@ -175,6 +175,27 @@ export function previewFake(scenario = new URLSearchParams(location.search).get(
     share("s-a1", "s-a2", "s-run");
     share("s-wait", "s-perm");
   }
+  if (scenario === "board") {
+    seed.sessions = seed.sessions.filter(s => ["s-perm", "s-wait", "s-a2", "s-run", "s-exit", "s-sleep"].includes(s.id));
+    const ages: Record<string, number> = { "s-perm": 2, "s-wait": 6, "s-a2": 8, "s-run": 3, "s-sleep": 45 };
+    for (const session of seed.sessions) session.updated_at = new Date(Date.now() - (ages[session.id] ?? 0) * 60000).toISOString();
+    seed.hosts.push({ id: "ssh:build-box", kind: "ssh", name: "build-box", distro: null, enabled: true, target: "build-box", work_root: "/work", ssh_checked: true });
+    const shell = seed.sessions.find(s => s.id === "s-exit")!;
+    shell.title = "Kiểm tra build";
+    shell.state = "working";
+    shell.host_id = "ssh:build-box";
+    shell.updated_at = new Date().toISOString();
+    seed.terminalTails = { ...seed.terminalTails, [shell.id]: [
+      "$ npm run build", "> vite build", "vite v7 building for production...", "transforming modules...",
+      "✓ 184 modules transformed", "rendering chunks...", "computing gzip size...", "dist/index.html  0.51 kB",
+      "dist/assets/index.css  18.42 kB", "dist/assets/index.js  248.16 kB", "✓ built in 3.18s", "$ ",
+    ] };
+    seed.sessions.find(s => s.id === "s-perm")!.title = "Kiểm tra đơn hàng";
+    const lastText = seed.transcripts["s-perm"]!.find(item => item.event.type === "assistant_text")?.event;
+    if (lastText?.type === "assistant_text") lastText.text = "Mình sẽ chạy npm test.";
+    const permission = seed.transcripts["s-perm"]!.find(item => item.event.type === "permission_requested")?.event;
+    if (permission?.type === "permission_requested") permission.input = { command: "npm test" };
+  }
   if (scenario === "worktree-card") {
     const run = seed.sessions.find(session => session.id === "s-run")!;
     const later = (at: string, minutes: number) => new Date(Date.parse(at) + minutes * 60000).toISOString();

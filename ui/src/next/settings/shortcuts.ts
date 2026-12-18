@@ -39,4 +39,5 @@ export const SHORTCUTS: { combo: string; labelKey: Key }[] = [
   // M27-T02: a new terminal tab in the open workspace, for the session of its active tab (the reference app's Mod+T)
   { combo: "Ctrl T", labelKey: "settings.shortcut.new-terminal" },
   { combo: "Ctrl F", labelKey: "settings.shortcut.settings.search" },
+  { combo: "Ctrl Shift B", labelKey: "settings.shortcut.board" },
 ];

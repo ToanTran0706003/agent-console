@@ -29,6 +29,7 @@ pub const SHORTCUT_ACTIONS: &[&str] = &[
     "go-to-file",
     "open-database",
     "settings.search",
+    "board",
     // the open workspace's tabs (S-SH-4, M28-T10)
     "tab-cycle",
     "tab-recent",
@@ -155,6 +156,14 @@ mod tests {
                 settings
             );
         }
+    }
+    // S-SV-5
+    #[test]
+    fn sessions_board_shortcut_accepts_rebinding() {
+        let stored = json!({"bindings":{"board":["Ctrl+Shift+F"]},"terminal_policy":"app_first"});
+        let settings: ShortcutsSettings = serde_json::from_value(stored.clone()).unwrap();
+        assert!(settings.validate().is_ok());
+        assert_eq!(serde_json::to_value(&settings).unwrap(), stored);
     }
 
     // S-SE-6

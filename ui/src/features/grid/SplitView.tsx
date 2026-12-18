@@ -30,7 +30,7 @@ const RUNNING: ReadonlySet<SessionState> = new Set(["starting", "working", "need
  * last `transcript-appended` or `session-changed` of that session (the bursts of a running turn make one read). A pane of
  * a running terminal session also reads once a second without an event (S-RS-11).
  */
-export function usePeeks(ids: string[]): Record<string, SessionPeek | undefined> {
+export function usePeeks(ids: string[], lines?: number): Record<string, SessionPeek | undefined> {
   const api = useApi();
   const [peeks, setPeeks] = useState<Record<string, SessionPeek>>({});
   const watched = useRef(new Set<string>());
@@ -41,14 +41,14 @@ export function usePeeks(ids: string[]): Record<string, SessionPeek | undefined>
     (id: string) => {
       const mine = (reads.current.get(id) ?? 0) + 1;
       reads.current.set(id, mine);
-      api.sessionPeek(id).then(
+      (lines === undefined ? api.sessionPeek(id) : api.sessionPeek(id, lines)).then(
         peek => {
           if (watched.current.has(id) && reads.current.get(id) === mine) setPeeks(now => ({ ...now, [id]: peek }));
         },
         () => {}, // ponytail: a pane that cannot read its session shows its title and its reply box; the next event reads again
       );
     },
-    [api],
+    [api, lines],
   );
   const soon = useCallback(
     (id: string) => {

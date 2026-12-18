@@ -14,7 +14,10 @@ import { useUi } from "../state/ui";
 import { flash } from "../ui/flash";
 import { Icon } from "../ui/Icon";
 import { Menu } from "../ui/Menu";
-import type { Action } from "./shortcuts";
+import { binding, type Action } from "./shortcuts";
+import { Board } from "./Board";
+import { displayCombo } from "./settings/panes/shortcuts/actions";
+import { useSettings } from "../state/settings";
 import { NewSession, ShellPicker } from "./NewSession";
 import type { AgentKind } from "../bindings/AgentKind";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
@@ -221,15 +224,18 @@ function moveRailFocus(event: KeyboardEvent<HTMLDivElement>) {
 export function Frame() {
   const api = useApi();
   const t = useT();
-  const [right, setRight] = useState(() => {
+  const [boardOpen, setBoardOpen] = useState(false);
+  const [rightPreference, setRight] = useState(() => {
     const defaultOpen = !rightOverlay();
     try {
       const saved = localStorage.getItem(rightOpenKey);
       return saved === "true" || (saved !== "false" && defaultOpen);
     } catch { return defaultOpen; }
   });
-  const [list, setList] = useState<SidebarView>(() =>
-    useUi.getState().sidebarCollapsed || (right && overlay()) ? null : "projects");
+  const [listPreference, setList] = useState<SidebarView>(() =>
+    useUi.getState().sidebarCollapsed || (rightPreference && overlay()) ? null : "projects");
+  const right = !boardOpen && rightPreference;
+  const list = boardOpen ? null : listPreference;
   const lastList = useRef<NonNullable<SidebarView>>("projects");
   useEffect(() => {
     if (list) lastList.current = list;
@@ -244,6 +250,7 @@ export function Frame() {
   const projectSettingsOpener = useRef<HTMLButtonElement>(null);
   const nav = useNav();
   const current = useUi(s => s.currentSessionId);
+  useEffect(() => { setBoardOpen(false); }, [current]);
   const tabSessionId = useTabs(s => {
     const workspace = s.workspaces.find(w => w.key === s.current);
     return workspace?.tabs.find(tab => tab.id === workspace.active)?.session_id;
@@ -278,7 +285,7 @@ export function Frame() {
     find(chat?.id);
     document.querySelector<HTMLInputElement>(".chat-find input")?.select();
   };
-  useHotkey("mod+f", searchChat, { enabled: !!chat, allowInInput: true, outsideTerminal: true });
+  useHotkey("mod+f", searchChat, { enabled: !!chat && !boardOpen, allowInInput: true, outsideTerminal: true });
   if (chat) {
     chatActions.push({ id: "chat-find", icon: "search", label: t("next.chat.find"), run: searchChat });
     if (chat.state === "waiting_input") chatActions.push({
@@ -290,7 +297,7 @@ export function Frame() {
     });
     if (!chat.team) chatActions.push({ id: "chat-switch", icon: "bot", label: t("next.chat.switch"), run: () => switchTo(chat.id) });
   }
-  const go = (id: string | null) => { if (id) useUi.getState().openSession(id); };
+  const go = (id: string | null) => { if (id) { setBoardOpen(false); useUi.getState().openSession(id); } };
   const accounts = accountsAction();
   const view = useUi(s => s.view);
   const intent = useUi(s => s.settingsTarget?.intent);
@@ -381,6 +388,7 @@ export function Frame() {
   const machines: Action = { id: "machines", label: t("next.machine.title"), icon: "monitor", run: () => setMachines(true) };
   const search: Action = { id: "palette", label: t("next.actions.search"), icon: "search", run: () => useUi.getState().setPaletteOpen(true) };
   function toggleList(destination: NonNullable<typeof list>) {
+    if (boardOpen) { setBoardOpen(false); return; }
     setList(currentList => currentList === destination ? null : destination);
     if (overlay()) setRight(false);
   }
@@ -388,11 +396,15 @@ export function Frame() {
     run: () => toggleList(list ?? lastList.current) };
   const workspaces: Action = { id: "workspaces", label: t("next.frame.workspaces"), icon: "layers",
     run: () => toggleList("projects") };
+  const board: Action = { id: "board", label: t("next.board.title"), icon: "grid", run: () => setBoardOpen(open => !open) };
+  const shortcuts = useSettings(s => s.settings?.shortcuts.bindings);
+  const boardShortcut = binding(board.id, shortcuts ?? {}).keys.map(displayCombo).join(" / ");
   const activity: Action = { id: "activity", label: t("next.frame.activity"), icon: "bell", run: () => toggleList("activity") };
   const accountMenu: Action = { ...accounts, run: () => setRailMenu(open => !open) };
   const awaiting = rows.filter(({ state }) => state === "needs_permission" || state === "waiting_input").length;
   const railEntries: RailEntry[] = [
     { action: workspaces, expanded: list === "projects", controls: list === "projects" ? listId : undefined },
+    { action: board, expanded: boardOpen },
     { action: activity, expanded: list === "activity", controls: list === "activity" ? listId : undefined },
     { action: settings },
     { action: accountMenu, expanded: railMenu, anchor: accountsButton },
@@ -417,8 +429,9 @@ export function Frame() {
     window.addEventListener("keydown", closeDrawer);
     return () => window.removeEventListener("keydown", closeDrawer);
   }, [right, outerPanels.drawer, settingsOpen, showRight]);
-  const details: Action = { id: "details", label: t("next.frame.right"), icon: "sidebarRight",
+  const details: Action = { id: "details", label: t("next.frame.right"), icon: "sidebarRight", reason: boardOpen ? t("next.actions.disabled") : undefined,
     run: () => {
+      if (boardOpen) return;
       showRight(!right);
       if (overlay()) setList(null);
     } };
@@ -456,7 +469,7 @@ export function Frame() {
     <nav className="destination-rail" aria-label={t("next.frame.destinations")}>
       <div role="toolbar" aria-label={t("next.frame.destinations")} aria-orientation="vertical" onKeyDown={moveRailFocus}>
         {railEntries.map(({ action, expanded, controls, anchor }) => <button key={action.id} ref={action === settings ? settingsButton : anchor}
-          title={action.label} aria-label={action.label} aria-expanded={expanded} aria-controls={controls}
+          title={action === board && boardShortcut ? `${action.label}  ${boardShortcut}` : action.label} aria-label={action.label} aria-expanded={expanded} aria-controls={controls}
           aria-haspopup={anchor ? "menu" : undefined} tabIndex={railTabStop === action.id ? 0 : -1}
           className={action === settings ? "rail-settings" : undefined}
           aria-description={action === activity ? t("sidebar.needsYou", { n: awaiting }) : undefined}
@@ -478,11 +491,12 @@ export function Frame() {
       }} actions={sessionListActions} />
     <ActivityInbox active={list === "activity"} currentId={sidebarSessionId} actions={sessionListActions} />
     {outerPanels.seam("left", t("next.frame.resizeWorkspaceSidebar"))}
-    <main><Pane finding={finding} closeFind={() => find(undefined)} tabActions={tabActions} start={start}
+    <main hidden={boardOpen} inert={boardOpen}><Pane finding={finding} closeFind={() => find(undefined)} tabActions={tabActions} start={start}
       focusedTarget={focusedTarget} pendingCreation={pendingCreation} created={created} onCreatedFocus={() => setCreated(undefined)}
-      frame={[...chatActions, manage, add, machines, settings, search, back, forward, sidebar, details, ...launch, ...remove]} /></main>
+      frame={[...chatActions, board, manage, add, machines, settings, search, back, forward, sidebar, details, ...launch, ...remove]} /></main>
+    {boardOpen && <Board open={go} start={start.run} />}
     <div className="tools right-tools" data-tauri-drag-region>
-      <button ref={detailsButton} title={details.label} aria-pressed={right} aria-controls={right ? detailsId : undefined}
+      <button ref={detailsButton} title={details.label} aria-pressed={right} aria-controls={right ? detailsId : undefined} disabled={boardOpen}
         onClick={details.run}><Icon name={details.icon!} /></button>
       <button title={t("titlebar.minimize")} disabled={!!pending} aria-busy={pending === "windowMinimize"} onClick={() => void invoke("windowMinimize")}>
         <svg width="12" height="12" aria-hidden="true"><path d="M1 6h10" stroke="currentColor" /></svg>

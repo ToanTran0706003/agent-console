@@ -285,7 +285,33 @@ it("rail_shows_workspaces_activity_settings_account_only", async () => {
   await setup();
   const rail = within(screen.getByRole("navigation", { name: "Destinations" }));
   expect(rail.getAllByRole("button").map(item => item.getAttribute("aria-label")))
-    .toEqual(["Workspaces", "Activity", "Settings", "Accounts"]);
+    .toEqual(["Workspaces", "Sessions board", "Activity", "Settings", "Accounts"]);
+});
+// S-SV-5
+it("board_hides_sidebar_and_right_panel_then_restores_workspace_selection", async () => {
+  const { user } = await setup();
+  const before = screen.getByRole("tab", { selected: true }).getAttribute("aria-label");
+  expect(screen.getByRole("navigation", { name: "Projects" })).toBeVisible();
+  await user.click(button("Sessions board"));
+  expect(screen.getByRole("region", { name: "Sessions board" })).toBeVisible();
+  expect(screen.queryByRole("navigation", { name: "Projects" })).toBeNull();
+  expect(screen.queryByRole("complementary", { name: "Right panel" })).toBeNull();
+  await user.click(button("Sessions board"));
+  expect(screen.getByRole("navigation", { name: "Projects" })).toBeVisible();
+  expect(screen.getByRole("tab", { selected: true })).toHaveAttribute("aria-label", before);
+});
+// S-SV-5
+it("board_has_a_shortcut_and_a_palette_command", async () => {
+  const { user } = await setup();
+  expect(button("Sessions board")).toHaveAttribute("title", "Sessions board  Ctrl+Shift+B");
+  await user.keyboard("{Control>}{Shift>}b{/Shift}{/Control}");
+  expect(screen.getByRole("region", { name: "Sessions board" })).toBeVisible();
+  await user.keyboard("{Control>}{Shift>}b{/Shift}{/Control}");
+  expect(screen.queryByRole("region", { name: "Sessions board" })).toBeNull();
+  await user.keyboard("{Control>}k{/Control}");
+  await user.type(screen.getByRole("combobox"), "sessions board");
+  await user.click(screen.getByRole("option", { name: /Sessions board/ }));
+  expect(screen.getByRole("region", { name: "Sessions board" })).toBeVisible();
 });
 it("rail_survives_list_toggle", async () => {
   const { user, container } = await setup();
@@ -300,7 +326,7 @@ it("rail_survives_list_toggle", async () => {
   expect(screen.queryByRole("navigation", { name: "Projects" })).not.toBeInTheDocument();
 
   const rail = within(screen.getByRole("navigation", { name: "Destinations" }));
-  for (const name of ["Workspaces", "Activity", "Settings", "Accounts"])
+  for (const name of ["Workspaces", "Sessions board", "Activity", "Settings", "Accounts"])
     expect(rail.getByRole("button", { name })).toBeVisible();
   expect(rail.queryByRole("button", { name: "More" })).not.toBeInTheDocument();
   await user.click(rail.getByRole("button", { name: "Accounts" }));
@@ -328,7 +354,7 @@ it("moves rail focus and opens Activity and Settings from the keyboard", async (
   expect(workspaces).toHaveFocus();
   await user.keyboard("{End}");
   expect(accounts).toHaveFocus();
-  await user.keyboard("{Home}{ArrowDown}{Enter}");
+  await user.keyboard("{Home}{ArrowDown}{ArrowDown}{Enter}");
   expect(activity).toHaveFocus();
   expect(activity).toHaveAttribute("aria-expanded", "true");
   expect(workspaces).toHaveAttribute("aria-expanded", "false");

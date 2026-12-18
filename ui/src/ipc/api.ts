@@ -554,7 +554,7 @@ export interface Api {
 
   // ---- M7 split view: peek ----
   /** What a pane shows of a session without opening it: the permission it waits for, its last words, its last error. Marks nothing read. */
-  sessionPeek(id: string): Promise<SessionPeek>;
+  sessionPeek(id: string, lines?: number): Promise<SessionPeek>;
 
   // ---- slash commands (S-CH-10) ----
   /** The commands the session's agent offers, in its order: `[]` for an agent that has none (Codex) and until its process has told the app. `commands-changed` brings every later list. */
