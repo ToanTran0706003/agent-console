@@ -22,11 +22,12 @@ function describeStoppingWork(t: ReturnType<typeof useT>, sessions: number, term
   });
 }
 
-function describeWork(t: ReturnType<typeof useT>, { sessions, terminals, kept_local_terminals, uncounted }: RunningWork) {
+function describeWork(t: ReturnType<typeof useT>, { sessions, terminals, kept_local_terminals, kept_remote_terminals, uncounted }: RunningWork) {
   const stopping = uncounted ? "" : describeStoppingWork(t, sessions, terminals);
   const kept = kept_local_terminals ? t("m34.quitKept", { n: kept_local_terminals }) : "";
+  const remote = kept_remote_terminals ? t("m34.quitRemoteKept", { n: kept_remote_terminals }) : "";
   const unknown = uncounted ? t("m34.quitUnknown") : "";
-  return [stopping, kept, unknown].filter(Boolean).join(" ") || t("quit.uncounted");
+  return [stopping, kept, remote, unknown].filter(Boolean).join(" ") || t("quit.uncounted");
 }
 
 export function QuitConfirm() {

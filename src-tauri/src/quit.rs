@@ -26,6 +26,7 @@ fn decide_quit(
         || (work.sessions == 0
             && work.terminals == 0
             && work.kept_local_terminals == 0
+            && work.kept_remote_terminals == 0
             && !work.uncounted)
     {
         QuitAction::Exit
@@ -504,6 +505,18 @@ mod quit_tests {
             decide_quit(false, Ok(true), kept.clone(), false),
             QuitAction::Ask(kept)
         );
+        let remote = RunningWork {
+            kept_remote_terminals: 2,
+            ..Default::default()
+        };
+        assert_eq!(
+            decide_quit(false, Ok(false), remote.clone(), false),
+            QuitAction::Exit
+        );
+        assert_eq!(
+            decide_quit(false, Ok(true), remote.clone(), false),
+            QuitAction::Ask(remote)
+        );
         for sessions in [0, 1, 2] {
             for terminals in [0, 1, 2] {
                 let work = RunningWork {
@@ -532,6 +545,7 @@ mod quit_tests {
             sessions: 1,
             terminals: 2,
             kept_local_terminals: 2,
+            kept_remote_terminals: 2,
             uncounted: true,
         };
         for confirm in [Ok(false), Ok(true), Err("settings unavailable".into())] {

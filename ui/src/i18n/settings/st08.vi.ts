@@ -176,6 +176,7 @@ export default {
   "error.code.worktree_script_unavailable": "Không tìm thấy lệnh thiết lập worktree",
   "error.code.wsl_changes_host_not_running": "Hãy khởi động WSL để xem thay đổi",
   "error.code.wsl_files_host_not_running": "Hãy khởi động WSL để xem tệp",
+  "error.code.ssh_files_unsupported": "Chưa hỗ trợ xem tệp trên máy chủ SSH. Bạn vẫn có thể dùng terminal và Thay đổi.",
   "error.code.watchdog_local_unsupported": "Máy này không hỗ trợ thao tác này",
   "error.code.watchdog_processes_changed": "Tiến trình đã thay đổi. Hãy xem lại rồi thử lại.",
   "error.code.storage_space": "Ổ đĩa không đủ chỗ trống để thu gọn. Cần trống ít nhất bằng dung lượng dữ liệu của ứng dụng.",

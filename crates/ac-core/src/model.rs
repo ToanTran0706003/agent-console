@@ -8,6 +8,8 @@ pub struct RunningWork {
     pub terminals: u32,
     #[serde(default)]
     pub kept_local_terminals: u32,
+    #[serde(default)]
+    pub kept_remote_terminals: u32,
     pub uncounted: bool,
 }
 

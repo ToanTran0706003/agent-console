@@ -2,24 +2,48 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { setLanguage } from "../i18n";
 import { FakeApi } from "../ipc/fake";
+import { previewFake } from "../ipc/preview";
 import { useUi } from "../state/ui";
 import { renderWithApi } from "../test/render";
 import App from "./App";
 import { QuitConfirm } from "./QuitConfirm";
 
-const work = { sessions: 1, terminals: 2, kept_local_terminals: 0, uncounted: false };
+const work = { sessions: 1, terminals: 2, kept_local_terminals: 0, kept_remote_terminals: 0, uncounted: false };
+test("quit describes kept remote terminals separately from stopping terminals", async () => {
+  const api = previewFake("machines");
+  const local = api.sessions.find(session => session.mode === "terminal" && session.host_id === "local")!;
+  for (const session of api.sessions) session.state = "waiting_input";
+  api.seed.settings.terminal.keep_terminals_running = false;
+  api.seed.settings.general.confirm_close_running = true;
+  for (const host_id of ["wsl:Ubuntu", "ssh:build-box"]) {
+    const remote = { ...local, id: `terminal-${host_id}`, host_id, state: "disconnected" as const };
+    api.sessions.push(remote);
+    await api.sessionReconnect(remote.id);
+  }
+  await api.ptyOpen(local.id, 80, 24, () => {});
+  renderWithApi(<QuitConfirm />, api);
+  await act(async () => {
+    setLanguage("en");
+    await api.appQuit(false);
+  });
+  expect(await screen.findByRole("dialog")).toHaveAccessibleDescription("1 terminal is still running. Quitting stops it. 2 terminals on remote machines will keep running after quit. Reopen the app to reconnect.");
+  act(() => setLanguage("vi"));
+  expect(screen.getByRole("dialog")).toHaveAccessibleDescription("1 terminal vẫn đang chạy. Thoát sẽ dừng terminal đang chạy. 2 terminal trên máy khác vẫn chạy sau khi thoát. Mở lại ứng dụng để kết nối lại.");
+  await act(async () => api.appQuit(true));
+  expect(await api.ptyList()).toHaveLength(2);
+});
 test("m34_quit_kept_count_and_unknown", async () => {
   const { api, user } = renderWithApi(<QuitConfirm />);
   await act(async () => {
     setLanguage("en");
-    api.emit("app://quit-requested", { sessions: 1, terminals: 0, kept_local_terminals: 2, uncounted: false });
+    api.emit("app://quit-requested", { sessions: 1, terminals: 0, kept_local_terminals: 2, kept_remote_terminals: 0, uncounted: false });
   });
   const dialog = screen.getByRole("dialog");
   expect(dialog).toHaveAccessibleDescription(/1 agent session is still running\. Quitting stops it\. 2 local terminals will keep running\./);
   await user.keyboard("{Enter}");
   expect(api.calls.filter(call => call.name === "appQuitCancel")).toHaveLength(1);
   expect(api.calls.filter(call => call.name === "hostStopAllLocal")).toHaveLength(0);
-  await act(async () => api.emit("app://quit-requested", { sessions: 0, terminals: 0, kept_local_terminals: 0, uncounted: true }));
+  await act(async () => api.emit("app://quit-requested", { sessions: 0, terminals: 0, kept_local_terminals: 0, kept_remote_terminals: 0, uncounted: true }));
   expect(screen.getByRole("dialog")).toHaveAccessibleDescription(/could not count/i);
   await user.click(screen.getByRole("button", { name: "Quit" }));
   expect(api.calls.filter(call => call.name === "appQuit")).toHaveLength(1);
@@ -76,8 +100,9 @@ test("asks_with_counts_and_defaults_to_stay", async () => {
 test("zero_counts_are_dropped", async () => {
   const { api } = renderWithApi(<QuitConfirm />);
   const cases = [
-    ["vi", 2, 0, "2 phiên vẫn đang chạy. Thoát sẽ dừng chúng."],
-    ["vi", 0, 2, "2 terminal vẫn đang chạy. Thoát sẽ dừng chúng."],
+    ["vi", 1, 0, "1 phiên vẫn đang chạy. Thoát sẽ dừng phiên đang chạy."],
+    ["vi", 2, 0, "2 phiên vẫn đang chạy. Thoát sẽ dừng phiên đang chạy."],
+    ["vi", 0, 2, "2 terminal vẫn đang chạy. Thoát sẽ dừng terminal đang chạy."],
     ["en", 1, 0, "1 agent session is still running. Quitting stops it."],
     ["en", 0, 1, "1 terminal is still running. Quitting stops it."],
     ["en", 2, 0, "2 agent sessions are still running. Quitting stops them."],
@@ -87,7 +112,7 @@ test("zero_counts_are_dropped", async () => {
   for (const [language, sessions, terminals, description] of cases) {
     await act(async () => {
       setLanguage(language);
-      api.emit("app://quit-requested", { sessions, terminals, kept_local_terminals: 0, uncounted: false });
+      api.emit("app://quit-requested", { sessions, terminals, kept_local_terminals: 0, kept_remote_terminals: 0, uncounted: false });
     });
     expect(screen.getByRole("dialog")).toHaveAccessibleDescription(description);
   }
@@ -186,7 +211,7 @@ test("stale_failure_is_not_shown_on_a_newer_request", async () => {
   const { user } = renderWithApi(<QuitConfirm />, api);
   await act(async () => { setLanguage("en"); api.emit("app://quit-requested", work); });
   await user.click(screen.getByRole("button", { name: "Quit" }));
-  await act(async () => api.emit("app://quit-requested", { sessions: 3, terminals: 0, kept_local_terminals: 0, uncounted: false }));
+  await act(async () => api.emit("app://quit-requested", { sessions: 3, terminals: 0, kept_local_terminals: 0, kept_remote_terminals: 0, uncounted: false }));
   await act(async () => fail(new Error("boom")));
   const dialog = screen.getByRole("dialog");
   expect(dialog).toHaveAccessibleDescription("3 agent sessions are still running. Quitting stops them.");

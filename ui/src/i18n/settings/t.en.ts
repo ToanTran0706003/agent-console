@@ -74,6 +74,8 @@ export default {
   "m34.keepTerminalsRunningDescription": "New local terminals can survive quit. Turning this off ends hosted terminals on quit.",
   "m34.quitKept": "{n} local terminals will keep running.",
   "m34.quitKept.one": "{n} local terminal will keep running.",
+  "m34.quitRemoteKept": "{n} terminals on remote machines will keep running after quit. Reopen the app to reconnect.",
+  "m34.quitRemoteKept.one": "{n} terminal on a remote machine will keep running after quit. Reopen the app to reconnect.",
   "m34.quitUnknown": "Could not count all running work. Some terminals may keep running after quit.",
   "m34.trayCount": `${APP_NAME} · {n} hosted terminals`,
   "m34.trayCount.one": `${APP_NAME} · {n} hosted terminal`,
