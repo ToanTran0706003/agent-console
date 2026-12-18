@@ -767,10 +767,32 @@ fn drain(pipe: impl Read) -> Result<String, SshProblem> {
 fn capture(
     p: &PendingSshCheck,
     end: Instant,
-    mut cmd: std::process::Command,
+    cmd: std::process::Command,
     input: Option<String>,
     failure: SshProblem,
 ) -> Result<String, SshProblem> {
+    let (success, out, err) = capture_output(p, end, cmd, input, failure)?;
+    if !success {
+        let err = err.to_ascii_lowercase();
+        if err.contains("remote host identification has changed")
+            || err.contains("host key verification failed")
+        {
+            return Err(SshProblem::Changed);
+        }
+        if err.contains("unprotected private key file") || err.contains("bad permissions") {
+            return Err(SshProblem::Permissions);
+        }
+        return Err(failure);
+    }
+    Ok(out)
+}
+fn capture_output(
+    p: &PendingSshCheck,
+    end: Instant,
+    mut cmd: std::process::Command,
+    input: Option<String>,
+    failure: SshProblem,
+) -> Result<(bool, String, String), SshProblem> {
     use std::process::Stdio;
     p.active(Instant::now(), end)?;
     if input.is_some() {
@@ -833,19 +855,7 @@ fn capture(
     let err = stderr.join().map_err(|_| ProbeFailed)??;
     writer.join().map_err(|_| TrustFailed)??;
     p.active(Instant::now(), end)?;
-    if !status.success() {
-        let err = err.to_ascii_lowercase();
-        if err.contains("remote host identification has changed")
-            || err.contains("host key verification failed")
-        {
-            return Err(SshProblem::Changed);
-        }
-        if err.contains("unprotected private key file") || err.contains("bad permissions") {
-            return Err(SshProblem::Permissions);
-        }
-        return Err(failure);
-    }
-    Ok(out)
+    Ok((status.success(), out, err))
 }
 fn remote(
     p: &PendingSshCheck,
@@ -893,6 +903,141 @@ fn scan_records(ep: &SshEndpoint, text: &str) -> Result<Vec<Candidate>, SshProbl
     }
     Ok(keys)
 }
+fn scan_key_with(
+    p: &PendingSshCheck,
+    end: Instant,
+    mut run: impl FnMut(&str, &[&str], Option<String>) -> Result<(bool, String), SshProblem>,
+) -> Result<Vec<Candidate>, SshProblem> {
+    let ep = p.ep()?;
+    let (success, text) = run(
+        "ssh-keyscan.exe",
+        &[
+            "-T",
+            "4",
+            "-p",
+            &ep.port.to_string(),
+            "-t",
+            "ed25519,ecdsa,rsa",
+            &ep.address,
+        ],
+        None,
+    )?;
+    let scanned = if text.trim().is_empty() {
+        Vec::new()
+    } else {
+        scan_records(ep, &text)?
+    };
+    let mut keys = if success && !scanned.is_empty() {
+        scanned
+    } else {
+        p.active(Instant::now(), end)?;
+        let path = std::env::temp_dir().join(format!("termplex-hostkey-{}", uuid::Uuid::new_v4()));
+        let ssh_path = super::endpoint::ssh_path(&path).map_err(|_| TrustFailed)?;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        drop(options.open(&path).map_err(|_| TrustFailed)?);
+        let result = (|| {
+            let user = if ep.user == "termplex-hostkey-check" {
+                "termplex-hostkey-probe"
+            } else {
+                "termplex-hostkey-check"
+            };
+            let seconds = end
+                .saturating_duration_since(Instant::now())
+                .as_secs()
+                .max(1);
+            // Authentication failure is expected; the key is written during the handshake.
+            run(
+                "ssh.exe",
+                &[
+                    "-F",
+                    "none",
+                    "-N",
+                    "-T",
+                    "-o",
+                    "BatchMode=yes",
+                    "-o",
+                    "StrictHostKeyChecking=accept-new",
+                    "-o",
+                    &format!("UserKnownHostsFile=\"{ssh_path}\""),
+                    "-o",
+                    if cfg!(windows) {
+                        "GlobalKnownHostsFile=NUL"
+                    } else {
+                        "GlobalKnownHostsFile=/dev/null"
+                    },
+                    "-o",
+                    "HashKnownHosts=no",
+                    "-o",
+                    "CheckHostIP=no",
+                    "-o",
+                    "UpdateHostKeys=no",
+                    "-o",
+                    "PreferredAuthentications=none",
+                    "-o",
+                    "IdentityAgent=none",
+                    "-o",
+                    "IdentityFile=none",
+                    "-o",
+                    &format!("ConnectTimeout={seconds}"),
+                    "-o",
+                    "LogLevel=ERROR",
+                    "-p",
+                    &ep.port.to_string(),
+                    "-l",
+                    user,
+                    "--",
+                    &ep.address,
+                ],
+                None,
+            )?;
+            p.active(Instant::now(), end)?;
+            let text = drain(std::fs::File::open(&path).map_err(|_| TrustFailed)?)
+                .map_err(|_| TrustFailed)?;
+            scan_records(ep, &text)
+        })();
+        std::fs::remove_file(&path).map_err(|_| TrustFailed)?;
+        let fallback = result?;
+        if !scanned.is_empty()
+            && (scanned.len() != fallback.len()
+                || !fallback.iter().all(|key| scanned.contains(key)))
+        {
+            return Err(TrustFailed);
+        }
+        fallback
+    };
+    for key in &mut keys {
+        let public = format!("{} {}\n", key.algorithm, key.blob);
+        let (success, out) = run(
+            "ssh-keygen.exe",
+            &["-l", "-E", "sha256", "-f", "-"],
+            Some(public),
+        )?;
+        if !success {
+            return Err(TrustFailed);
+        }
+        let digest = out
+            .split_ascii_whitespace()
+            .nth(1)
+            .and_then(|s| s.strip_prefix("SHA256:"))
+            .ok_or(TrustFailed)?;
+        if out.lines().count() != 1
+            || digest.len() != 43
+            || !digest
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/'))
+        {
+            return Err(TrustFailed);
+        }
+        key.fingerprint = format!("SHA256:{digest}");
+    }
+    Ok(keys)
+}
 impl SshRunner for Native {
     fn check_file(&self, path: &std::path::Path) -> Result<CheckedKey, SshProblem> {
         check_key_file(path)
@@ -930,40 +1075,11 @@ impl SshRunner for Native {
     }
     fn scan_key(&self, p: &PendingSshCheck, end: Instant) -> Result<Vec<Candidate>, SshProblem> {
         let end = end.min(Instant::now() + Duration::from_secs(5));
-        let ep = p.ep()?;
-        let mut cmd = tool("ssh-keyscan.exe")?;
-        cmd.args([
-            "-T",
-            "4",
-            "-p",
-            &ep.port.to_string(),
-            "-t",
-            "ed25519,ecdsa,rsa",
-            &ep.address,
-        ]);
-        let text = capture(p, end, cmd, None, TrustFailed)?;
-        let mut keys = scan_records(ep, &text)?;
-        for key in &mut keys {
-            let mut cmd = tool("ssh-keygen.exe")?;
-            cmd.args(["-l", "-E", "sha256", "-f", "-"]);
-            let public = format!("{} {}\n", key.algorithm, key.blob);
-            let out = capture(p, end, cmd, Some(public), TrustFailed)?;
-            let digest = out
-                .split_ascii_whitespace()
-                .nth(1)
-                .and_then(|s| s.strip_prefix("SHA256:"))
-                .ok_or(TrustFailed)?;
-            if out.lines().count() != 1
-                || digest.len() != 43
-                || !digest
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/'))
-            {
-                return Err(TrustFailed);
-            }
-            key.fingerprint = format!("SHA256:{digest}");
-        }
-        Ok(keys)
+        scan_key_with(p, end, |exe, args, input| {
+            let mut cmd = tool(exe)?;
+            cmd.args(args);
+            capture_output(p, end, cmd, input, TrustFailed).map(|(success, out, _)| (success, out))
+        })
     }
     fn login(&self, p: &PendingSshCheck, end: Instant) -> Result<(), SshProblem> {
         if !remote(p, end, "true", SshProblem::Login)?.is_empty() {
@@ -1279,6 +1395,162 @@ mod tests {
         ] {
             assert_eq!(scan_records(&ep, &bad), Err(TrustFailed));
         }
+    }
+    const SCAN_RECORD: &str = "[box.test]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB\n";
+    const SCAN_FINGERPRINT: &str = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+    fn with_scan_pending<T>(test: impl FnOnce(&PendingSshCheck) -> T) -> T {
+        let (_dir, core, _runner) = setup();
+        let id = start(&core);
+        let entry = core.ssh_checks.get("win", &id).unwrap();
+        let mut guard = entry.pending.lock().unwrap();
+        let pending = guard.as_mut().unwrap();
+        pending.host.ssh_endpoint.as_mut().unwrap().port = 2222;
+        test(pending)
+    }
+
+    fn handshake_file(args: &[&str]) -> PathBuf {
+        let path = args
+            .iter()
+            .find_map(|arg| arg.strip_prefix("UserKnownHostsFile=\""))
+            .and_then(|path| path.strip_suffix('"'))
+            .expect("private known-hosts file");
+        PathBuf::from(path)
+    }
+
+    #[test]
+    fn scan_falls_back_to_handshake_when_keyscan_finds_nothing() {
+        with_scan_pending(|p| {
+            for (success, record) in [
+                (false, ""),
+                (true, ""),
+                (false, SCAN_RECORD),
+                (true, SCAN_RECORD),
+            ] {
+                let mut path = None;
+                let keys =
+                    scan_key_with(p, Instant::now() + BUDGET, |exe, args, input| match exe {
+                        "ssh-keyscan.exe" => Ok((success, record.into())),
+                        "ssh.exe" => {
+                            assert!(!success || record.is_empty());
+                            let file = handshake_file(args);
+                            std::fs::write(&file, SCAN_RECORD).unwrap();
+                            path = Some(file);
+                            Ok((false, String::new()))
+                        }
+                        "ssh-keygen.exe" => {
+                            assert!(SCAN_RECORD.contains(input.unwrap().trim()));
+                            Ok((true, format!("256 {SCAN_FINGERPRINT} (ED25519)")))
+                        }
+                        _ => panic!("unexpected program"),
+                    })
+                    .expect("handshake obtains host key even after authentication failure");
+                assert_eq!(keys.len(), 1);
+                assert_eq!(keys[0].fingerprint, SCAN_FINGERPRINT);
+                if !success || record.is_empty() {
+                    assert!(!path.expect("handshake ran").exists());
+                } else {
+                    assert!(path.is_none());
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn handshake_fallback_uses_private_known_hosts_and_no_auth() {
+        with_scan_pending(|p| {
+            let mut path = None;
+            let result = scan_key_with(p, Instant::now() + BUDGET, |exe, args, _| match exe {
+                "ssh-keyscan.exe" => Ok((false, String::new())),
+                "ssh.exe" => {
+                    for flag in [
+                        "BatchMode=yes",
+                        "StrictHostKeyChecking=accept-new",
+                        "PreferredAuthentications=none",
+                        "IdentityAgent=none",
+                        "IdentityFile=none",
+                        "LogLevel=ERROR",
+                        "HashKnownHosts=no",
+                        "UpdateHostKeys=no",
+                        "-N",
+                    ] {
+                        assert!(args.contains(&flag));
+                    }
+                    assert!(args.windows(2).any(|pair| pair == ["-F", "none"]));
+                    assert!(args.windows(2).any(|pair| pair == ["-p", "2222"]));
+                    assert!(args
+                        .windows(2)
+                        .any(|pair| pair[0] == "-l" && pair[1] != p.ep().unwrap().user));
+                    assert!(args.contains(&if cfg!(windows) {
+                        "GlobalKnownHostsFile=NUL"
+                    } else {
+                        "GlobalKnownHostsFile=/dev/null"
+                    }));
+                    let seconds = args
+                        .iter()
+                        .find_map(|arg| arg.strip_prefix("ConnectTimeout="))
+                        .unwrap()
+                        .parse::<u64>()
+                        .unwrap();
+                    assert!((1..=BUDGET.as_secs()).contains(&seconds));
+                    let file = handshake_file(args);
+                    assert_ne!(file, p.trust);
+                    assert_eq!(std::fs::read(&file).unwrap(), b"");
+                    path = Some(file);
+                    Ok((false, String::new()))
+                }
+                _ => panic!("unexpected program"),
+            });
+            assert_eq!(result, Err(TrustFailed));
+            assert!(!path.expect("handshake ran").exists());
+            assert!(!p.trust.exists());
+        });
+    }
+
+    #[test]
+    fn scan_fails_when_keyscan_and_handshake_disagree() {
+        with_scan_pending(|p| {
+            let mut called = false;
+            let result = scan_key_with(p, Instant::now() + BUDGET, |exe, args, _| match exe {
+                "ssh-keyscan.exe" => Ok((false, SCAN_RECORD.into())),
+                "ssh.exe" => {
+                    called = true;
+                    let other = SCAN_RECORD.replace(
+                        "IAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB",
+                        "IAICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC",
+                    );
+                    std::fs::write(handshake_file(args), other).unwrap();
+                    Ok((false, String::new()))
+                }
+                _ => panic!("conflicting key must not be fingerprinted"),
+            });
+            assert!(
+                called,
+                "nonzero keyscan requires fallback even with partial output"
+            );
+            assert_eq!(result, Err(TrustFailed));
+        });
+    }
+
+    #[test]
+    fn handshake_temp_files_removed_on_timeout() {
+        with_scan_pending(|p| {
+            for error in [Timeout, Stale] {
+                let mut path = None;
+                let result = scan_key_with(p, Instant::now() + BUDGET, |exe, args, _| match exe {
+                    "ssh-keyscan.exe" => Ok((false, String::new())),
+                    "ssh.exe" => {
+                        let file = handshake_file(args);
+                        std::fs::write(&file, SCAN_RECORD).unwrap();
+                        path = Some(file);
+                        Err(error)
+                    }
+                    _ => panic!("unexpected program"),
+                });
+                assert_eq!(result, Err(error));
+                assert!(!path.expect("handshake ran").exists());
+            }
+        });
     }
     #[test]
     fn draft_rejects_client_route_and_credential_fields() {
