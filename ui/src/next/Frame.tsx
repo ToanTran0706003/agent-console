@@ -18,6 +18,8 @@ import { binding, type Action } from "./shortcuts";
 import { Board } from "./Board";
 import { displayCombo } from "./settings/panes/shortcuts/actions";
 import { useSettings } from "../state/settings";
+import { BUSY, SleepConfirm } from "../features/sidebar/SleepConfirm";
+import { CAN_SLEEP } from "../features/sidebar/SessionMenu";
 import { NewSession, ShellPicker } from "./NewSession";
 import type { AgentKind } from "../bindings/AgentKind";
 import type { CreateSessionInput } from "../bindings/CreateSessionInput";
@@ -264,6 +266,24 @@ export function Frame() {
   const rows = Object.values(sessions);
   const [deleting, setDeleting] = useState<string>();
   const [inspecting, setInspecting] = useState<string>();
+  const [sleeping, setSleeping] = useState<string>();
+  const [sleepPending, setSleepPending] = useState<string>();
+  const confirmRunning = useSettings(s => s.settings?.general.confirm_close_running) ?? true;
+  async function sleep(id: string) {
+    if (sleepPending) return;
+    setSleepPending(id);
+    try { useSessions.getState().upsert(await api.sessionSleep(id)); }
+    catch (error) { flash(describeError(error)); }
+    finally { setSleepPending(undefined); }
+  }
+  function sleepActions(session: Session): Action[] {
+    return CAN_SLEEP.includes(session.state) ? [{ id: "sleep-session", icon: "moon", label: t("menu.sleep"),
+      reason: sleepPending ? t("next.frame.loading") : undefined,
+      run: () => {
+        if (confirmRunning && BUSY.includes(session.state)) setSleeping(session.id);
+        else void sleep(session.id);
+      } }] : [];
+  }
   const inspectTarget = inspecting ? sessions[inspecting] : undefined;
   const deleteTarget = deleting ? sessions[deleting] : undefined;
   const deleteTree = deleteTarget?.worktree;
@@ -451,6 +471,7 @@ export function Frame() {
   const sessionListActions: SessionListActions = {
     sessionActions: session => [deleteAction(session),
       { id: "session-details", icon: "info", label: t("next.frame.sessionDetails"), run: () => setInspecting(session.id) },
+      ...sleepActions(session),
       ...(session.id === chat?.id ? chatActions : []),
     ],
     onSelect: id => { go(id); if (overlay()) setList(null); },
@@ -520,6 +541,7 @@ export function Frame() {
         : <p className="right-panel-empty">{t("next.frame.noWorktree")}</p>}
     </aside>}
     {inspectTarget && <SessionDetails key={inspectTarget.id} session={inspectTarget} close={() => setInspecting(undefined)} />}
+    {sleeping && <SleepConfirm onClose={() => setSleeping(undefined)} onConfirm={() => { void sleep(sleeping); }} />}
     {chat && handoff === chat.id && <Handoff key={chat.id} session={chat} close={() => switchTo(undefined)} />}
     <Accounts manage={manageAccounts} closeManage={() => setManageAccounts(false)} />
     {addingProject && <AddProject onDone={() => showAddProject(false)} onClose={() => showAddProject(false)} />}
