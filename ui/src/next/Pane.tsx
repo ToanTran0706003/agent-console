@@ -316,7 +316,7 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
             const showState = state === "working" || state === "waiting_input" || state === "needs_permission" || state === "error";
             const path = tabPath(tab);
             const detail = agent?.worktree?.branch ?? (path && owner ? absolutePath(owner.cwd, path) : path);
-            const tooltip = dragging || anchor || paneMenu || newMenu ? null : <><div>{title}</div>{detail && <div>{detail}</div>}</>;
+            const tooltip = dragging || anchor || paneMenu || newMenu ? null : <><div>{title}</div>{state === "sleeping" && <div>{t("state.sleeping")}</div>}{detail && <div>{detail}</div>}</>;
             return <div key={id} className="tab" data-tab={id} data-active={id === node.active}
               onMouseDown={event => { if (event.button === 1) event.preventDefault(); }}
               onAuxClick={event => { if (event.button === 1) close(tab); }}>

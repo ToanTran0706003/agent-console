@@ -1294,6 +1294,8 @@ it("targets the sidebar row and the current palette session, then selects a surv
   await user.keyboard("{Shift>}{F10}{/Shift}");
   expect(screen.getByRole("menuitem", { name: "Session details" })).toHaveFocus();
   await user.keyboard("{ArrowDown}");
+  expect(screen.getByRole("menuitem", { name: "Sleep" })).toHaveFocus();
+  await user.keyboard("{ArrowDown}");
   expect(screen.getByRole("menuitem", { name: "Delete session" })).toHaveFocus();
   await user.keyboard("{Escape}");
   expect(firstRow).toHaveFocus();
