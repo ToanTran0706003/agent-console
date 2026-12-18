@@ -1,52 +1,81 @@
 import { expect, it } from "vitest";
+import { colour, luminance, over, type Rgba } from "../test/colour";
 import css from "./tokens.css?raw";
 
-const values = new Map([...css.matchAll(/--([\w-]+):\s*([^;]+);/g)].map(m => [m[1]!, m[2]!]));
-const rgb = (role: string) => values.get(role)!.match(/[a-f\d]{2}/gi)!.map(hex => parseInt(hex, 16));
-function contrast(role: string, surface: string, opacity = 0) {
-  const ink = rgb("ink");
-  const luminance = (channels: number[]) => channels.reduce((sum, c, i) => {
-    const s = c / 255;
-    return sum + [0.2126, 0.7152, 0.0722][i]! * (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4);
-  }, 0);
-  const a = luminance(rgb(role));
-  const b = luminance(rgb(surface).map((c, i) => c * (1 - opacity) + ink[i]! * opacity));
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+const root = css.split('[data-ui="next"]')[1]!.split("}")[0]!;
+const values = new Map([...root.matchAll(/--([\w-]+):\s*([^;]+);/g)].map(m => [m[1]!, m[2]!]));
+const palette = Object.fromEntries([...values].map(([role, value]) => [
+  role, value.replace(/^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/, "rgb($1 $2 $3 / $4)"),
+]));
+const read = (role: string) => colour(`var(--${role})`, palette);
+function contrast(foreground: Rgba, background: Rgba) {
+  const a = luminance(over(foreground, background));
+  const b = luminance(background);
+  return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
 }
+it("keeps look v2 text and status colours at WCAG contrast on every required surface", () => {
+  expect(values.has("faint"), "--faint must be defined").toBe(true);
+  for (const surface of ["frame", "pane", "pop"]) {
+    const background = read(surface);
+    const selected = over(read("selection"), background);
+    for (const role of ["ink", "soft", "mute", "faint"]) {
+      expect(contrast(read(role), background), `${role} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(read(role), selected), `${role} on selected ${surface}`).toBeGreaterThanOrEqual(4.5);
+    }
+    if (surface !== "pop") {
+      for (const role of ["running", "attention", "done", "error"]) {
+        expect(contrast(read(role), background), `${role} on ${surface}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  }
+});
 
 it("scopes the final palette, motion, local fonts and focus to the new root", () => {
-  expect(css.trimStart()).toMatch(/^\[data-ui="next"\]\s*\{/);
-  expect(css).not.toMatch(/url\(|@import/i);
-  expect(values.size).toBe([...css.matchAll(/--[\w-]+:/g)].length);
+  expect(css.trimStart()).toMatch(/^@import "\.\.\/styles\/fonts\.css";\s*\[data-ui="next"\]\s*\{/);
+  expect(css.replace('@import "../styles/fonts.css";', "")).not.toMatch(/url\(|@import/i);
+  expect(values.size).toBe([...root.matchAll(/--[\w-]+:/g)].length);
   expect(Object.fromEntries(values)).toMatchObject({
-    frame: "#0c0e11", pane: "var(--frame)", panel: "#13161a", bar: "#191c21", pop: "#1b1e24",
-    ink: "#dce0e5", soft: "#b2b8c2", mute: "#8b929d", rule: "#252930", raised: "#2c313a",
-    attention: "#dec184", running: "#8fae7c", added: "#a1c181", removed: "#dc868b",
-    claude: "#d97757", codex: "#e6e8ec", "surface-hover": "color-mix(in srgb, var(--ink) 5%, transparent)",
-    field: "var(--surface-hover)", selection: "color-mix(in srgb, var(--ink) 9%, transparent)",
+    frame: "#0e0e14", base: "#0a0a0f", pane: "#14141c", panel: "var(--frame)", bar: "var(--frame)", pop: "#17171f",
+    ink: "#ecebf2", soft: "#b3b1c0", mute: "#a09db0", faint: "#918ea2", rule: "rgba(255,255,255,.07)",
+    "rule-strong": "rgba(255,255,255,.11)", raised: "#16161e",
+    attention: "#e8b45a", running: "#7ba8ff", done: "#5fd39a", error: "#f07a7a",
+    added: "#81b88b", removed: "#e07a6a", modified: "#e2c08d",
+    claude: "#e07a4f", codex: "#b4a4f5", "surface-hover": "color-mix(in srgb, var(--ink) 5%, transparent)",
+    field: "var(--surface-hover)", selection: "rgba(255,255,255,.07)", "selection-ring": "rgba(255,255,255,.11)",
+    sans: 'var(--user-font-sans, "Geist", "Segoe UI Variable Text", "Segoe UI", sans-serif)',
+    "code-family": '"JetBrains Mono", "Cascadia Mono", Consolas, monospace',
     "body-size": "13px", "secondary-size": "12px", "footer-size": "12px",
     "body-line": "20px", "secondary-line": "16px", "heading-size": "16px", "heading-line": "24px",
     code: "var(--regular) var(--body-size)/var(--body-line) var(--code-family)",
-    "drop-curve": "cubic-bezier(.22,1,.36,1)", "seam-duration": "160ms", "seam-delay": "120ms",
-    duration: "140ms", "radius-control": "4px", "radius-container": "8px",
+    ease: "cubic-bezier(.22,1,.36,1)", "drop-curve": "var(--ease)",
+    "seam-duration": "var(--duration-long)", "seam-delay": "120ms",
+    duration: "150ms", "duration-long": "200ms", "radius-control": "8px",
+    "radius-card": "11px", "radius-pane": "13px", "radius-window": "16px", "radius-container": "var(--radius-card)",
   });
   expect(css).toContain("outline: 2px solid var(--ink)");
   expect(css).toContain("outline-offset: 1px");
+  expect(css).toMatch(/prefers-reduced-motion: reduce[\s\S]*--duration: 0ms;[\s\S]*--duration-long: 0ms;/);
   expect(css).toMatch(/prefers-reduced-motion: reduce[\s\S]*animation: none[\s\S]*transition: none[\s\S]*scroll-behavior: auto/);
 });
 
 it("checks text and essential graphics against actual opaque and composited surfaces", () => {
-  for (const surface of ["frame", "panel", "bar", "pop", "raised"]) {
-    for (const opacity of [0, .05, .09]) {
-      for (const role of ["ink", "soft"]) expect(contrast(role, surface, opacity)).toBeGreaterThanOrEqual(4.5);
-      for (const role of ["attention", "running", "added", "removed", "claude", "codex"])
-        expect(contrast(role, surface, opacity)).toBeGreaterThanOrEqual(3);
+  for (const surface of ["base", "frame", "panel", "bar", "pane", "pop", "raised"]) {
+    const background = read(surface);
+    for (const fill of [background, over(read("surface-hover"), background), over(read("selection"), background)]) {
+      for (const role of ["ink", "soft", "mute", "faint"]) expect(contrast(read(role), fill), role).toBeGreaterThanOrEqual(4.5);
+      for (const role of ["attention", "running", "done", "error", "added", "removed", "modified", "claude", "codex"])
+        expect(contrast(read(role), fill), role).toBeGreaterThanOrEqual(3);
     }
-    if (surface !== "raised") expect(contrast("mute", surface)).toBeGreaterThanOrEqual(4.5);
   }
-  expect(contrast("mute", "raised")).toBeLessThan(4.5);
-  expect(contrast("rule", "frame")).toBeLessThan(3);
-  expect(contrast("frame", "ink")).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(read("rule"), read("frame"))).toBeLessThan(3);
+  expect(contrast(read("frame"), read("ink"))).toBeGreaterThanOrEqual(4.5);
+});
+
+it("preserves light theme pane, background and selection aliases", () => {
+  const light = css.split('html[data-theme="light"] [data-ui="next"]')[1]?.split("}")[0];
+  expect(light).toContain("--base: var(--frame);");
+  expect(light).toContain("--pane: var(--frame);");
+  expect(light).toContain("--selection: color-mix(in srgb, var(--ink) 9%, transparent);");
 });
 
 it("uses a single thin scrollbar theme across next UI scroll areas and portals", () => {

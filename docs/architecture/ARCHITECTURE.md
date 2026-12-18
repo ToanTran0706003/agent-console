@@ -1361,7 +1361,7 @@ Plan: `docs/plans/M19-desktop-hardening.md`. No new dependency, feature, plugin 
 
 Plan: `docs/plans/M20-new-look.md`. Rules `docs/design/DESIGN.md`, values `docs/design/DESIGN_SYSTEM.md`, words
 `docs/design/GLOSSARY.md`, reference images `docs/design/identity/`. No new dependency, plugin or capability; the only new
-files are the Inter and JetBrains Mono woff2 subsets and their OFL licences. Inter replaces Geist (02/12/2026, S-VI-3 / S-VI-17): latin, latin-ext and vietnamese, wght 100–900 and opsz 14–32, loaded locally with optical sizing. No font package is added; a saved Geist choice uses the existing fallback note, without a settings migration.
+files are the Inter and JetBrains Mono woff2 subsets and their OFL licences. Look v2 (18/12/2026, S-VI-17, M39) returns to Geist in the next interface because it now ships a Vietnamese subset. Bundling its variable latin, latin-ext and vietnamese woff2 subsets and OFL licence is a follow-up. Until then the default stack uses installed Geist or the system fallbacks. Inter remains bundled and available in the font picker. No font package or settings migration is added.
 
 - **Tokens.** One set in `ui/src/styles/tokens.css`, semantic names only (the plan's Appendices A and G), dark and light. The
   legacy names banned in `tokens.test.ts` stay banned. A colour literal lives only in `tokens.css`, the terminal palette

@@ -724,7 +724,7 @@ The following appearance rules describe the earlier interface. For each replacem
   - The contrast floor is 4.5:1 in both themes unless the user set one. The cursor never blinks under reduced motion.
   - Nothing tints, rings or covers the terminal to show a state. Needs-you shows in the session tab, the sidebar and the status bar.
   - Claude Code keeps its own colour theme; the app never changes the user's Claude settings for it.
-- **S-VI-17** (amended 02/12/2026). The bundled app font is Inter, which replaces Geist.
+- **S-VI-17** (amended 18/12/2026). Look v2 returns to Geist for the interface because it now ships a Vietnamese subset. Until the local Geist bundle is added, the default stack uses installed Geist or the system fallbacks. Inter remains bundled and available in the font picker.
   - The app font (Giao diện) and the terminal font (Terminal) are picked from the fonts installed on this PC. A typed name still works and is saved as typed.
   - Fonts that have all 134 Vietnamese letters come first; the others sit under "Thiếu dấu tiếng Việt".
   - The terminal list shows monospace fonts only, unless "Hiện mọi phông" is on.
