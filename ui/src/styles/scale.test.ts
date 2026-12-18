@@ -17,12 +17,14 @@ const chatLine = (v: string) => {
 };
 
 /** Every `property: value` of a stylesheet, comments removed, with its line. */
-function declarations(text: string): { prop: string; value: string; line: number }[] {
+function declarations(text: string): { prop: string; value: string; line: number; selector: string }[] {
   const clean = text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "));
-  const out: { prop: string; value: string; line: number }[] = [];
+  const out: { prop: string; value: string; line: number; selector: string }[] = [];
   const re = /([a-z-]+)\s*:\s*([^;{}]+);/g;
   for (let m = re.exec(clean); m; m = re.exec(clean)) {
-    out.push({ prop: m[1] ?? "", value: (m[2] ?? "").trim(), line: clean.slice(0, m.index).split("\n").length });
+    const open = clean.lastIndexOf("{", m.index);
+    out.push({ prop: m[1] ?? "", value: (m[2] ?? "").trim(), line: clean.slice(0, m.index).split("\n").length,
+      selector: clean.slice(clean.lastIndexOf("}", open) + 1, open).trim() });
   }
   return out;
 }
@@ -45,6 +47,13 @@ export function violation(prop: string, value: string): string | null {
   return null;
 }
 
+// Only these declarations in the approved look v2 tab strip depart from the scale.
+const tabStripExceptions = new Set([
+  'body[data-ui="next"] .tab:hover { background: rgba(255,255,255,.06)',
+  'body[data-ui="next"] .tab[data-active="true"] { background: rgba(255,255,255,.05)',
+  'body[data-ui="next"] .pane[data-focused="true"] .tab[data-active="true"] { box-shadow: inset 0 0 0 1px rgba(255,255,255,.05)',
+  'body[data-ui="next"] .tab-action { border-radius: 5px',
+]);
 describe("design scale (C3)", () => {
   it("accounts.css participates in the migrated stylesheet checks", () => {
     expect(SHEETS["../features/accounts/accounts.css"]?.split("\n")[0]).toBe(`/* ${MARKER} */`);
@@ -75,7 +84,7 @@ describe("design scale (C3)", () => {
   it.each(checked.map(([path, text]) => [path.replace(/^\.\.\//, ""), text]))("%s uses only scale values", (_name, text) => {
     const bad = declarations(text)
       .map((d) => ({ ...d, why: violation(d.prop, d.value) }))
-      .filter((d) => d.why)
+      .filter((d) => d.why && !(_name === "next/frame.css" && tabStripExceptions.has(`${d.selector} { ${d.prop}: ${d.value}`)))
       .map((d) => `${d.line}: ${d.prop}: ${d.value} — ${d.why}`);
     expect(bad).toEqual([]);
   });

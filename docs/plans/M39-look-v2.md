@@ -38,7 +38,10 @@ One colour has one meaning; text contrast reaches 4.5:1, status graphics 3:1, an
 
 ## M39-T04 — Tab strip
 
-- [ ] Tab strip.
+- [x] Render 26 px pills in the existing 36 px per-pane strip, with adaptive widths, neutral focused and unfocused selection, and a visible keyboard focus ring.
+- [x] Show kind-specific leading marks, a separate agent state dot, and a reserved 16 px close or pin slot. Middle-click respects pinned tabs.
+- [x] Show full title and branch or file path in the shared tooltip, dismiss it during drag and menus, and keep the active pill visible in the horizontally scrolling strip with clipped-edge fades.
+- [x] Keep the creation and pane action menus, keyboard navigation, drag space, moving and splitting tabs, and the pending creation state. Verify the tab behavior with tests and FakeApi screenshots.
 
 ## M39-T05 — Chat
 

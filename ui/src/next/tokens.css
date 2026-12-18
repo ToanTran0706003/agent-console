@@ -31,7 +31,7 @@
   --glow-codex: 0 0 0 1px rgba(180,164,245,.08),0 14px 44px -18px rgba(180,164,245,.5);
   --glow-focus: 0 0 0 1px rgba(123,168,255,.08),0 14px 44px -18px rgba(123,168,255,.45);
   --glow-attention: 0 10px 32px -18px rgba(232,180,90,.55);
-  --active-tab: var(--frame);
+  --active-tab: rgba(255,255,255,.085);
   --primary: var(--ink);
   --on-primary: var(--frame);
 
@@ -56,7 +56,7 @@
   --radius-pane: 13px;
   --radius-window: 16px;
   --radius-container: var(--radius-card);
-  --radius-tab: 0;
+  --radius-tab: 8px;
 
   --layer-base: 0;
   --layer-content: 1;

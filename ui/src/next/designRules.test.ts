@@ -64,6 +64,32 @@ const spacing = [0, 4, 8, 12, 16];
 const type = [12, 13, 16];
 const geometry = [0, 1, 2, 4, 6, 8, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 46, 76, 164, 184, 200, 256, 264, 420];
 
+// The approved look v2 tab strip has its own geometry and neutral fills.
+const tabStripExceptions = new Set([
+  '.strip { gap: 2px',
+  '.strip { padding: 0 4px 0 6px',
+  '.strip > [role="tablist"] { gap: 2px',
+  '.strip :is(.strip-new-tab, .strip-pane-actions) { width: 26px',
+  '.strip :is(.strip-new-tab, .strip-pane-actions) { height: 26px',
+  '.tab { height: 26px',
+  '.tab { min-width: 96px',
+  '.tab:hover { background: rgba(255,255,255,.06)',
+  '.tab[data-active="true"] { background: rgba(255,255,255,.05)',
+  '.pane[data-focused="true"] .tab[data-active="true"] { box-shadow: inset 0 0 0 1px rgba(255,255,255,.05)',
+  '.tab [role="tab"] { gap: 6px',
+  '.tab-state { height: 6px',
+  '.tab-action { height: 16px',
+  '.tab-action { border-radius: 5px',
+]);
+it("allows the approved 26px tab height only in the tab strip", () => {
+  expect(violations("./frame.css", 'body[data-ui="next"] .tab { height: 26px; }')).toEqual([]);
+  expect(violations("./frame.css", 'body[data-ui="next"] .pane-body { height: 26px; }')).not.toEqual([]);
+  expect(violations("./frame.css", 'body[data-ui="next"] .tab { height: 22px; }')).not.toEqual([]);
+});
+it("allows the approved 96px minimum width only in the tab strip", () => {
+  expect(violations("./frame.css", 'body[data-ui="next"] .tab { min-width: 96px; }')).toEqual([]);
+  expect(violations("./frame.css", 'body[data-ui="next"] .pane-body { min-width: 96px; }')).not.toEqual([]);
+});
 function violations(path: string, source: string): string[] {
   const errors: string[] = [];
   const report = (index: number, property: string) =>
@@ -90,6 +116,14 @@ function violations(path: string, source: string): string[] {
     const value = raw.trim();
     const tokens = path === "./tokens.css";
     const bad = () => report(match.index!, property);
+    if (path === "./frame.css") {
+      const open = text.lastIndexOf("{", match.index!);
+      const prefix = 'body[data-ui="next"] ';
+      const selector = text.slice(text.lastIndexOf("}", open) + 1, open).trim();
+      if (selector.startsWith(prefix) &&
+          tabStripExceptions.has(`${selector.slice(prefix.length)} { ${property}: ${value}`)) continue;
+    }
+    if (tokens && property === "--active-tab" && value === "rgba(255,255,255,.085)") continue;
     if (literal.test(value) && !(tokens && (glow.test(property) ||
       palette.test(property) && /^(?:#[\da-f]{6}|rgba\(255,255,255,\.\d+\))$/i.test(value)))) bad();
     if (property.startsWith("--layer-") && (!tokens || String(layers[property.slice(8)]) !== value)) bad();

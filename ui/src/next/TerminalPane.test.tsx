@@ -5,6 +5,18 @@ import { previewFake } from "../ipc/preview";
 import { renderWithApi } from "../test/render";
 import App from "./App";
 
+it("shows a shell glyph without an agent mark on plain terminals", async () => {
+  const api = previewFake("three-terminals");
+  api.seed.settings.language = "en";
+  renderWithApi(<App />, api);
+  const shell = await screen.findByRole("tab", { name: "Shell" });
+  const mark = shell.querySelector(".tab-mark")!;
+  expect(mark.querySelector('svg[aria-hidden="true"] path[d="m4 17 6-6-6-6"]')).toBeInTheDocument();
+  expect(within(shell).queryByRole("img", { name: /Claude|Codex/ })).toBeNull();
+  const agent = screen.getAllByRole("tab").find(tab => tab !== shell)!;
+  expect(within(agent).getByRole("img", { name: /Claude|Codex/ })).toBeVisible();
+});
+
 it("shows an unavailable saved host and keeps reconnect disabled", async () => {
   const api = previewFake("three-terminals");
   api.seed.settings.language = "en";
