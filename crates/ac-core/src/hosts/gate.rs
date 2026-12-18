@@ -876,10 +876,10 @@ pub(crate) mod tests {
     // S-UB-13
     #[test]
     fn attach_not_counted() {
-        let source = include_str!("../sessions/terminal.rs");
+        let source = include_str!("../sessions/terminal/remote.rs");
         // Only the attach path, after the bounded has-session/preflight calls, is exempt.
         let attach = source.split("let (program, args) = guarded_remote_argv(context, session, RemoteTerminalAction::Attach)?;")
-            .nth(1).unwrap().split("pub fn host_quick_terminal").next().unwrap();
+            .nth(1).unwrap().split("\n    }\n").next().unwrap();
         let compact: String = attach.chars().filter(|ch| !ch.is_whitespace()).collect();
         assert!(compact.contains("io.open(&self.pty,"));
         assert!(!compact.contains("HostGate") && !compact.contains("remote_capture("));
