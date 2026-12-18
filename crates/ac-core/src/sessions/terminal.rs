@@ -1399,6 +1399,7 @@ pub struct TerminalRuntime {
     reporter: OnceLock<Weak<dyn RuntimeReporter>>,
     trackers: Trackers,
     operations: Mutex<HashMap<String, Weak<Mutex<()>>>>,
+    local_stop: Mutex<()>,
     exited: Condvar,
     weak_self: Weak<TerminalRuntime>,
     remote_runs: Mutex<HashMap<String, (HostKind, Session)>>,
@@ -1566,6 +1567,7 @@ impl TerminalRuntime {
             clock_skew_s: std::sync::atomic::AtomicU64::new(0),
             trackers: Trackers::default(),
             operations: Mutex::new(HashMap::new()),
+            local_stop: Mutex::new(()),
             exited: Condvar::new(),
             weak_self: weak.clone(),
         });
@@ -4128,15 +4130,117 @@ impl TerminalRuntime {
         self.kill_all_entries(self.pty.list())
     }
 
+    pub(crate) fn host_stop_all_local(&self, keys: &[String]) -> Result<u32> {
+        let _batch = self
+            .local_stop
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let entries: Vec<_> = self
+            .pty
+            .list_checked()?
+            .into_iter()
+            .filter(|entry| keys.contains(&entry.id))
+            .collect();
+        for entry in &entries {
+            self.check_local_stop(entry)?;
+        }
+        let sent =
+            std::sync::Barrier::new(entries.iter().filter(|entry| entry.hosted).count().max(1));
+        Ok(std::thread::scope(|scope| {
+            let stops: Vec<_> = entries
+                .into_iter()
+                .map(|entry| {
+                    let sent = &sent;
+                    scope.spawn(move || {
+                        let hosted = entry.hosted;
+                        let mut arrived = false;
+                        let result = self.kill_entries([entry], true, &mut || {
+                            if hosted {
+                                arrived = true;
+                                sent.wait();
+                            }
+                        });
+                        // Refusals must release the other terminals to check their exit proof.
+                        if hosted && !arrived {
+                            sent.wait();
+                        }
+                        result
+                    })
+                })
+                .collect();
+            stops
+                .into_iter()
+                .map(|stop| match stop.join().unwrap() {
+                    Ok(count) => count,
+                    Err(error) => {
+                        tracing::warn!(%error, "local terminal stop was not confirmed");
+                        0
+                    }
+                })
+                .sum()
+        }))
+    }
+
+    fn check_local_stop(&self, entry: &crate::pty::PtyInfo) -> Result<()> {
+        let remote_program = entry
+            .title
+            .as_deref()
+            .and_then(|title| Path::new(title).file_stem())
+            .is_some_and(|name| {
+                ["wsl", "ssh", "tmux"]
+                    .iter()
+                    .any(|program| name.eq_ignore_ascii_case(program))
+            });
+        let tab_owner = self.tab_shells.lock().unwrap().get(&entry.id).cloned();
+        let owner = tab_owner
+            .as_deref()
+            .unwrap_or_else(|| entry.id.strip_suffix(":shell").unwrap_or(&entry.id));
+        let session = self
+            .reporter()
+            .map(|reporter| reporter.terminal_session(owner))
+            .transpose()?
+            .flatten();
+        if remote_program
+            || self.owns_quick(&entry.id)
+            || self.remote_runs.lock().unwrap().contains_key(&entry.id)
+            || self.routes.lock().unwrap().values().any(|route| {
+                route.key == entry.id && route.hosts.iter().any(|host| host != "local")
+            })
+        {
+            return Err(remote_refused());
+        }
+        if let Some(session) = session {
+            if session.host_id != "local" || self.remote_context(&session)?.is_some() {
+                return Err(remote_refused());
+            }
+        }
+        Ok(())
+    }
+
     fn kill_all_entries(
         &self,
         entries: impl IntoIterator<Item = crate::pty::PtyInfo>,
+    ) -> Result<u32> {
+        self.kill_entries(entries, false, &mut || {})
+    }
+
+    fn kill_entries(
+        &self,
+        entries: impl IntoIterator<Item = crate::pty::PtyInfo>,
+        local_only: bool,
+        before_wait: &mut dyn FnMut(),
     ) -> Result<u32> {
         let mut ended = 0;
         let mut error = None;
         for entry in entries {
             let operation = self.operation(&entry.id);
             let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
+            if local_only {
+                self.check_local_stop(&entry)?;
+                if !self.pty.matches_entry(&entry) {
+                    continue;
+                }
+            }
             let quick = if entry.hosted {
                 self.quick.lock().unwrap().contains_key(&entry.id)
             } else {
@@ -4188,8 +4292,11 @@ impl TerminalRuntime {
             if tracked && !entry.hosted {
                 report_slept();
             }
-            match self.pty.kill_if_alive(&entry.id) {
+            match self.pty.kill_if_alive_after(&entry.id, &mut *before_wait) {
                 Ok(true) => {
+                    if local_only && !entry.hosted {
+                        self.pty.confirm_local_exit(&entry.id)?;
+                    }
                     if tracked && entry.hosted {
                         report_slept();
                     }

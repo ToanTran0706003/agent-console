@@ -82,13 +82,7 @@ use sessions::{
 use settings::SettingsService;
 use usage::UsageTracker;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
-#[ts(export)]
-pub struct RunningWork {
-    pub sessions: u32,
-    pub terminals: u32,
-    pub uncounted: bool,
-}
+pub use model::RunningWork;
 
 /// Everything the app can do, behind one handle. Every service is an `Arc` so that runtimes
 /// and other services can hold clones of the ones they need.
@@ -181,11 +175,59 @@ impl Core {
                 uncounted = true;
                 0
             });
+        let list = self.pty.list_checked().unwrap_or_else(|error| {
+            tracing::warn!(%error, "could not count hosted terminals");
+            uncounted = true;
+            self.pty
+                .list()
+                .into_iter()
+                .filter(|info| !info.hosted)
+                .collect()
+        });
+        let keep = self
+            .settings
+            .get()
+            .map(|settings| settings.terminal.keep_terminals_running)
+            .unwrap_or_else(|_| {
+                uncounted = true;
+                false
+            });
+        let kept_local_terminals = if keep {
+            list.iter().filter(|info| info.hosted).count() as u32
+        } else {
+            0
+        };
         RunningWork {
             sessions,
-            terminals: self.pty.list().len() as u32,
+            terminals: list.len() as u32 - kept_local_terminals,
+            kept_local_terminals,
             uncounted,
         }
+    }
+    pub fn host_stop_all_local(&self, keys: &[String]) -> Result<u32> {
+        if keys.is_empty() {
+            return Ok(0);
+        }
+        let tabs = crate::tabs::get(&self.db)?;
+        let sessions = self.sessions.list()?;
+        for key in keys {
+            let owner = if let Some(id) = key.strip_prefix("tab:") {
+                tabs.workspaces
+                    .iter()
+                    .flat_map(|workspace| &workspace.tabs)
+                    .find(|tab| tab.id == id)
+                    .map(|tab| tab.session_id.as_str())
+            } else {
+                Some(key.strip_suffix(":shell").unwrap_or(key))
+            };
+            if owner
+                .and_then(|id| sessions.iter().find(|session| session.id == id))
+                .is_some_and(|session| session.host_id != "local")
+            {
+                return Err(CoreError::Conflict("local terminal owner changed".into()));
+            }
+        }
+        self.terminal.host_stop_all_local(keys)
     }
 
     pub fn ops(&self) -> &ops::OpsService {
@@ -1239,7 +1281,7 @@ mod quit_tests {
         assert_eq!(
             serde_json::to_value(core.running_work()).unwrap(),
             serde_json::json!({
-                "sessions": 0, "terminals": 0, "uncounted": true
+                "sessions": 0, "terminals": 0, "kept_local_terminals": 0, "uncounted": true
             })
         );
     }
@@ -1354,6 +1396,7 @@ mod quit_tests {
             RunningWork {
                 sessions: 1,
                 terminals: 1,
+                kept_local_terminals: 0,
                 uncounted: false,
             }
         );
@@ -1365,6 +1408,7 @@ mod quit_tests {
             RunningWork {
                 sessions: 0,
                 terminals: 1,
+                kept_local_terminals: 0,
                 uncounted: false,
             }
         );

@@ -304,6 +304,8 @@ fn main() {
             commands::pty::terminal_send_text,
             commands::pty::pty_resize,
             commands::pty::pty_list,
+            commands::pty::host_stop_all_local,
+            commands::pty::host_set_tray_count_text,
             commands::pty::pty_kill,
             commands::pty::pty_kill_all,
             commands::pty::term_open,
@@ -455,6 +457,7 @@ fn shutdown(app: &AppHandle) {
     if !quit::gate(app).start_shutdown() {
         return;
     }
+    tray::remove(app);
     if let Some(notifier) = app.try_state::<Arc<Notifier>>() {
         notifier.begin_shutdown();
     }

@@ -21,6 +21,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
 enum Fixture {
     Run,
+    DelayedEnd,
+    FailFirstEnd,
     LoseCreate,
     Refused(ErrorKind),
     NoReply,
@@ -36,6 +38,8 @@ fn connection(mode: Fixture) -> (DuplexStream, thread::JoinHandle<Vec<Frame>>) {
             .block_on(async {
                 let mut requests = Vec::new();
                 let mut terminals = std::collections::HashMap::<String, TerminalInfo>::new();
+                let mut ending = std::collections::HashMap::<String, std::time::Instant>::new();
+                let mut failed_end = false;
                 loop {
                     let mut prefix = [0; 8];
                     match host.read_exact(&mut prefix).await {
@@ -90,19 +94,50 @@ fn connection(mode: Fixture) -> (DuplexStream, thread::JoinHandle<Vec<Frame>>) {
                         Message::Signal {
                             kind: SignalKind::End,
                         } => {
+                            if matches!(mode, Fixture::FailFirstEnd) && !failed_end {
+                                failed_end = true;
+                                write_reply(
+                                    &mut host,
+                                    &request,
+                                    Message::Refused {
+                                        reason: ErrorKind::StillRunning,
+                                    },
+                                )
+                                .await
+                                .unwrap();
+                                requests.push(request);
+                                continue;
+                            }
                             let info = terminals
                                 .get_mut(request.header.terminal.as_ref().unwrap())
                                 .unwrap();
-                            info.state = TerminalState::Exited;
-                            info.exit = Some(ExitInfo {
-                                code: Some(0),
-                                reason: ExitReason::Ended,
-                            });
+                            if matches!(mode, Fixture::DelayedEnd) {
+                                info.state = TerminalState::Ending;
+                                ending.insert(info.terminal.clone(), std::time::Instant::now());
+                            } else {
+                                info.state = TerminalState::Exited;
+                                info.exit = Some(ExitInfo {
+                                    code: Some(0),
+                                    reason: ExitReason::Ended,
+                                });
+                            }
                             Message::Ok
                         }
-                        Message::List => Message::Listed {
-                            terminals: terminals.values().cloned().collect(),
-                        },
+                        Message::List => {
+                            for (id, started) in &ending {
+                                if started.elapsed() >= std::time::Duration::from_secs(5) {
+                                    let info = terminals.get_mut(id).unwrap();
+                                    info.state = TerminalState::Exited;
+                                    info.exit = Some(ExitInfo {
+                                        code: Some(0),
+                                        reason: ExitReason::Ended,
+                                    });
+                                }
+                            }
+                            Message::Listed {
+                                terminals: terminals.values().cloned().collect(),
+                            }
+                        }
                         Message::Subscribe { .. } => Message::Subscribed {
                             subscription: request.header.id,
                         },
@@ -302,6 +337,188 @@ fn m34_quit_after_disabling_keep_ends_reattached_terminal() {
                     }
                 )
         ));
+}
+
+#[test]
+fn m34_quit_kept_count_and_unknown() {
+    let temp = tempfile::tempdir().unwrap();
+    let (pipe, server) = connection(Fixture::Run);
+    let core = open(temp.path(), Some(pipe));
+    enable(&core, true);
+    let first = launch(&core, temp.path());
+    launch_in(&core, first.project_id.clone());
+    let chat = core
+        .sessions
+        .create(CreateSessionInput {
+            project_id: first.project_id.clone(),
+            mode: SessionMode::Chat,
+            ..Default::default()
+        })
+        .unwrap();
+    core.db
+        .conn()
+        .execute(
+            "UPDATE sessions SET state='working' WHERE id=?1",
+            [&chat.id],
+        )
+        .unwrap();
+    let work = core.running_work();
+    assert_eq!(work.sessions, 1);
+    assert_eq!(work.kept_local_terminals, 2);
+    assert_eq!(work.terminals, 0);
+    assert!(!work.uncounted);
+    core.db
+        .conn()
+        .execute(
+            "UPDATE sessions SET state='waiting_input' WHERE id=?1",
+            [&chat.id],
+        )
+        .unwrap();
+    core.shutdown();
+    drop(core);
+    no_replay(&server.join().unwrap());
+    let unavailable = open(temp.path(), None);
+    assert!(unavailable.running_work().uncounted);
+}
+
+#[test]
+fn m34_stop_all_local_is_explicit_and_counted() {
+    let temp = tempfile::tempdir().unwrap();
+    let (pipe, server) = connection(Fixture::Run);
+    let core = open(temp.path(), Some(pipe));
+    enable(&core, true);
+    let first = launch(&core, temp.path());
+    let second = launch_in(&core, first.project_id.clone());
+    let first_binding = binding(&core, &first.id);
+    assert_eq!(core.host_stop_all_local(&[]).unwrap(), 0);
+    assert_eq!(
+        core.host_stop_all_local(&[first.id.clone(), first.id.clone()])
+            .unwrap(),
+        1
+    );
+    assert_eq!(binding(&core, &first.id).phase, BindingPhase::Ended);
+    assert_eq!(binding(&core, &second.id).phase, BindingPhase::Attached);
+    assert_eq!(core.host_stop_all_local(&[first.id]).unwrap(), 0);
+    drop(core);
+    let requests = server.join().unwrap();
+    let ends: Vec<_> = requests
+        .iter()
+        .filter(|request| {
+            matches!(
+                request.header.message,
+                Message::Signal {
+                    kind: SignalKind::End
+                }
+            )
+        })
+        .collect();
+    assert_eq!(ends.len(), 1);
+    assert_eq!(
+        ends[0].header.terminal.as_deref(),
+        Some(first_binding.terminal.as_str())
+    );
+}
+
+#[test]
+fn m34_stop_all_local_waits_in_parallel() {
+    let temp = tempfile::tempdir().unwrap();
+    let (pipe, server) = connection(Fixture::DelayedEnd);
+    let core = open(temp.path(), Some(pipe));
+    enable(&core, true);
+    let first = launch(&core, temp.path());
+    let ids = vec![
+        first.id,
+        launch_in(&core, first.project_id.clone()).id,
+        launch_in(&core, first.project_id).id,
+    ];
+    let start = std::time::Instant::now();
+    assert_eq!(core.host_stop_all_local(&ids).unwrap(), 3);
+    let elapsed = start.elapsed();
+    eprintln!("parallel stop elapsed: {elapsed:?}");
+    assert!(elapsed < std::time::Duration::from_secs(12));
+    drop(core);
+    let requests = server.join().unwrap();
+    let first_end = requests
+        .iter()
+        .position(|request| {
+            matches!(
+                request.header.message,
+                Message::Signal {
+                    kind: SignalKind::End
+                }
+            )
+        })
+        .unwrap();
+    assert!(requests[first_end..first_end + 3]
+        .iter()
+        .all(|request| matches!(
+            request.header.message,
+            Message::Signal {
+                kind: SignalKind::End
+            }
+        )));
+}
+
+#[test]
+fn m34_local_stop_partial_failure_retries_same_terminal() {
+    let temp = tempfile::tempdir().unwrap();
+    let (pipe, server) = connection(Fixture::FailFirstEnd);
+    let core = open(temp.path(), Some(pipe));
+    enable(&core, true);
+    let first = launch(&core, temp.path());
+    let ids = vec![first.id.clone(), launch_in(&core, first.project_id).id];
+    assert_eq!(core.host_stop_all_local(&ids).unwrap(), 1);
+    let remaining = core.pty.list_checked().unwrap();
+    assert_eq!(remaining.len(), 1);
+    let original = binding(&core, &remaining[0].id);
+    assert_eq!(
+        core.host_stop_all_local(&[remaining[0].id.clone()])
+            .unwrap(),
+        1
+    );
+    assert_eq!(binding(&core, &remaining[0].id).terminal, original.terminal);
+    drop(core);
+    let requests = server.join().unwrap();
+    assert_eq!(
+        requests
+            .iter()
+            .filter(
+                |request| request.header.terminal.as_deref() == Some(&original.terminal)
+                    && matches!(
+                        request.header.message,
+                        Message::Signal {
+                            kind: SignalKind::End
+                        }
+                    )
+            )
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn m34_local_stop_refuses_changed_owner_before_any_end() {
+    let temp = tempfile::tempdir().unwrap();
+    let (pipe, server) = connection(Fixture::Run);
+    let core = open(temp.path(), Some(pipe));
+    enable(&core, true);
+    let first = launch(&core, temp.path());
+    let second = launch_in(&core, first.project_id.clone());
+    core.db.conn().execute_batch("INSERT INTO hosts(id,kind,name,target,enabled) VALUES ('ssh:fixture','ssh','Fixture','fixture',1)").unwrap();
+    core.db
+        .conn()
+        .execute(
+            "UPDATE sessions SET host_id='ssh:fixture' WHERE id=?1",
+            [&second.id],
+        )
+        .unwrap();
+    assert!(core
+        .host_stop_all_local(&[first.id.clone(), second.id.clone()])
+        .is_err());
+    assert_eq!(binding(&core, &first.id).phase, BindingPhase::Attached);
+    assert_eq!(binding(&core, &second.id).phase, BindingPhase::Attached);
+    drop(core);
+    no_replay(&server.join().unwrap());
 }
 
 #[test]

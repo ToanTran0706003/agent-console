@@ -21,6 +21,7 @@ export function AboutSection({ visible }: SectionProps) {
   const [error, setError] = useState<string | DescribedError>("");
   const [health, setHealth] = useState<HealthReport | null>(null);
   const [logs, setLogs] = useState<string | null>(null);
+  const [hostDiagnostics, setHostDiagnostics] = useState<{ unjobbed: number; historyError: number } | null>(null);
   useEffect(() => {
     if (info) return;
     let live = true;
@@ -33,6 +34,9 @@ export function AboutSection({ visible }: SectionProps) {
     let live = true;
     api.healthCheck().then(h => { if (live) setHealth(h); }, e => { if (live) setError(describeError(e)); });
     api.logsDir().then(path => { if (live) setLogs(path); }, e => { if (live) setError(describeError(e)); });
+    api.ptyList().then(list => {
+      if (live) setHostDiagnostics({ unjobbed: list.filter(info => info.unjobbed).length, historyError: list.filter(info => info.history_error).length });
+    }, () => { if (live) setHostDiagnostics(null); });
     return () => { live = false; };
   }, [api]);
   const openFolder = (path: string) => { void api.openFolder(path).catch(e => setError(describeError(e))); };
@@ -67,6 +71,12 @@ export function AboutSection({ visible }: SectionProps) {
     </Field>)}
     {visible("about.privacy") && <Field id="about.privacy" label={t("settings.about.privacy")} description={t("settings.about.privacyDescription")}><output id="about.privacy">{t("settings.about.privacyText", { app: APP_NAME })}</output></Field>}
     {visible("about.logs") && <Field id="about.logs" label={t("settings.about.logs")} description={t("settings.about.logsDescription")}><input id="about.logs" readOnly value={logs ?? ""} /><button type="button" className="btn btn-outline btn-sm" aria-label={t("settings.about.openLogs")} disabled={!logs} onClick={() => logs && openFolder(logs)}>{t("settings.about.open")}</button></Field>}
+    {visible("about.hostDiagnostics") && <Field id="about.hostDiagnostics" label={t("m34.hostDiagnostics")} description={t("m34.hostDiagnosticsDescription")}>
+      <output id="about.hostDiagnostics">{hostDiagnostics ? <>
+        <span>{t("m34.unjobbed", { n: hostDiagnostics.unjobbed })}</span><br />
+        <span>{t("m34.historyError", { n: hostDiagnostics.historyError })}</span>
+      </> : t("m34.diagnosticsUnknown")}</output>
+    </Field>}
     {visible("about.copy") && <Field id="about.copy" label={t("settings.look18.copyInfo")} description={t("settings.look18.copyInfoDescription")}><button id="about.copy" type="button" className="btn btn-outline btn-sm" aria-label={t("settings.look18.copyInfo")} disabled={!info} onClick={() => void copyInfo()}><Icon name="copy" size={14} />{t("settings.look18.copyInfo")}</button></Field>}
   </>;
 }
@@ -83,6 +93,7 @@ export const pane = {
     { id: "about.webview", titleKey: "settings.about.webview", descKey: "settings.about.webviewDescription", keywords: ["health", "version"] },
     { id: "about.privacy", titleKey: "settings.about.privacy", descKey: "settings.about.privacyDescription", keywords: ["privacy", "telemetry", "tracking", "data"] },
     { id: "about.logs", titleKey: "settings.about.logs", descKey: "settings.about.logsDescription", keywords: ["logs", "folder", "path"] },
+    { id: "about.hostDiagnostics", titleKey: "m34.hostDiagnostics", descKey: "m34.hostDiagnosticsDescription" },
     { id: "about.copy", titleKey: "settings.look18.copyInfo", descKey: "settings.look18.copyInfoDescription", keywords: ["diagnostics", "report", "bug", "clipboard", "copy", "sao chép", "báo lỗi"] },
   ],
   Component: ({ visible }) => <SettingsGroup><AboutSection visible={visible} /></SettingsGroup>,
