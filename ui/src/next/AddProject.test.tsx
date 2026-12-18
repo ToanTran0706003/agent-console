@@ -230,7 +230,8 @@ test("in the app: adding a project closes the dialog and shows the empty project
   const api = new FakeApi();
   oneRepoAt(api, "C:\\code\\fresh");
   const { user } = renderWithApi(<App />, api);
-  await user.click(await screen.findByRole("button", { name: "Dự án" }));
+  await user.click(await screen.findByRole("button", { name: "Tài khoản" }));
+  await user.click(screen.getByRole("menuitem", { name: "Dự án" }));
   await user.click(screen.getByRole("button", { name: "Thêm dự án" }));
   expect(screen.getByRole("dialog", { name: "Thêm dự án" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /Duyệt thư mục/ }));
