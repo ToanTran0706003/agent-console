@@ -63,6 +63,26 @@ const literal = /#[\da-f]{3,8}\b|\brgba?\s*\(/i;
 const spacing = [0, 4, 8, 12, 16];
 const type = [12, 13, 16];
 const geometry = [0, 1, 2, 4, 6, 8, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 46, 76, 164, 184, 200, 256, 264, 420];
+const chatGeometry: Record<string, Record<string, string>> = {
+  ".tr-list": { "padding-block-start": "26px", "padding-inline": "10px" },
+  ".tr-row.first": { "margin-top": "14px" },
+  ".chat-composer-dock": { padding: "8px 14px 0" },
+  ".compose": { padding: "6px", "border-radius": "14px" },
+  ".compose-input": { padding: "6px 8px 12px" },
+  ".tr-row.mine .bub": { "border-radius": "14px", padding: "10px 14px" },
+  ".md :is(p, ul, ol, blockquote):not(:last-child)": { "margin-bottom": "6px" },
+  ".md :not(pre) > code": { "border-radius": "5px" },
+  ".composer-location .prompt-line": { height: "22px", "font-size": "11px" },
+  ".composer-location .prompt-location": { gap: "6px" },
+  ".composer-location .prompt-location > span": { "border-radius": "6px" },
+  ".composer-location .prompt-location:has(.prompt-branch)::before": { height: "10px" },
+  ".tg-line": { "min-height": "26px", "margin-inline": "-6px", padding: "0 6px" },
+};
+it("allows the chat geometry only on the specified selectors", () => {
+  expect(violations("./Chat.css", 'body[data-ui="next"] .chat .tg-line { min-height: 26px; }')).toEqual([]);
+  expect(violations("./Chat.css", 'body[data-ui="next"] .chat .other { min-height: 26px; }')).not.toEqual([]);
+  expect(violations("./other.css", 'body[data-ui="next"] .chat .tg-line { min-height: 26px; }')).not.toEqual([]);
+});
 
 // The approved look v2 tab strip has its own geometry and neutral fills.
 const tabStripExceptions = new Set([
@@ -125,6 +145,12 @@ function violations(path: string, source: string): string[] {
     const [, property = "", raw = ""] = match;
     const value = raw.trim();
     const tokens = path === "./tokens.css";
+    if (path === "./Chat.css") {
+      const start = text.lastIndexOf("{", match.index!);
+      const selector = text.slice(text.lastIndexOf("}", start) + 1, start).trim();
+      const chatSelector = selector.replace(/^body\[data-ui="next"\] \.chat /, "");
+      if (chatSelector !== selector && chatGeometry[chatSelector]?.[property] === value) continue;
+    }
     const bad = () => report(match.index!, property);
     if (path === "./frame.css" || path === "./Board.css") {
       const open = text.lastIndexOf("{", match.index!);

@@ -45,7 +45,7 @@ One colour has one meaning; text contrast reaches 4.5:1, status graphics 3:1, an
 
 ## M39-T05 — Chat
 
-- [ ] Chat lane and composer.
+- [x] Chat lane and composer. Comfortable width is 560 px, with the existing wide and full settings retained. User bubbles, assistant prose and tool rows follow the new reading lane. The composer uses the session agent’s border and glow, keeps its narrow-width overflow and send/stop behavior, and shows only machine and branch below the input. The shared prompt line's folder is optional; folder information and copy remain available in session details.
 
 ## M39-T06 — Sessions board
 

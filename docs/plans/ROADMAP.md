@@ -731,7 +731,7 @@ Plan: `docs/plans/M39-look-v2.md`.
 - [x] M39-T02 Khung: tab trong thanh tiêu đề, Workspace và Hoạt động ở nhóm trên, Cài đặt và Tài khoản ở nhóm dưới, đóng bảng phải dưới 1440 px
 - [ ] M39-T03 Đầu thanh bên và thẻ workspace
 - [ ] M39-T04 Dải tab
-- [ ] M39-T05 Khung chat và khung nhập
+- [x] M39-T05 Khung chat và khung nhập
 - [ ] M39-T06 Bảng phiên trên mọi máy
 
 ## Sau v1 (chưa lập plan)
