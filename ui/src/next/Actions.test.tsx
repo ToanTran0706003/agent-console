@@ -33,7 +33,7 @@ it("invokes split once from the palette and renames the selected session once th
   const update = vi.spyOn(api, "sessionUpdate");
   const { user } = renderWithApi(<App />, api);
   await screen.findByRole("tab");
-  await user.click(screen.getByRole("button", { name: "Search" }));
+  await user.keyboard("{Control>}k{/Control}");
   await user.keyboard("split right{Enter}");
   expect(screen.getAllByRole("tablist")).toHaveLength(2);
   await user.click(screen.getByRole("tab"));
