@@ -234,7 +234,7 @@ it("opens Settings from the command palette and shows one window close button", 
   expect(screen.queryByRole("button", { name: "Close settings" })).toBeNull();
   expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
   await user.click(screen.getByRole("button", { name: "Back to app" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Accounts" })).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Settings" })).toHaveFocus());
 });
 it("footer_stays_below_scrolling_nav", async () => {
   const api = new FakeApi();

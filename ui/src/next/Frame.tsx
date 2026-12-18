@@ -8,7 +8,6 @@ import { useApi } from "../ipc/context";
 import { describeError } from "../ipc/errorText";
 import { useHosts } from "../state/hosts";
 import { useNav } from "../state/nav";
-import { useProjects } from "../state/projects";
 import { useSessions } from "../state/sessions";
 import { useTabs } from "../state/tabs";
 import { useUi } from "../state/ui";
@@ -24,6 +23,7 @@ import { AddProject } from "./AddProject";
 import { Machines } from "./Machines";
 import { Handoff } from "./Handoff";
 import { composing, useHotkey } from "../ui/hotkeys";
+import { anyOpen } from "../ui/overlay";
 import { Pane, type CreationTarget } from "./Pane";
 import { SettingsPage } from "./Settings";
 import { SessionDetails } from "./SessionDetails";
@@ -34,6 +34,7 @@ import { ActivityInbox } from "./ActivityInbox";
 import { StatusBar } from "./StatusBar";
 
 const overlay = () => window.matchMedia("(max-width: 44em)").matches;
+const rightOverlay = () => overlay() || window.innerWidth < 1440;
 const detailsId = "workspace-details";
 const rightOpenKey = "ac.next.rightOpen";
 const rightActivities = [
@@ -46,6 +47,7 @@ const defaultOuterWidths = { left: 264, right: 256 };
 const minOuterWidth = 220;
 const maxLeftWidth = 500;
 const railWidth = 36;
+const paneGap = 6;
 const minCenterWidth = 320;
 type OuterSide = keyof typeof defaultOuterWidths;
 type OuterWidths = Record<OuterSide, number>;
@@ -70,7 +72,7 @@ function fitOuterWidths(preferred: OuterWidths, width: number, leftOpen: boolean
   const minLeft = leftOpen ? minOuterWidth : 0;
   const minRight = rightOpen ? minOuterWidth : 0;
   // Near the overlay breakpoint, keep visible panels usable and give the center the space left over.
-  const budget = Math.max(minLeft + minRight, width - railWidth - minCenterWidth);
+  const budget = Math.max(minLeft + minRight, width - railWidth - paneGap - minCenterWidth);
   const left = leftOpen ? Math.min(preferred.left, budget - minRight) : 0;
   const right = rightOpen ? Math.min(preferred.right, budget - left) : 0;
   return { budget, widths: { left, right } };
@@ -80,7 +82,8 @@ function useOuterPanelResize(leftOpen: boolean, rightOpen: boolean, inactive: bo
   const desktop = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState(() => {
     const preferred = readOuterWidths();
-    return { preferred, narrow: overlay(), ...fitOuterWidths(preferred, window.innerWidth, leftOpen, rightOpen) };
+    const drawer = rightOverlay();
+    return { preferred, narrow: overlay(), drawer, ...fitOuterWidths(preferred, window.innerWidth, leftOpen, rightOpen && !drawer) };
   });
   const [draft, setDraft] = useState<{ side: OuterSide; width: number } | null>(null);
   const drag = useRef<OuterDrag | null>(null);
@@ -99,10 +102,11 @@ function useOuterPanelResize(leftOpen: boolean, rightOpen: boolean, inactive: bo
   useLayoutEffect(() => {
     function sync() {
       const narrow = overlay();
+      const drawer = rightOverlay();
       const width = window.innerWidth;
       const active = drag.current;
-      if (active && (narrow || inactive || (active.side === "left" ? !leftOpen : !rightOpen))) cancel();
-      setLayout(({ preferred }) => ({ preferred, narrow, ...fitOuterWidths(preferred, width, leftOpen, rightOpen) }));
+      if (active && (narrow || inactive || (active.side === "left" ? !leftOpen : !rightOpen || drawer))) cancel();
+      setLayout(({ preferred }) => ({ preferred, narrow, drawer, ...fitOuterWidths(preferred, width, leftOpen, rightOpen && !drawer) }));
     }
     sync();
     window.addEventListener("resize", sync);
@@ -118,7 +122,7 @@ function useOuterPanelResize(leftOpen: boolean, rightOpen: boolean, inactive: bo
   const width = (side: OuterSide, max: number) =>
     draft?.side === side ? clampOuterWidth(draft.width, max) : layout.widths[side];
   const leftWidth = layout.narrow ? defaultOuterWidths.left : width("left", maxLeft);
-  const rightWidth = layout.narrow ? defaultOuterWidths.right : width("right", maxRight);
+  const rightWidth = layout.drawer ? layout.preferred.right : width("right", maxRight);
   useLayoutEffect(() => {
     const frame = desktop.current!;
     frame.style.setProperty("--left-width", `${leftWidth}px`);
@@ -126,7 +130,7 @@ function useOuterPanelResize(leftOpen: boolean, rightOpen: boolean, inactive: bo
   }, [leftWidth, rightWidth]);
 
   function seam(side: OuterSide, label: string) {
-    if (layout.narrow || inactive || (side === "left" ? !leftOpen : !rightOpen)) return null;
+    if (layout.narrow || inactive || (side === "left" ? !leftOpen : !rightOpen || layout.drawer)) return null;
     const max = side === "left" ? maxLeft : maxRight;
     const direction = side === "left" ? 1 : -1;
     function commit(next: number) {
@@ -189,7 +193,7 @@ function useOuterPanelResize(leftOpen: boolean, rightOpen: boolean, inactive: bo
       }}
       onPointerCancel={cancelPointer} onLostPointerCapture={cancelPointer} />;
   }
-  return { desktop, seam };
+  return { desktop, seam, drawer: layout.drawer };
 }
 
 type SidebarView = "projects" | "activity" | null;
@@ -197,7 +201,6 @@ type RailEntry = {
   action: Action;
   expanded?: boolean;
   controls?: string;
-  pressed?: boolean;
   anchor?: RefObject<HTMLButtonElement | null>;
 };
 
@@ -219,7 +222,7 @@ export function Frame() {
   const api = useApi();
   const t = useT();
   const [right, setRight] = useState(() => {
-    const defaultOpen = !overlay() && window.innerWidth >= 900;
+    const defaultOpen = !rightOverlay();
     try {
       const saved = localStorage.getItem(rightOpenKey);
       return saved === "true" || (saved !== "false" && defaultOpen);
@@ -232,23 +235,13 @@ export function Frame() {
     if (list) lastList.current = list;
   }, [list]);
   const [railTabStop, setRailTabStop] = useState("workspaces");
-  const [railMenu, setRailMenu] = useState<"more" | "accounts">();
-  const [railCapacity, setRailCapacity] = useState(Infinity);
-  const toolbar = useRef<HTMLDivElement>(null);
-  const moreButton = useRef<HTMLButtonElement>(null);
+  const [railMenu, setRailMenu] = useState(false);
   const accountsButton = useRef<HTMLButtonElement>(null);
-  const projectsButton = useRef<HTMLButtonElement>(null);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const detailsButton = useRef<HTMLButtonElement>(null);
+  const detailsPanel = useRef<HTMLElement>(null);
   const openedFromProjects = useRef(false);
   const projectSettingsOpener = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const rail = toolbar.current!;
-    const observer = new ResizeObserver(() => {
-      // The toolbar has 12 px of padding, 28 px buttons, and an 8 px gap between buttons.
-      setRailCapacity(Math.floor((rail.clientHeight - 4) / 36));
-    });
-    observer.observe(rail);
-    return () => observer.disconnect();
-  }, []);
   const nav = useNav();
   const current = useUi(s => s.currentSessionId);
   const tabSessionId = useTabs(s => {
@@ -304,7 +297,10 @@ export function Frame() {
   const settingsOpen = view === "settings" && intent !== "manage" && intent !== "add";
   const outerPanels = useOuterPanelResize(list !== null, right, settingsOpen);
   const [manageAccounts, setManageAccounts] = useState(false);
-  const settings: Action = { id: "settings", label: t("sidebar.settings"), icon: "gear", run: () => useUi.getState().openSettings() };
+  const settings: Action = { id: "settings", label: t("sidebar.settings"), icon: "gear", run: () => {
+    projectSettingsOpener.current = railMenu ? accountsButton.current : settingsButton.current;
+    useUi.getState().openSettings();
+  } };
   function closeSettings() {
     useUi.getState().closeSettings();
     const returnToProjects = openedFromProjects.current;
@@ -312,8 +308,8 @@ export function Frame() {
     const projectOpener = projectSettingsOpener.current;
     projectSettingsOpener.current = null;
     requestAnimationFrame(() => {
-      const opener = projectOpener?.isConnected ? projectOpener : returnToProjects ? projectsButton.current ?? moreButton.current : null;
-      (opener ?? accountsButton.current)?.focus();
+      const opener = projectOpener?.isConnected ? projectOpener : returnToProjects ? accountsButton.current : null;
+      (opener ?? settingsButton.current)?.focus();
     });
   }
   const [addingProject, showAddProject] = useState(false);
@@ -393,39 +389,37 @@ export function Frame() {
   const workspaces: Action = { id: "workspaces", label: t("next.frame.workspaces"), icon: "layers",
     run: () => toggleList("projects") };
   const activity: Action = { id: "activity", label: t("next.frame.activity"), icon: "bell", run: () => toggleList("activity") };
-  function toggleRailMenu(menu: "more" | "accounts") {
-    setRailMenu(open => open === menu ? undefined : menu);
-  }
-  const more: Action = { id: "more", label: t("next.frame.more"), icon: "dots", run: () => toggleRailMenu("more") };
-  const accountMenu: Action = { ...accounts, run: () => toggleRailMenu("accounts") };
-  const destinations = [
-    { action: manage },
-    { action: machines, pressed: showMachines },
-  ];
-  const pinnedCount = 3; // Workspaces, Activity, and Accounts.
-  const shownCount = railCapacity >= pinnedCount + destinations.length
-    ? destinations.length
-    : Math.max(0, railCapacity - pinnedCount - 1);
-  const folded = destinations.slice(shownCount);
+  const accountMenu: Action = { ...accounts, run: () => setRailMenu(open => !open) };
+  const awaiting = rows.filter(({ state }) => state === "needs_permission" || state === "waiting_input").length;
   const railEntries: RailEntry[] = [
     { action: workspaces, expanded: list === "projects", controls: list === "projects" ? listId : undefined },
     { action: activity, expanded: list === "activity", controls: list === "activity" ? listId : undefined },
-    ...destinations.slice(0, shownCount),
-    ...(folded.length ? [{ action: more, expanded: railMenu === "more", anchor: moreButton }] : []),
-    { action: accountMenu, expanded: railMenu === "accounts", anchor: accountsButton },
+    { action: settings },
+    { action: accountMenu, expanded: railMenu, anchor: accountsButton },
   ];
-  const tabStop = railEntries.some(({ action }) => action.id === railTabStop) ? railTabStop
-    : folded.length ? more.id : manage.id;
+  const showRight = useCallback((open: boolean) => {
+    setRight(open);
+    try { localStorage.setItem(rightOpenKey, String(open)); } catch { /* Storage can be unavailable. */ }
+  }, []);
   useEffect(() => {
-    if (!folded.length) setRailMenu(open => open === "more" ? undefined : open);
-  }, [folded.length]);
-  const menu = railMenu === "accounts" ? accountMenu : railMenu === "more" && folded.length ? more : undefined;
-  const anchor = menu === accountMenu ? accountsButton.current : moreButton.current;
-  const menuActions = menu === accountMenu ? [accounts, settings] : folded.map(({ action }) => action);
+    if (right && outerPanels.drawer) detailsPanel.current?.querySelector("button")?.focus();
+  }, [right, outerPanels.drawer]);
+  useEffect(() => {
+    if (!right || !outerPanels.drawer || settingsOpen) return;
+    function closeDrawer(event: globalThis.KeyboardEvent) {
+      // Let a filter, menu or terminal consume Escape before the drawer does.
+      if (event.key !== "Escape" || event.defaultPrevented || composing(event) || anyOpen() ||
+          event.target instanceof Element && event.target.closest(".term-host, .xterm")) return;
+      event.preventDefault();
+      showRight(false);
+      detailsButton.current?.focus();
+    }
+    window.addEventListener("keydown", closeDrawer);
+    return () => window.removeEventListener("keydown", closeDrawer);
+  }, [right, outerPanels.drawer, settingsOpen, showRight]);
   const details: Action = { id: "details", label: t("next.frame.right"), icon: "sidebarRight",
     run: () => {
-      setRight(!right);
-      try { localStorage.setItem(rightOpenKey, String(!right)); } catch { /* Storage can be unavailable. */ }
+      showRight(!right);
       if (overlay()) setList(null);
     } };
   const back: Action = { id: "nav-back", label: t("next.frame.back"), icon: "chevl",
@@ -449,7 +443,7 @@ export function Frame() {
     onSelect: id => { go(id); if (overlay()) setList(null); },
   };
 
-  return <><div className="desktop" ref={outerPanels.desktop} inert={settingsOpen} aria-hidden={settingsOpen || undefined} data-left={list !== null} data-right={right} data-panel={panel}>
+  return <><div className="desktop" ref={outerPanels.desktop} inert={settingsOpen} aria-hidden={settingsOpen || undefined} data-left={list !== null} data-right={right} data-right-overlay={outerPanels.drawer} data-panel={panel}>
     <header className="tools left-tools" data-tauri-drag-region>
       <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
         <rect width="9" height="20" rx="3" /><rect x="11" width="9" height="9" rx="3" /><rect x="11" y="11" width="9" height="9" rx="3" />
@@ -460,17 +454,19 @@ export function Frame() {
       <button title={forward.label} disabled={!!forward.reason} onClick={forward.run}><Icon name={forward.icon!} /></button>
     </header>
     <nav className="destination-rail" aria-label={t("next.frame.destinations")}>
-      <div ref={toolbar} role="toolbar" aria-label={t("next.frame.destinations")} aria-orientation="vertical" onKeyDown={moveRailFocus}>
-        {railEntries.map(({ action, expanded, controls, pressed, anchor }) => <button key={action.id} ref={action === manage ? projectsButton : anchor}
-          title={action.label} aria-label={action.label} aria-expanded={expanded} aria-controls={controls} aria-pressed={pressed}
-          aria-haspopup={anchor ? "menu" : undefined} tabIndex={tabStop === action.id ? 0 : -1}
-          className={action === accountMenu ? "rail-account" : undefined}
-          onFocus={() => setRailTabStop(action.id)} onClick={action.run}><Icon name={action.icon!} /></button>)}
+      <div role="toolbar" aria-label={t("next.frame.destinations")} aria-orientation="vertical" onKeyDown={moveRailFocus}>
+        {railEntries.map(({ action, expanded, controls, anchor }) => <button key={action.id} ref={action === settings ? settingsButton : anchor}
+          title={action.label} aria-label={action.label} aria-expanded={expanded} aria-controls={controls}
+          aria-haspopup={anchor ? "menu" : undefined} tabIndex={railTabStop === action.id ? 0 : -1}
+          className={action === settings ? "rail-settings" : undefined}
+          aria-description={action === activity ? t("sidebar.needsYou", { n: awaiting }) : undefined}
+          onFocus={() => setRailTabStop(action.id)} onClick={action.run}><Icon name={action.icon!} size={15} />
+          {action === activity && awaiting > 0 && <span className="rail-badge" aria-hidden="true">{awaiting}</span>}</button>)}
       </div>
     </nav>
-    {menu && anchor && <Menu key={menu.id} anchor={anchor} label={menu.label} className="destination-menu"
-      returnFocusOnTab onClose={() => setRailMenu(undefined)}
-      items={menuActions.map(action => ({ kind: "item", id: action.id, label: action.label,
+    {railMenu && accountsButton.current && <Menu anchor={accountsButton.current} label={accountMenu.label} className="destination-menu"
+      returnFocusOnTab onClose={() => setRailMenu(false)}
+      items={[accounts, manage, settings].map(action => ({ kind: "item", id: action.id, label: action.label,
         icon: action.icon, onSelect: action.run }))} />}
     <WorkspaceList active={list === "projects"} currentId={sidebarSessionId} start={start} search={search} pendingCreation={pendingCreation}
       pendingCurrent={!!pendingCreation && pendingCreation.target.workspace === workspace} revealPending={revealPending}
@@ -485,7 +481,7 @@ export function Frame() {
       focusedTarget={focusedTarget} pendingCreation={pendingCreation} created={created} onCreatedFocus={() => setCreated(undefined)}
       frame={[...chatActions, manage, add, machines, settings, search, back, forward, sidebar, details, ...launch, ...remove]} /></main>
     <div className="tools right-tools" data-tauri-drag-region>
-      <button title={details.label} aria-pressed={right} aria-controls={right ? detailsId : undefined}
+      <button ref={detailsButton} title={details.label} aria-pressed={right} aria-controls={right ? detailsId : undefined}
         onClick={details.run}><Icon name={details.icon!} /></button>
       <button title={t("titlebar.minimize")} disabled={!!pending} aria-busy={pending === "windowMinimize"} onClick={() => void invoke("windowMinimize")}>
         <svg width="12" height="12" aria-hidden="true"><path d="M1 6h10" stroke="currentColor" /></svg>
@@ -496,9 +492,9 @@ export function Frame() {
       <button title={t("titlebar.close")} disabled={!!pending} aria-busy={pending === "windowClose"} onClick={() => void invoke("windowClose")}><Icon name="x" size={14} /></button>
     </div>
     {outerPanels.seam("right", t("next.frame.resizeRightPanel"))}
-    {right && <aside id={detailsId} className="details" aria-label={t("next.frame.rightPanel")}>
+    {right && <aside ref={detailsPanel} id={detailsId} className="details" aria-label={t("next.frame.rightPanel")}>
       <div className="right-activities" role="toolbar" aria-label={t("next.frame.rightActivities")} onKeyDown={moveRailFocus}>
-        {rightActivities.map(({ id, icon, label }) => <Tooltip key={id} content={t(label)} side="bottom">
+        {rightActivities.map(({ id, icon, label }) => <Tooltip key={id} content={t(label)} side="bottom" dismissOnEscape={!outerPanels.drawer}>
           <button type="button" className="btn btn-ghost" aria-label={t(label)} aria-pressed={panel === id}
             onClick={() => selectPanel(id)}><Icon name={icon} /></button>
         </Tooltip>)}
@@ -519,7 +515,7 @@ export function Frame() {
     {deleteTarget && <DeleteSession
       key={JSON.stringify([deleteTarget.id, deleteTree?.id, deleteTree?.branch, deleteTree?.path, shared])}
       session={deleteTarget} shared={shared} close={() => setDeleting(id => id === deleteTarget.id ? undefined : id)} />}
-    <StatusBar onAccounts={accounts.run} sessions={rows} selected={sidebarSession} onSession={sessionListActions.onSelect} />
+    <StatusBar onAccounts={accounts.run} selected={sidebarSession} />
   </div>
     {settingsOpen && <SettingsPage next onClose={closeSettings} openMachines={machines.run} openAccounts={() => setManageAccounts(true)} />}
   </>;

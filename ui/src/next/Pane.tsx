@@ -78,6 +78,29 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
   const pendingLeaf = pendingCreation?.target.workspace === workspaceKey
     ? items.find(item => item.key === pendingCreation.target.leaf) ?? items.find(item => item.key === layout.focus)
     : undefined;
+  useLayoutEffect(() => {
+    const strips = [...root.current!.querySelectorAll<HTMLElement>(".strip[data-tauri-drag-region]")];
+    const controls = root.current!.closest(".desktop")?.querySelector<HTMLElement>(".right-tools");
+    if (!controls) return;
+    function reserve() {
+      const boundary = controls!.getBoundingClientRect().left;
+      // An uneven split can put the window controls above more than one pane.
+      for (const strip of strips) {
+        const bounds = strip.getBoundingClientRect();
+        const overlap = Math.max(4, Math.min(bounds.width, bounds.right - boundary));
+        strip.style.setProperty("--strip-window-reserve", `${overlap}px`);
+      }
+    }
+    reserve();
+    const observer = new ResizeObserver(reserve);
+    for (const strip of strips) observer.observe(strip);
+    observer.observe(controls);
+    window.addEventListener("resize", reserve);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", reserve);
+    };
+  }, [layout.tree, workspaceKey]);
   useEffect(() => {
     if (pendingLeaf) root.current?.querySelector<HTMLElement>(".pending-pane")?.focus();
   }, [pendingLeaf?.key, pendingCreation]);
@@ -216,13 +239,13 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
     const targets = tabs.filter(tab => ids.includes(tab.id) && !tab.pinned);
     return { id, label, reason: selected && targets.length ? undefined : unavailable, run: () => close(...targets) };
   });
-  function renderNode(node: Node): React.ReactNode {
+  function renderNode(node: Node, top = true, right = true): React.ReactNode {
     if ("first" in node) {
       const remainder = 1 - node.fraction;
       return <div className="split" data-axis={node.axis} key={node.key}>
-        <div style={{ flexGrow: node.fraction }}>{renderNode(node.first)}</div>
+        <div style={{ flexGrow: node.fraction }}>{renderNode(node.first, top, right && node.axis === "down")}</div>
         <Seam node={node} change={fraction => commit(resize(layout, node.key, fraction))} />
-        <div style={{ flexGrow: remainder }}>{renderNode(node.second)}</div>
+        <div style={{ flexGrow: remainder }}>{renderNode(node.second, top && node.axis === "right", right)}</div>
       </div>;
     }
     const active = tabs.find(tab => tab.id === node.active);
@@ -232,8 +255,10 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
     const menuOpen = paneMenu?.key === node.key;
     const canClosePane = items.length > 1 && !tabs.some(tab => node.ids.includes(tab.id) && tab.pinned) && node !== pendingLeaf;
     const terminal = active && (active.kind === "terminal" || (active.kind === "session" && session?.mode === "terminal"));
+    const glow = layout.focus === node.key ? "focus"
+      : active?.kind === "session" && session?.state === "working" && session.agent !== "blank" ? session.agent : undefined;
     return <section className="pane" key={node.key} data-focused={layout.focus === node.key}
-      data-over={over === node.key} onDragOver={event => {
+      data-glow={glow} data-over={over === node.key} onDragOver={event => {
         if (drag.current?.workspace !== workspace?.key || !drag.current) return;
         event.preventDefault();
         setOver(node.key);
@@ -246,7 +271,7 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
         if (source && source.workspace === workspace?.key)
           transfer(source.id, node.key, (event.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab);
       }}>
-      <div className="strip">
+      <div className="strip" data-top-right={top && right || undefined} data-tauri-drag-region={top || undefined}>
         <div role="tablist" aria-label={t("next.pane.tabs")}>
           {node.ids.map(id => {
             const tab = tabs.find(tab => tab.id === id);
@@ -284,6 +309,7 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
         </div>
         <NewTabTrigger key={workspace?.key} actions={() => tabActions(session ?? workspaceSession, targetFor(node, session))}
           focusLeaf={() => activate(node)} />
+        <div className="strip-drag-space" data-tauri-drag-region={top || undefined} />
         <button type="button" className="strip-pane-actions" title={paneMenuLabel}
           aria-haspopup="menu" aria-expanded={menuOpen}
           onClick={event => setPaneMenu(menuOpen ? undefined : { key: node.key, anchor: event.currentTarget })}
