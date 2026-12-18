@@ -120,8 +120,14 @@ export function Composer(props: {
   const running = session?.state === "working" || session?.state === "needs_permission";
   const empty = text.trim() === "" && attachments.length === 0;
   const disconnected = session?.state === "disconnected";
+  const settled = session !== undefined && ["waiting_input", "sleeping", "exited", "error", "done"].includes(session.state);
   const stopPending = stopStatus?.id === id && stopStatus.pending;
-  const stopUnknown = stopStatus?.id === id && (!stopStatus.pending || disconnected);
+  const stopUnknown = stopStatus?.id === id && (!stopStatus.pending || disconnected) && !settled;
+  useEffect(() => {
+    if (settled && stopStatus?.id === id && !stopStatus.pending) {
+      setStopStatus(current => current === stopStatus ? undefined : current);
+    }
+  }, [id, settled, stopStatus]);
   const sendBlocked = disconnected || stopPending || stopUnknown;
   const stop = !disconnected && (stopPending || stopUnknown || (running && empty));
   const change = (patch: Partial<Unsent>) => useUnsent.getState().set(id, patch);
