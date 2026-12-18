@@ -1,6 +1,8 @@
 //! A bounded HTTP/1.1 transport for the local team service. Request data is never logged.
+use super::hooks::StatusHook;
 use std::{
     collections::HashMap,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError, Weak},
 };
 use tokio::{
@@ -38,6 +40,7 @@ impl Drop for ConnectionLifetime {
 pub enum Route {
     Mcp,
     Hook,
+    LaunchHook(Arc<StatusGrant>),
     Notify,
 }
 pub type Handler = Arc<dyn Fn(Route, &str, Vec<u8>) -> HttpReply + Send + Sync>;
@@ -46,32 +49,183 @@ pub struct HttpReply {
     pub body: Vec<u8>,
 }
 
+pub struct StatusGrant {
+    // A distinct profile path is the ordinary terminal's opaque launch identity.
+    profile: Option<PathBuf>,
+    publish: Arc<dyn Fn(StatusHook) + Send + Sync>,
+}
+
+impl StatusGrant {
+    pub(super) fn status_only(&self) -> bool {
+        self.profile.is_some()
+    }
+}
+
+struct TokenEntry {
+    session_id: String,
+    token: String,
+    lead: bool,
+    status: Option<Arc<StatusGrant>>,
+}
+
 #[derive(Default)]
 pub struct Tokens {
-    entries: Mutex<Vec<(String, String, bool)>>,
+    entries: Mutex<Vec<TokenEntry>>,
     in_flight: Mutex<HashMap<String, Weak<Semaphore>>>,
 }
 impl Tokens {
-    pub fn issue(&self, session_id: &str, lead: bool) -> String {
-        let token = format!(
+    pub(super) fn fresh_token() -> String {
+        format!(
             "{}{}",
             uuid::Uuid::new_v4().simple(),
             uuid::Uuid::new_v4().simple()
-        );
+        )
+    }
+
+    pub fn issue(&self, session_id: &str, lead: bool) -> String {
+        let token = Self::fresh_token();
         let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        entries.retain(|(sid, _, _)| sid != session_id);
-        entries.push((session_id.to_owned(), token.clone(), lead));
+        entries.retain(|entry| entry.session_id != session_id);
+        entries.push(TokenEntry {
+            session_id: session_id.to_owned(),
+            token: token.clone(),
+            lead,
+            status: None,
+        });
         token
+    }
+
+    pub(super) fn register_status(
+        &self,
+        session_id: &str,
+        token: String,
+        profile: PathBuf,
+        publish: Arc<dyn Fn(StatusHook) + Send + Sync>,
+    ) -> Option<PathBuf> {
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let old = entries
+            .iter()
+            .position(|entry| entry.session_id == session_id)
+            .and_then(|index| entries.swap_remove(index).status)
+            .and_then(|grant| grant.profile.clone());
+        entries.push(TokenEntry {
+            session_id: session_id.to_owned(),
+            token,
+            lead: false,
+            status: Some(Arc::new(StatusGrant {
+                profile: Some(profile),
+                publish,
+            })),
+        });
+        old
+    }
+
+    pub(super) fn attach_team_status(
+        &self,
+        session_id: &str,
+        publish: Arc<dyn Fn(StatusHook) + Send + Sync>,
+    ) -> bool {
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(entry) = entries
+            .iter_mut()
+            .find(|entry| entry.session_id == session_id && entry.status.is_none())
+        else {
+            return false;
+        };
+        entry.status = Some(Arc::new(StatusGrant {
+            profile: None,
+            publish,
+        }));
+        true
+    }
+
+    pub(super) fn revoke_status(
+        &self,
+        session_id: &str,
+        profile: Option<&Path>,
+    ) -> Option<PathBuf> {
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let index = entries.iter().position(|entry| {
+            entry.session_id == session_id
+                && entry
+                    .status
+                    .as_ref()
+                    .and_then(|grant| grant.profile.as_deref())
+                    .is_some_and(|current| profile.is_none_or(|profile| current == profile))
+        })?;
+        entries.swap_remove(index).status.as_ref()?.profile.clone()
+    }
+
+    pub(super) fn has_status(&self, session_id: &str) -> bool {
+        self.entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|entry| {
+                entry.session_id == session_id
+                    && entry
+                        .status
+                        .as_ref()
+                        .is_some_and(|grant| grant.status_only())
+            })
+    }
+
+    pub(super) fn drain_status_profiles(&self) -> Vec<PathBuf> {
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut profiles = Vec::new();
+        entries.retain(|entry| {
+            if let Some(profile) = entry
+                .status
+                .as_ref()
+                .and_then(|grant| grant.profile.as_ref())
+            {
+                profiles.push(profile.clone());
+                false
+            } else {
+                true
+            }
+        });
+        profiles
+    }
+
+    pub(super) fn publish_status(
+        &self,
+        session_id: &str,
+        grant: &Arc<StatusGrant>,
+        status: Option<StatusHook>,
+    ) -> bool {
+        // Serialize publication with replacement and revocation, including requests already admitted at the HTTP head.
+        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        if !entries.iter().any(|entry| {
+            entry.session_id == session_id
+                && entry
+                    .status
+                    .as_ref()
+                    .is_some_and(|current| Arc::ptr_eq(current, grant))
+        }) {
+            return false;
+        }
+        if let Some(status) = status {
+            (grant.publish)(status);
+        }
+        true
     }
 
     pub fn revoke(&self, session_id: &str) {
         self.entries
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .retain(|(sid, _, _)| sid != session_id);
+            .retain(|entry| entry.session_id != session_id);
     }
 
     pub fn resolve(&self, header: Option<&str>) -> Option<(String, bool)> {
+        self.resolve_grant(header).map(|(sid, lead, _)| (sid, lead))
+    }
+
+    fn resolve_grant(
+        &self,
+        header: Option<&str>,
+    ) -> Option<(String, bool, Option<Arc<StatusGrant>>)> {
         let candidate = header?.strip_prefix("Bearer ")?.as_bytes();
         if candidate.len() != 64 {
             return None;
@@ -80,16 +234,19 @@ impl Tokens {
         let mut found = None;
         // Ponytail: O(64 * active sessions), bounded by the app's live session count.
         // Black-box every accumulated XOR so the optimizer cannot substitute an early-exit comparison.
-        for (index, (_, token, _)) in entries.iter().enumerate() {
+        for (index, entry) in entries.iter().enumerate() {
             let mut difference = 0u8;
-            for (a, b) in candidate.iter().zip(token.as_bytes()) {
+            for (a, b) in candidate.iter().zip(entry.token.as_bytes()) {
                 difference = std::hint::black_box(difference | (a ^ b));
             }
             if difference == 0 {
                 found = Some(index);
             }
         }
-        found.map(|index| (entries[index].0.clone(), entries[index].2))
+        found.map(|index| {
+            let entry = &entries[index];
+            (entry.session_id.clone(), entry.lead, entry.status.clone())
+        })
     }
 
     fn acquire_session(&self, session_id: &str) -> std::result::Result<OwnedSemaphorePermit, u16> {
@@ -340,7 +497,7 @@ fn parse_head(
     if origin || host != Some(format!("127.0.0.1:{port}").as_str()) {
         return Err(403);
     }
-    let (session_id, is_lead) = tokens.resolve(auth).ok_or(401u16)?;
+    let (session_id, is_lead, status) = tokens.resolve_grant(auth).ok_or(401u16)?;
     *session_slot = Some(tokens.acquire_session(&session_id)?);
     if transfer_encoding {
         return Err(400);
@@ -351,8 +508,11 @@ fn parse_head(
         }
         (Route::Mcp, None)
     } else if let Some(sid) = path.strip_prefix("/hook/") {
-        (Route::Hook, Some(sid))
+        (status.map_or(Route::Hook, Route::LaunchHook), Some(sid))
     } else if let Some(sid) = path.strip_prefix("/notify/") {
+        if status.is_some_and(|grant| grant.status_only()) {
+            return Err(403);
+        }
         (Route::Notify, Some(sid))
     } else {
         return Err(404);
@@ -731,6 +891,55 @@ mod tests {
             );
             assert!(seen.insert(token));
         }
+    }
+
+    #[test]
+    fn m35_status_hook_admitted_generation_is_fenced() {
+        let tokens = Tokens::default();
+        let reports = Arc::new(Mutex::new(Vec::new()));
+        let publish = {
+            let reports = reports.clone();
+            Arc::new(move |event| reports.lock().unwrap().push(event))
+        };
+        let first = PathBuf::from("first/settings.json");
+        let second = PathBuf::from("second/settings.json");
+        let old = Tokens::fresh_token();
+        tokens.register_status("session-1", old.clone(), first.clone(), publish.clone());
+        let head = request(1234, &old, "POST", "/hook/session-1", "", "");
+        let admitted = parse_head(head.as_bytes(), 1234, &tokens, &mut None)
+            .ok()
+            .unwrap();
+        let Route::LaunchHook(old_grant) = admitted.route else {
+            panic!("expected status-only scope");
+        };
+        let new = Tokens::fresh_token();
+        assert_eq!(
+            tokens.register_status("session-1", new.clone(), second.clone(), publish),
+            Some(first.clone())
+        );
+        assert!(tokens.revoke_status("session-1", Some(&first)).is_none());
+        assert!(!tokens.publish_status("session-1", &old_grant, Some(StatusHook::PromptSubmitted)));
+        assert!(reports.lock().unwrap().is_empty());
+        let head = request(1234, &new, "POST", "/hook/session-1", "", "");
+        let current = parse_head(head.as_bytes(), 1234, &tokens, &mut None)
+            .ok()
+            .unwrap();
+        let Route::LaunchHook(current_grant) = current.route else {
+            panic!("expected status-only scope");
+        };
+        assert!(!tokens.publish_status("other", &current_grant, Some(StatusHook::Started)));
+        assert!(tokens.publish_status("session-1", &current_grant, Some(StatusHook::Started)));
+        assert_eq!(*reports.lock().unwrap(), vec![StatusHook::Started]);
+        assert_eq!(
+            tokens.revoke_status("session-1", Some(&second)),
+            Some(second)
+        );
+        assert!(!tokens.publish_status(
+            "session-1",
+            &current_grant,
+            Some(StatusHook::PromptSubmitted)
+        ));
+        assert_eq!(*reports.lock().unwrap(), vec![StatusHook::Started]);
     }
     // S-TEAM-5
     #[tokio::test]

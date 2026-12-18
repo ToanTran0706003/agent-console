@@ -826,3 +826,259 @@ async fn oversize_or_bad_json_hook_is_rejected() {
     assert!(core.sessions.transcript_tail(&sid, 100).unwrap().is_empty());
     stop_loopback(server, handler).await;
 }
+
+#[cfg(windows)]
+struct StatusTerminal {
+    core: Core,
+    dir: ac_core::testing::TestDir,
+    project: String,
+}
+
+#[cfg(windows)]
+impl StatusTerminal {
+    fn new() -> Self {
+        use ac_core::model::{Provider, SettingsPatch};
+        let dir = ac_core::testing::temp_dir();
+        let config = dir.path().join("provider");
+        let codex = dir.path().join("codex");
+        let project = dir.path().join("project");
+        for folder in [&config, &codex, &project] {
+            std::fs::create_dir(folder).unwrap();
+        }
+        std::fs::write(config.join("settings.json"), Self::SENTINEL).unwrap();
+        let core = Core::open_with_primaries(
+            &dir.path().join("data"),
+            RecordingSink::new(),
+            &[(Provider::Claude, config.clone()), (Provider::Codex, codex)],
+        )
+        .unwrap();
+        let fixture = dir.path().join("hold.jsonl");
+        std::fs::write(&fixture, r#"{"_dir":"host->cli","msg":{"type":"control_request","request":{"subtype":"interrupt"}}}"#).unwrap();
+        let mut launch = core.settings.get().unwrap().agents_launch;
+        launch.claude.env = vec![
+            (
+                "CLAUDE_CONFIG_DIR".into(),
+                config.to_string_lossy().into_owned(),
+            ),
+            (
+                "AC_FAKE_FIXTURE".into(),
+                fixture.to_string_lossy().into_owned(),
+            ),
+            (
+                "AC_FAKE_ARGS_LOG".into(),
+                dir.path().join("argv.json").to_string_lossy().into_owned(),
+            ),
+        ];
+        core.settings
+            .set(SettingsPatch {
+                claude_path: Some(Some(env!("CARGO_BIN_EXE_fake-agent").into())),
+                agents_launch: Some(launch),
+                ..Default::default()
+            })
+            .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: project.to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0)
+            .id;
+        Self { core, dir, project }
+    }
+
+    const SENTINEL: &'static [u8] =
+        br#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"fixture-only"}]}]}}"#;
+
+    fn create(&self) -> String {
+        use ac_core::model::{AgentKind, SessionMode};
+        self.core
+            .create_session(CreateSessionInput {
+                project_id: self.project.clone(),
+                agent: AgentKind::Claude,
+                mode: SessionMode::Terminal,
+                ..Default::default()
+            })
+            .unwrap()
+            .id
+    }
+
+    fn profile(&self) -> PathBuf {
+        let argv = self.dir.path().join("argv.json");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !argv.exists() {
+            assert!(Instant::now() < deadline, "mock terminal did not start");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let args: Vec<String> = serde_json::from_slice(&std::fs::read(&argv).unwrap()).unwrap();
+        std::fs::remove_file(argv).unwrap();
+        assert_eq!(
+            args.iter().filter(|arg| *arg == "--settings").count(),
+            1,
+            "ordinary Claude terminal must receive one generated status profile"
+        );
+        assert!(!args
+            .iter()
+            .any(|arg| arg == "--mcp-config" || arg == "--permission-mode"));
+        let index = args.iter().position(|arg| arg == "--settings").unwrap();
+        PathBuf::from(&args[index + 1])
+    }
+
+    fn endpoint(profile: &Path) -> (u16, String) {
+        let settings: Value = serde_json::from_slice(&std::fs::read(profile).unwrap()).unwrap();
+        let command = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+            .as_str()
+            .unwrap();
+        let port = command
+            .split("http://127.0.0.1:")
+            .nth(1)
+            .unwrap()
+            .split('/')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let auth = std::fs::read_to_string(profile.with_file_name("auth.txt")).unwrap();
+        (
+            port,
+            auth.strip_prefix("Authorization: Bearer ")
+                .unwrap()
+                .to_owned(),
+        )
+    }
+}
+
+#[cfg(windows)]
+impl Drop for StatusTerminal {
+    fn drop(&mut self) {
+        self.core.shutdown();
+    }
+}
+
+#[cfg(windows)]
+async fn status_exchange(port: u16, token: &str, path: &str, body: &str) -> u16 {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let head = format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        stream.write_all(head.as_bytes()).await.unwrap();
+        let mut bytes = vec![];
+        stream.read_to_end(&mut bytes).await.unwrap();
+        std::str::from_utf8(&bytes).unwrap().split_whitespace().nth(1).unwrap().parse().unwrap()
+    }).await.unwrap()
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn m35_status_hook_is_launch_scoped() {
+    let t = StatusTerminal::new();
+    let sid = t.create();
+    let first = t.profile();
+    let (port, old_token) = StatusTerminal::endpoint(&first);
+    let hook = format!("/hook/{sid}");
+    let started = r#"{"hook_event_name":"SessionStart"}"#;
+    assert_eq!(status_exchange(port, &old_token, &hook, started).await, 200);
+    t.core.sleep_session(&sid).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while t.core.pty.is_alive(&sid) {
+        assert!(Instant::now() < deadline, "mock terminal did not stop");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    t.core.wake_session(&sid).unwrap();
+    let second = t.profile();
+    let (port, token) = StatusTerminal::endpoint(&second);
+    assert_ne!(
+        first, second,
+        "a stale process must not be able to read the replacement's header file"
+    );
+    assert!(!first.exists());
+    assert_eq!(status_exchange(port, &old_token, &hook, started).await, 401);
+    assert_eq!(status_exchange(port, &token, &hook, started).await, 200);
+    assert_eq!(status_exchange(port, &token, &hook, "{").await, 400);
+    assert!(exchange(port, &token, &sid, "", 1048577)
+        .await
+        .starts_with("HTTP/1.1 413 "));
+    assert_eq!(
+        status_exchange(port, &token, "/hook/other", started).await,
+        403
+    );
+    assert_eq!(status_exchange(port, &token, "/mcp", "{}").await, 403);
+    assert_eq!(
+        status_exchange(port, &token, &format!("/notify/{sid}"), "{}").await,
+        403
+    );
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn m35_claude_terminal_settings_preserve_user_hooks() {
+    let t = StatusTerminal::new();
+    // Release a mock CLI to exit normally after its hook exchange, with no terminal input.
+    let gate = t.dir.path().join("exit-gate");
+    let mut launch = t.core.settings.get().unwrap().agents_launch;
+    launch.claude.env.push((
+        "AC_FAKE_STDIN_GATE".into(),
+        gate.to_string_lossy().into_owned(),
+    ));
+    t.core
+        .settings
+        .set(ac_core::model::SettingsPatch {
+            agents_launch: Some(launch),
+            ..Default::default()
+        })
+        .unwrap();
+    std::fs::write(t.dir.path().join("hold.jsonl"), b"").unwrap();
+    let sid = t.create();
+    let profile = t.profile();
+    let settings: Value = serde_json::from_slice(&std::fs::read(&profile).unwrap()).unwrap();
+    for event in [
+        "SessionStart",
+        "UserPromptSubmit",
+        "PermissionRequest",
+        "PostToolUse",
+        "Stop",
+    ] {
+        assert_eq!(
+            settings["hooks"][event][0]["hooks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(settings["hooks"][event][0]["hooks"][0]["timeout"], 10);
+    }
+    let (port, token) = StatusTerminal::endpoint(&profile);
+    let hook = format!("/hook/{sid}");
+    assert_eq!(
+        status_exchange(
+            port,
+            &token,
+            &hook,
+            r#"{"hook_event_name":"PermissionRequest","tool_use_id":"request-1"}"#
+        )
+        .await,
+        200
+    );
+    assert!(t
+        .core
+        .sessions
+        .peek(&sid)
+        .unwrap()
+        .pending_permission
+        .is_none());
+    assert_eq!(
+        std::fs::read(t.dir.path().join("provider/settings.json")).unwrap(),
+        StatusTerminal::SENTINEL
+    );
+    std::fs::write(gate.with_extension("release"), b"go").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while profile.exists() || t.core.pty.is_alive(&sid) {
+        assert!(
+            Instant::now() < deadline,
+            "matching exit did not revoke the status profile"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!profile.exists());
+    assert_eq!(status_exchange(port, &token, &hook, "{}").await, 401);
+}
