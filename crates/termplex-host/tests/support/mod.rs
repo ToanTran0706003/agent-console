@@ -123,6 +123,31 @@ impl HostProcess {
         );
     }
 
+    #[allow(dead_code)]
+    pub fn start_core_driver(&self, data: &Path) -> Child {
+        self.start_core_driver_copy(data, &std::env::current_exe().unwrap())
+    }
+
+    #[allow(dead_code)]
+    pub fn start_core_driver_copy(&self, data: &Path, binary: &Path) -> Child {
+        assert!(
+            data == self._temp.path(),
+            "driver data must belong to the fixture"
+        );
+        Command::new(binary)
+            .args(["--exact", "m34_core_driver", "--ignored", "--nocapture"])
+            .env("TERMPLEX_CRASH_FIXTURE", data.join("driver.json"))
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    #[allow(dead_code)]
+    pub fn child_handle(&self) -> std::os::windows::io::RawHandle {
+        self.child.as_ref().unwrap().0.as_raw_handle()
+    }
+
     pub fn stop(&mut self) {
         drop(self.child.take());
     }
