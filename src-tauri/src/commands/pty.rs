@@ -36,7 +36,16 @@ pub async fn host_quick_terminal(
 #[tauri::command]
 pub async fn pty_list(app: AppHandle) -> Result<Vec<PtyInfo>, String> {
     let core = state::core(&app)?;
-    blocking(move || Ok(core.pty.list())).await
+    blocking(move || core.pty.list_checked()).await
+}
+#[tauri::command]
+pub async fn host_stop_all_local(app: AppHandle, keys: Vec<String>) -> Result<u32, String> {
+    let core = state::core(&app)?;
+    blocking(move || core.host_stop_all_local(&keys)).await
+}
+#[tauri::command]
+pub fn host_set_tray_count_text(app: AppHandle, text: String) -> Result<(), String> {
+    crate::tray::set_count_text(&app, &text)
 }
 
 #[tauri::command]

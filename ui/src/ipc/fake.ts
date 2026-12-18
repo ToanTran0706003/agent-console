@@ -1085,15 +1085,22 @@ export class FakeApi implements Api {
     const sessions = this.sessions.filter(
       session => session.mode === "chat" && (session.state === "working" || session.state === "needs_permission"),
     ).length;
-    const terminals = this.ptyInfos.size;
-    if (force || this.pendingQuit || !this.seed.settings.general.confirm_close_running || (!sessions && !terminals)) {
+    const kept_local_terminals = this.seed.settings.terminal.keep_terminals_running ? [...this.ptyInfos.values()].filter(info => info.hosted).length : 0;
+    const terminals = this.ptyInfos.size - kept_local_terminals;
+    if (force || this.pendingQuit || !this.seed.settings.general.confirm_close_running || (!sessions && !terminals && !kept_local_terminals)) {
       this.clearQuitRequest();
       this.exiting = true;
+      for (const info of this.ptyInfos.values()) {
+        if (info.hosted && this.seed.settings.terminal.keep_terminals_running) continue;
+        this.endHostedHistory(info.id, null);
+        this.ptys.delete(info.id);
+        this.ptyInfos.delete(info.id);
+      }
       return;
     }
     this.quitTimer = setTimeout(() => {
       this.quitTimer = null;
-      this.pendingQuit = { sessions, terminals, uncounted: false };
+      this.pendingQuit = { sessions, terminals, kept_local_terminals, uncounted: false };
       this.emit("app://quit-requested", { ...this.pendingQuit });
     }, 0);
   }
@@ -3172,6 +3179,29 @@ export class FakeApi implements Api {
       count++;
     }
     return count;
+  }
+  async hostStopAllLocal(keys: string[]): Promise<number> {
+    this.log("hostStopAllLocal", keys);
+    const entries = [...new Set(keys)].flatMap(key => this.ptyInfos.get(key) ?? []);
+    for (const info of entries) {
+      const owner = info.id.startsWith("tab:") ? this.tabById(info.id.slice(4)).session_id : info.id.replace(/:shell$/, "");
+      const session = this.sessions.find(session => session.id === owner);
+      if (info.id.startsWith("host-quick:") || (session && (session.host_id !== "local" || this.isRemoteTerminal(session))) || /(?:^|[\\/])(?:ssh|wsl|tmux)(?:\.exe)?$/i.test(info.title ?? "")) throw new Error("[remote_terminal_refused] Remote terminal operation refused");
+    }
+    let count = 0;
+    for (const info of entries) {
+      if (!this.ptys.has(info.id)) continue;
+      if (this.sessions.some(s => s.id === info.id && s.mode === "terminal")) this.moveTo(info.id, "sleeping");
+      this.endHostedHistory(info.id, null);
+      this.ptys.delete(info.id);
+      this.ptyInfos.delete(info.id);
+      count++;
+    }
+    return count;
+  }
+  async hostSetTrayCountText(text: string): Promise<void> {
+    this.log("hostSetTrayCountText", text);
+    if ([...text].length > 256 || /\p{Cc}/u.test(text)) throw new Error("Invalid tray tooltip");
   }
 
   async appCommandCheck(command: string): Promise<boolean> {

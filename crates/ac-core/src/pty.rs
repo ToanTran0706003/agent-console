@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
-use termplex_host::protocol::{EndMode, ErrorKind, ExitInfo, Frame, Message, SignalKind, Spec};
+use termplex_host::protocol::{
+    EndMode, ErrorKind, ExitInfo, Frame, Message, SignalKind, Spec, TerminalState,
+};
 use ts_rs::TS;
 
 pub const BACKLOG_CAP: usize = 256 * 1024;
@@ -531,7 +533,7 @@ impl HostedPty {
         self.client.terminal(&self.terminal, message, Vec::new())
     }
 
-    fn end(&self) -> Result<bool> {
+    fn end(&self, before_wait: impl FnOnce()) -> Result<bool> {
         let _end = self.end_lock.lock().unwrap_or_else(PoisonError::into_inner);
         if self.ended() {
             return Ok(false);
@@ -539,6 +541,7 @@ impl HostedPty {
         host_client::expect_ok(self.send(Message::Signal {
             kind: SignalKind::End,
         })?)?;
+        before_wait();
         let deadline = Instant::now() + HOST_END_WAIT;
         loop {
             if self.ended() || self.client.terminal_exited(&self.terminal, self.identity)? {
@@ -709,11 +712,15 @@ impl Entry {
     }
 
     fn kill(&self) -> Result<bool> {
+        self.kill_after(|| {})
+    }
+
+    fn kill_after(&self, before_wait: impl FnOnce()) -> Result<bool> {
         let local = match &self.backing {
             PtyBacking::Local(local) => local,
             PtyBacking::Hosted(host) => {
                 let alive = self.alive.load(Ordering::Acquire);
-                return host.end().map(|requested| alive && requested);
+                return host.end(before_wait).map(|requested| alive && requested);
             }
         };
         // The root is killed first (its exit code tells a stop from a normal exit); closing the job then ends what is
@@ -1988,6 +1995,13 @@ impl PtyManager {
     pub(crate) fn kill_if_alive(&self, key: &str) -> Result<bool> {
         self.entry(key)?.kill()
     }
+    pub(crate) fn kill_if_alive_after(
+        &self,
+        key: &str,
+        before_wait: impl FnOnce(),
+    ) -> Result<bool> {
+        self.entry(key)?.kill_after(before_wait)
+    }
 
     pub fn list(&self) -> Vec<PtyInfo> {
         let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1999,6 +2013,94 @@ impl PtyManager {
             .collect();
         infos.sort_by(|a, b| a.id.cmp(&b.id));
         infos
+    }
+    pub(crate) fn matches_entry(&self, info: &PtyInfo) -> bool {
+        self.entry(&info.id).is_ok_and(|entry| {
+            entry.info.pid == info.pid && entry.info.started_at == info.started_at
+        })
+    }
+    pub(crate) fn confirm_local_exit(&self, key: &str) -> Result<()> {
+        let entry = self.entry(key)?;
+        let PtyBacking::Local(local) = &entry.backing else {
+            return Ok(());
+        };
+        let deadline = Instant::now() + HOST_END_WAIT;
+        loop {
+            if entry.exit_verified.load(Ordering::Acquire)
+                || local
+                    .killer
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .try_wait()?
+                    .is_some()
+            {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(CoreError::DeadlineExceeded);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    /// Reconcile the application registry with the authenticated host before presenting counts.
+    pub fn list_checked(&self) -> Result<Vec<PtyInfo>> {
+        let mut infos = self.list();
+        let Some(config) = self.host.get() else {
+            return Ok(infos);
+        };
+        let bindings: Vec<_> = config
+            .bindings
+            .list()?
+            .into_iter()
+            .filter(|binding| binding.phase != BindingPhase::Ended)
+            .collect();
+        infos.retain(|info| !info.hosted);
+        if bindings.is_empty() {
+            return Ok(infos);
+        }
+        let client = config
+            .client
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .filter(|client| client.active())
+            .cloned()
+            .ok_or_else(host_client::unavailable)?;
+        let terminals = client.list_terminals()?;
+        let mut counted = std::collections::HashSet::new();
+        for binding in bindings {
+            let Some(terminal) = terminals
+                .iter()
+                .find(|terminal| terminal.terminal == binding.terminal)
+            else {
+                continue;
+            };
+            if terminal.state == TerminalState::Exited
+                && !terminal.live_descendants
+                && terminal.exit.is_some()
+            {
+                continue;
+            }
+            if !counted.insert(&terminal.terminal) {
+                continue;
+            }
+            let mut info = self
+                .entry(&binding.key)
+                .ok()
+                .filter(|entry| {
+                    entry.hosted().is_some_and(|host| {
+                        host.terminal == binding.terminal
+                            && host.identity == (terminal.pid, terminal.creation_time)
+                    })
+                })
+                .map(|entry| entry.info.clone())
+                .ok_or_else(host_client::unavailable)?;
+            info.unjobbed = terminal.unjobbed;
+            info.history_error = terminal.history_error;
+            infos.push(info);
+        }
+        infos.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(infos)
     }
 
     /// Discard a terminal only after its process stops. The closing slot reserves its key while the registry lock is
@@ -2206,6 +2308,26 @@ impl PtyManager {
         }
     }
 
+    pub(crate) fn end_hosted_for_quit(&self) {
+        let entries: Vec<_> = self
+            .entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .filter_map(Slot::entry)
+            .filter(|entry| entry.hosted().is_some())
+            .cloned()
+            .collect();
+        std::thread::scope(|scope| {
+            for entry in entries {
+                scope.spawn(move || {
+                    if let Err(error) = entry.kill() {
+                        tracing::warn!(%error, key = %entry.info.id, "cannot confirm hosted terminal ended on quit");
+                    }
+                });
+            }
+        });
+    }
     pub fn shutdown(&self) {
         if self.shutting_down.swap(true, Ordering::AcqRel) {
             return;

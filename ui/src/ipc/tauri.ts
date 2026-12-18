@@ -676,6 +676,12 @@ export class TauriApi implements Api {
   ptyKillAll(): Promise<number> {
     return invoke<number>("pty_kill_all");
   }
+  hostStopAllLocal(keys: string[]): Promise<number> {
+    return invoke<number>("host_stop_all_local", { keys });
+  }
+  hostSetTrayCountText(text: string): Promise<void> {
+    return invoke<void>("host_set_tray_count_text", { text });
+  }
 
   termOpen(tabId: string, cols: number, rows: number, onData: (data: string) => void): Promise<PtyAttach> {
     const channel = new Channel<PtyChunk>();

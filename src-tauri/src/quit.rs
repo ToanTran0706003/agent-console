@@ -23,7 +23,10 @@ fn decide_quit(
         QuitAction::Ignore
     } else if force
         || !confirm_setting.unwrap_or(true)
-        || (work.sessions == 0 && work.terminals == 0 && !work.uncounted)
+        || (work.sessions == 0
+            && work.terminals == 0
+            && work.kept_local_terminals == 0
+            && !work.uncounted)
     {
         QuitAction::Exit
     } else {
@@ -493,6 +496,14 @@ mod quit_tests {
     // S-SE-10
     #[test]
     fn quit_confirmation_respects_setting_and_running_work() {
+        let kept = RunningWork {
+            kept_local_terminals: 2,
+            ..Default::default()
+        };
+        assert_eq!(
+            decide_quit(false, Ok(true), kept.clone(), false),
+            QuitAction::Ask(kept)
+        );
         for sessions in [0, 1, 2] {
             for terminals in [0, 1, 2] {
                 let work = RunningWork {
@@ -520,6 +531,7 @@ mod quit_tests {
         let work = RunningWork {
             sessions: 1,
             terminals: 2,
+            kept_local_terminals: 2,
             uncounted: true,
         };
         for confirm in [Ok(false), Ok(true), Err("settings unavailable".into())] {

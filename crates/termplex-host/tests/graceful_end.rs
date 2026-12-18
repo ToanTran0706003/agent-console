@@ -417,6 +417,47 @@ mod native {
     }
 
     #[test]
+    fn m34_several_stubborn_terminals_force_step_in_parallel() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Terminals::new(dir.path().into()).unwrap();
+        let mut ids = Vec::new();
+        let mut processes = Vec::new();
+        for i in 0..3 {
+            let cwd = dir.path().join(i.to_string());
+            fs::create_dir(&cwd).unwrap();
+            let id = format!("c3598e01-ac8d-4bae-9b75-0a8517753f2{i}");
+            let (info, _) = host
+                .create_or_attach(&id, Some(native_spec(&cwd, "native::fixture_child")), false)
+                .unwrap();
+            processes.push(Running::new(info.pid, info.creation_time));
+            until(|| cwd.join("child").exists().then_some(()));
+            ids.push(id);
+        }
+        let start = Instant::now();
+        for id in &ids {
+            host.signal(id, SignalKind::End).unwrap();
+        }
+        until(|| {
+            host.tick(Instant::now());
+            host.list()
+                .iter()
+                .all(|info| {
+                    info.state == TerminalState::Exited
+                        && info.exit.is_some()
+                        && !info.live_descendants
+                })
+                .then_some(())
+        });
+        let elapsed = start.elapsed();
+        eprintln!("native parallel force stop elapsed: {elapsed:?}");
+        assert!(elapsed >= Duration::from_secs(5));
+        assert!(elapsed < Duration::from_secs(12));
+        assert!(processes.iter().all(|process| !process.alive()));
+        for id in ids {
+            host.forget(&id).unwrap();
+        }
+    }
+    #[test]
     fn m34_end_after_root_exit_still_stops_children() {
         let dir = tempfile::tempdir().unwrap();
         let host = Terminals::new(dir.path().into()).unwrap();

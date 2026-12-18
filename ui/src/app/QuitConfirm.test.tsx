@@ -1,4 +1,4 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { setLanguage } from "../i18n";
 import { FakeApi } from "../ipc/fake";
@@ -7,7 +7,45 @@ import { renderWithApi } from "../test/render";
 import App from "./App";
 import { QuitConfirm } from "./QuitConfirm";
 
-const work = { sessions: 1, terminals: 2, uncounted: false };
+const work = { sessions: 1, terminals: 2, kept_local_terminals: 0, uncounted: false };
+test("m34_quit_kept_count_and_unknown", async () => {
+  const { api, user } = renderWithApi(<QuitConfirm />);
+  await act(async () => {
+    setLanguage("en");
+    api.emit("app://quit-requested", { sessions: 1, terminals: 0, kept_local_terminals: 2, uncounted: false });
+  });
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toHaveAccessibleDescription(/1 agent session is still running\. Quitting stops it\. 2 local terminals will keep running\./);
+  await user.keyboard("{Enter}");
+  expect(api.calls.filter(call => call.name === "appQuitCancel")).toHaveLength(1);
+  expect(api.calls.filter(call => call.name === "hostStopAllLocal")).toHaveLength(0);
+  await act(async () => api.emit("app://quit-requested", { sessions: 0, terminals: 0, kept_local_terminals: 0, uncounted: true }));
+  expect(screen.getByRole("dialog")).toHaveAccessibleDescription(/could not count/i);
+  await user.click(screen.getByRole("button", { name: "Quit" }));
+  expect(api.calls.filter(call => call.name === "appQuit")).toHaveLength(1);
+});
+
+test("m34_tray_count_updates_on_exit_locale_and_unknown", async () => {
+  const api = new FakeApi();
+  const info = { id: "hosted", pid: 1, title: null, started_at: "", hosted: true, unjobbed: false, history_error: false };
+  const list = vi.spyOn(api, "ptyList").mockResolvedValue([info, { ...info, id: "other" }]);
+  const tooltip = vi.spyOn(api, "hostSetTrayCountText");
+  renderWithApi(<QuitConfirm />, api);
+  await act(async () => { setLanguage("en"); api.emit("window-visible", false); });
+  await waitFor(() => expect(tooltip).toHaveBeenLastCalledWith("Termplex · 2 hosted terminals"));
+  list.mockResolvedValue([info]);
+  await act(async () => api.emit("term-ended", { tab_id: "other", code: 0 }));
+  await waitFor(() => expect(tooltip).toHaveBeenLastCalledWith("Termplex · 1 hosted terminal"));
+  act(() => setLanguage("vi"));
+  await waitFor(() => expect(tooltip).toHaveBeenLastCalledWith("Termplex · 1 terminal được host quản lý"));
+  list.mockRejectedValue(new Error("unavailable"));
+  await act(async () => api.emit("term-ended", { tab_id: "other", code: 0 }));
+  await waitFor(() => expect(tooltip).toHaveBeenLastCalledWith("Termplex · Không đếm được terminal"));
+  await act(async () => api.emit("window-visible", true));
+  const calls = tooltip.mock.calls.length;
+  await act(async () => api.emit("term-ended", { tab_id: "other", code: 0 }));
+  expect(tooltip).toHaveBeenCalledTimes(calls);
+});
 
 // S-SE-10
 test("asks_with_counts_and_defaults_to_stay", async () => {
@@ -49,7 +87,7 @@ test("zero_counts_are_dropped", async () => {
   for (const [language, sessions, terminals, description] of cases) {
     await act(async () => {
       setLanguage(language);
-      api.emit("app://quit-requested", { sessions, terminals, uncounted: false });
+      api.emit("app://quit-requested", { sessions, terminals, kept_local_terminals: 0, uncounted: false });
     });
     expect(screen.getByRole("dialog")).toHaveAccessibleDescription(description);
   }
@@ -60,10 +98,10 @@ test("uncounted_uses_generic_sentence", async () => {
   const { api } = renderWithApi(<QuitConfirm />);
   await act(async () => { setLanguage("vi"); api.emit("app://quit-requested", { ...work, uncounted: true }); });
   const dialog = screen.getByRole("dialog", { name: "Thoát Termplex?" });
-  expect(dialog).toHaveAccessibleDescription("Một số việc vẫn đang chạy. Thoát sẽ dừng chúng.");
+  expect(dialog).toHaveAccessibleDescription("Không đếm được hết việc đang chạy. Một số terminal có thể chạy tiếp sau khi thoát.");
   expect(within(dialog).getByText("Tắt hỏi trong Cài đặt > Chung")).toBeVisible();
   act(() => setLanguage("en"));
-  expect(dialog).toHaveAccessibleDescription("Some work is still running. Quitting stops it.");
+  expect(dialog).toHaveAccessibleDescription("Could not count all running work. Some terminals may keep running after quit.");
 });
 
 // S-SE-10
@@ -148,7 +186,7 @@ test("stale_failure_is_not_shown_on_a_newer_request", async () => {
   const { user } = renderWithApi(<QuitConfirm />, api);
   await act(async () => { setLanguage("en"); api.emit("app://quit-requested", work); });
   await user.click(screen.getByRole("button", { name: "Quit" }));
-  await act(async () => api.emit("app://quit-requested", { sessions: 3, terminals: 0, uncounted: false }));
+  await act(async () => api.emit("app://quit-requested", { sessions: 3, terminals: 0, kept_local_terminals: 0, uncounted: false }));
   await act(async () => fail(new Error("boom")));
   const dialog = screen.getByRole("dialog");
   expect(dialog).toHaveAccessibleDescription("3 agent sessions are still running. Quitting stops them.");

@@ -26,10 +26,43 @@ function RunningTerminals({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | DescribedError>("");
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [localSelection, setLocalSelection] = useState<PtyInfo[] | null>(null);
   const [stopped, setStopped] = useState<number | null>(null);
   const sessions = useSessions(s => s.byId);
   const mounted = useRef(false);
   const refreshButton = useRef<HTMLButtonElement>(null);
+  const sessionFor = (info: PtyInfo) => {
+    const tab = info.id.startsWith("tab:") ? tabById(info.id.slice("tab:".length)) : undefined;
+    return sessions[tab?.session_id ?? info.id] ?? sessions[info.id.replace(/:shell$/, "")];
+  };
+  const titleFor = (info: PtyInfo) => {
+    const tab = info.id.startsWith("tab:") ? tabById(info.id.slice("tab:".length)) : undefined;
+    return [info.title, tab && t("tab.terminal", { n: tab.target ?? "" }), sessionFor(info)?.title].filter((value, index, values) => value && values.indexOf(value) === index).join(" · ") || info.id;
+  };
+  const local = list.filter(info => {
+    const owner = sessionFor(info);
+    return !info.id.startsWith("host-quick:") && (!owner || owner.host_id === "local") && !/(?:^|[\\/])(?:ssh|wsl|tmux)(?:\.exe)?$/i.test(info.title ?? "");
+  });
+  const stopLocal = async () => {
+    if (!localSelection) return;
+    setBusy(true);
+    setError("");
+    try {
+      const matches = (info: PtyInfo, current: PtyInfo) => current.id === info.id && current.pid === info.pid && current.started_at === info.started_at;
+      const before = await api.ptyList();
+      const targets = localSelection.filter(info => before.some(current => matches(info, current)));
+      const count = await api.hostStopAllLocal(targets.map(info => info.id));
+      const next = await api.ptyList();
+      if (mounted.current) {
+        setStopped(count);
+        setList(next);
+        const remaining = targets.filter(info => next.some(current => matches(info, current)));
+        setLocalSelection(remaining.length ? remaining : null);
+        if (remaining.length) setError(t("m34.stopPartial"));
+      }
+    } catch (e) { if (mounted.current) setError(describeError(e)); }
+    finally { if (mounted.current) setBusy(false); }
+  };
   const refresh = async (kill?: string, all = false) => {
     setBusy(true);
     setError("");
@@ -48,22 +81,21 @@ function RunningTerminals({ children }: { children: ReactNode }) {
   };
   useEffect(() => { mounted.current = true; void refresh(); return () => { mounted.current = false; }; }, [api]);
   useEffect(() => {
-    if (!busy && !confirm && stopped !== null) refreshButton.current?.focus();
-  }, [busy, confirm, stopped]);
+    if (!busy && !confirm && !localSelection && stopped !== null) refreshButton.current?.focus();
+  }, [busy, confirm, localSelection, stopped]);
   return <SettingsGroup title={t("settings.t.running")} description={t("settings.t.runningDescription")} action={<div className="terminal-process-actions">
     <button ref={refreshButton} className="btn btn-outline btn-sm" type="button" disabled={busy} aria-busy={busy} onClick={() => void refresh()}><Icon name="refresh" />{t("settings.t.refresh")}</button>
     <button className="btn btn-destructive btn-sm" type="button" disabled={busy || !list.length} onClick={() => { setError(""); setConfirm(true); }}><Icon name="stop" />{t("settings.t.killAll")}</button>
+    <Tooltip content={t("m34.stopLocal")}><button className="btn btn-destructive btn-sm" type="button" aria-label={t("m34.stopLocal")} disabled={busy || !local.length} onClick={() => { setError(""); setLocalSelection(local); }}><Icon name="stop" /></button></Tooltip>
   </div>}>
     {children}
     <div data-row="terminal.running" data-settings-section="terminal.running" data-settings-search-title={t("settings.t.running")} className="terminal-processes">
-      {error && !confirm && <div role="alert" className="settings-error"><ErrorMessage error={error} /></div>}
+      {error && !confirm && !localSelection && <div role="alert" className="settings-error"><ErrorMessage error={error} /></div>}
       {stopped !== null && <p role="status" className="settings-description">{t("settings.t.stopped", { n: stopped })}</p>}
       {list.length > 0 && <table aria-label={t("settings.t.running")}><thead><tr><th>{t("settings.t.title")}</th><th>{t("settings.t.pid")}</th><th>{t("settings.t.started")}</th><th>{t("settings.t.actions")}</th></tr></thead>
         <tbody>{list.map(info => {
           // M27-T02: a terminal tab's shell (`tab:<tab id>`) is named "Terminal n" and its session
-          const tab = info.id.startsWith("tab:") ? tabById(info.id.slice("tab:".length)) : undefined;
-          const session = sessions[tab?.session_id ?? info.id] ?? sessions[info.id.replace(/:shell$/, "")];
-          const title = [info.title, tab && t("tab.terminal", { n: tab.target ?? "" }), session?.title].filter((value, index, values) => value && values.indexOf(value) === index).join(" · ") || info.id;
+          const title = titleFor(info);
           return <tr key={info.id}>
           <td><Tooltip content={title}><span className="terminal-process-title" aria-label={title}>{title}</span></Tooltip></td>
           <td>{info.pid ?? t("settings.t.unavailable")}</td><td><time dateTime={info.started_at}>{formatDateTime(info.started_at)}</time></td>
@@ -75,6 +107,10 @@ function RunningTerminals({ children }: { children: ReactNode }) {
       <button type="button" className="btn btn-outline" autoFocus disabled={busy} onClick={() => setConfirm(false)}>{t("common.cancel")}</button>
       <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy} onClick={() => void refresh(undefined, true)}><Icon name="stop" />{t("settings.t.killAll")}</button>
     </>}>{error && <div role="alert" className="settings-error"><ErrorMessage error={error} /></div>}</Modal>}
+    {localSelection && <Modal size="confirm" role="alertdialog" title={t("m34.stopLocal")} description={t("m34.stopLocalDescription")} closeDisabled={busy} onClose={() => setLocalSelection(null)} footer={<>
+      <button type="button" className="btn btn-outline" autoFocus disabled={busy} onClick={() => setLocalSelection(null)}>{t("common.cancel")}</button>
+      <button type="button" className="btn btn-destructive" disabled={busy} aria-busy={busy} onClick={() => void stopLocal()}><Icon name="stop" />{t("m34.stopLocal")}</button>
+    </>}><ul>{localSelection.map(info => <li key={info.id}>{titleFor(info)}</li>)}</ul>{error && <div role="alert" className="settings-error"><ErrorMessage error={error} /></div>}</Modal>}
   </SettingsGroup>;
 }
 

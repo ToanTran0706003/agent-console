@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { en, vi } from "../i18n";
 import { paneEntries, settingsRegistry } from "./settingsSections";
 
-// Registry snapshot before the Settings migration. It includes fields provided by package contributions.
+// Registry snapshot from the Settings migration, with approved new fields. It includes package contributions.
 const oldEntries = {
   "setup-guide": ["setup-guide"],
   "general": ["general.language", "general.timeout", "general.confirm_close_running", "general.confirm_delete_worktree", "general.open_in", "appearance.tray"],
@@ -20,7 +20,7 @@ const oldEntries = {
   "session-search": ["usage.session_search", "usage.open_search", "usage.clear_search"],
   "stats": ["usage.claude_enabled", "usage.codex_enabled"],
   "advanced": ["app-data.db", "app-data.backups", "app-data.free", "app-data.compact", "network.proxy_url", "network.proxy_bypass"],
-  "about": ["about.version", "about.data", "about.git", "about.claude", "about.codex", "about.webview", "about.privacy", "about.logs", "about.copy"],
+  "about": ["about.version", "about.data", "about.git", "about.claude", "about.codex", "about.webview", "about.privacy", "about.logs", "about.hostDiagnostics", "about.copy"],
   "projects": ["source_control.ledger_model", "projects.name", "projects.color", "projects.prefix", "projects.ticket", "projects.ledger", "projects.path", "projects.template", "projects.icon", "projects.base", "projects.worktreeRoot", "projects.setup", "projects.policy", "projects.wait", "projects.archive", "projects.paths", "projects.trust"],
 };
 

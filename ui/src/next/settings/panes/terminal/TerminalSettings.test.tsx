@@ -27,7 +27,7 @@ test("terminal hosting is opt-in and the setting applies to new local terminals"
   const { api, user } = renderWithApi(<SettingsPage initialSection="terminal" />);
   const control = await screen.findByRole("switch", { name: "Keep terminals running after Termplex closes" });
   expect(control).not.toBeChecked();
-  expect(screen.getByText("Applies to new local terminals.")).toBeVisible();
+  expect(screen.getByText("New local terminals can survive quit. Turning this off ends hosted terminals on quit.")).toBeVisible();
   expect(api.calls.filter(c => c.name === "settingsSet")).toEqual([]);
   await user.click(control);
   await waitFor(() => expect(api.seed.settings.terminal.keep_terminals_running).toBe(true));
@@ -300,6 +300,37 @@ test("kill all failure keeps sessions and reports the error", async () => {
   await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Stop all terminals" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Cannot stop sessions");
   expect(await api.ptyList()).toHaveLength(1);
+});
+test("m34_stop_all_local_is_explicit_and_counted", async () => {
+  const api = new FakeApi();
+  await api.ptyOpen("s-run", 80, 24, () => {});
+  const { user } = renderWithApi(<SettingsPage initialSection="terminal" />, api);
+  const local = await screen.findByRole("button", { name: "Stop local terminals" });
+  await waitFor(() => expect(local).toBeEnabled());
+  await user.click(local);
+  const dialog = screen.getByRole("alertdialog");
+  expect(dialog).toHaveTextContent(api.sessions.find(s => s.id === "s-run")!.title);
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(api.calls.filter(call => call.name === "hostStopAllLocal")).toHaveLength(0);
+  await user.click(local);
+  await api.ptyOpen("new-local", 80, 24, () => {});
+  await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Stop local terminals" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect((await api.ptyList()).map(info => info.id)).toEqual(["new-local"]);
+});
+test("m34_partial_local_stop_retains_same_keys_for_retry", async () => {
+  const api = new FakeApi();
+  await api.ptyOpen("s-run", 80, 24, () => {});
+  const stop = vitest.spyOn(api, "hostStopAllLocal").mockResolvedValueOnce(0);
+  const { user } = renderWithApi(<SettingsPage initialSection="terminal" />, api);
+  const button = await screen.findByRole("button", { name: "Stop local terminals" });
+  await waitFor(() => expect(button).toBeEnabled());
+  await user.click(button);
+  await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Stop local terminals" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Some terminals could not be confirmed stopped");
+  await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Stop local terminals" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(stop.mock.calls).toEqual([[['s-run']], [['s-run']]]);
 });
 
 // S-SE-3
