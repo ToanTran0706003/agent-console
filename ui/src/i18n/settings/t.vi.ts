@@ -75,6 +75,7 @@ export default {
   "m34.keepTerminalsRunning": `Giữ terminal chạy sau khi đóng ${APP_NAME}`,
   "m34.keepTerminalsRunningDescription": "Terminal cục bộ mới có thể chạy tiếp khi thoát. Tắt để dừng các terminal được host quản lý khi thoát.",
   "m34.quitKept": "{n} terminal cục bộ sẽ chạy tiếp.",
+  "m34.quitRemoteKept": "{n} terminal trên máy khác vẫn chạy sau khi thoát. Mở lại ứng dụng để kết nối lại.",
   "m34.quitUnknown": "Không đếm được hết việc đang chạy. Một số terminal có thể chạy tiếp sau khi thoát.",
   "m34.trayCount": `${APP_NAME} · {n} terminal được host quản lý`,
   "m34.trayUnknown": `${APP_NAME} · Không đếm được terminal`,

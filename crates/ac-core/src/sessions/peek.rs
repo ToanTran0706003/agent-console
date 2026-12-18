@@ -277,6 +277,7 @@ pub fn screen_tail(raw: &str, max: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
     let mut chars = raw.chars().peekable();
+    let mut home = false;
     while let Some(ch) = chars.next() {
         match ch {
             '\x1b' | '\u{80}'..='\u{9f}' => {
@@ -288,11 +289,19 @@ pub fn screen_tail(raw: &str, max: usize) -> Vec<String> {
                 };
                 match kind {
                     Some('[') => {
+                        let mut sequence = String::new();
                         for next in chars.by_ref() {
+                            sequence.push(next);
                             if ('@'..='~').contains(&next) {
                                 break;
                             }
                         }
+                        // tmux redraws the full pane when a view reconnects or resizes.
+                        if sequence == "2J" || (home && matches!(sequence.as_str(), "J" | "0J")) {
+                            lines.clear();
+                            line.clear();
+                        }
+                        home = matches!(sequence.as_str(), "H" | "1;1H" | "f" | "1;1f");
                     }
                     Some(kind @ (']' | 'P' | '_' | '^' | 'X')) => {
                         while let Some(next) = chars.next() {
@@ -318,6 +327,7 @@ pub fn screen_tail(raw: &str, max: usize) -> Vec<String> {
                 }
             }
             '\n' => {
+                home = false;
                 let text = line.trim_end();
                 if !text.is_empty() {
                     lines.push(text.chars().take(200).collect());
@@ -327,11 +337,18 @@ pub fn screen_tail(raw: &str, max: usize) -> Vec<String> {
                 }
                 line.clear();
             }
-            '\r' if chars.peek() != Some(&'\n') => line.clear(),
+            '\r' if chars.peek() != Some(&'\n') => {
+                home = false;
+                line.clear();
+            }
             '\x08' => {
+                home = false;
                 line.pop();
             }
-            ch if !ch.is_control() => line.push(ch),
+            ch if !ch.is_control() => {
+                home = false;
+                line.push(ch);
+            }
             _ => {}
         }
     }
@@ -1266,6 +1283,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn screen_tail_replaces_tmux_full_redraw() {
+        let pane = "$ echo hello\r\nhello\r\n$ git status\r\nclean\r\n$ ";
+        for clear in ["\x1b[H\x1b[2J", "\x1b[1;1H\x1b[J", "\x1b[H\x1b[0J"] {
+            let redraw = format!("{pane}{clear}{pane}");
+            assert_eq!(screen_tail(&redraw, 14), screen_tail(pane, 14));
+        }
+        assert_eq!(screen_tail("hello\r\nhello\r\n", 14), ["hello", "hello"]);
+    }
     #[test]
     fn screen_tail_strips_escapes_and_keeps_last_three() {
         let cases: Vec<(String, usize, Vec<String>)> = vec![

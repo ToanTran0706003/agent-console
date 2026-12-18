@@ -154,10 +154,19 @@ impl Core {
 
     pub fn running_work(&self) -> RunningWork {
         let mut uncounted = false;
+        let mut remote_terminals = std::collections::HashSet::new();
         let sessions = self
             .sessions
             .list()
             .map(|sessions| {
+                remote_terminals.extend(
+                    sessions
+                        .iter()
+                        .filter(|session| {
+                            session.mode == SessionMode::Terminal && session.host_id != "local"
+                        })
+                        .map(|session| session.id.clone()),
+                );
                 sessions
                     .into_iter()
                     .filter(|session| {
@@ -197,10 +206,15 @@ impl Core {
         } else {
             0
         };
+        let kept_remote_terminals = list
+            .iter()
+            .filter(|info| !info.hosted && remote_terminals.contains(&info.id))
+            .count() as u32;
         RunningWork {
             sessions,
-            terminals: list.len() as u32 - kept_local_terminals,
+            terminals: list.len() as u32 - kept_local_terminals - kept_remote_terminals,
             kept_local_terminals,
+            kept_remote_terminals,
             uncounted,
         }
     }
@@ -1281,7 +1295,7 @@ mod quit_tests {
         assert_eq!(
             serde_json::to_value(core.running_work()).unwrap(),
             serde_json::json!({
-                "sessions": 0, "terminals": 0, "kept_local_terminals": 0, "uncounted": true
+                "sessions": 0, "terminals": 0, "kept_local_terminals": 0, "kept_remote_terminals": 0, "uncounted": true
             })
         );
     }
@@ -1397,6 +1411,7 @@ mod quit_tests {
                 sessions: 1,
                 terminals: 1,
                 kept_local_terminals: 0,
+                kept_remote_terminals: 0,
                 uncounted: false,
             }
         );
@@ -1409,6 +1424,7 @@ mod quit_tests {
                 sessions: 0,
                 terminals: 1,
                 kept_local_terminals: 0,
+                kept_remote_terminals: 0,
                 uncounted: false,
             }
         );

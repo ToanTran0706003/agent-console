@@ -18,7 +18,7 @@ test("fake_quit_pending_cancel_and_force", async () => {
   await setConfirmQuit(api, true);
   const asked = vi.fn();
   const unsubscribe = api.on("app://quit-requested", asked);
-  const work = { sessions: 1, terminals: 1, kept_local_terminals: 0, uncounted: false };
+  const work = { sessions: 1, terminals: 1, kept_local_terminals: 0, kept_remote_terminals: 0, uncounted: false };
 
   expect(await api.appQuitPending()).toBeNull();
   await api.appQuit(false);
@@ -67,7 +67,7 @@ test("m34_kept_quit_counts_only_stopping_work", async () => {
   await api.ptyOpen(terminal.id, 80, 24, () => {});
   await setConfirmQuit(api, true);
   await api.appQuit(false);
-  await vi.waitFor(async () => expect(await api.appQuitPending()).toEqual({ sessions: 0, terminals: 0, kept_local_terminals: 1, uncounted: false }));
+  await vi.waitFor(async () => expect(await api.appQuitPending()).toEqual({ sessions: 0, terminals: 0, kept_local_terminals: 1, kept_remote_terminals: 0, uncounted: false }));
   await api.appQuitCancel();
   expect(await api.ptyList()).toHaveLength(1);
   await api.appQuit(true);

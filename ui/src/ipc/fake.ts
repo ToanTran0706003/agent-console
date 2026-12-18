@@ -1086,12 +1086,14 @@ export class FakeApi implements Api {
       session => session.mode === "chat" && (session.state === "working" || session.state === "needs_permission"),
     ).length;
     const kept_local_terminals = this.seed.settings.terminal.keep_terminals_running ? [...this.ptyInfos.values()].filter(info => info.hosted).length : 0;
-    const terminals = this.ptyInfos.size - kept_local_terminals;
-    if (force || this.pendingQuit || !this.seed.settings.general.confirm_close_running || (!sessions && !terminals && !kept_local_terminals)) {
+    const remote = new Set(this.sessions.filter(session => this.isRemoteTerminal(session)).map(session => session.id));
+    const kept_remote_terminals = [...this.ptyInfos.values()].filter(info => !info.hosted && remote.has(info.id)).length;
+    const terminals = this.ptyInfos.size - kept_local_terminals - kept_remote_terminals;
+    if (force || this.pendingQuit || !this.seed.settings.general.confirm_close_running || (!sessions && !terminals && !kept_local_terminals && !kept_remote_terminals)) {
       this.clearQuitRequest();
       this.exiting = true;
       for (const info of this.ptyInfos.values()) {
-        if (info.hosted && this.seed.settings.terminal.keep_terminals_running) continue;
+        if (info.hosted ? this.seed.settings.terminal.keep_terminals_running : remote.has(info.id)) continue;
         this.endHostedHistory(info.id, null);
         this.ptys.delete(info.id);
         this.ptyInfos.delete(info.id);
@@ -1100,7 +1102,7 @@ export class FakeApi implements Api {
     }
     this.quitTimer = setTimeout(() => {
       this.quitTimer = null;
-      this.pendingQuit = { sessions, terminals, kept_local_terminals, uncounted: false };
+      this.pendingQuit = { sessions, terminals, kept_local_terminals, kept_remote_terminals, uncounted: false };
       this.emit("app://quit-requested", { ...this.pendingQuit });
     }, 0);
   }
@@ -4756,10 +4758,10 @@ export class FakeApi implements Api {
   /** The core's `files::find_files`: paths containing the query, ignoring case, in path order, 300 at most. */
   async filesFind(sessionId: string, query: string): Promise<FileMatches> {
     this.log("filesFind", sessionId, query);
-    this.sessionById(sessionId);
+    const files = this.folderFiles(sessionId);
     const needle = query.trim().toLowerCase();
     if (needle === "") return { paths: [], truncated: false };
-    const paths = Object.keys(this.folderFiles(sessionId))
+    const paths = Object.keys(files)
       .filter(p => !this.fileIgnored(sessionId, p) && p.toLowerCase().includes(needle))
       .sort(byName);
     return { paths: paths.slice(0, 300), truncated: paths.length > 300 };
@@ -4770,6 +4772,10 @@ export class FakeApi implements Api {
   }
 
   private folderFiles(sessionId: string) {
+    const session = this.sessionById(sessionId);
+    if (this.seed.hosts.some(host => host.id === session.host_id && host.kind === "ssh")) {
+      throw new Error("[ssh_files_unsupported] File browsing on SSH machines is not available yet");
+    }
     return (this.seed.filesBySession[sessionId] ??= {});
   }
 

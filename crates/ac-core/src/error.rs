@@ -189,6 +189,7 @@ pub enum ErrorCode {
     WorktreeScriptUnavailable,
     WslChangesHostNotRunning,
     WslFilesHostNotRunning,
+    SshFilesUnsupported,
     WatchdogLocalUnsupported,
     WatchdogProcessesChanged,
     StorageSpace,

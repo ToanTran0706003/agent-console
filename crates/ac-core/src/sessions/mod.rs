@@ -1581,10 +1581,16 @@ impl SessionService {
 
     pub fn files_path(&self, id: &str) -> Result<PathBuf> {
         let session = self.get(id)?;
+        let host = crate::hosts::HostService::new(self.db.clone()).get(&session.host_id)?;
+        if host.kind == crate::model::HostKind::Ssh {
+            return Err(CoreError::coded(
+                ErrorCode::SshFilesUnsupported,
+                "File browsing on SSH machines is not available yet",
+            ));
+        }
         if self.remote_worktree_repo(&session)?.is_none() {
             return Ok(PathBuf::from(session.cwd));
         }
-        let host = crate::hosts::HostService::new(self.db.clone()).get(&session.host_id)?;
         let distro = host
             .distro
             .as_deref()
@@ -1592,26 +1598,29 @@ impl SessionService {
         if let (crate::model::HostKind::Wsl, true, Some(distro)) = (host.kind, host.enabled, distro)
         {
             let path = git::posix_path(&session.cwd)?;
-            if !path.contains(['\\', ':'])
-                && crate::monitor::remote::read_wsl_running()
-                    .is_some_and(|running| crate::monitor::remote::is_running(&running, distro))
-            {
-                let (runner, verified_path) = self.git_context(id)?;
-                if verified_path != path
-                    || session.worktree.as_ref().map(|w| w.path.as_str()) != Some(path.as_str())
-                {
-                    return Err(git::remote_refusal().into());
-                }
-                runner.run_git(Path::new(&path), &["rev-parse", "--show-toplevel"])?;
-                let mut root = PathBuf::from(format!(r"\\wsl.localhost\{distro}"));
-                root.extend(path.trim_start_matches('/').split('/'));
-                return Ok(root);
+            if path.contains(['\\', ':']) {
+                return Err(git::remote_refusal().into());
             }
+            if !crate::monitor::remote::read_wsl_running()
+                .is_some_and(|running| crate::monitor::remote::is_running(&running, distro))
+            {
+                return Err(CoreError::coded(
+                    ErrorCode::WslFilesHostNotRunning,
+                    "Files require a running WSL host",
+                ));
+            }
+            let (runner, verified_path) = self.git_context(id)?;
+            if verified_path != path
+                || session.worktree.as_ref().map(|w| w.path.as_str()) != Some(path.as_str())
+            {
+                return Err(git::remote_refusal().into());
+            }
+            runner.run_git(Path::new(&path), &["rev-parse", "--show-toplevel"])?;
+            let mut root = PathBuf::from(format!(r"\\wsl.localhost\{distro}"));
+            root.extend(path.trim_start_matches('/').split('/'));
+            return Ok(root);
         }
-        Err(CoreError::coded(
-            ErrorCode::WslFilesHostNotRunning,
-            "Files require a running WSL host",
-        ))
+        Err(git::remote_refusal().into())
     }
 
     /// Resolve Git operations against the saved worktree and repository pair.
@@ -2942,6 +2951,81 @@ mod shared_worktree_tests {
         );
     }
 
+    #[test]
+    fn ssh_session_files_reports_ssh_not_wsl() {
+        let f = Fixture::new();
+        let session = f.create();
+        let host = f.core.hosts.add_ssh("session-fixture").unwrap();
+        let conn = f.core.db.conn();
+        conn.execute(
+            "UPDATE sessions SET host_id=?2 WHERE id=?1",
+            rusqlite::params![session.id, host.id],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE worktrees SET remote_repo_path='/fixture/repo' WHERE id=?1",
+            [&session.worktree.unwrap().id],
+        )
+        .unwrap();
+        drop(conn);
+        assert_eq!(
+            f.core.sessions.files_path(&session.id).unwrap_err().code(),
+            ErrorCode::SshFilesUnsupported
+        );
+    }
+    #[cfg(windows)]
+    #[test]
+    fn running_work_counts_remote_terminals_as_kept() {
+        let f = Fixture::new();
+        let original = f.create();
+        let conn = f.core.db.conn();
+        conn.execute_batch(
+            "INSERT INTO hosts(id,kind,name,distro,target,work_root,enabled) VALUES
+            ('wsl:fixture','wsl','WSL fixture','fixture',NULL,'/fixture/work',1),
+            ('ssh:fixture','ssh','SSH fixture',NULL,'fixture','/fixture/work',1);",
+        )
+        .unwrap();
+        for (id, host) in [
+            ("wsl-terminal", "wsl:fixture"),
+            ("ssh-terminal", "ssh:fixture"),
+            ("local-terminal", "local"),
+        ] {
+            conn.execute("INSERT INTO sessions(id,project_id,worktree_id,host_id,title,creature,agent,mode,state,created_at,updated_at,boot_id)
+                SELECT ?2,project_id,worktree_id,?3,title,creature,agent,'terminal','waiting_input',created_at,updated_at,boot_id FROM sessions WHERE id=?1", rusqlite::params![original.id,id,host]).unwrap();
+        }
+        drop(conn);
+        for id in ["wsl-terminal", "ssh-terminal", "local-terminal"] {
+            f.core
+                .pty
+                .open(
+                    id,
+                    crate::pty::PtySpec {
+                        program: "cmd.exe".into(),
+                        args: vec!["/D".into(), "/Q".into()],
+                        cwd: f._data.path().to_path_buf(),
+                        env: vec![],
+                        env_remove: vec![],
+                        cols: 80,
+                        rows: 24,
+                    },
+                    crate::pty::PtyHooks::none(),
+                )
+                .unwrap();
+        }
+        for keep in [false, true] {
+            let mut terminal = f.core.settings.get().unwrap().terminal;
+            terminal.keep_terminals_running = keep;
+            f.core
+                .settings
+                .set(crate::model::SettingsPatch {
+                    terminal: Some(terminal),
+                    ..Default::default()
+                })
+                .unwrap();
+            assert_eq!(f.core.running_work().terminals, 1);
+            assert_eq!(f.core.running_work().kept_remote_terminals, 2);
+        }
+    }
     #[test]
     fn renamed_checkout_blocks_start() {
         use crate::hosts::gate::scripted::with_transport;

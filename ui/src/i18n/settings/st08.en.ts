@@ -176,6 +176,7 @@ export default {
   "error.code.worktree_script_unavailable": "The worktree setup script couldn't be found",
   "error.code.wsl_changes_host_not_running": "Start WSL to view changes",
   "error.code.wsl_files_host_not_running": "Start WSL to view files",
+  "error.code.ssh_files_unsupported": "File browsing on SSH machines is not available yet. Terminal and Changes still work.",
   "error.code.watchdog_local_unsupported": "This action isn't supported on this computer",
   "error.code.watchdog_processes_changed": "The processes changed. Review them and try again.",
   "error.code.storage_space": "Not enough free disk space to compact. At least the size of the app's data must be free.",
