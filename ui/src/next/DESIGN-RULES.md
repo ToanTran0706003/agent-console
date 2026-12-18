@@ -14,7 +14,7 @@ The reference used 2 for grouped controls, 6 for icon gaps, 10 for list insets, 
 
 ### Look v2 tab strip
 
-The approved look v2 strip uses a 36 px strip with 2 px gaps and padding 0 4 px 0 6 px. Pills are 26 px high, 76–200 px wide, with 8 px radius, padding 0 4 px 0 8 px and a 6 px gap between the mark, label and state dot. The state dot is 6 px. The close or pin slot is 16 × 16 px with a 5 px radius, and the new-tab and pane-actions buttons are 26 × 26 px. These values apply only to the tab strip.
+The approved look v2 strip uses a 36 px strip with 2 px gaps and padding 0 4 px 0 6 px. Pills are 26 px high, 96–200 px wide, with 8 px radius, padding 0 4 px 0 8 px and a 6 px gap between the mark, label and state dot. The state dot is 6 px. The close or pin slot is 16 × 16 px with a 5 px radius, and the new-tab and pane-actions buttons are 26 × 26 px. These values apply only to the tab strip.
 
 The hover fill is 6% white. Active pills use `--active-tab` (8.5% white) in the focused pane with a 5% white inset hairline, and 5% white in the unfocused pane. The status dot uses the existing semantic tokens.
 

@@ -72,6 +72,7 @@ const tabStripExceptions = new Set([
   '.strip :is(.strip-new-tab, .strip-pane-actions) { width: 26px',
   '.strip :is(.strip-new-tab, .strip-pane-actions) { height: 26px',
   '.tab { height: 26px',
+  '.tab { min-width: 96px',
   '.tab:hover { background: rgba(255,255,255,.06)',
   '.tab[data-active="true"] { background: rgba(255,255,255,.05)',
   '.pane[data-focused="true"] .tab[data-active="true"] { box-shadow: inset 0 0 0 1px rgba(255,255,255,.05)',
@@ -84,6 +85,10 @@ it("allows the approved 26px tab height only in the tab strip", () => {
   expect(violations("./frame.css", 'body[data-ui="next"] .tab { height: 26px; }')).toEqual([]);
   expect(violations("./frame.css", 'body[data-ui="next"] .pane-body { height: 26px; }')).not.toEqual([]);
   expect(violations("./frame.css", 'body[data-ui="next"] .tab { height: 22px; }')).not.toEqual([]);
+});
+it("allows the approved 96px minimum width only in the tab strip", () => {
+  expect(violations("./frame.css", 'body[data-ui="next"] .tab { min-width: 96px; }')).toEqual([]);
+  expect(violations("./frame.css", 'body[data-ui="next"] .pane-body { min-width: 96px; }')).not.toEqual([]);
 });
 function violations(path: string, source: string): string[] {
   const errors: string[] = [];

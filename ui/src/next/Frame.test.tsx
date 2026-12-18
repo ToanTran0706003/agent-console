@@ -75,6 +75,7 @@ it("middle click closes unpinned tabs and leaves pinned tabs open", async () => 
   await waitFor(() => expect(other).not.toBeInTheDocument());
 });
 it("scrolls the selected tab into view and distinguishes unfocused selection", async () => {
+  expect(css).toMatch(/\.tab\s*\{[^}]*min-width:\s*96px;[^}]*max-width:\s*200px;/);
   const { user } = await setup();
   const first = screen.getByRole("tab", { selected: false });
   const scroll = vi.fn();
