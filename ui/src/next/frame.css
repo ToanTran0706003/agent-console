@@ -444,6 +444,7 @@ body[data-ui="next"] .tab-pin { opacity: .7; }
 body[data-ui="next"] .pane .tab:has([role="tab"]:focus-visible) { outline: 1px solid var(--running); box-shadow: var(--glow-focus); outline-offset: -1px; }
 body[data-ui="next"] .tab [role="tab"]:focus-visible { outline: 0; box-shadow: var(--glow-focus); }
 body[data-ui="next"] :is(.tab-close, .pane-body, .right-tools button):focus-visible { outline-offset: -2px; }
+body[data-ui="next"] .pane-body:focus-visible { outline: 1px solid var(--selection-ring); }
 body[data-ui="next"] .pane-body { flex: 1; padding: 16px; min-height: 0; overflow: auto; grid-template-columns: minmax(0,1fr); color: var(--mute); text-align: center; }
 body[data-ui="next"] .pane-body[hidden] { display: none; }
 body[data-ui="next"] .pending-pane strong { max-width: 100%; }
