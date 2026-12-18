@@ -39,3 +39,7 @@ One action registry supplies name, icon, location, shortcut and command palette 
 Run the guard and compare each screen with its reference at 100% and 150% in Vietnamese and English with sparse and long content. Capture all eight states. Check keyboard and palette coverage, truncation and tooltips, alignment, status, contrast, feedback and reduced motion.
 
 Machines uses a fixed 80vh dialog within the existing overlay limit. The machine list and detail columns scroll independently. Machine actions are content-width, 32 high, with removal below a divider. The connection tabs are adjacent and 36 high.
+
+### Chat reading lane and composer
+
+The approved chat lane uses a 560 px comfortable width, 18 px gutters, 26 px top inset and 14 px turn spacing. User bubbles and the composer have 14 px radii; inline code has a 5 px radius. Tool rows use 26 px minimum height, 6 px side padding and matching negative margins. The composer details row has 22 px height, 11 px faint text, 6 px item radii and 10 px dividers. These geometry exceptions apply only to the listed chat selectors in the design guard. The composer placeholder and details text use the next palette's faint token.

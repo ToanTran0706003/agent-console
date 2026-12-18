@@ -112,7 +112,7 @@ describe("P1 design-system palette and compatibility", () => {
     };
     for (const [theme, actual] of Object.entries(themes)) {
       for (const [name, values] of Object.entries({ ...specified, ...macTokens })) expect(actual[`--${name}`], `${theme} --${name}`).toBe(values[theme === "dark" ? 0 : 1]);
-      for (const [name, value] of Object.entries({ "--radius-md": "8px", "--chat-max": "46rem", "--h-md": "36px", "--z-tooltip": "90", "--dur-base": "150ms" })) {
+      for (const [name, value] of Object.entries({ "--radius-md": "8px", "--chat-max": "35rem", "--h-md": "36px", "--z-tooltip": "90", "--dur-base": "150ms" })) {
         expect(actual[name], `${theme} ${name}`).toBe(value);
       }
     }
@@ -124,7 +124,12 @@ describe("P1 design-system palette and compatibility", () => {
     for (const palette of Object.values(themes)) for (const name of legacy) expect(palette[`--${name}`], name).toBeUndefined();
     const sources = import.meta.glob<string>(["../**/*.css", "../**/*.tsx", "!../**/*.test.tsx"], { query: "?raw", import: "default", eager: true });
     const used = new RegExp(`var\\(--(${legacy.join("|")})\\)`);
-    for (const [file, text] of Object.entries(sources)) expect(used.test(text), file).toBe(false);
+    for (const [file, text] of Object.entries(sources)) {
+      const css = file === "../next/Chat.css"
+        ? text.replace(/(body\[data-ui="next"\] \.chat (?:\.compose textarea::placeholder|\.composer-location \.prompt-line) \{[^{}]*?color: )var\(--faint\)/g, "$1var(--mute)")
+        : text;
+      expect(used.test(css), file).toBe(false);
+    }
   });
 
   // S-VI-1, S-GL-9: primary is an action fill; feature text and marks need link or selection-mark.

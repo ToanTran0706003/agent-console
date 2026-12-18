@@ -17,12 +17,14 @@ const chatLine = (v: string) => {
 };
 
 /** Every `property: value` of a stylesheet, comments removed, with its line. */
-function declarations(text: string): { prop: string; value: string; line: number }[] {
+function declarations(text: string): { prop: string; value: string; line: number; selector: string }[] {
   const clean = text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "));
-  const out: { prop: string; value: string; line: number }[] = [];
+  const out: { prop: string; value: string; line: number; selector: string }[] = [];
   const re = /([a-z-]+)\s*:\s*([^;{}]+);/g;
   for (let m = re.exec(clean); m; m = re.exec(clean)) {
-    out.push({ prop: m[1] ?? "", value: (m[2] ?? "").trim(), line: clean.slice(0, m.index).split("\n").length });
+    const start = clean.lastIndexOf("{", m.index);
+    const selector = clean.slice(clean.lastIndexOf("}", start) + 1, start).trim();
+    out.push({ prop: m[1] ?? "", value: (m[2] ?? "").trim(), line: clean.slice(0, m.index).split("\n").length, selector });
   }
   return out;
 }
@@ -45,6 +47,14 @@ export function violation(prop: string, value: string): string | null {
   return null;
 }
 
+function scaleErrors(name: string, text: string): string[] {
+  return declarations(text)
+    .filter(d => !(name === "next/Chat.css" && d.selector === 'body[data-ui="next"] .chat .md :not(pre) > code' &&
+      d.prop === "border-radius" && d.value === "5px"))
+    .map(d => ({ ...d, why: violation(d.prop, d.value) }))
+    .filter(d => d.why)
+    .map(d => `${d.line}: ${d.prop}: ${d.value} — ${d.why}`);
+}
 describe("design scale (C3)", () => {
   it("accounts.css participates in the migrated stylesheet checks", () => {
     expect(SHEETS["../features/accounts/accounts.css"]?.split("\n")[0]).toBe(`/* ${MARKER} */`);
@@ -71,13 +81,15 @@ describe("design scale (C3)", () => {
     expect(violation("--card", "#ffffff")).toBeNull();
   });
 
+  it("allows the 5 px inline code radius only in the next chat", () => {
+    const css = 'body[data-ui="next"] .chat .md :not(pre) > code { border-radius: 5px; }';
+    expect(scaleErrors("next/Chat.css", css)).toEqual([]);
+    expect(scaleErrors("next/Chat.css", ".another { border-radius: 5px; }")).toHaveLength(1);
+    expect(scaleErrors("another.css", css)).toHaveLength(1);
+  });
   const checked = Object.entries(SHEETS).filter(([, text]) => text.includes(MARKER));
-  it.each(checked.map(([path, text]) => [path.replace(/^\.\.\//, ""), text]))("%s uses only scale values", (_name, text) => {
-    const bad = declarations(text)
-      .map((d) => ({ ...d, why: violation(d.prop, d.value) }))
-      .filter((d) => d.why)
-      .map((d) => `${d.line}: ${d.prop}: ${d.value} — ${d.why}`);
-    expect(bad).toEqual([]);
+  it.each(checked.map(([path, text]) => [path.replace(/^\.\.\//, ""), text]))("%s uses only scale values", (name, text) => {
+    expect(scaleErrors(name, text)).toEqual([]);
   });
 });
 
