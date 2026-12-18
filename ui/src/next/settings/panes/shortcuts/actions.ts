@@ -17,6 +17,7 @@ const keywords: Record<string, string[]> = {
   palette: ["command palette", "bảng lệnh", "tìm phiên dự án"],
   create: ["create worktree", "tạo worktree", "workspace"],
   sidebar: ["toggle sidebar", "thanh bên", "ẩn hiện"],
+  board: ["sessions board", "all machines", "bảng phiên", "mọi máy"],
   changes: ["changes diff", "thay đổi", "mã nguồn"],
   escape: ["escape stop close", "dừng đóng", "hộp thoại"],
   send: ["send queue message", "gửi tin nhắn", "hàng chờ"],

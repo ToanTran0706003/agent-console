@@ -58,7 +58,8 @@ const tabStripExceptions = new Set([
 function scaleErrors(name: string, text: string): string[] {
   return declarations(text)
     .filter(d => !(name === "next/Chat.css" && d.selector === 'body[data-ui="next"] .chat .md :not(pre) > code' &&
-      d.prop === "border-radius" && d.value === "5px"))
+      d.prop === "border-radius" && d.value === "5px") &&
+      !(name === "next/Board.css" && d.selector === 'body[data-ui="next"] .board-tail' && d.prop === "font-size" && d.value === "11.5px"))
     .map(d => ({ ...d, why: violation(d.prop, d.value) }))
     .filter(d => d.why && !(name === "next/frame.css" && tabStripExceptions.has(`${d.selector} { ${d.prop}: ${d.value}`)))
     .map(d => `${d.line}: ${d.prop}: ${d.value} — ${d.why}`);

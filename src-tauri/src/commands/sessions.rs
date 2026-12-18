@@ -338,9 +338,13 @@ pub async fn session_permission(
 
 /// What a split view pane shows of a session: its pending permission, last text and last error. Does not mark it read.
 #[tauri::command]
-pub async fn session_peek(app: AppHandle, session_id: String) -> Result<SessionPeek, String> {
+pub async fn session_peek(
+    app: AppHandle,
+    session_id: String,
+    lines: Option<u32>,
+) -> Result<SessionPeek, String> {
     let core = state::core(&app)?;
-    blocking(move || core.session_peek(&session_id)).await
+    blocking(move || core.session_peek(&session_id, lines)).await
 }
 
 /// The slash commands the session's agent offers (S-CH-10): `[]` for an agent that has none (Codex) and until its

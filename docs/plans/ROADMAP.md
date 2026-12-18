@@ -732,7 +732,7 @@ Plan: `docs/plans/M39-look-v2.md`.
 - [ ] M39-T03 Đầu thanh bên và thẻ workspace
 - [ ] M39-T04 Dải tab
 - [x] M39-T05 Khung chat và khung nhập
-- [ ] M39-T06 Bảng phiên trên mọi máy
+- [x] M39-T06 Bảng phiên trên mọi máy
 
 ## Sau v1 (chưa lập plan)
 

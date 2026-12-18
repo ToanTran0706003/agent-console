@@ -4568,14 +4568,14 @@ export class FakeApi implements Api {
     return { session, agent, account, modeFrom, modeTo, blocked };
   }
 
-  async sessionPeek(id: string): Promise<SessionPeek> {
-    this.log("sessionPeek", id);
+  async sessionPeek(id: string, lines?: number): Promise<SessionPeek> {
+    this.log("sessionPeek", id, ...(lines === undefined ? [] : [lines]));
     const session = this.sessionById(id);
     const answered = new Set<string>();
     const peek: SessionPeek = { session_id: id, pending_permission: null, last_agent_text: null, last_error: null, last_notice: null,
       last_turn_completed: null,
       terminal_tail: session.mode === "terminal" && session.agent === "blank"
-        ? (this.seed.terminalTails?.[id] ?? []).filter(line => line.trim() !== "").slice(-3).map(line => Array.from(line.trimEnd()).slice(0, 200).join("")) : [],
+        ? (this.seed.terminalTails?.[id] ?? []).filter(line => line.trim() !== "").slice(-Math.max(1, Math.min(14, lines ?? 3))).map(line => Array.from(line.trimEnd()).slice(0, 200).join("")) : [],
     };
     let userSpoke = false; // looking back from the newest: a message of the user is newer than what is left to see
     let turnAfter = false; // a request for a permission or a message of the user is newer than what is looked at

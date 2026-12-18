@@ -142,15 +142,17 @@ impl Core {
     }
 
     /// A read-only split-view peek, with a bounded backlog tail only for shell terminals.
-    pub fn session_peek(&self, id: &str) -> Result<model::SessionPeek> {
+    pub fn session_peek(&self, id: &str, lines: Option<u32>) -> Result<model::SessionPeek> {
         let session = self.sessions.get(id)?;
         let mut peek = self.sessions.peek(id)?;
         if session.mode == SessionMode::Terminal && session.agent == model::AgentKind::Blank {
+            let lines = lines.unwrap_or(3).clamp(1, 14) as usize;
+            let bytes = (8192 * lines.max(3) / 3).min(16 * 1024);
             if let Some(raw) = self
                 .pty
-                .backlog_tail(&sessions::terminal::terminal_key(&session), 8192)
+                .backlog_tail(&sessions::terminal::terminal_key(&session), bytes)
             {
-                peek.terminal_tail = sessions::peek::screen_tail(&raw, 3);
+                peek.terminal_tail = sessions::peek::screen_tail(&raw, lines);
             }
         }
         Ok(peek)
