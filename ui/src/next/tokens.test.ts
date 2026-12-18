@@ -71,6 +71,13 @@ it("checks text and essential graphics against actual opaque and composited surf
   expect(contrast(read("frame"), read("ink"))).toBeGreaterThanOrEqual(4.5);
 });
 
+it("preserves light theme pane, background and selection aliases", () => {
+  const light = css.split('html[data-theme="light"] [data-ui="next"]')[1]?.split("}")[0];
+  expect(light).toContain("--base: var(--frame);");
+  expect(light).toContain("--pane: var(--frame);");
+  expect(light).toContain("--selection: color-mix(in srgb, var(--ink) 9%, transparent);");
+});
+
 it("uses a single thin scrollbar theme across next UI scroll areas and portals", () => {
   const theme = css.match(/\[data-ui="next"\] \*\s*\{([^}]+)\}/)?.[1] ?? "";
   expect(theme).toContain("scrollbar-width: thin");

@@ -13,10 +13,12 @@ One colour has one meaning; text contrast reaches 4.5:1, status graphics 3:1, an
 
 ## M39-T01 — Tokens, fonts and the contrast guard
 
-- [ ] Write the failing contrast guard in `ui/src/next/tokens.test.ts`, including neutral selection composited over frame, pane and pop.
-- [ ] Apply the look v2 palette, glows, radii, motion, Geist and JetBrains Mono in `ui/src/next/tokens.css`. Update the pinned design rules and tests.
-- [ ] Bundle Geist variable woff2 files for latin, latin-ext and Vietnamese, and its OFL licence. Load them locally via `ui/src/styles/fonts.css`. Keep the application font override.
-- [ ] Update S-VI-17, architecture §22 and the design system. Verify focused and full UI tests, typecheck and traceability.
+- [x] Write the failing contrast guard in `ui/src/next/tokens.test.ts`, including neutral selection composited over frame, pane and pop.
+- [x] Apply the look v2 palette, glows, radii, motion, Geist and JetBrains Mono in `ui/src/next/tokens.css`. Update the pinned design rules and tests.
+- [x] Keep the application font override and use the installed Geist/system fallback stack while the bundle is pending.
+- [x] Update S-VI-17, architecture §22 and the design system. Verify focused and full UI tests, typecheck and traceability.
+
+**Pending follow-up:** Bundle Geist variable woff2 files for latin, latin-ext and Vietnamese, and its OFL licence. Load them locally via `ui/src/styles/fonts.css`.
 
 **Interfaces:** The scoped CSS tokens in `ui/src/next/tokens.css` are the contract for T02–T06. The palette and semantics are documented in `docs/design/DESIGN_SYSTEM.md`; the contrast guard checks their rendered combinations.
 

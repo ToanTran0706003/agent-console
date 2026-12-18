@@ -86,6 +86,19 @@
   font-variant-numeric: lining-nums tabular-nums;
 }
 
+/* Keep the existing light theme surface and selection behaviour. */
+html[data-theme="light"] [data-ui="next"] {
+  --base: var(--frame);
+  --pane: var(--frame);
+  --faint: var(--mute);
+  --rule-strong: var(--rule);
+  --done: var(--status-success);
+  --error: var(--destructive-text);
+  --modified: var(--status-warning-text);
+  --selection: color-mix(in srgb, var(--ink) 9%, transparent);
+  --selection-ring: color-mix(in srgb, var(--ink) 11%, transparent);
+}
+
 /* Chromium's standard thin scrollbar still draws arrow buttons on Windows. */
 [data-ui="next"] ::-webkit-scrollbar {
   width: var(--space-2);

@@ -14,7 +14,7 @@ The reference used 2 for grouped controls, 6 for icon gaps, 10 for list insets, 
 
 ## Type
 
-Use bundled Geist, Segoe UI Variable Text, Segoe UI, sans-serif, with the user override. Fonts load locally. Body 13/20 regular 400 or medium 500. Never shrink body copy. Secondary metadata and footer use 12/16 at 400. Terminal text, branches, paths, commands and code use JetBrains Mono, Cascadia Mono, Consolas, monospace 13/20 at 400. Dialog headings use 16/24 at 500. Only integer font sizes are allowed. Use tabular lining figures in tables. Truncate long names with ellipsis and a full tooltip. Wrap essential instructions.
+Use Geist, Segoe UI Variable Text, Segoe UI, sans-serif, with the user override. Fonts load locally; the Geist bundle is a follow-up, so the default currently uses installed Geist or the fallbacks. Body 13/20 regular 400 or medium 500. Never shrink body copy. Secondary metadata and footer use 12/16 at 400. Terminal text, branches, paths, commands and code use JetBrains Mono, Cascadia Mono, Consolas, monospace 13/20 at 400. Dialog headings use 16/24 at 500. Only integer font sizes are allowed. Use tabular lining figures in tables. Truncate long names with ellipsis and a full tooltip. Wrap essential instructions.
 
 ## Colour and motion
 
