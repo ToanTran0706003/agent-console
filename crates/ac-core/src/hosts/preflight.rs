@@ -42,6 +42,8 @@ pub const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(35);
 ///   Windows interop hits. `path.source` and `path.value` record the PATH used (or the previous PATH on failure),
 ///   with cached values supplied as positional arguments on later checks. Then `work.exists` (`1` or `0`) and,
 ///   for a folder that is there, `work.free_kb` from `df -Pk`.
+/// - The PATH probe needs a new session so a terminal stop cannot suspend its timer. When only foreground timeout
+///   is supported, capture to a private temporary file so descendants cannot keep the capture pipe open.
 /// - Claude and Codex version and sign-in checks run under `timeout 5` when available (`$3` of `tool` is left
 ///   unquoted to pass both words). A missing version counts as a missing CLI. Sign-in checks discard both streams
 ///   and print only `<tool>.auth_exit`.
@@ -65,7 +67,16 @@ pub const PREFLIGHT_SCRIPT: &str = concat!(
     "if [ \"$#\" -ge 3 ]; then source=$2; PATH=$3; export PATH\n",
     "elif [ \"${2-}\" != docker ] && command -v timeout >/dev/null 2>&1; then\n",
     "shell=${SHELL:-/bin/sh}; [ -x \"$shell\" ] || shell=/bin/sh\n",
-    "if raw=$(timeout -s KILL 5 \"$shell\" -i -l -c 'printf \"\n%s\n%s\n%s\n\" __TERMPLEX_PATH_BEGIN_7A5D__ \"$PATH\" __TERMPLEX_PATH_END_7A5D__' </dev/null 2>/dev/null); then\n",
+    "probe() {\n",
+    "if setsid -w timeout -s KILL 5 true >/dev/null 2>&1; then\n",
+    "setsid -w timeout -s KILL 5 \"$@\"\n",
+    "elif timeout --foreground -s KILL 5 true >/dev/null 2>&1; then\n",
+    "out=$(mktemp) || return 1\n",
+    "trap 'rm -f -- \"$out\"' EXIT\n",
+    "timeout --foreground -s KILL 5 \"$@\" >\"$out\" && cat \"$out\"\n",
+    "else return 1; fi\n",
+    "}\n",
+    "if raw=$(probe \"$shell\" -i -l -c 'printf \"\n%s\n%s\n%s\n\" __TERMPLEX_PATH_BEGIN_7A5D__ \"$PATH\" __TERMPLEX_PATH_END_7A5D__' </dev/null 2>/dev/null); then\n",
     "resolved=$(printf '%s' \"$raw\" | LC_ALL=C awk -v ssh=\"${2-}\" '\n",
     "$0 == \"__TERMPLEX_PATH_BEGIN_7A5D__\" { state=1; next }\n",
     "$0 == \"__TERMPLEX_PATH_END_7A5D__\" { if (state==2) print value; exit }\n",
@@ -864,6 +875,7 @@ cat >"$HOME/login" <<'LOGIN'
 [ "$1:$2:$3" = '-i:-l:-c' ] || exit 2
 if [ "$T_MODE" = hang ]; then sleep 20; fi
 if [ "$T_MODE" = noise ]; then echo 'path.source=bogus before'; fi
+if [ "$T_MODE" = terminal ]; then stty -echo </dev/tty 2>/dev/null || :; fi
 . "$HOME/rc"
 /bin/sh -c "$4" || exit 2
 if [ "$T_MODE" = noise ]; then echo 'claude.found=0 after'; fi
@@ -874,11 +886,22 @@ if [ "$T_MODE" = hang ]; then
     cp "$HOME/rc bin/claude" "$HOME/.local/bin/claude"
     cp "$HOME/rc bin/codex" "$HOME/.local/bin/codex"
 fi
+if [ "$T_MODE" = terminal ]; then
+    if ! command -v script >/dev/null 2>&1; then
+        echo 'skip: no script utility for pseudo-terminal test'
+        exit 0
+    fi
+    exec timeout -k 2 10 script -qec 'exec sh -c "$T_PREFLIGHT" sh "$HOME"' /dev/null </dev/null
+fi
 exec sh -c "$T_PREFLIGHT" sh "$HOME"
 "#,
             &[("T_PREFLIGHT", PREFLIGHT_SCRIPT), ("T_MODE", mode)],
         );
-        assert!(output.status.success());
+        assert!(
+            output.status.success(),
+            "preflight fixture exited with {}",
+            output.status
+        );
         String::from_utf8(output.stdout).unwrap()
     }
 
@@ -889,6 +912,28 @@ exec sh -c "$T_PREFLIGHT" sh "$HOME"
         assert_eq!(got.claude.as_deref(), Some("rc fixture 1.0"));
         assert_eq!(got.codex.as_deref(), Some("rc fixture 1.0"));
         assert!(stdout.lines().any(|line| line == "path.source=shell"));
+    }
+
+    #[test]
+    fn preflight_path_probe_survives_a_controlling_terminal() {
+        let start = std::time::Instant::now();
+        let stdout = preflight_with_fake_shell("terminal");
+        if stdout.trim() == "skip: no script utility for pseudo-terminal test" {
+            eprintln!("{}", stdout.trim());
+            return;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10));
+        assert!(stdout.lines().any(|line| line == "path.source=shell"));
+        assert_eq!(
+            super::parse_preflight_output(&stdout).claude.as_deref(),
+            Some("rc fixture 1.0")
+        );
+    }
+
+    #[test]
+    fn preflight_script_runs_probe_in_new_session() {
+        assert!(PREFLIGHT_SCRIPT.contains("setsid -w"));
+        assert!(PREFLIGHT_SCRIPT.contains("timeout --foreground"));
     }
 
     #[test]
