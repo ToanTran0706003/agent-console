@@ -97,7 +97,7 @@ it("asks before a sign-in check could start WSL", async () => {
   expect(api.calls.some(c => c.name === "hostSignIns")).toBe(false);
   await user.click(button("Start and check"));
   expect(api.calls.filter(c => c.name === "hostSignIns")).toHaveLength(1);
-  expect(screen.getAllByRole("time")).toHaveLength(2);
+  expect(within(screen.getByRole("dialog", { name: "Machines" })).getAllByRole("time")).toHaveLength(2);
 });
 
 
@@ -115,7 +115,7 @@ it("checks SSH only on request and clears identities when switching machines", a
   expect(api.calls.find(c => c.name === "hostSignIns")?.args).toEqual(["ssh:build-box"]);
   expect(screen.getByText("Remote demo · Team")).toBeVisible();
   expect(screen.getByText("CLI not found on the login shell PATH")).toBeVisible();
-  expect(screen.getAllByRole("time").map(n => n.getAttribute("datetime"))).toEqual(api.machineLogins.map(r => r.checked_at));
+  expect(within(screen.getByRole("dialog", { name: "Machines" })).getAllByRole("time").map(n => n.getAttribute("datetime"))).toEqual(api.machineLogins.map(r => r.checked_at));
   await user.click(button("Ubuntu"));
   expect(screen.queryByText(/Remote demo/)).toBeNull();
 });

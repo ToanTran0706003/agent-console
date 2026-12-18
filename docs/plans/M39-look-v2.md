@@ -31,7 +31,10 @@ One colour has one meaning; text contrast reaches 4.5:1, status graphics 3:1, an
 
 ## M39-T03 — Sidebar
 
-- [ ] Sidebar header and workspace cards.
+- [x] Combine workspace search, display options and Add project in the filter popover. Keep the section fold and direct new-session action with its shortcut.
+- [x] Group visible workspaces by machine only when sessions span multiple machines. Show the machine name, connection state and session count, with independently collapsible machine and project groups.
+- [x] Render one card per worktree with the first session's title, status and relative time, one selectable agent activity line per session, and the branch below. Use neutral selection, an attention hairline and dim idle metadata. Keep existing order, session menus and keyboard navigation. Use cached transcript and monitor state; line-change totals are unavailable in the existing changes store.
+- [x] Keep project marks, menus, hidden projects and pending/error/loading states. The project plus preselects that project, including projects with no sessions.
 
 ## M39-T04 — Tab strip
 
