@@ -3063,17 +3063,28 @@ fn stop_all_forgets_the_idle_sleeps_before_it_puts_a_running_worker_to_sleep() {
         std::thread::sleep(Duration::from_millis(20));
     }
     let forgotten = !f.core.chat.idle_slept(&idle.id);
-    // (no message otherwise: one that starts w1 waits for the lock of w2 to count the running workers)
-    if forgotten {
-        assert_stopped_on_purpose(&f, &lead, "w1");
-    }
-    go.send(()).unwrap();
-    held.join().unwrap().unwrap_err();
-    let stopped = stop.join().unwrap().unwrap();
+    let (refused, stopped) = std::thread::scope(|scope| {
+        // Only send if w1 was forgotten, and bound the wait so a blocked send cannot hold w2's gate forever.
+        let refused = if forgotten {
+            let (done, received) = channel();
+            let (f, lead) = (&f, &lead);
+            scope.spawn(move || {
+                assert_stopped_on_purpose(f, lead, "w1");
+                let _ = done.send(());
+            });
+            received.recv_timeout(Duration::from_secs(3)).is_ok()
+        } else {
+            false
+        };
+        go.send(()).unwrap();
+        held.join().unwrap().unwrap_err();
+        (refused, stop.join().unwrap().unwrap())
+    });
     assert!(
         forgotten,
         "stop_all left w1 free to be started by a message while it put w2 to sleep"
     );
+    assert!(refused, "a message to stopped w1 waited for the gate of w2");
     assert_eq!(stopped, 1, "w2 was the only one running");
     for w in [&idle, &busy] {
         assert!(!f.core.chat.is_running(&w.id), "{}", w.title);

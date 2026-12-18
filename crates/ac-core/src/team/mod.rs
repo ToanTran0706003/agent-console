@@ -105,6 +105,7 @@ pub(crate) const USER_STOPPED: &str = "worker_stopped_by_user";
 const MAX_WAIT_CALLS: u32 = 4;
 /// The tool error of a `team_wait` call past that number.
 const TOO_MANY_WAITS: &str = "too many team_wait calls at once";
+const ROSTER_NOT_CURRENT: &str = "team roster is not current";
 /// Messages that may wait for one worker's next turn: a lead cannot make the app hold more.
 const MAX_MESSAGES: usize = 20;
 /// The notice key (UI text) the lead is told once its team used 80% of the token budget (S-TEAM-11).
@@ -157,8 +158,18 @@ pub struct SpawnRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
+#[serde(rename_all = "snake_case")]
+pub enum RosterState {
+    Current,
+    Incomplete,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub struct TeamView {
     pub lead_id: String,
+    pub roster_state: RosterState,
     pub queued: Vec<QueuedWorker>,
     pub spawn_requests: Vec<SpawnRequest>,
     pub running: u32,
@@ -344,6 +355,20 @@ impl Member {
     }
 }
 
+struct Roster {
+    state: RosterState,
+    members: Vec<Member>,
+    worker_ids: Vec<String>,
+}
+impl Roster {
+    fn require_current(&self) -> Result<()> {
+        match self.state {
+            RosterState::Current => Ok(()),
+            _ => Err(CoreError::Conflict(ROSTER_NOT_CURRENT.into())),
+        }
+    }
+}
+
 #[derive(Default)]
 struct State {
     /// Leads whose agent runs with a token.
@@ -379,6 +404,7 @@ struct State {
     epoch: u64,
     /// Workers a retry is working on right now: a tile clicked twice does not make two replacements.
     retrying: HashSet<String>,
+    last_roster_running: HashMap<String, u32>,
 }
 
 impl State {
@@ -409,6 +435,8 @@ impl State {
         self.ledgers.retain(|lead_id, _| wanted(lead_id));
         self.budgets.retain(|lead_id, _| wanted(lead_id));
         self.teams.retain(|lead_id, _| wanted(lead_id));
+        self.last_roster_running
+            .retain(|lead_id, _| wanted(lead_id));
         for ledger in self.ledgers.values_mut() {
             ledger.reported.retain(|id, _| existing.contains(id));
         }
@@ -2197,15 +2225,30 @@ impl TeamService {
         let settings = self.settings.get()?;
         let (token_budget, budget_custom) =
             self.resolve_budget(lead_id, settings.team.token_budget)?;
-        let running = self
-            .running_workers()?
+        let roster = self.roster(&lead);
+        // Counting running workers can wait on a message gate; only the view needs this count.
+        let roster_running = roster
+            .worker_ids
             .iter()
-            .filter(|l| l.as_str() == lead_id)
+            .filter(|id| self.sessions.is_running(id))
             .count() as u32;
         let tokens_used = self.tokens_used(lead_id)?;
-        let state = self.lock();
+        let mut state = self.lock();
+        let running = if matches!(roster.state, RosterState::Current) {
+            state
+                .last_roster_running
+                .insert(lead_id.into(), roster_running);
+            roster_running
+        } else {
+            state
+                .last_roster_running
+                .get(lead_id)
+                .copied()
+                .unwrap_or(roster_running)
+        };
         Ok(TeamView {
             lead_id: lead_id.into(),
+            roster_state: roster.state,
             queued: state
                 .queue
                 .iter()
@@ -2320,6 +2363,7 @@ impl TeamService {
                 "terminal worker: not supported yet".into(),
             ));
         }
+        self.roster(&lead).require_current()?;
         // A second click on the tile, while the first call still works on it, is told so.
         if !self.lock().retrying.insert(worker.id.clone()) {
             return Err(CoreError::Conflict(
@@ -2705,10 +2749,13 @@ impl TeamService {
             let held =
                 matches!(&result, Err(CoreError::Conflict(key)) if key == "host_maintenance");
             let paused = matches!(&result, Err(CoreError::Invalid(text)) if text == PAUSED);
+            let roster_blocked =
+                matches!(&result, Err(CoreError::Conflict(text)) if text == ROSTER_NOT_CURRENT);
             // The slot-free path only hands off to the runtime it observed. A new
             // pick must pass admission if that runtime disappeared meanwhile.
             if held
                 || paused
+                || roster_blocked
                 || claim.handoff_only
                     && matches!(&result, Err(CoreError::Conflict(text)) if text == RUNTIME_GONE)
                     && claim.owns()
@@ -2723,7 +2770,7 @@ impl TeamService {
                     queued.starting = false;
                 }
                 drop(claim);
-                if paused {
+                if paused || roster_blocked {
                     continue;
                 }
                 if held {
@@ -3169,8 +3216,19 @@ impl TeamService {
     }
 
     /// The workers of the lead, queued and started, by number: what the lead may address, and no one else's (S-TEAM-5).
-    fn roster(&self, lead: &Session) -> Result<Vec<Member>> {
-        let sessions = crate::db::sessions::team_workers(&self.sessions.db.conn(), &lead.id)?;
+    fn roster(&self, lead: &Session) -> Roster {
+        let sessions = crate::db::sessions::team_workers(&self.sessions.db.conn(), &lead.id);
+        let sessions = match sessions {
+            Ok(sessions) => sessions,
+            Err(error) => {
+                tracing::debug!(code = ?error.code(), "team roster read failed");
+                return Roster {
+                    state: RosterState::Unavailable,
+                    members: Vec::new(),
+                    worker_ids: Vec::new(),
+                };
+            }
+        };
         let (handles, titles, delivering, queued) = {
             let state = self.lock();
             let team = state.teams.get(&lead.id);
@@ -3187,7 +3245,10 @@ impl TeamService {
                     .collect::<Vec<_>>(),
             )
         };
+        let worker_ids = sessions.iter().map(|session| session.id.clone()).collect();
+        let mut state = RosterState::Current;
         let mut members = Vec::new();
+        let mut seen = HashSet::new();
         for mut session in sessions {
             // This run's handle, else the number the app put in the worker's name.
             let n = handles
@@ -3195,7 +3256,14 @@ impl TeamService {
                 .find(|(_, id)| **id == session.id)
                 .and_then(|(handle, _)| handle.strip_prefix('w')?.parse().ok())
                 .or_else(|| title_number(&session.title, &lead.creature));
-            let Some(n) = n else { continue };
+            // A renamed worker still counts toward capacity even without an addressable handle.
+            let Some(n) = n else {
+                continue;
+            };
+            if !seen.insert(n) {
+                state = RosterState::Incomplete;
+                continue;
+            }
             let handle = format!("w{n}");
             // A worker that has not been handed its task is still starting to the lead, whatever its terminal says
             // meanwhile: except that it needs the user (a Codex that never says idle shows its prompt, T27), which the
@@ -3217,7 +3285,7 @@ impl TeamService {
         }
         for (n, title, agent, position) in queued {
             // An entry being started already has its session: it is one worker.
-            if members.iter().all(|m| m.n != n) {
+            if seen.insert(n) {
                 members.push(Member {
                     n,
                     handle: format!("w{n}"),
@@ -3228,7 +3296,11 @@ impl TeamService {
             }
         }
         members.sort_by_key(|m| m.n);
-        Ok(members)
+        Roster {
+            state,
+            members,
+            worker_ids,
+        }
     }
 
     fn worker_state(
@@ -3602,7 +3674,11 @@ impl TeamService {
         let mut picked = None;
         for candidate in waiting {
             // S-UB-8: a held host's work keeps its place; the release drains again.
-            let host_id = self.sessions.get(&candidate.lead_id)?.host_id;
+            let lead = self.sessions.get(&candidate.lead_id)?;
+            if self.roster(&lead).require_current().is_err() {
+                continue;
+            }
+            let host_id = lead.host_id;
             let permits = match crate::hosts::maintenance::permits_for_hosts(
                 [host_id.as_str(), "local"],
                 &[],
@@ -3748,6 +3824,7 @@ impl TeamService {
         } else {
             self.live_lead(&job.lead_id)?
         };
+        self.roster(&lead).require_current()?;
         let permits = crate::hosts::maintenance::permits_for_hosts(
             [lead.host_id.as_str(), "local"],
             inherited,
@@ -4151,6 +4228,7 @@ impl TeamService {
         generation: u64,
         user: bool,
     ) -> Result<Value> {
+        self.roster(lead).require_current()?;
         let permits =
             crate::hosts::maintenance::permits_for_hosts([lead.host_id.as_str(), "local"], &[])?;
         let settings = self.settings.get()?;
@@ -4292,8 +4370,10 @@ impl TeamOps for TeamService {
     /// that was stopped on purpose, by its user, by the lead, or with the whole team, is not.
     fn send(&self, lead_id: &str, worker: &str, text: &str) -> Result<Value> {
         let lead = self.live_lead(lead_id)?;
-        let session = match self
-            .roster(&lead)?
+        let roster = self.roster(&lead);
+        roster.require_current()?;
+        let session = match roster
+            .members
             .into_iter()
             .find(|member| member.handle == worker)
         {
@@ -4415,8 +4495,12 @@ impl TeamOps for TeamService {
                 return Err(CoreError::Invalid("the app is closing".into()));
             }
             let lead = self.live_lead(lead_id)?;
-            let roster = self.roster(&lead)?;
+            let roster = self.roster(&lead);
+            if roster.require_current().is_err() {
+                return Ok(json!({"state": "roster_not_current", "roster_state": roster.state}));
+            }
             self.point("team_wait_roster", lead_id);
+            let roster = roster.members;
             let queued = roster
                 .iter()
                 .any(|member| selected(member) && member.word() == "queued");
@@ -4479,8 +4563,9 @@ impl TeamOps for TeamService {
         let lead = self.live_lead(lead_id)?;
         let budget = self.budget_for(lead_id)?;
         let paused = self.is_paused(lead_id, budget)?;
+        let roster = self.roster(&lead);
         let mut workers = Vec::new();
-        for member in self.roster(&lead)? {
+        for member in roster.members {
             let (position, last_line) = match &member.place {
                 Place::Queued(position) => (Some(*position), None),
                 Place::Started(session) => {
@@ -4500,7 +4585,11 @@ impl TeamOps for TeamService {
             }
             workers.push(row);
         }
-        Ok(json!({"paused": paused, "workers": workers}))
+        let mut status = json!({"paused": paused, "workers": workers});
+        if !matches!(roster.state, RosterState::Current) {
+            status["roster_state"] = json!(roster.state);
+        }
+        Ok(status)
     }
 
     /// Stops one worker of this lead: a queued one is dropped, a running one is put to sleep (its history stays).
@@ -4516,7 +4605,8 @@ impl TeamOps for TeamService {
 
 impl TeamService {
     fn stop_worker_rows(&self, lead_id: &str, worker: &str, lost_changed: &mut bool) -> Result<()> {
-        self.live_lead(lead_id)?;
+        let lead = self.live_lead(lead_id)?;
+        self.roster(&lead).require_current()?;
         let (dropped, linked) = {
             let mut state = self.lock();
             let before = state.queue.len();
@@ -5548,6 +5638,219 @@ enabled = false
         }
         assert_eq!(core.sessions.list().unwrap().len(), 2);
     }
+    #[test]
+    fn m38_terminal_worker_retry_does_not_consume_or_replace() {
+        let (_data, core, lead, worker) = terminal_worker_rig();
+        core.db
+            .conn()
+            .execute(
+                "INSERT INTO team_pending(id,lead_id,kind,worker_id,ord,payload,created_at)
+             VALUES ('task',?1,'worker',?2,1,'{}','now')",
+                rusqlite::params![lead.id, worker.id],
+            )
+            .unwrap();
+        let work = pending(&core, &lead.id, "worker");
+        let before = serde_json::to_value(core.sessions.list().unwrap()).unwrap();
+        let transcript = core
+            .sessions
+            .transcript_tail(&worker.id, 100)
+            .unwrap()
+            .len();
+        core.team.lock().retrying.insert(worker.id.clone());
+
+        for agent in [None, Some(AgentKind::Claude), Some(AgentKind::Codex)] {
+            let result = core.team.retry(&worker.id, agent);
+            assert!(
+                matches!(result, Err(CoreError::Invalid(ref message)) if message == "terminal worker: not supported yet"),
+                "terminal retry must refuse before the in-flight check: {result:?}"
+            );
+        }
+
+        assert!(core.team.lock().retrying.remove(&worker.id));
+        assert_eq!(pending(&core, &lead.id, "worker"), work);
+        assert_eq!(
+            serde_json::to_value(core.sessions.list().unwrap()).unwrap(),
+            before
+        );
+        assert_eq!(
+            core.sessions
+                .transcript_tail(&worker.id, 100)
+                .unwrap()
+                .len(),
+            transcript
+        );
+    }
+    #[cfg(windows)]
+    #[test]
+    fn m38_grid_send_refuses_at_the_shared_terminal_boundary() {
+        struct Writer(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Writer {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let (data, core, lead, worker) = terminal_worker_rig();
+        let id = &worker.id;
+        core.pty
+            .open(
+                id,
+                crate::pty::PtySpec {
+                    program: "cmd.exe".into(),
+                    args: vec!["/D".into(), "/Q".into()],
+                    cwd: data.path().into(),
+                    env: vec![],
+                    env_remove: vec![],
+                    cols: 80,
+                    rows: 24,
+                },
+                crate::pty::PtyHooks::none(),
+            )
+            .unwrap();
+        let writes = Arc::new(Mutex::new(Vec::new()));
+        core.pty
+            .writer_for_test(id, Box::new(Writer(writes.clone())));
+
+        for (agent, output) in [
+            (AgentKind::Claude, &b"Trust this workspace?"[..]),
+            (AgentKind::Codex, &b"\x1b]7501;state=blocked\x07"[..]),
+            (
+                AgentKind::Codex,
+                &b"\x1b]7501;state=idle\x07Answer this question"[..],
+            ),
+        ] {
+            core.terminal.test_starting_worker(id, agent);
+            core.terminal.test_output(id, output);
+            // The Grid's earlier ready state is no longer authoritative at the send boundary.
+            core.db
+                .conn()
+                .execute(
+                    "UPDATE sessions SET state='waiting_input' WHERE id=?1",
+                    [id],
+                )
+                .unwrap();
+            assert_eq!(
+                core.terminal_send_text(id, "yes").unwrap_err().code(),
+                crate::error::ErrorCode::InputRefusedPrompt
+            );
+        }
+        assert!(core.team.send(&lead.id, "w1", "yes").is_err());
+        assert!(writes.lock().unwrap().is_empty());
+        core.pty.kill(id).unwrap();
+    }
+    #[test]
+    fn m38_unnumbered_member_does_not_block_team_writes() {
+        let (r, _) = counted_rig();
+        let team = &r.core.team;
+        let lead = &r.lead.id;
+        let mut settings = r.core.settings.get().unwrap().team;
+        settings.max_workers_per_session = 2;
+        r.core
+            .settings
+            .set(crate::model::SettingsPatch {
+                team: Some(settings),
+                ..Default::default()
+            })
+            .unwrap();
+
+        let worker = message_worker(&r);
+        let renamed = message_worker_n(&r, 2);
+        r.core.chat.test_successful_handle(&worker.id);
+        r.core.chat.test_successful_handle(&renamed.id);
+        let queued = queue_job(&r, "work after a slot frees").unwrap();
+        assert_eq!(queued["worker"], "w3");
+        assert_eq!(queued["status"], "queued");
+
+        r.core
+            .sessions
+            .update(
+                &renamed.id,
+                crate::model::SessionPatch {
+                    title: Some("Renamed worker".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        // Simulate handle lookup after restart, when only the stored titles remain.
+        team.lock().teams.get_mut(lead).unwrap().workers.clear();
+
+        team.send(lead, "w1", "keep working")
+            .expect("a renamed sibling must not block sending to w1");
+        assert_eq!(team.wait(lead, "w1", 0).unwrap()["state"], "running");
+        assert!(matches!(
+            team.wait(lead, "w2", 0),
+            Err(CoreError::Invalid(text)) if text == "no such worker: w2"
+        ));
+        assert_eq!(team.view(lead).unwrap().running, 2);
+        assert!(
+            team.pick_for(None).unwrap().is_none(),
+            "both slots are occupied"
+        );
+        assert_eq!(team.stop(lead, "w1").unwrap()["status"], "stopped");
+        assert_eq!(team.view(lead).unwrap().running, 1);
+        let (job, _held, _claim, _permits) = team.pick_for(None).unwrap().unwrap();
+        assert_eq!(job.handle(), "w3");
+    }
+
+    #[test]
+    fn m38_roster_read_failure_is_not_empty_success() {
+        let r = pending_rig();
+        let team = &r.core.team;
+        let lead = &r.lead.id;
+        let snapshot = || serde_json::to_value(team.view(lead).unwrap()).unwrap();
+
+        assert_eq!(
+            snapshot()["roster_state"],
+            "current",
+            "an empty roster is authoritative"
+        );
+        assert_eq!(team.status(lead).unwrap()["workers"], json!([]));
+        assert!(
+            matches!(team.wait(lead, "any", 0), Err(CoreError::Invalid(text)) if text == "no workers")
+        );
+
+        let worker = message_worker(&r);
+        team.lock().teams.get_mut(lead).unwrap().workers.clear();
+        assert_eq!(snapshot()["roster_state"], "current");
+        assert_eq!(team.status(lead).unwrap()["workers"][0]["worker"], "w1");
+        let job = queue_job(&r, "keep this queued").unwrap();
+        let handle = job["worker"].as_str().unwrap();
+        let queued = pending(&r.core, lead, "worker");
+        assert_eq!(queued.len(), 1);
+
+        // A BLOB in a TEXT column makes SQLite fail to decode this worker, while the lead still reads.
+        r.core
+            .db
+            .conn()
+            .execute("UPDATE sessions SET title=X'80' WHERE id=?1", [&worker.id])
+            .unwrap();
+        assert_eq!(snapshot()["roster_state"], "unavailable");
+        assert_eq!(
+            team.wait(lead, "any", 0).unwrap()["roster_state"],
+            "unavailable"
+        );
+        assert_eq!(team.status(lead).unwrap()["roster_state"], "unavailable");
+        assert!(team
+            .send(lead, "w1", "do not act on old roster data")
+            .is_err());
+        assert!(team.stop(lead, handle).is_err());
+        assert_eq!(pending(&r.core, lead, "worker"), queued);
+
+        r.core
+            .db
+            .conn()
+            .execute(
+                "UPDATE sessions SET title=?2 WHERE id=?1",
+                [&worker.id, &worker.title],
+            )
+            .unwrap();
+        assert_eq!(snapshot()["roster_state"], "current");
+        team.stop(lead, handle).unwrap();
+        assert!(pending(&r.core, lead, "worker").is_empty());
+    }
 
     #[cfg(windows)]
     fn stop_terminal_worker(all: bool) {
@@ -6108,6 +6411,62 @@ enabled = false
                 .collect::<Vec<_>>(),
             before.iter().map(|r| &r.0).collect::<Vec<_>>()
         );
+    }
+    // S-TEAM-8
+    #[test]
+    fn m38_admission_picks_the_oldest_eligible_worker() {
+        let r = pending_rig();
+        let first = queue_job(&r, "first").unwrap();
+        let second = queue_job(&r, "second").unwrap();
+        assert_eq!(first["position"], 1);
+        assert_eq!(second["position"], 2);
+        assert!(r.core.team.pick_for(None).unwrap().is_none());
+
+        r.core.team.lock().starting.clear();
+        let (job, _held, _claim, _permits) = r.core.team.pick_for(None).unwrap().unwrap();
+        assert_eq!(job.handle(), first["worker"].as_str().unwrap());
+    }
+
+    #[test]
+    fn m38_queue_keeps_claimed_job_when_roster_becomes_incomplete() {
+        let r = pending_rig();
+        let team = &r.core.team;
+        let lead = &r.lead.id;
+        let worker = message_worker(&r);
+        let duplicate = message_worker_n(&r, 2);
+        team.lock().teams.get_mut(lead).unwrap().workers.clear();
+        queue_job(&r, "preserve this task").unwrap();
+        let queued = pending(&r.core, lead, "worker");
+
+        let db = r.core.db.clone();
+        team.set_test_point(move |phase, _| {
+            if phase == "picked" {
+                db.conn()
+                    .execute(
+                        "UPDATE sessions SET title=?2 WHERE id=?1",
+                        [&duplicate.id, &worker.title],
+                    )
+                    .unwrap();
+            }
+        });
+        team.lock().starting.clear();
+        assert!(team.drain_for(None).unwrap().is_empty());
+        assert_eq!(pending(&r.core, lead, "worker"), queued);
+        assert_eq!(r.core.sessions.list().unwrap().len(), 3);
+        assert_eq!(team.view(lead).unwrap().queued.len(), 1);
+        assert_eq!(team.status(lead).unwrap()["roster_state"], "incomplete");
+        assert_eq!(
+            team.wait(lead, "w1", 0).unwrap()["roster_state"],
+            "incomplete"
+        );
+        assert!(matches!(
+            team.send(lead, "w1", "ambiguous target"),
+            Err(CoreError::Conflict(text)) if text == ROSTER_NOT_CURRENT
+        ));
+        assert!(matches!(
+            team.stop(lead, "w1"),
+            Err(CoreError::Conflict(text)) if text == ROSTER_NOT_CURRENT
+        ));
     }
 
     // S-UB-5

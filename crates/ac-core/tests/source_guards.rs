@@ -13,6 +13,16 @@ const TEST_ONLY_FILES: &[&str] = &[
     "crates/ac-core/src/bin/fake_agent.rs",
 ];
 
+#[test]
+fn m38_queue_has_no_parallel_admission_helper() {
+    assert!(
+        shipped_lines()
+            .iter()
+            .all(|(_, _, line)| !line.contains("next_admissible")),
+        "next_admissible must be removed in favor of production queue admission"
+    );
+}
+
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }

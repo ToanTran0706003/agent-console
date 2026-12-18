@@ -62,20 +62,6 @@ pub fn admit(load: &Load, s: &TeamSettings, max_terminals: u16, terminal: bool) 
     Admission::Queue(reason)
 }
 
-/// FIFO, but a lead at its cap does not block later entries from other leads.
-// Keep the explicit lifetime of the planned public interface.
-#[allow(clippy::needless_lifetimes)]
-pub fn next_admissible<'a, T>(
-    queue: &'a [T],
-    lead_of: impl Fn(&T) -> &str,
-    running_for: impl Fn(&str) -> u32,
-    cap: u32,
-) -> Option<usize> {
-    queue
-        .iter()
-        .position(|entry| running_for(lead_of(entry)) < cap)
-}
-
 /// Available physical memory in MiB; unknown off Windows or on API failure.
 #[cfg(windows)]
 pub fn free_ram_mb() -> Option<u64> {
@@ -203,7 +189,7 @@ mod tests {
 
     // S-TEAM-8
     #[test]
-    fn global_cap_fifo_across_projects() {
+    fn global_cap_queues_workers() {
         let settings = TeamSettings::default();
         let mut load = idle();
         load.running_global = 7;
@@ -215,32 +201,6 @@ mod tests {
                 Admission::Queue(QueueReason::GlobalLimit)
             );
         }
-        let mut queue = vec!["project-b/lead-1", "project-a/lead-2", "project-b/lead-1"];
-        for expected in ["project-b/lead-1", "project-a/lead-2", "project-b/lead-1"] {
-            let index = next_admissible(&queue, |lead| *lead, |_| 0, 4).unwrap();
-            assert_eq!(index, 0);
-            assert_eq!(queue.remove(index), expected);
-        }
-        assert_eq!(next_admissible(&queue, |lead| *lead, |_| 0, 4), None);
-    }
-
-    // S-TEAM-8
-    #[test]
-    fn fair_queue_skips_capped_lead() {
-        let queue = ["a", "a", "b", "c"];
-        assert_eq!(
-            next_admissible(
-                &queue,
-                |lead| *lead,
-                |lead| if lead == "a" { 4 } else { 0 },
-                4
-            ),
-            Some(2)
-        );
-        assert_eq!(next_admissible(&queue, |lead| *lead, |_| 4, 4), None);
-        assert_eq!(next_admissible(&queue, |lead| *lead, |_| 5, 4), None);
-        assert_eq!(next_admissible(&queue, |lead| *lead, |_| 0, 0), None);
-        assert_eq!(next_admissible(&queue, |lead| *lead, |_| 3, 4), Some(0));
     }
 
     // S-TEAM-8

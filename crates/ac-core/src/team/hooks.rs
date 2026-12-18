@@ -675,7 +675,7 @@ mod tests {
         let claude = terminal_worker(&core, &lead, AgentKind::Claude, 2);
         let delivering = |id: &str| core.team.lock().delivering.contains(id);
         let state = |id: &str| core.sessions.get(id).unwrap().state;
-        let word = |at: usize| core.team.roster(&lead).unwrap()[at].word();
+        let word = |at: usize| core.team.roster(&lead).members[at].word();
 
         // Codex's start-up, before the task's CR: its states are reported, but that is not the task
         core.terminal
@@ -773,7 +773,7 @@ mod tests {
         let worker = ended(&core, &lead, 1);
         assert_eq!(state(&worker.id), SessionState::Working, "done, no words");
         assert!(!core.team.lock().delivering.contains(&worker.id));
-        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "running");
+        assert_eq!(core.team.roster(&lead).members[0].word(), "running");
         assert_eq!(
             core.team.wait(&lead.id, "w1", 0).unwrap()["state"],
             "running"
@@ -850,7 +850,7 @@ mod tests {
             core.sessions.get(&worker.id).unwrap().state,
             SessionState::Working
         );
-        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "running");
+        assert_eq!(core.team.roster(&lead).members[0].word(), "running");
     }
 
     // S-TEAM-12
@@ -869,7 +869,7 @@ mod tests {
         let worker = terminal_worker(&core, &lead, AgentKind::Codex, 1);
         core.terminal
             .test_starting_worker(&worker.id, AgentKind::Codex);
-        let word = || core.team.roster(&lead).unwrap()[0].word();
+        let word = || core.team.roster(&lead).members[0].word();
         assert_eq!(word(), "running", "a worker that waits for its task");
 
         core.terminal.test_tick(&worker.id);
@@ -1050,14 +1050,14 @@ mod tests {
         );
         let ready = core.sessions.get(&worker.id).unwrap();
         assert_eq!(ready.state, SessionState::WaitingInput);
-        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "running");
+        assert_eq!(core.team.roster(&lead).members[0].word(), "running");
         assert!(!core
             .team
             .sleep_if_idle(&worker.id, &ready.updated_at)
             .unwrap());
         core.terminal.test_submit_worker(&worker.id);
         assert_ne!(
-            core.team.roster(&lead).unwrap()[0].word(),
+            core.team.roster(&lead).members[0].word(),
             "done",
             "CR alone must not report a worker done before UserPromptSubmit"
         );
@@ -1070,12 +1070,12 @@ mod tests {
             .status,
             200
         );
-        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "running");
+        assert_eq!(core.team.roster(&lead).members[0].word(), "running");
         assert_eq!(
             on_hook(&core.team, &worker.id, br#"{"hook_event_name":"Stop"}"#).status,
             200
         );
-        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "done");
+        assert_eq!(core.team.roster(&lead).members[0].word(), "done");
 
         // Missing hooks must release the guard at the injectable cap, too.
         core.terminal
@@ -1085,7 +1085,7 @@ mod tests {
             });
         core.team.lock().delivering.insert(worker.id.clone());
         core.terminal.test_submit_worker(&worker.id);
-        assert_eq!(core.team.roster(&lead).unwrap()[0].word(), "done");
+        assert_eq!(core.team.roster(&lead).members[0].word(), "done");
 
         core.team.lock().delivering.insert(worker.id.clone());
         core.team.terminal_exited(&worker.id);
