@@ -47,12 +47,20 @@ export function violation(prop: string, value: string): string | null {
   return null;
 }
 
+// Only these declarations in the approved look v2 tab strip depart from the scale.
+const tabStripExceptions = new Set([
+  'body[data-ui="next"] .tab:hover { background: rgba(255,255,255,.06)',
+  'body[data-ui="next"] .tab[data-active="true"] { background: rgba(255,255,255,.05)',
+  'body[data-ui="next"] .pane[data-focused="true"] .tab[data-active="true"] { box-shadow: inset 0 0 0 1px rgba(255,255,255,.05)',
+  'body[data-ui="next"] .tab-action { border-radius: 5px',
+]);
+
 function scaleErrors(name: string, text: string): string[] {
   return declarations(text)
     .filter(d => !(name === "next/Chat.css" && d.selector === 'body[data-ui="next"] .chat .md :not(pre) > code' &&
       d.prop === "border-radius" && d.value === "5px"))
     .map(d => ({ ...d, why: violation(d.prop, d.value) }))
-    .filter(d => d.why)
+    .filter(d => d.why && !(name === "next/frame.css" && tabStripExceptions.has(`${d.selector} { ${d.prop}: ${d.value}`)))
     .map(d => `${d.line}: ${d.prop}: ${d.value} — ${d.why}`);
 }
 describe("design scale (C3)", () => {

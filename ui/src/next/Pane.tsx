@@ -14,6 +14,8 @@ import { composing } from "../ui/hotkeys";
 import { Icon } from "../ui/Icon";
 import { StateGlyph } from "../ui/StateGlyph";
 import { Menu, type MenuItem } from "../ui/Menu";
+import { Tooltip } from "../ui/Tooltip";
+import { absolutePath } from "../features/files/tree";
 import { leaves, move, reconcile, resize, split, type Branch, type Layout, type Leaf, type Node } from "./panes";
 import { closeTerminals } from "../features/tabs/CloseTerminal";
 import { TerminalTabs } from "./TerminalTabs";
@@ -47,8 +49,10 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
   const sessions = useSessions(s => s.byId);
   const [saved, setSaved] = useState<{ workspace?: Workspace; layouts: Map<string, Layout> }>({ layouts: new Map() });
   const drag = useRef<{ id: string; workspace: string } | null>(null);
+  const [dragging, setDragging] = useState(false);
   const [anchor, setAnchor] = useState<HTMLButtonElement>();
   const [paneMenu, setPaneMenu] = useState<{ key: string; anchor: HTMLButtonElement }>();
+  const [newMenu, setNewMenu] = useState<string>();
   const [over, setOver] = useState<string | null>(null);
   const tabs = workspace?.tabs ?? [];
   const ids = tabs.map(tab => tab.id);
@@ -101,6 +105,31 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
       window.removeEventListener("resize", reserve);
     };
   }, [layout.tree, workspaceKey]);
+  useLayoutEffect(() => {
+    const cleanups = [...root.current!.querySelectorAll<HTMLElement>(".strip [role=tablist]")].map(list => {
+      const update = () => {
+        list.toggleAttribute("data-fade-start", list.scrollLeft > 1);
+        list.toggleAttribute("data-fade-end", list.scrollWidth - list.clientWidth - list.scrollLeft > 1);
+      };
+      const wheel = (event: WheelEvent) => {
+        if (!event.deltaY || list.scrollWidth <= list.clientWidth) return;
+        event.preventDefault();
+        list.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? list.clientWidth : 1);
+      };
+      const observer = new ResizeObserver(update);
+      observer.observe(list);
+      for (const tab of list.children) observer.observe(tab);
+      list.addEventListener("scroll", update);
+      list.addEventListener("wheel", wheel, { passive: false });
+      update();
+      return () => {
+        observer.disconnect();
+        list.removeEventListener("scroll", update);
+        list.removeEventListener("wheel", wheel);
+      };
+    });
+    return () => cleanups.forEach(cleanup => cleanup());
+  }, [layout.tree, workspaceKey]);
   useEffect(() => {
     if (pendingLeaf) root.current?.querySelector<HTMLElement>(".pending-pane")?.focus();
   }, [pendingLeaf?.key, pendingCreation]);
@@ -122,13 +151,15 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
       (focused?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ??
         focused?.querySelector<HTMLElement>('[role="tabpanel"]'))?.focus();
     }
-    root.current?.querySelectorAll<HTMLElement>('[role="tab"][aria-selected="true"]').forEach(tab =>
+    root.current?.querySelectorAll<HTMLElement>('.tab[data-active="true"]').forEach(tab =>
       tab.scrollIntoView?.({ block: "nearest", inline: "nearest" }));
   }, [layout, workspace]);
   useLayoutEffect(() => {
     drag.current = null;
+    setDragging(false);
     setOver(null);
     setPaneMenu(undefined);
+    setNewMenu(undefined);
   }, [workspace?.key]);
 
   function diffTitle(tab: TabRef) {
@@ -267,6 +298,7 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
         event.preventDefault();
         const source = drag.current;
         drag.current = null;
+        setDragging(false);
         setOver(null);
         if (source && source.workspace === workspace?.key)
           transfer(source.id, node.key, (event.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab);
@@ -279,11 +311,20 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
             const owner = sessions[tab.session_id];
             const title = tab.kind === "session" ? owner?.title ?? t("next.frame.loading")
               : tab.kind === "terminal" ? t("create.modeTerminal") + " " + tab.target : tab.kind === "diff" ? diffTitle(tab) : tab.target ?? t("next.frame.unavailable");
-            return <div key={id} className="tab" data-tab={id} data-active={id === node.active}>
-              <button role="tab" aria-selected={id === node.active} aria-label={title} title={tab.kind === "diff" ? title + "\n" + tabPath(tab) : title}
+            const agent = tab.kind === "session" && owner?.agent !== "blank" ? owner : undefined;
+            const state = agent?.state;
+            const showState = state === "working" || state === "waiting_input" || state === "needs_permission" || state === "error";
+            const path = tabPath(tab);
+            const detail = agent?.worktree?.branch ?? (path && owner ? absolutePath(owner.cwd, path) : path);
+            const tooltip = dragging || anchor || paneMenu || newMenu ? null : <><div>{title}</div>{detail && <div>{detail}</div>}</>;
+            return <div key={id} className="tab" data-tab={id} data-active={id === node.active}
+              onMouseDown={event => { if (event.button === 1) event.preventDefault(); }}
+              onAuxClick={event => { if (event.button === 1) close(tab); }}>
+              <Tooltip content={tooltip} side="bottom">
+              <button role="tab" aria-selected={id === node.active} aria-label={title}
                 tabIndex={id === node.active ? 0 : -1} draggable aria-keyshortcuts="Control+Shift+ArrowLeft Control+Shift+ArrowRight Delete"
-                onDragStart={() => { if (workspace) drag.current = { id, workspace: workspace.key }; }}
-                onDragEnd={() => { drag.current = null; setOver(null); }}
+                onDragStart={() => { if (workspace) { drag.current = { id, workspace: workspace.key }; setDragging(true); } }}
+                onDragEnd={() => { drag.current = null; setDragging(false); setOver(null); }}
                 aria-haspopup="menu" onContextMenu={event => {
                   event.preventDefault();
                   event.currentTarget.focus();
@@ -299,18 +340,23 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
                   });
                 }}
                 onKeyDown={event => tabKey(event, tab, node)}>
-                {owner && <ProviderMark agent={owner.agent} />}<span>{title}</span>
-                {tab.pinned && <Icon name="pin" size={12} />}
+                <span className="tab-mark">{agent ? <ProviderMark agent={agent.agent} />
+                  : <Icon name={tab.kind === "file" ? "file" : tab.kind === "diff" ? "diff" : "terminal"} size={14} />}</span>
+                <span className="tab-label">{title}</span>
+                {showState && <span className="tab-state" data-state={state} role="img" aria-label={t("state." + state)} />}
               </button>
-              {!tab.pinned && <button className="tab-action tab-close" title={t("next.pane.close", { title })}
+              </Tooltip>
+              {tab.pinned ? <span className="tab-action tab-pin"><Icon name="pin" size={12} /></span>
+                : <button className="tab-action tab-close" title={t("next.pane.close", { title })}
                 onClick={() => close(tab)}><Icon name="x" size={12} /></button>}
             </div>;
           })}
         </div>
         <NewTabTrigger key={workspace?.key} actions={() => tabActions(session ?? workspaceSession, targetFor(node, session))}
+          open={newMenu === node.key} setOpen={open => setNewMenu(open ? node.key : undefined)}
           focusLeaf={() => activate(node)} />
         <div className="strip-drag-space" data-tauri-drag-region={top || undefined} />
-        <button type="button" className="strip-pane-actions" title={paneMenuLabel}
+        <Tooltip content={menuOpen ? null : paneMenuLabel} side="bottom"><button type="button" className="strip-pane-actions" aria-label={paneMenuLabel}
           aria-haspopup="menu" aria-expanded={menuOpen}
           onClick={event => setPaneMenu(menuOpen ? undefined : { key: node.key, anchor: event.currentTarget })}
           onKeyDown={event => {
@@ -320,7 +366,7 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
               event.preventDefault();
               setPaneMenu({ key: node.key, anchor: event.currentTarget });
             }
-          }}><Icon name="dots" size={14} /></button>
+          }}><Icon name="dots" size={14} /></button></Tooltip>
         {menuOpen && <Menu label={paneMenuLabel} anchor={paneMenu.anchor} onClose={() => setPaneMenu(undefined)}
           className="workspace-session-menu" align="end" returnFocusOnTab showClippedLabels items={[
             ...splits.map(({ id, axis, label }): MenuItem => ({
@@ -366,15 +412,16 @@ export function Pane({ frame, tabActions, finding, closeFind, start, focusedTarg
   </div>;
 }
 
-function NewTabTrigger({ actions, focusLeaf }: {
+function NewTabTrigger({ actions, focusLeaf, open, setOpen }: {
   actions: () => [Action, Action, Action];
   focusLeaf: () => void;
+  open: boolean;
+  setOpen: (open: boolean) => void;
 }) {
   const t = useT();
   const label = t("settings.shortcut.new-tab");
   const anchor = useRef<HTMLButtonElement>(null);
   const [prepared, prepare] = useState(false);
-  const [open, setOpen] = useState(false);
   const rows: MenuItem[] = [];
   if (prepared || open) {
     const [terminal, ...agents] = actions();
@@ -386,16 +433,16 @@ function NewTabTrigger({ actions, focusLeaf }: {
       { kind: "head", label: t("next.pane.agents") }, ...agents.map(action => row(action)));
   }
   return <>
-    <button ref={anchor} type="button" className="strip-new-tab" title={label} aria-label={label}
+    <Tooltip content={open ? null : label} side="bottom"><button ref={anchor} type="button" className="strip-new-tab" aria-label={label}
       aria-haspopup="menu" aria-expanded={open} onFocus={() => prepare(true)} onPointerEnter={() => prepare(true)}
-      onClick={() => setOpen(value => !value)} onKeyDown={event => {
+      onClick={() => setOpen(!open)} onKeyDown={event => {
         if (composing(event)) {
           if (event.key === "Enter" || event.key === " ") event.preventDefault();
         } else if (event.key === "ArrowDown") {
           event.preventDefault();
           setOpen(true);
         }
-      }}><Icon name="plus" size={14} /></button>
+      }}><Icon name="plus" size={14} /></button></Tooltip>
     {open && <Menu label={label} anchor={anchor.current ?? undefined} items={rows}
       className="strip-new-tab-menu" gap={6} returnFocusOnTab onClose={() => setOpen(false)} />}
   </>;

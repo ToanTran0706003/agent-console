@@ -12,6 +12,12 @@ Use one thin scrollbar theme in tokens.css for every scroll area, including port
 
 The reference used 2 for grouped controls, 6 for icon gaps, 10 for list insets, 14 for detail insets, 18 for title and footer alignment and 22 for the section break. Round those offsets to the nearest grid step within the closed scale. Keep heights separate from spacing. Use the named radii for new work. The sample 5 px close radius, 7 px padding, fractional text and 15 px dialog heading fall outside the scales. Use the control radius, grid padding, code and medium body styles respectively. Keep the final 36 px strip throughout.
 
+### Look v2 tab strip
+
+The approved look v2 strip uses a 36 px strip with 2 px gaps and padding 0 4 px 0 6 px. Pills are 26 px high, 96–200 px wide, with 8 px radius, padding 0 4 px 0 8 px and a 6 px gap between the mark, label and state dot. The state dot is 6 px. The close or pin slot is 16 × 16 px with a 5 px radius, and the new-tab and pane-actions buttons are 26 × 26 px. These values apply only to the tab strip.
+
+The hover fill is 6% white. Active pills use `--active-tab` (8.5% white) in the focused pane with a 5% white inset hairline, and 5% white in the unfocused pane. The status dot uses the existing semantic tokens.
+
 ## Type
 
 Use Geist, Segoe UI Variable Text, Segoe UI, sans-serif, with the user override. Fonts load locally; the Geist bundle is a follow-up, so the default currently uses installed Geist or the fallbacks. Body 13/20 regular 400 or medium 500. Never shrink body copy. Secondary metadata and footer use 12/16 at 400. Terminal text, branches, paths, commands and code use JetBrains Mono, Cascadia Mono, Consolas, monospace 13/20 at 400. Dialog headings use 16/24 at 500. Only integer font sizes are allowed. Use tabular lining figures in tables. Truncate long names with ellipsis and a full tooltip. Wrap essential instructions.
