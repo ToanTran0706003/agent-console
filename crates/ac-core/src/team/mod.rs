@@ -358,7 +358,7 @@ impl Member {
 struct Roster {
     state: RosterState,
     members: Vec<Member>,
-    running: u32,
+    worker_ids: Vec<String>,
 }
 impl Roster {
     fn require_current(&self) -> Result<()> {
@@ -2226,19 +2226,25 @@ impl TeamService {
         let (token_budget, budget_custom) =
             self.resolve_budget(lead_id, settings.team.token_budget)?;
         let roster = self.roster(&lead);
+        // Counting running workers can wait on a message gate; only the view needs this count.
+        let roster_running = roster
+            .worker_ids
+            .iter()
+            .filter(|id| self.sessions.is_running(id))
+            .count() as u32;
         let tokens_used = self.tokens_used(lead_id)?;
         let mut state = self.lock();
         let running = if matches!(roster.state, RosterState::Current) {
             state
                 .last_roster_running
-                .insert(lead_id.into(), roster.running);
-            roster.running
+                .insert(lead_id.into(), roster_running);
+            roster_running
         } else {
             state
                 .last_roster_running
                 .get(lead_id)
                 .copied()
-                .unwrap_or(roster.running)
+                .unwrap_or(roster_running)
         };
         Ok(TeamView {
             lead_id: lead_id.into(),
@@ -3219,7 +3225,7 @@ impl TeamService {
                 return Roster {
                     state: RosterState::Unavailable,
                     members: Vec::new(),
-                    running: 0,
+                    worker_ids: Vec::new(),
                 };
             }
         };
@@ -3239,10 +3245,7 @@ impl TeamService {
                     .collect::<Vec<_>>(),
             )
         };
-        let running = sessions
-            .iter()
-            .filter(|session| self.sessions.is_running(&session.id))
-            .count() as u32;
+        let worker_ids = sessions.iter().map(|session| session.id.clone()).collect();
         let mut state = RosterState::Current;
         let mut members = Vec::new();
         let mut seen = HashSet::new();
@@ -3296,7 +3299,7 @@ impl TeamService {
         Roster {
             state,
             members,
-            running,
+            worker_ids,
         }
     }
 
