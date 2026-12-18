@@ -17,6 +17,7 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [dev-dependencies]
+ac-core = { path = "../ac-core", features = ["testing"] }
 tempfile = "3"
 
 [target.'cfg(windows)'.dev-dependencies]

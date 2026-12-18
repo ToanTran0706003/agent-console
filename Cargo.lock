@@ -4382,6 +4382,7 @@ dependencies = [
 name = "termplex-host"
 version = "0.3.0"
 dependencies = [
+ "ac-core",
  "serde",
  "serde_json",
  "tempfile",
