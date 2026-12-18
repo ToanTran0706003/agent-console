@@ -531,6 +531,23 @@ it("shows machine connection and folds its sessions when multiple machines have 
   await user.click(machine);
   expect(list.queryByRole("button", { name: "UAT-95 làm tròn tiền" })).toBeNull();
 });
+it.each(["UAT-95 làm tròn tiền", "Đẩy nhánh lên remote"])("shows the card title once while preserving the session label %s", async title => {
+  await setup(api => {
+    api.seed.sessions.forEach(s => { s.host_id = "local"; });
+    api.seed.sessions.filter(s => s.project_id === "b").forEach(s => { s.state = "waiting_input"; s.unread = true; });
+    api.seed.sessions.find(s => s.id === "s-perm")!.title = title;
+    api.seed.transcripts["s-wait"] = [];
+    api.seed.transcripts["s-perm"] = [];
+  });
+  const card = within(screen.getByRole("group", { name: "UAT-95 làm tròn tiền" }));
+  expect(card.getAllByText("UAT-95 làm tròn tiền")).toHaveLength(1);
+  expect(card.getAllByText("Needs you")).toHaveLength(1);
+  expect(card.getAllByRole("button", { name: title }).find(row => row.dataset.session === "s-perm"))
+    .toHaveTextContent(title === "UAT-95 làm tròn tiền" ? "Waiting for you" : title);
+});
+it("uses the quiet selection ring only for pane body focus", () => {
+  expect(css).toMatch(/body\[data-ui="next"\] \.pane-body:focus-visible\s*\{[^}]*outline:\s*1px solid var\(--selection-ring\);/);
+});
 it("shows only one needs-you fallback per card and replaces it with a known question", async () => {
   await setup(api => {
     api.seed.sessions.forEach(s => { s.host_id = "local"; });

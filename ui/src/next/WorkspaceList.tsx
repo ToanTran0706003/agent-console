@@ -294,7 +294,8 @@ export function WorkspaceList({ active, currentId, start, add, startProject, act
       </Tooltip><div className="workspace-title-end"><time dateTime={latest.updated_at} title={time.full}>{time.compact}</time>{actionButton(menuSession)}</div></div>
       {open && members.map((s, index) => {
         const activity = activities[index]!;
-        return row(s, s.id !== menuSession.id, activity.fallback && index !== fallbackIndex ? { text: s.title, attention: false } : activity);
+        return row(s, s.id !== menuSession.id, activity.fallback && index !== fallbackIndex
+          ? { text: s.title === title ? t("state." + s.state) : s.title, attention: false } : activity);
       })}
       {open && worktree && <div className="workspace-branch" title={worktree.branch}><Icon name="branch" size={12} /><span>{worktree.branch}</span></div>}
     </div>;
