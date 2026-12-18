@@ -61,12 +61,12 @@ it("starts with a warning and blocks settings writes until Retry reads saved dat
   await waitFor(() => expect(api.seed.settings.theme).toBe("dark"));
   expect(screen.queryByRole("button", { name: /Thử đọc lại|Retry load/ })).toBeNull();
 
-  act(() => api.emit("app://quit-requested", { sessions: 1, terminals: 0, uncounted: false }));
+  act(() => api.emit("app://quit-requested", { sessions: 1, terminals: 0, kept_local_terminals: 0, uncounted: false }));
   expect(await screen.findByRole("dialog")).toBeVisible();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(api.calls.some(c => c.name === "appQuitCancel")).toBe(true);
-  act(() => api.emit("app://quit-requested", { sessions: 0, terminals: 1, uncounted: false }));
+  act(() => api.emit("app://quit-requested", { sessions: 0, terminals: 1, kept_local_terminals: 0, uncounted: false }));
   await user.click(await screen.findByRole("button", { name: /^(Thoát|Quit)$/ }));
   expect(api.calls.filter(c => c.name === "appQuit")).toEqual([{ name: "appQuit", args: [true] }]);
 });

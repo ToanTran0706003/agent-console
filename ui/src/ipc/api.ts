@@ -400,6 +400,8 @@ export interface Api {
   ptyList(): Promise<PtyInfo[]>;
   ptyKill(id: string): Promise<void>;
   ptyKillAll(): Promise<number>;
+  hostStopAllLocal(keys: string[]): Promise<number>;
+  hostSetTrayCountText(text: string): Promise<void>;
   /**
    * M27-T01: attaches a terminal tab's view to its shell (PTY id `tab:<tab id>`), starting the shell in the session's folder
    * when none runs: the tab's first view since the launch, or after the shell exited. Output, subscription and `pty-lost` as

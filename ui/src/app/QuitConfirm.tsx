@@ -5,14 +5,15 @@ import type { Api } from "../ipc/api";
 import { useApi } from "../ipc/context";
 import { describeError, withErrorTitle, type DescribedError } from "../ipc/errorText";
 import { flushDrafts } from "../state/unsent";
+import { useUi } from "../state/ui";
 import { ErrorState } from "../ui/ErrorState";
 import { flash } from "../ui/flash";
 import { Icon } from "../ui/Icon";
 import { composing } from "../ui/hotkeys";
 import { Modal } from "../ui/Modal";
 
-function describeWork(t: ReturnType<typeof useT>, { sessions, terminals, uncounted }: RunningWork) {
-  if (uncounted || (!sessions && !terminals)) return t("quit.uncounted");
+function describeStoppingWork(t: ReturnType<typeof useT>, sessions: number, terminals: number) {
+  if (!sessions && !terminals) return "";
   if (!terminals) return t("quit.sessionsOnly", { n: sessions });
   if (!sessions) return t("quit.terminalsOnly", { n: terminals });
   return t("quit.body", {
@@ -21,9 +22,17 @@ function describeWork(t: ReturnType<typeof useT>, { sessions, terminals, uncount
   });
 }
 
+function describeWork(t: ReturnType<typeof useT>, { sessions, terminals, kept_local_terminals, uncounted }: RunningWork) {
+  const stopping = uncounted ? "" : describeStoppingWork(t, sessions, terminals);
+  const kept = kept_local_terminals ? t("m34.quitKept", { n: kept_local_terminals }) : "";
+  const unknown = uncounted ? t("m34.quitUnknown") : "";
+  return [stopping, kept, unknown].filter(Boolean).join(" ") || t("quit.uncounted");
+}
+
 export function QuitConfirm() {
   const api = useApi();
   const t = useT();
+  const language = useUi(s => s.language);
   const [work, setWork] = useState<RunningWork | null>(null);
   // the request on screen, so an answer to an older one cannot touch a newer one
   const shown = useRef<RunningWork | null>(null);
@@ -33,6 +42,33 @@ export function QuitConfirm() {
   const stayButton = useRef<HTMLButtonElement>(null);
   const inFlight = useRef(false);
   const pending = useRef<{ api: Api; read: Promise<RunningWork | null> } | null>(null);
+  const hidden = useRef(false);
+  useEffect(() => {
+    let live = true;
+    let generation = 0;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const refresh = async () => {
+      if (!hidden.current) return;
+      const current = ++generation;
+      const text = await api.ptyList().then(
+        list => t("m34.trayCount", { n: list.filter(info => info.hosted).length }),
+        () => t("m34.trayUnknown"),
+      );
+      if (live && hidden.current && current === generation) await api.hostSetTrayCountText(text).catch(() => undefined);
+    };
+    const update = (visible: boolean) => {
+      hidden.current = !visible;
+      clearInterval(timer);
+      generation++;
+      if (!visible) {
+        void refresh();
+        timer = setInterval(() => void refresh(), 2000);
+      }
+    };
+    const off = [api.on("window-visible", update), api.on("term-ended", () => void refresh()), api.on("session-changed", () => void refresh())];
+    if (hidden.current) update(false);
+    return () => { live = false; clearInterval(timer); off.forEach(remove => remove()); };
+  }, [api, t, language]);
 
   useEffect(() => {
     let live = true;

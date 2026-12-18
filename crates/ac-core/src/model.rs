@@ -1,6 +1,16 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RunningWork {
+    pub sessions: u32,
+    pub terminals: u32,
+    #[serde(default)]
+    pub kept_local_terminals: u32,
+    pub uncounted: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]

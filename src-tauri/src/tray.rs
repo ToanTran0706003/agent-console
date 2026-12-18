@@ -9,6 +9,35 @@ use tauri::{AppHandle, Manager, Window};
 
 const ID: &str = "main";
 
+pub(crate) fn remove(app: &AppHandle) {
+    let _ = app.remove_tray_by_id(ID);
+}
+
+pub(crate) fn set_count_text(app: &AppHandle, text: &str) -> Result<(), String> {
+    if !valid_count_text(text) {
+        return Err("Invalid tray tooltip".into());
+    }
+    if let Some(tray) = app.tray_by_id(ID) {
+        tray.set_tooltip(Some(if text.is_empty() { APP_NAME } else { text }))
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+fn valid_count_text(text: &str) -> bool {
+    text.chars().count() <= 256 && !text.chars().any(char::is_control)
+}
+
+#[cfg(test)]
+#[test]
+fn m34_tray_count_text_limits_unicode_and_controls() {
+    assert!(valid_count_text(&"ổ".repeat(256)));
+    assert!(!valid_count_text(&"ổ".repeat(257)));
+    assert!(!valid_count_text("1\n2"));
+    assert!(!valid_count_text("1\u{007f}"));
+    assert!(valid_count_text(""));
+}
+
 /// The settings, when the core is open: whether a close should hide, and the language of the tray menu.
 fn settings(app: &AppHandle) -> Option<ac_core::model::Settings> {
     app.try_state::<crate::state::AppState>()?

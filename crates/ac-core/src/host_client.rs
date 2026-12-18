@@ -242,11 +242,15 @@ impl HostClient {
         self.request(frame(Some(terminal), Some(self.epoch), message, bytes))
     }
 
-    pub(crate) fn terminal_exited(&self, terminal: &str, identity: (u32, u64)) -> Result<bool> {
+    pub(crate) fn list_terminals(&self) -> Result<Vec<termplex_host::protocol::TerminalInfo>> {
         let reply = self.request(frame(None, Some(self.epoch), Message::List, Vec::new()))?;
         let Message::Listed { terminals } = reply.header.message else {
             return Err(unavailable());
         };
+        Ok(terminals)
+    }
+    pub(crate) fn terminal_exited(&self, terminal: &str, identity: (u32, u64)) -> Result<bool> {
+        let terminals = self.list_terminals()?;
         let info = terminals
             .iter()
             .find(|info| info.terminal == terminal && (info.pid, info.creation_time) == identity)
