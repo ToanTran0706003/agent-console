@@ -215,7 +215,8 @@ test("Ctrl+Enter on a working session steers: a notice, then the message, and th
   expect(await api.sessionQueueList("s-run")).toEqual([]);
 });
 
-test("sessionStop ends the turn: a notice, waiting for input, no echo; the next queued message goes out", async () => {
+// S-CH-20
+test("sessionStop ends the turn and holds queued messages until explicit Resume", async () => {
   vi.useFakeTimers();
   const api = new FakeApi();
   const seen = watch(api, "s-wait");
@@ -223,11 +224,16 @@ test("sessionStop ends the turn: a notice, waiting for input, no echo; the next 
   await api.sessionSend("s-wait", "second", [], false);
   await api.sessionStop("s-wait");
   expect(api.calls.at(-1)).toEqual({ name: "sessionStop", args: ["s-wait"] });
-  expect(seen.map(e => e.type)).toEqual(["user_message", "notice", "turn_completed", "user_message"]);
+  expect(seen.map(e => e.type)).toEqual(["user_message", "notice", "turn_completed"]);
   expect(seen[1]).toEqual({ type: "notice", text: "notice.stopped" });
-  expect(seen[3]).toMatchObject({ type: "user_message", text: "second", steered: false });
-  expect(await api.sessionQueueList("s-wait")).toEqual([]);
-  expect(stateOf(api, "s-wait")).toBe("working"); // the queued message started a new turn
+  expect((await api.sessionQueueList("s-wait")).map(m => m.text)).toEqual(["second"]);
+  expect(api.sessions.find(s => s.id === "s-wait")!.queue_hold).toBe("stopped");
+  expect(stateOf(api, "s-wait")).toBe("waiting_input");
+  await vi.advanceTimersByTimeAsync(800);
+  expect(seen.filter(e => e.type === "assistant_text")).toEqual([]);
+  expect(await api.sessionQueueResume("s-wait")).toEqual([]);
+  expect(seen[3]).toMatchObject({ type: "user_message", text: "second", steered: true });
+  expect(stateOf(api, "s-wait")).toBe("working");
   await vi.advanceTimersByTimeAsync(800);
   // only the second message's echo: the first turn's timer was cancelled by the stop
   expect(seen.filter(e => e.type === "assistant_text")).toEqual([expect.objectContaining({ text: "Received: second" })]);

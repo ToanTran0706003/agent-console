@@ -154,7 +154,8 @@ export function ChatView(props: { active?: boolean; sessionId?: string; composer
         }
       }}
       onCompositionStartCapture={event => { composingBox.current = event.target; }}
-      onCompositionEndCapture={event => { if (composingBox.current === event.target) composingBox.current = null; }}>
+      onCompositionEndCapture={event => { if (composingBox.current === event.target) composingBox.current = null; }}
+      onBlurCapture={event => { if (composingBox.current === event.target) composingBox.current = null; }}>
       <div className="chat-panel">
         {/* M27-T02: a terminal tab of the workspace shows its own shell, over a chat or a terminal session alike */}
         {props.active === undefined && <TerminalSlot id={shownViewer?.kind === "terminal" ? `tab:${shownViewer.tabId}` : session.mode === "terminal" && !shownViewer ? `session:${session.id}` : undefined} />}

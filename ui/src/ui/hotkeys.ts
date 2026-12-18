@@ -86,6 +86,12 @@ export function matchesHotkey(combo: string, event: KeyboardEvent, actionId?: st
  */
 export function composing(e: KeyboardEvent | { nativeEvent: KeyboardEvent }): boolean {
   const key = "nativeEvent" in e ? e.nativeEvent : e;
+  // A composer records its gesture on the textarea so window capture can see it before React key handlers run.
+  const gesture = key.target instanceof HTMLTextAreaElement ? key.target.dataset.imeGesture : undefined;
+  return nativeComposing(key) || gesture === "active" || (gesture === "held" && key.repeat);
+}
+
+export function nativeComposing(key: KeyboardEvent): boolean {
   return key.isComposing || key.keyCode === 229;
 }
 

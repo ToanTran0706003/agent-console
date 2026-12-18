@@ -1386,4 +1386,6 @@ export const vi: Record<Exclude<keyof typeof en, `${string}.one`>, string> = {
   "error.code.last_repository": "Không thể tháo repo cuối cùng khỏi dự án",
   "error.code.last_location": "Repo phải còn ít nhất một vị trí",
   "error.code.project_folder_only": "Dự án thư mục không thể chứa repo",
+  // M39b-T07: chat interruption feedback
+  "m39b.chat.stopUnknown": "Chưa xác nhận lượt chạy đã dừng",
 };

@@ -19,13 +19,14 @@ const selectionChanged = (selection: Confirmation, list: QueuedMessage[] | undef
   ? list?.length !== selection.items.length || selection.items.some((item, index) => list[index]?.id !== item.id)
   : !list?.some(item => item.id === selection.item.id);
 
-export function Queue({ sessionId: id, onEdit, composer, deliveries, pending, uncertainty }: {
+export function Queue({ sessionId: id, onEdit, composer, deliveries, pending, uncertainty, sendBlocked }: {
   sessionId: string;
   onEdit: (text: string, files: string[]) => void;
   composer: RefObject<HTMLTextAreaElement | null>;
   deliveries?: ReturnType<typeof useDeliveries>;
   pending?: ReactNode;
   uncertainty?: ReactNode;
+  sendBlocked?: boolean;
 }) {
   const api = useApi();
   const t = useT();
@@ -93,6 +94,7 @@ export function Queue({ sessionId: id, onEdit, composer, deliveries, pending, un
   };
   const actOnItem = (item: QueuedMessage, edit: boolean) => {
     if (!useQueue.getState().bySession[id]?.some(row => row.id === item.id)) return;
+    if (!edit && (sendBlocked || useSessions.getState().byId[id]?.state === "disconnected")) return;
     void mutate(() => edit ? api.sessionQueueRemove(id, item.id) : api.sessionQueueSendNow(id, item.id), edit ? item : undefined);
   };
   const changed = confirm && (selectionChanged(confirm, items) || (confirm.kind === "clear" && !hold));
@@ -114,9 +116,9 @@ export function Queue({ sessionId: id, onEdit, composer, deliveries, pending, un
           {hold && items && <div className="queue-actions">
               <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
                 onClick={() => setConfirm({ kind: "clear", items })}><Icon name="trash" size={14} />{t("next.queue.clear")}</button>
-              <button type="button" className="btn btn-default btn-sm" disabled={busy} title={t("next.queue.resumeTip")}
+              <button type="button" className="btn btn-default btn-sm" disabled={busy || sendBlocked} title={t("next.queue.resumeTip")}
                 onClick={() => {
-                  if (!useSessions.getState().byId[id]?.queue_hold || !useQueue.getState().bySession[id]?.length) return;
+                  if (sendBlocked || useSessions.getState().byId[id]?.state === "disconnected" || !useSessions.getState().byId[id]?.queue_hold || !useQueue.getState().bySession[id]?.length) return;
                   void mutate(() => api.sessionQueueResume(id));
                 }}><Icon name="play" size={14} />{t("next.queue.resume")}</button>
           </div>}
@@ -124,13 +126,13 @@ export function Queue({ sessionId: id, onEdit, composer, deliveries, pending, un
         {hold && <div className="queue-hold" role="status">{t(`next.queue.${hold === "limit" ? "quota" : hold}`)}</div>}
         <ul className="queue-list" id={listId} hidden={collapsed}>
           {(pending || uncertainty) && <li>{pending}{uncertainty}</li>}
-          {items?.map(item => <QueueRow key={item.id} item={item} busy={busy} onEdit={() => actOnItem(item, true)}
+          {items?.map(item => <QueueRow key={item.id} item={item} busy={busy} sendBlocked={sendBlocked} onEdit={() => actOnItem(item, true)}
             onRemove={() => setConfirm({ kind: "remove", item })} onSend={() => actOnItem(item, false)} />)}
           {deliveries?.rows.map(row => {
             const event = transcript?.find(item => item.seq === row.seq)?.event;
             const message = event?.type === "user_message" ? event : undefined;
             return <li key={row.item.id}>
-              <Delivery row={row} refresh={deliveries.refresh} stale={deliveries.loading || Boolean(deliveries.error)}
+              <Delivery row={row} refresh={deliveries.refresh} stale={deliveries.loading || Boolean(deliveries.error)} blocked={sendBlocked}
                 message={message?.text} attachments={message?.attachments} onSettled={focusAfterAction}
                 transcriptSeq={message || row.item.request_id ? undefined : row.seq} />
             </li>;
@@ -153,9 +155,10 @@ export function Queue({ sessionId: id, onEdit, composer, deliveries, pending, un
   );
 }
 
-function QueueRow({ item, busy, onEdit, onRemove, onSend }: {
+function QueueRow({ item, busy, sendBlocked, onEdit, onRemove, onSend }: {
   item: QueuedMessage;
   busy: boolean;
+  sendBlocked?: boolean;
   onEdit: () => void;
   onRemove: () => void;
   onSend: () => void;
@@ -190,7 +193,7 @@ function QueueRow({ item, busy, onEdit, onRemove, onSend }: {
         aria-expanded={expanded} aria-controls={textId} onClick={() => setExpanded(value => !value)}>
         <Icon name={expanded ? "chevron-up" : "chevd"} size={12} />
       </button>}
-      <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={onSend}>
+      <button type="button" className="btn btn-ghost btn-sm" disabled={busy || sendBlocked} onClick={onSend}>
         <Icon name="send" size={14} />{t("next.queue.sendNow")}
       </button>
     </div>
