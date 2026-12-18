@@ -100,7 +100,7 @@ export function useSessionRows({ onSelect, sessionActions }: SessionListActions,
   return { nav, row, popup, actionButton };
 }
 
-function sessionActivity(session: Session, items: TranscriptItem[] | undefined, t: ReturnType<typeof useT>) {
+function sessionActivity(session: Session, items: TranscriptItem[] | undefined, t: ReturnType<typeof useT>): { text: string; attention: boolean; fallback?: boolean } {
   const waiting = session.state === "needs_permission" || session.state === "waiting_input";
   if (waiting) {
     const resolved = new Set<string>();
@@ -109,14 +109,15 @@ function sessionActivity(session: Session, items: TranscriptItem[] | undefined, 
       if (event.type === "question_resolved") resolved.add(`question:${event.request_id}`);
       if (event.type === "permission_resolved") resolved.add(`permission:${event.request_id}`);
       if (event.type === "question_asked" && !resolved.has(`question:${event.request_id}`)) {
-        return { text: event.questions[0]?.question || t("needs.title"), attention: true };
+        const question = event.questions[0]?.question;
+        return { text: question || t("needs.title"), attention: true, fallback: !question };
       }
       if (event.type === "permission_requested" && !resolved.has(`permission:${event.request_id}`)) {
         const label = callLabel(event.tool, event.input, t);
         return { text: event.reason || [label.verb, label.target].filter(Boolean).join(" "), attention: true };
       }
     }
-    if (statusVisual(session) === "attention") return { text: t("needs.title"), attention: true };
+    if (statusVisual(session) === "attention") return { text: t("needs.title"), attention: true, fallback: true };
   }
   if (session.state === "working") {
     const finished = new Set<string>();
@@ -133,13 +134,16 @@ function sessionActivity(session: Session, items: TranscriptItem[] | undefined, 
   return { text: t("state." + session.state), attention: false };
 }
 
-function relativeTime(iso: string, language: string) {
+function relativeTime(iso: string, language: string, t: ReturnType<typeof useT>) {
   const minutes = Math.round((Date.parse(iso) - Date.now()) / 60000);
-  if (!Number.isFinite(minutes)) return "";
+  if (!Number.isFinite(minutes)) return { compact: "", full: "" };
   const age = Math.abs(minutes);
   const unit = age < 60 ? "minute" : age < 1440 ? "hour" : "day";
   const value = unit === "minute" ? minutes : Math.round(minutes / (unit === "hour" ? 60 : 1440));
-  return new Intl.RelativeTimeFormat(language, { numeric: "auto", style: "short" }).format(value, unit);
+  return {
+    compact: age === 0 ? t("next.sidebar.time.now") : t(`next.sidebar.time.${unit}`, { n: Math.abs(value) }),
+    full: new Intl.RelativeTimeFormat(language, { numeric: "auto", style: "long" }).format(value, unit),
+  };
 }
 
 export function useWorkspaceStatus() {
@@ -261,10 +265,13 @@ export function WorkspaceList({ active, currentId, start, add, startProject, act
     const hostName = hosts.find(host => host.id === first.host_id)?.name ?? first.host_id;
     const open = !!term || !collapsedCards.includes(key);
     const activities = members.map(s => sessionActivity(s, transcripts[s.id], t));
+    const fallbackIndex = activities.some(activity => activity.attention && !activity.fallback)
+      ? -1 : activities.findIndex(activity => activity.fallback);
     const visuals = members.map((s, index) => activities[index]!.attention ? "attention" : statusVisual(s));
     const visual = ROLLUP.find(value => visuals.includes(value)) ?? "idle";
     const menuSession = members.find(s => s.id === currentId) ?? first;
     const latest = members.reduce((a, b) => Date.parse(a.updated_at) >= Date.parse(b.updated_at) ? a : b);
+    const time = relativeTime(latest.updated_at, language, t);
     const facts = [
       [t("details.project"), project.name],
       [t("details.repo"), project.repos.find(repo => repo.id === worktree?.repo_id)?.name],
@@ -284,8 +291,11 @@ export function WorkspaceList({ active, currentId, start, add, startProject, act
           <span className="workspace-state-dot" data-visual={visual} role="img" aria-label={visual === "attention" ? t("needs.title") : t("state." + members[visuals.indexOf(visual)]!.state)} />
           <span>{title}</span>
         </button>
-      </Tooltip><div className="workspace-title-end"><time dateTime={latest.updated_at}>{relativeTime(latest.updated_at, language)}</time>{actionButton(menuSession)}</div></div>
-      {open && members.map((s, index) => row(s, s.id !== menuSession.id, activities[index]))}
+      </Tooltip><div className="workspace-title-end"><time dateTime={latest.updated_at} title={time.full}>{time.compact}</time>{actionButton(menuSession)}</div></div>
+      {open && members.map((s, index) => {
+        const activity = activities[index]!;
+        return row(s, s.id !== menuSession.id, activity.fallback && index !== fallbackIndex ? { text: s.title, attention: false } : activity);
+      })}
       {open && worktree && <div className="workspace-branch" title={worktree.branch}><Icon name="branch" size={12} /><span>{worktree.branch}</span></div>}
     </div>;
   })];
@@ -331,12 +341,13 @@ export function WorkspaceList({ active, currentId, start, add, startProject, act
       : members.some(s => s.reconnect || s.state === "starting") ? "connecting"
       : members.length > 0 && members.every(s => s.state === "disconnected") ? "disconnected" : "connected" : undefined;
     const name = host?.name ?? hostId;
-    const connectionLabel = connection ? t("next.sidebar." + connection) : undefined;
+    const connectionLabel = connection && connection !== "connected" ? t("next.sidebar." + connection) : undefined;
+    const workspaceCount = new Set(members.map(s => workspaceKey(s, folderIds))).size;
     return <div className="workspace-machine" key={hostId}>
-      <button type="button" className="machine-heading" aria-label={[name, connectionLabel, t("shell.sessionCount", { n: members.length })].filter(Boolean).join(" · ")}
+      <button type="button" className="machine-heading" aria-label={[name, connectionLabel, t("next.sidebar.workspaceCount", { n: workspaceCount })].filter(Boolean).join(" · ")}
         aria-expanded={open} aria-disabled={!!term} onClick={() => { if (!term) setCollapsedMachines(ids => open ? [...ids, hostId] : ids.filter(id => id !== hostId)); }}>
         <Icon name="chevd" size={14} /><Icon name={host?.kind === "local" ? "monitor" : "server"} size={16} />
-        <span>{name}</span>{connectionLabel && <small>{connectionLabel}</small>}<small>{members.length}</small>
+        <span>{name}</span>{connectionLabel && <small>{connectionLabel}</small>}<small>{workspaceCount}</small>
       </button>
       {open && <div className="machine-projects">{visibleSections(hostId)}</div>}
     </div>;

@@ -421,22 +421,65 @@ it("machine_heading_hidden_with_one_machine", async () => {
 it("shows machine connection and folds its sessions when multiple machines have work", async () => {
   const { user } = await setup(api => {
     api.seed.hosts.push({ id: "ssh:box", name: "Build box", kind: "ssh", target: "box", enabled: true, distro: null, work_root: "/srv/work" });
-    api.seed.sessions.filter(s => s.project_id === "b").forEach(s => { s.host_id = "ssh:box"; });
+    api.seed.sessions.forEach(s => { s.host_id = s.project_id === "b" ? "ssh:box" : "local"; });
   });
   const list = within(screen.getByRole("navigation", { name: "Projects" }));
-  const machine = list.getByRole("button", { name: "Build box · Connected · 2 sessions" });
-  expect(machine).toHaveTextContent("2");
+  const machine = list.getByRole("button", { name: "Build box · 1 workspace" });
+  expect(machine).toHaveTextContent("Build box1");
+  expect(list.getByRole("button", { name: "DESKTOP-DEMO · 7 workspaces" })).toHaveTextContent("DESKTOP-DEMO7");
   act(() => useMonitor.setState(state => ({ snapshots: { ...state.snapshots, "ssh:box": { host_id: "ssh:box", state: "unreachable",
     health: null, sample: null, per_core: [], disks: [], net_rx_bps: null, net_tx_bps: null, uptime_s: null, alerts: [] } } })));
-  expect(machine).toHaveAccessibleName("Build box · Disconnected · 2 sessions");
+  expect(machine).toHaveAccessibleName("Build box · Disconnected · 1 workspace");
   act(() => {
     useMonitor.setState({ snapshots: {} });
     const session = useSessions.getState().byId["s-wait"]!;
     useSessions.getState().upsert({ ...session, state: "disconnected", reconnect: { attempt: 1, next_in_s: 10 } });
   });
-  expect(machine).toHaveAccessibleName("Build box · Connecting · 2 sessions");
+  expect(machine).toHaveAccessibleName("Build box · Connecting · 1 workspace");
   await user.click(machine);
   expect(list.queryByRole("button", { name: "UAT-95 làm tròn tiền" })).toBeNull();
+});
+it("shows only one needs-you fallback per card and replaces it with a known question", async () => {
+  await setup(api => {
+    api.seed.sessions.forEach(s => { s.host_id = "local"; });
+    api.seed.sessions.filter(s => s.project_id === "b").forEach(s => { s.state = "waiting_input"; s.unread = true; });
+    api.seed.transcripts["s-wait"] = [];
+    api.seed.transcripts["s-perm"] = [];
+  });
+  const card = within(screen.getByRole("group", { name: "UAT-95 làm tròn tiền" }));
+  expect(card.getAllByText("Needs you")).toHaveLength(1);
+  const session = useSessions.getState().byId["s-wait"]!;
+  act(() => useTranscript.setState(state => ({ bySession: { ...state.bySession, [session.id]: [{ seq: 1000, at: session.updated_at, event: { type: "question_asked", request_id: "test-question", deadline: session.updated_at,
+    questions: [{ header: "Review", question: "Change the rounding rule?", options: [], multi_select: false, allow_other: true, secret: false }] } }] } })));
+  expect(card.getByText("Change the rounding rule?")).toHaveAttribute("data-attention", "true");
+  expect(card.queryByText("Needs you")).toBeNull();
+  expect(card.getByRole("button", { name: "Đẩy nhánh lên remote" })).toBeVisible();
+});
+it("keeps the selected idle card at full ink", async () => {
+  await setup(api => {
+    api.seed.sessions.filter(s => ["s-a1", "s-a2", "s-run"].includes(s.id)).forEach(s => { s.state = "sleeping"; });
+  });
+  const card = screen.getByRole("group", { name: "Sửa lỗi đơn hàng" });
+  expect(card).toHaveAttribute("data-current", "true");
+  expect(card).toHaveAttribute("data-visual", "idle");
+  const dimRule = css.match(/\.workspace-card\[data-visual="idle"\][^{]*\{[^}]*opacity:\s*\.62;[^}]*\}/)?.[0];
+  expect(dimRule).toContain('[data-current="false"]');
+});
+it.each([
+  ["en", ["now", "5m", "3h", "32d"], "32 days ago"],
+  ["vi", ["vừa xong", "5 phút", "3 giờ", "32 ngày"], "32 ngày trước"],
+] as const)("shows compact card time in %s with a full title", async (language, labels, full) => {
+  await setup(api => { api.seed.settings.language = language; });
+  const card = within(screen.getByRole("group", { name: "Sửa lỗi đơn hàng" }));
+  for (const [index, age] of [0, 5, 180, 46080].entries()) {
+    const updated_at = new Date(Date.now() - age * 60000).toISOString();
+    act(() => ["s-a1", "s-a2", "s-run"].forEach(id => {
+      const session = useSessions.getState().byId[id]!;
+      useSessions.getState().upsert({ ...session, updated_at });
+    }));
+    expect(card.getByRole("time")).toHaveTextContent(labels[index]!);
+  }
+  expect(card.getByRole("time")).toHaveAttribute("title", full);
 });
 
 it("shows a pending question with attention while the cards retain their order", async () => {

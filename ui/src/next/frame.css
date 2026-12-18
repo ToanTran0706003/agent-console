@@ -235,7 +235,7 @@ body[data-ui="next"] .workspace-card {
 }
 body[data-ui="next"] .workspace-card[data-current="true"] { background: var(--selection); border-color: var(--selection-ring); }
 body[data-ui="next"] .workspace-card[data-visual="attention"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--attention) 35%, transparent); }
-body[data-ui="next"] .workspace-card[data-visual="idle"] :is(.workspace-title-row, .workspace-branch) { opacity: .62; }
+body[data-ui="next"] .workspace-card[data-visual="idle"][data-current="false"] :is(.workspace-title-row, .workspace-branch) { opacity: .62; }
 body[data-ui="next"] .workspace-title-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
 body[data-ui="next"] .workspace-title-end { display: grid; align-items: center; justify-items: end; }
 body[data-ui="next"] .workspace-title-end > * { grid-area: 1 / 1; }
