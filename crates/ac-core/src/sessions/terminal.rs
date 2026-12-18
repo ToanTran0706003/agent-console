@@ -4695,12 +4695,7 @@ impl TerminalRuntime {
                 && session.mode == SessionMode::Terminal
             {
                 use crate::team::hooks::StatusHook;
-                let service = self.team().ok_or_else(|| {
-                    CoreError::coded(
-                        ErrorCode::TeamServiceUnavailable,
-                        "team service is unavailable",
-                    )
-                })?;
+                let service = self.team();
                 let id = session.id.clone();
                 let status_reporter = self.reporter.get().cloned();
                 let callback = Arc::new(move |status| {
@@ -4715,14 +4710,24 @@ impl TerminalRuntime {
                     }
                 });
                 if session.team.is_some() {
-                    service.terminal_team_status(&session.id, callback)?;
-                } else {
-                    let profile = service.terminal_status_launch(session, callback)?;
+                    service
+                        .ok_or_else(|| {
+                            CoreError::coded(
+                                ErrorCode::TeamServiceUnavailable,
+                                "team service is unavailable",
+                            )
+                        })?
+                        .terminal_team_status(&session.id, callback)?;
+                } else if let Some(profile) = service
+                    .and_then(|service| service.terminal_status_launch(session, callback).ok())
+                {
                     team = Some(TerminalTeamArgs {
                         args: vec!["--settings".into(), profile.to_string_lossy().into_owned()],
                         env: Vec::new(),
                     });
                     status_profile = Some(profile);
+                } else {
+                    tracing::warn!(session_id = %session.id, "Claude status hook setup failed, starting terminal without status hooks");
                 }
             }
             // a Blank session is a shell: `claude` / `codex` typed in it follow the account choice (S-AC-2)

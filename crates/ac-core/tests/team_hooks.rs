@@ -904,7 +904,7 @@ impl StatusTerminal {
             .id
     }
 
-    fn profile(&self) -> PathBuf {
+    fn argv(&self) -> Vec<String> {
         let argv = self.dir.path().join("argv.json");
         let deadline = Instant::now() + Duration::from_secs(30);
         while !argv.exists() {
@@ -913,6 +913,11 @@ impl StatusTerminal {
         }
         let args: Vec<String> = serde_json::from_slice(&std::fs::read(&argv).unwrap()).unwrap();
         std::fs::remove_file(argv).unwrap();
+        args
+    }
+
+    fn profile(&self) -> PathBuf {
+        let args = self.argv();
         assert_eq!(
             args.iter().filter(|arg| *arg == "--settings").count(),
             1,
@@ -1081,4 +1086,24 @@ async fn m35_claude_terminal_settings_preserve_user_hooks() {
     }
     assert!(!profile.exists());
     assert_eq!(status_exchange(port, &token, &hook, "{}").await, 401);
+}
+
+#[cfg(windows)]
+#[test]
+fn m35_claude_terminal_settings_setup_failure_starts_without_status() {
+    let t = StatusTerminal::new();
+    let launch_root = t.dir.path().join("data/team");
+    // A non-directory launch root makes protected profile setup fail deterministically.
+    std::fs::write(&launch_root, b"fixture").unwrap();
+    let sid = t.create();
+    assert!(
+        t.core.pty.is_alive(&sid),
+        "optional status hook setup must not prevent the terminal from starting"
+    );
+    assert!(!t.argv().iter().any(|arg| arg == "--settings"));
+    assert_eq!(std::fs::read(&launch_root).unwrap(), b"fixture");
+    assert_eq!(
+        std::fs::read(t.dir.path().join("provider/settings.json")).unwrap(),
+        StatusTerminal::SENTINEL
+    );
 }
