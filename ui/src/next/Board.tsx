@@ -13,7 +13,7 @@ import { useMonitor, useMonitorPolling } from "../state/monitor";
 import { sessionsListReady, useSessions } from "../state/sessions";
 import { flash } from "../ui/flash";
 import { composing } from "../ui/hotkeys";
-import { Icon } from "../ui/Icon";
+import { ProviderMark } from "./ProviderMark";
 import "./Board.css";
 
 const groups = ["waiting", "error", "running", "idle"] as const;
@@ -226,7 +226,7 @@ export function Board({ open, start }: { open: (id: string) => void; start: () =
           data-offline={disconnected} className="board-card" tabIndex={0} onClick={() => select(s.id)} onFocus={() => select(s.id)} onDoubleClick={() => open(s.id)}>
           <header className="board-card-head">
             <span className="board-dot" data-group={group(s)} />
-            <Icon name={s.agent === "blank" ? "terminal" : s.agent} size={14} />
+            <ProviderMark agent={s.agent} />
             <span className="board-card-title" title={s.title}>{s.title}</span>
             {(!machine || disconnected) && <span className="board-machine" title={machineName(s.host_id)}>{!machine && machineName(s.host_id)}{disconnected && <> · {t("next.sidebar.disconnected")}</>}</span>}
             <time dateTime={s.updated_at}>{compactTime(s.updated_at, t)}</time>
@@ -236,7 +236,7 @@ export function Board({ open, start }: { open: (id: string) => void; start: () =
               : <div className="board-agent-text">{peek?.last_agent_text?.replace(/```[\w-]*/g, "").replace(/`|\*\*/g, "")}</div>}
             <div className="board-card-status" title={pending?.input_summary}>{pending?.input_summary ?? (peek?.last_error ? agentError(peek.last_error, t).title : t(stateKey(s.state)))}</div>
             {pending && <div className="board-permission" onDoubleClick={e => e.stopPropagation()}>
-              <button type="button" disabled={disconnected} className="btn btn-default btn-xs" onClick={e => { e.stopPropagation(); allow(s); }}>{t(pending.risky ? "needs.openToAllow" : "perm.allow")}</button>
+              <button type="button" disabled={disconnected} className="btn btn-default perm-allow btn-xs" onClick={e => { e.stopPropagation(); allow(s); }}>{t(pending.risky ? "needs.openToAllow" : "perm.allow")}</button>
               <button type="button" disabled={disconnected} className="btn btn-outline btn-xs" onClick={e => { e.stopPropagation(); deny(s); }}>{t("perm.deny")}</button>
             </div>}
           </div>

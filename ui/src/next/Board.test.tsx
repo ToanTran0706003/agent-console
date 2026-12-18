@@ -30,6 +30,12 @@ test("board_orders_waiting_error_running_idle", async () => {
   expect(order()).toEqual(["s-perm", "s-wait", "s-a2", "s-run", "s-sleep"]);
 });
 
+test("board_headers_use_agent_identity_marks", async () => {
+  await setup();
+  expect(within(card("s-perm")).getByRole("img", { name: "Claude" })).toHaveAttribute("fill", "var(--claude)");
+  expect(within(card("s-sleep")).getByRole("img", { name: "Codex" })).toHaveAttribute("fill", "var(--codex)");
+});
+
 // S-SV-5
 test("shared_reply_names_its_target_and_sends_only_there", async () => {
   const { api, user } = await setup();
@@ -93,6 +99,8 @@ test.each(["Allow", "Deny", "a", "d"])("permission %s answers the selected reque
   act(() => api.emit("session-changed", api.seed.sessions.find(s => s.id === "s-perm")!));
   const permissionCard = card("s-perm");
   await waitFor(() => expect(within(permissionCard).getByRole("button", { name: "Allow" })).toBeVisible());
+  expect(within(permissionCard).getByRole("button", { name: "Allow" })).toHaveClass("btn-default", "perm-allow");
+  expect(within(permissionCard).getByRole("button", { name: "Deny" })).toHaveClass("btn-outline");
   await user.click(permissionCard);
   if (action.length === 1) {
     await user.keyboard(action.repeat(2));

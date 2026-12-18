@@ -73,12 +73,17 @@ body[data-ui="next"] :is(.board-machine, .board-card-head time) { color: var(--f
 body[data-ui="next"] .board-card-head time { flex: none; }
 body[data-ui="next"] .board-card-body { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 4px; padding: 8px 12px; }
 body[data-ui="next"] .board-agent-text { flex: 1; min-height: 0; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 16px; }
-body[data-ui="next"] .board-tail { display: flex; flex-direction: column; justify-content: end; flex: 1; min-height: 0; overflow: hidden; font-family: var(--code-family); font-size: 11.5px; line-height: 16px; }
+body[data-ui="next"] .board-tail { display: flex; flex-direction: column; justify-content: end; flex: 1; min-height: 0; overflow: hidden; font-family: var(--code-family); font-size: 11.5px; line-height: var(--secondary-line); clip-path: inset(mod(100%, var(--secondary-line)) 0 0); }
 body[data-ui="next"] .board-tail > div { flex: none; min-width: 0; white-space: pre; overflow-x: clip; text-overflow: ellipsis; }
 body[data-ui="next"] .board-card-status { flex: none; color: var(--faint, var(--mute)); }
 body[data-ui="next"] .board-card[data-group="waiting"] .board-card-status { color: var(--attention); }
 body[data-ui="next"] .board-card[data-group="error"] .board-card-status { color: var(--error); }
 body[data-ui="next"] .board-permission { display: flex; gap: 4px; flex: none; }
+body[data-ui="next"] .board-permission .btn-default:enabled { background: var(--primary); color: var(--on-primary); }
+body[data-ui="next"] .board-permission .btn-default:hover:enabled { background: var(--soft); }
+body[data-ui="next"] .board-permission .btn-default:active:enabled { background: var(--mute); }
+body[data-ui="next"] .board-permission .btn-outline { background: none; border: 1px solid var(--rule-strong); box-shadow: none; }
+body[data-ui="next"] .board-permission .btn-outline:hover:enabled { background: var(--surface-hover); }
 body[data-ui="next"] .board-empty { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 8px; }
 body[data-ui="next"] .board-reply { display: flex; align-items: center; flex: none; gap: 8px; padding: 8px 12px; border: 1px solid var(--rule); border-radius: var(--radius-pane); background: var(--pane); }
 body[data-ui="next"] .board-reply label { color: var(--ink); max-width: 45%; }
