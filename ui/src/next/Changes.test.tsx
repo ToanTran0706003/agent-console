@@ -154,8 +154,10 @@ it("opens independent staged and unstaged versions of the same path", async () =
   await user.click(paths[0]!);
   await screen.findByText(/added by the stage/);
   expect(screen.queryByText(/^diff --git/)).toBeNull();
-  expect(screen.getByRole("tab", { name: /^Staged · orders.sql/ }).title).toContain("src/queries/orders.sql");
-  expect(screen.getByRole("tab", { name: /^Staged · orders.sql/ })).toBeVisible();
+  const stagedTab = screen.getByRole("tab", { name: /^Staged · orders.sql/ });
+  expect(stagedTab).toBeVisible();
+  await user.hover(stagedTab);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(/src[\\/]queries[\\/]orders\.sql/);
   await user.click(paths[1]!);
   await screen.findByText(/added in the worktree/);
   expect(screen.queryByText(/added by the stage/)).toBeNull();

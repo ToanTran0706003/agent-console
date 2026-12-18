@@ -42,6 +42,71 @@ const tabCommand = (tab: string, name: string) => {
 const names = () => tabs().map(list => within(list).queryAllByRole("tab").map(tab => tab.getAttribute("aria-label")));
 const paneSeam = () => screen.getByRole("separator", { name: "Resize panes" });
 
+it("tab_close_slot_is_reserved_on_every_unpinned_tab", async () => {
+  await setup();
+  for (const tab of screen.getAllByRole("tab")) {
+    expect(within(tab.closest(".tab")!).getByRole("button", { name: `Close ${tab.getAttribute("aria-label")}` })).toBeInTheDocument();
+  }
+  expect(css).toMatch(/\.tab-action\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;[^}]*flex:\s*none;/);
+});
+it("agent_tab_shows_state_dot_only_when_working_waiting_or_failed", async () => {
+  await setup();
+  const tab = screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" });
+  const session = useSessions.getState().byId["s-a1"]!;
+  for (const state of ["working", "waiting_input", "needs_permission", "error", "sleeping", "done", "exited", "starting", "disconnected"] as const) {
+    act(() => useSessions.getState().upsert({ ...session, state }));
+    const dot = tab.querySelector(".tab-state");
+    if (["working", "waiting_input", "needs_permission", "error"].includes(state)) {
+      expect(dot).toHaveAttribute("data-state", state);
+    } else {
+      expect(dot).toBeNull();
+    }
+  }
+});
+it("middle click closes unpinned tabs and leaves pinned tabs open", async () => {
+  const { user } = await setup();
+  await user.click(tabCommand("Báo cáo doanh thu", "Pin"));
+  const pinned = screen.getByRole("tab", { name: "Báo cáo doanh thu" });
+  fireEvent(pinned, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+  expect(pinned).toBeInTheDocument();
+  expect(pinned.closest(".tab")!.querySelector(".tab-pin")).toBeInTheDocument();
+  const other = screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" });
+  fireEvent(other, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+  await waitFor(() => expect(other).not.toBeInTheDocument());
+});
+it("scrolls the selected tab into view and distinguishes unfocused selection", async () => {
+  const { user } = await setup();
+  const first = screen.getByRole("tab", { selected: false });
+  const scroll = vi.fn();
+  Object.defineProperty(first.closest(".tab"), "scrollIntoView", { configurable: true, value: scroll });
+  await user.click(first);
+  expect(scroll).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
+  await user.click(await paneCommand(user, "Split right"));
+  const active = screen.getAllByRole("tab", { selected: true });
+  expect(active).toHaveLength(2);
+  expect(active.map(tab => tab.closest(".pane")!.getAttribute("data-focused"))).toEqual(["false", "true"]);
+  expect(css).toMatch(/\.tab\[data-active="true"\]\s*\{[^}]*background: rgba\(255,255,255,\.05\)/);
+  expect(css).toMatch(/\.pane\[data-focused="true"\] \.tab\[data-active="true"\]\s*\{[^}]*background: var\(--active-tab\)/);
+});
+it("tab tooltip shows branch and file path, and closes during drag or menu", async () => {
+  const { user, api } = await setup();
+  const session = api.seed.sessions.find(s => s.id === "s-a1")!;
+  const agent = screen.getByRole("tab", { name: session.title });
+  await user.hover(agent);
+  expect(await screen.findByText(session.worktree!.branch, { selector: ".tooltip div" })).toBeVisible();
+  fireEvent.dragStart(agent);
+  await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+  fireEvent.dragEnd(agent);
+  fireEvent.contextMenu(agent);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  await user.keyboard("{Escape}");
+  act(() => useUi.getState().openViewer({ kind: "file", sessionId: session.id, path: "src/lib.ts" }));
+  const file = await screen.findByRole("tab", { name: "src/lib.ts" });
+  await user.hover(file);
+  const tip = await screen.findByRole("tooltip");
+  expect(tip).toHaveTextContent(/src[\\/]lib\.ts/);
+  expect(tip).toHaveTextContent(session.cwd);
+});
 describe("outer panel resize", () => {
   const leftSeam = () => screen.getByRole("separator", { name: "Resize workspace sidebar" });
   const rightSeam = () => screen.getByRole("separator", { name: "Resize right panel" });
