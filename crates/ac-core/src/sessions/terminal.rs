@@ -1095,6 +1095,7 @@ pub struct ActivityTracker {
     #[cfg(test)]
     pub(crate) hosted: Option<bool>,
     run: Arc<()>,
+    status_profile: Option<PathBuf>,
     /// Keeps this session's reports in the order they were decided (S-RS-10): taken before `trackers` is let go and
     /// held while they are sent. Lock order: `trackers`, then `report`; nothing takes `trackers` inside a report.
     report: Arc<Mutex<()>>,
@@ -1132,6 +1133,7 @@ impl ActivityTracker {
             #[cfg(test)]
             hosted: None,
             run: Arc::new(()),
+            status_profile: None,
             report: Arc::new(Mutex::new(())),
             retry_episode: None,
             idle_after,
@@ -2543,10 +2545,16 @@ impl TerminalRuntime {
         let report = tracker.report.clone();
         let episode = tracker.retry_episode.clone();
         let hosted_stopping = tracker.hosted_stopping;
+        let status_profile = tracker.status_profile.clone();
         drop(tracker);
         // The exit is reported after this run's reports on their way (S-RS-10).
         let in_order = report.lock().unwrap_or_else(PoisonError::into_inner);
         self.remote_runs.lock().unwrap().remove(id);
+        if let Some(profile) = status_profile {
+            if let Some(team) = self.team() {
+                team.terminal_status_exited(id, &profile);
+            }
+        }
         if team_session && !hosted_lost {
             if let Some(team) = self.team() {
                 team.terminal_exited(id);
@@ -4615,6 +4623,7 @@ impl TerminalRuntime {
         }
         // The run of the tracker this start registered, if it got that far.
         let mut started: Option<Arc<()>> = None;
+        let mut status_profile = None;
         let result = (|| {
             let settings = self.settings.get()?;
             let account = match (session.agent, self.accounts.get()) {
@@ -4669,7 +4678,7 @@ impl TerminalRuntime {
                 },
                 _ => None,
             };
-            let team = if session.team.is_some() {
+            let mut team = if session.team.is_some() {
                 self.team()
                     .ok_or_else(|| {
                         CoreError::coded(
@@ -4681,6 +4690,46 @@ impl TerminalRuntime {
             } else {
                 None
             };
+            if cfg!(windows)
+                && session.agent == AgentKind::Claude
+                && session.mode == SessionMode::Terminal
+            {
+                use crate::team::hooks::StatusHook;
+                let service = self.team();
+                let id = session.id.clone();
+                let status_reporter = self.reporter.get().cloned();
+                let callback = Arc::new(move |status| {
+                    let input = match status {
+                        StatusHook::Started => StateInput::TerminalReady,
+                        StatusHook::PromptSubmitted => StateInput::UserSent,
+                        // A later status resolver needs the request identity and authoritative turn outcome.
+                        _ => return,
+                    };
+                    if let Some(reporter) = status_reporter.as_ref().and_then(Weak::upgrade) {
+                        reporter.report(&id, input);
+                    }
+                });
+                if session.team.is_some() {
+                    service
+                        .ok_or_else(|| {
+                            CoreError::coded(
+                                ErrorCode::TeamServiceUnavailable,
+                                "team service is unavailable",
+                            )
+                        })?
+                        .terminal_team_status(&session.id, callback)?;
+                } else if let Some(profile) = service
+                    .and_then(|service| service.terminal_status_launch(session, callback).ok())
+                {
+                    team = Some(TerminalTeamArgs {
+                        args: vec!["--settings".into(), profile.to_string_lossy().into_owned()],
+                        env: Vec::new(),
+                    });
+                    status_profile = Some(profile);
+                } else {
+                    tracing::warn!(session_id = %session.id, "Claude status hook setup failed, starting terminal without status hooks");
+                }
+            }
             // a Blank session is a shell: `claude` / `codex` typed in it follow the account choice (S-AC-2)
             let shell = if session.agent == AgentKind::Blank {
                 self.shell_env(&settings)?
@@ -4709,7 +4758,8 @@ impl TerminalRuntime {
                 }
                 _ => None,
             };
-            let tracker = ActivityTracker::for_session(session.agent, worker);
+            let mut tracker = ActivityTracker::for_session(session.agent, worker);
+            tracker.status_profile = status_profile.clone();
             let run = tracker.run.clone();
             started = Some(run.clone());
             // Registered before the spawn, which runs without the lock: every other terminal's reader and the tick need
@@ -4730,6 +4780,11 @@ impl TerminalRuntime {
             )
         })();
         if result.is_err() {
+            if let Some(profile) = status_profile {
+                if let Some(team) = self.team() {
+                    team.terminal_status_exited(&session.id, &profile);
+                }
+            }
             if session.team.is_some() {
                 if let Some(team) = self.team() {
                     team.terminal_exited(&session.id);
@@ -9273,6 +9328,72 @@ echo "$T_ALT $T_MODE"
             terminal_command(AgentKind::Codex, None, None, None, None, |_| true),
             ("codex".into(), vec![])
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn m35_claude_terminal_settings_failed_spawn_removes_grant_and_files() {
+        use crate::{
+            events::RecordingSink,
+            model::{AddMode, AddProjectInput, CreateSessionInput, SettingsPatch},
+            Core,
+        };
+        let dir = crate::testing::temp_dir();
+        let data = dir.path().join("data");
+        let claude = dir.path().join("claude-fixture");
+        let codex = dir.path().join("codex-fixture");
+        let project = dir.path().join("project");
+        for folder in [&claude, &codex, &project] {
+            std::fs::create_dir(folder).unwrap();
+        }
+        let core = Core::open_with_primaries(
+            &data,
+            RecordingSink::new(),
+            &[(Provider::Claude, claude), (Provider::Codex, codex)],
+        )
+        .unwrap();
+        let project = core
+            .projects
+            .add(AddProjectInput {
+                path: project.to_string_lossy().into_owned(),
+                mode: AddMode::Folder,
+            })
+            .unwrap()
+            .remove(0);
+        let invalid = dir.path().join("invalid.exe");
+        std::fs::write(&invalid, b"invalid executable").unwrap();
+        core.settings
+            .set(SettingsPatch {
+                claude_path: Some(Some(invalid.to_string_lossy().into_owned())),
+                ..Default::default()
+            })
+            .unwrap();
+        let session = core
+            .create_session(CreateSessionInput {
+                project_id: project.id,
+                agent: AgentKind::Claude,
+                mode: SessionMode::Terminal,
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(!core.pty.is_alive(&session.id));
+        assert!(!core.team.terminal_registered(&session.id));
+        assert_eq!(std::fs::read_dir(data.join("team")).unwrap().count(), 0);
+
+        // Neither a Blank terminal nor a Claude chat can register a status launch.
+        for (agent, mode) in [
+            (AgentKind::Blank, SessionMode::Terminal),
+            (AgentKind::Claude, SessionMode::Chat),
+        ] {
+            let mut excluded = session.clone();
+            excluded.agent = agent;
+            excluded.mode = mode;
+            assert!(core
+                .team
+                .terminal_status_launch(&excluded, Arc::new(|_| {}))
+                .is_err());
+        }
+        assert_eq!(std::fs::read_dir(data.join("team")).unwrap().count(), 0);
     }
 
     // S-SE-3: a snapshot can outlive a sign-in PTY or an exited shell.

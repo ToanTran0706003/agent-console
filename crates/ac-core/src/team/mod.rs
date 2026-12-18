@@ -710,7 +710,7 @@ pub struct TeamService {
     rt: tokio::runtime::Handle,
     tokens: Arc<Tokens>,
     hook_state: hooks::HookState,
-    /// Started by the first team lead; a session without a team never starts it (S-TEAM-13).
+    /// Started by the first team lead or local Claude terminal.
     server: Mutex<Option<LoopbackServer>>,
     ticker: Mutex<Option<JoinHandle<()>>>,
     state: Mutex<State>,
@@ -1679,7 +1679,88 @@ impl TeamService {
         result
     }
 
+    pub(crate) fn terminal_status_launch(
+        &self,
+        session: &Session,
+        status: Arc<dyn Fn(hooks::StatusHook) + Send + Sync>,
+    ) -> Result<PathBuf> {
+        if !cfg!(windows)
+            || session.host_id != "local"
+            || session.mode != SessionMode::Terminal
+            || session.agent != AgentKind::Claude
+            || session.team.is_some()
+        {
+            return Err(CoreError::Invalid(
+                "status hooks require a local Claude terminal".into(),
+            ));
+        }
+        let port = self.ensure_hook_server()?;
+        // Never let a preceding process read its replacement's authorization header from the old path.
+        let dir = launch::session_dir(&self.data_dir, &crate::ids::new_id())?;
+        let token = Tokens::fresh_token();
+        let result = (|| {
+            let files = launch::write_files(&TeamEndpoint {
+                port,
+                token: token.clone(),
+                dir: dir.clone(),
+            })?;
+            std::fs::remove_file(files.mcp_config)?;
+            let root = std::env::var_os("SystemRoot")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+            hooks::write_status_settings(
+                &dir,
+                port,
+                &session.id,
+                &files.auth_header,
+                &launch::curl_path(&root),
+            )
+        })();
+        let profile = match result {
+            Ok(profile) => profile,
+            Err(error) => {
+                launch::remove_dir(&dir);
+                return Err(error);
+            }
+        };
+        if let Some(old) = self
+            .tokens
+            .register_status(&session.id, token, profile.clone(), status)
+        {
+            launch::remove_dir(old.parent().expect("status profile directory"));
+        }
+        if self.is_stopped() {
+            self.terminal_status_exited(&session.id, &profile);
+            return Err(CoreError::Invalid("the app is closing".into()));
+        }
+        Ok(profile)
+    }
+
+    pub(crate) fn terminal_team_status(
+        &self,
+        session_id: &str,
+        status: Arc<dyn Fn(hooks::StatusHook) + Send + Sync>,
+    ) -> Result<()> {
+        if self.tokens.attach_team_status(session_id, status) {
+            Ok(())
+        } else {
+            Err(CoreError::Invalid(
+                "terminal hook grant not registered".into(),
+            ))
+        }
+    }
+
+    pub(crate) fn terminal_status_exited(&self, session_id: &str, profile: &Path) {
+        if let Some(profile) = self.tokens.revoke_status(session_id, Some(profile)) {
+            launch::remove_dir(profile.parent().expect("status profile directory"));
+        }
+    }
+
     pub(crate) fn terminal_exited(&self, session_id: &str) {
+        if let Some(profile) = self.tokens.revoke_status(session_id, None) {
+            launch::remove_dir(profile.parent().expect("status profile directory"));
+            return;
+        }
         // A worker has its own hook-only token: never revoke its lead's token here.
         self.tokens.revoke(session_id);
         hooks::forget(self, session_id);
@@ -1692,7 +1773,7 @@ impl TeamService {
     }
 
     pub(crate) fn terminal_registered(&self, id: &str) -> bool {
-        self.terminal_sessions.lock().unwrap().contains(id)
+        self.tokens.has_status(id) || self.terminal_sessions.lock().unwrap().contains(id)
     }
 
     pub(crate) fn terminal_trust_wait(&self, id: &str) {
@@ -1786,7 +1867,7 @@ impl TeamService {
         self.stopped.load(Ordering::Acquire)
     }
 
-    /// Whether the endpoint exists: false until the first team lead starts.
+    /// Whether the endpoint exists for a team or an ordinary terminal's status hooks.
     pub fn is_listening(&self) -> bool {
         self.server
             .lock()
@@ -1794,8 +1875,14 @@ impl TeamService {
             .is_some()
     }
 
-    /// The endpoint every lead of this app shares: started by the first lead.
     fn ensure_server(&self) -> Result<u16> {
+        let port = self.ensure_hook_server()?;
+        self.start_ticker();
+        Ok(port)
+    }
+
+    /// The shared loopback endpoint, with queue polling only for teams.
+    fn ensure_hook_server(&self) -> Result<u16> {
         if self.is_stopped() {
             return Err(CoreError::Invalid("the app is closing".into()));
         }
@@ -1815,15 +1902,42 @@ impl TeamService {
                     None => empty_reply(202),
                 },
                 Route::Hook => hooks::on_hook(&team, lead_id, &body),
+                Route::LaunchHook(grant) => team.on_launch_hook(lead_id, &grant, &body),
                 Route::Notify => team.on_notify(lead_id, &body),
             }
         });
         let started = LoopbackServer::start(&self.rt, self.tokens.clone(), handler)?;
         let port = started.port;
         *server = Some(started);
-        drop(server);
-        self.start_ticker();
         Ok(port)
+    }
+
+    fn on_launch_hook(
+        &self,
+        session_id: &str,
+        grant: &Arc<http::StatusGrant>,
+        body: &[u8],
+    ) -> HttpReply {
+        if body.len() > hooks::BODY_LIMIT {
+            return empty_reply(413);
+        }
+        let Ok(payload @ Value::Object(_)) = serde_json::from_slice::<Value>(body) else {
+            return empty_reply(400);
+        };
+        if self.is_stopped() {
+            return empty_reply(503);
+        }
+        if !self
+            .tokens
+            .publish_status(session_id, grant, hooks::map_status_hook(&payload))
+        {
+            return empty_reply(401);
+        }
+        if grant.status_only() {
+            empty_reply(200)
+        } else {
+            hooks::on_hook(self, session_id, body)
+        }
     }
 
     /// Codex's turn-end `notify` (the `-c notify=[curl ...]` of a terminal team session, T24): its JSON, which Codex
@@ -2943,6 +3057,9 @@ impl TeamService {
     /// The app is closing: nothing new starts, every waiting call is released as denied, the endpoint goes.
     pub fn shutdown(&self) {
         self.stopped.store(true, Ordering::Release);
+        for profile in self.tokens.drain_status_profiles() {
+            launch::remove_dir(profile.parent().expect("status profile directory"));
+        }
         self.worker_changed.bump();
         hooks::cancel_all(self);
         {

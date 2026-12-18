@@ -45,15 +45,7 @@ pub fn write_settings(
     curl: &Path,
     worker: bool,
 ) -> Result<PathBuf> {
-    // Reuse the team session-id validation; no payload-supplied path reaches a command.
-    super::launch::session_dir(dir, session_id)?;
-    if !curl.is_absolute() || !auth.is_absolute() {
-        return Err(CoreError::Invalid(
-            "hook transport paths must be absolute".into(),
-        ));
-    }
-    let mut hooks = serde_json::Map::new();
-    for name in [
+    let names = [
         "SessionStart",
         "UserPromptSubmit",
         "PreToolUse",
@@ -63,11 +55,64 @@ pub fn write_settings(
         "Notification",
         "Stop",
         "PermissionRequest",
-    ] {
-        if name == "PermissionRequest" && !worker {
-            continue;
-        }
-        let timeout = if name == "PermissionRequest" { 610 } else { 10 };
+    ];
+    write_profile(
+        dir,
+        port,
+        session_id,
+        auth,
+        curl,
+        names.into_iter().filter_map(|name| match name {
+            "PermissionRequest" if !worker => None,
+            "PermissionRequest" => Some((name, 610)),
+            _ => Some((name, 10)),
+        }),
+    )
+}
+
+pub(super) fn write_status_settings(
+    dir: &Path,
+    port: u16,
+    session_id: &str,
+    auth: &Path,
+    curl: &Path,
+) -> Result<PathBuf> {
+    let names = [
+        "SessionStart",
+        "UserPromptSubmit",
+        "PermissionRequest",
+        "PostToolUse",
+        "PostToolUseFailure",
+        "Stop",
+        "StopFailure",
+    ];
+    write_profile(
+        dir,
+        port,
+        session_id,
+        auth,
+        curl,
+        names.into_iter().map(|name| (name, 10)),
+    )
+}
+
+fn write_profile<'a>(
+    dir: &Path,
+    port: u16,
+    session_id: &str,
+    auth: &Path,
+    curl: &Path,
+    events: impl IntoIterator<Item = (&'a str, u16)>,
+) -> Result<PathBuf> {
+    // Reuse the team session-id validation; no payload-supplied path reaches a command.
+    super::launch::session_dir(dir, session_id)?;
+    if !curl.is_absolute() || !auth.is_absolute() {
+        return Err(CoreError::Invalid(
+            "hook transport paths must be absolute".into(),
+        ));
+    }
+    let mut hooks = serde_json::Map::new();
+    for (name, timeout) in events {
         let auth_arg = format!("@{}", auth.to_string_lossy().replace('\\', "/"));
         let command = format!(
             "{} -s --max-time {timeout} -H {} --data-binary @- {}",
@@ -84,6 +129,94 @@ pub fn write_settings(
     let path = dir.join("settings.json");
     std::fs::write(&path, json!({"hooks": hooks}).to_string())?;
     Ok(path)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TurnOutcome {
+    Success,
+    Failure,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum StatusHook {
+    Started,
+    PromptSubmitted,
+    RequestOpened { id: String },
+    RequestEnded { id: String },
+    TurnEnded { outcome: Option<TurnOutcome> },
+}
+
+pub(crate) fn map_status_hook(payload: &Value) -> Option<StatusHook> {
+    let request_id =
+        || nonempty(payload, "tool_use_id").or_else(|| nonempty(payload, "request_id"));
+    Some(match text(payload, "hook_event_name") {
+        "SessionStart" => StatusHook::Started,
+        "UserPromptSubmit" => StatusHook::PromptSubmitted,
+        "PermissionRequest" => StatusHook::RequestOpened { id: request_id()? },
+        "PostToolUse" | "PostToolUseFailure" => StatusHook::RequestEnded { id: request_id()? },
+        "Stop" => StatusHook::TurnEnded {
+            outcome: match text(payload, "outcome") {
+                "success" => Some(TurnOutcome::Success),
+                "failure" => Some(TurnOutcome::Failure),
+                "cancelled" => Some(TurnOutcome::Cancelled),
+                _ => None,
+            },
+        },
+        "StopFailure" => StatusHook::TurnEnded {
+            outcome: Some(TurnOutcome::Failure),
+        },
+        _ => return None,
+    })
+}
+
+#[test]
+fn m35_status_hook_maps_only_explicit_evidence() {
+    use StatusHook::*;
+    for (payload, expected) in [
+        (json!({"hook_event_name":"SessionStart"}), Some(Started)),
+        (
+            json!({"hook_event_name":"UserPromptSubmit"}),
+            Some(PromptSubmitted),
+        ),
+        (
+            json!({"hook_event_name":"PermissionRequest","tool_use_id":"tool"}),
+            Some(RequestOpened { id: "tool".into() }),
+        ),
+        (json!({"hook_event_name":"PermissionRequest"}), None),
+        (
+            json!({"hook_event_name":"PreToolUse","tool_use_id":"tool"}),
+            None,
+        ),
+        (
+            json!({"hook_event_name":"PostToolUseFailure","tool_use_id":"tool"}),
+            Some(RequestEnded { id: "tool".into() }),
+        ),
+        (
+            json!({"hook_event_name":"Stop","last_assistant_message":"Done"}),
+            Some(TurnEnded { outcome: None }),
+        ),
+        (
+            json!({"hook_event_name":"Stop","outcome":"success"}),
+            Some(TurnEnded {
+                outcome: Some(TurnOutcome::Success),
+            }),
+        ),
+        (
+            json!({"hook_event_name":"Stop","outcome":"cancelled"}),
+            Some(TurnEnded {
+                outcome: Some(TurnOutcome::Cancelled),
+            }),
+        ),
+        (
+            json!({"hook_event_name":"StopFailure"}),
+            Some(TurnEnded {
+                outcome: Some(TurnOutcome::Failure),
+            }),
+        ),
+    ] {
+        assert_eq!(map_status_hook(&payload), expected);
+    }
 }
 
 #[derive(Debug)]
