@@ -14,6 +14,18 @@ import { wireStores } from "../../state/wire";
 import { SettingsEffects } from "../../next/settings/SettingsEffects";
 import chatCss from "./chat.css?raw";
 import composerCss from "./composer.css?raw";
+import nextChatCss from "../../next/Chat.css?raw";
+import tokensCss from "../../styles/tokens.css?raw";
+
+it("comfortable_chat_width_is_560px", () => {
+  expect(tokensCss).toMatch(/--chat-max:\s*35rem;/);
+  expect(nextChatCss).not.toMatch(/--chat-max:\s*47\.5rem/);
+  expect(nextChatCss).toContain("max-width: var(--chat-width, var(--chat-max))");
+});
+it("the transcript scrolls across the pane while rows use the reading width", () => {
+  expect(nextChatCss).toMatch(/\.chat \.tr-list \{[^}]*width: 100%;[^}]*max-width: none;/);
+  expect(nextChatCss).toMatch(/\.chat \.tr-list > \* \{[^}]*max-width: var\(--chat-width, var\(--chat-max\)\);/);
+});
 import { ChatView } from "../../next/ChatView";
 import { Transcript } from "../../next/Transcript";
 
@@ -116,7 +128,12 @@ describe("S-SE-7 Chat consumers", () => {
     expect(root.style.getPropertyValue("--chat-font")).toBe("Consolas");
     expect(root.style.getPropertyValue("--chat-size")).toBe("18px");
     expect(root.style.getPropertyValue("--chat-code-size")).toBe("16px");
-    expect(root.style.getPropertyValue("--chat-width")).not.toBe("var(--chat-max)");
+    expect(root.style.getPropertyValue("--chat-width")).toBe("64rem");
+    act(() => {
+      const settings = useSettings.getState().settings!;
+      useSettings.getState().set({ ...settings, chat: { ...settings.chat, width: "full" } });
+    });
+    expect(root.style.getPropertyValue("--chat-width")).toBe("100%");
     expect(chatCss).toContain("var(--chat-size, 14px)");
     expect(chatCss).toContain("var(--chat-code-size, 12px)");
     expect(chatCss).toContain("var(--chat-width, var(--chat-max))");

@@ -7,12 +7,16 @@ import { useTranscript } from "../state/transcript";
 import { renderWithApi } from "../test/render";
 import App from "./App";
 import { Handoff } from "./Handoff";
+import css from "./Chat.css?raw";
+it("caps the user bubble at eighty percent of the lane", () => {
+  expect(css).toMatch(/\.chat \.tr-row\.mine \.bub \{[^}]*max-width: 80%/);
+});
 
 it("composer_controls_overflow_when_narrow", async () => {
   const api = previewFake("composer-menu");
   const originalRect = HTMLElement.prototype.getBoundingClientRect;
   const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    if (this.matches(".ctools")) return new DOMRect(0, 0, 270, 40);
+    if (this.matches(".ctools")) return new DOMRect(0, 0, 300 - 30, 40);
     const button = this.querySelector(":scope > button, :scope > .tooltip-trigger > button");
     if (button?.matches(".cchip-model")) return new DOMRect(0, 0, 104, 28);
     if (button?.matches(".composer-context-ring")) return new DOMRect(0, 0, 100, 28);
@@ -647,6 +651,10 @@ it("keeps expanded tool and subagent groups while their counts update", async ()
   event({ type: "tool_finished", id: "two", ok: false, output_preview: "File not found" });
   expect(tools).toHaveTextContent("1 failed");
   expect(screen.getByText("File not found")).toBeVisible();
+  expect(screen.getByRole("button", { name: /Run npm test/ }).querySelector('.state-glyph[data-visual="work"]')).toBeVisible();
+  expect(screen.getByRole("button", { name: /Read order.ts/ }).querySelector('.state-glyph[data-visual="fail"]')).toBeVisible();
+  expect(css).toMatch(/\.tg-row\.running \.tg-line \.state-glyph \{ color: var\(--running\)/);
+  expect(css).toMatch(/\.tg-row\.failed \.tg-line \.state-glyph \{ color: var\(--error\)/);
 
   for (const id of ["one", "two"].map(id => `agent-${id}`)) {
     event({ type: "task_started", id, description: id, agent_type: "Explore", background: true });

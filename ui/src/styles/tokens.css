@@ -229,7 +229,7 @@
   /* control heights */
   --h-xs: 24px; --h-sm: 32px; --h-md: 36px; --h-field: 32px; --h-lg: 40px; --h-field-compact: 28px;
   /* layout */
-  --chat-max: 46rem;          /* 736 px, the reference app's --chat-content-max-width */
+  --chat-max: 35rem;          /* 560 px comfortable reading width */
   --settings-max: 49rem;      /* 784 px */
   --z-sticky: 10; --z-dialog: 50; --z-popover: 60; --z-menu: 70; --z-tooltip: 90; --z-toast: 100;
   /* motion */

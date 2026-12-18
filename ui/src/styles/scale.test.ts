@@ -22,9 +22,9 @@ function declarations(text: string): { prop: string; value: string; line: number
   const out: { prop: string; value: string; line: number; selector: string }[] = [];
   const re = /([a-z-]+)\s*:\s*([^;{}]+);/g;
   for (let m = re.exec(clean); m; m = re.exec(clean)) {
-    const open = clean.lastIndexOf("{", m.index);
-    out.push({ prop: m[1] ?? "", value: (m[2] ?? "").trim(), line: clean.slice(0, m.index).split("\n").length,
-      selector: clean.slice(clean.lastIndexOf("}", open) + 1, open).trim() });
+    const start = clean.lastIndexOf("{", m.index);
+    const selector = clean.slice(clean.lastIndexOf("}", start) + 1, start).trim();
+    out.push({ prop: m[1] ?? "", value: (m[2] ?? "").trim(), line: clean.slice(0, m.index).split("\n").length, selector });
   }
   return out;
 }
@@ -54,6 +54,15 @@ const tabStripExceptions = new Set([
   'body[data-ui="next"] .pane[data-focused="true"] .tab[data-active="true"] { box-shadow: inset 0 0 0 1px rgba(255,255,255,.05)',
   'body[data-ui="next"] .tab-action { border-radius: 5px',
 ]);
+
+function scaleErrors(name: string, text: string): string[] {
+  return declarations(text)
+    .filter(d => !(name === "next/Chat.css" && d.selector === 'body[data-ui="next"] .chat .md :not(pre) > code' &&
+      d.prop === "border-radius" && d.value === "5px"))
+    .map(d => ({ ...d, why: violation(d.prop, d.value) }))
+    .filter(d => d.why && !(name === "next/frame.css" && tabStripExceptions.has(`${d.selector} { ${d.prop}: ${d.value}`)))
+    .map(d => `${d.line}: ${d.prop}: ${d.value} — ${d.why}`);
+}
 describe("design scale (C3)", () => {
   it("accounts.css participates in the migrated stylesheet checks", () => {
     expect(SHEETS["../features/accounts/accounts.css"]?.split("\n")[0]).toBe(`/* ${MARKER} */`);
@@ -80,13 +89,15 @@ describe("design scale (C3)", () => {
     expect(violation("--card", "#ffffff")).toBeNull();
   });
 
+  it("allows the 5 px inline code radius only in the next chat", () => {
+    const css = 'body[data-ui="next"] .chat .md :not(pre) > code { border-radius: 5px; }';
+    expect(scaleErrors("next/Chat.css", css)).toEqual([]);
+    expect(scaleErrors("next/Chat.css", ".another { border-radius: 5px; }")).toHaveLength(1);
+    expect(scaleErrors("another.css", css)).toHaveLength(1);
+  });
   const checked = Object.entries(SHEETS).filter(([, text]) => text.includes(MARKER));
-  it.each(checked.map(([path, text]) => [path.replace(/^\.\.\//, ""), text]))("%s uses only scale values", (_name, text) => {
-    const bad = declarations(text)
-      .map((d) => ({ ...d, why: violation(d.prop, d.value) }))
-      .filter((d) => d.why && !(_name === "next/frame.css" && tabStripExceptions.has(`${d.selector} { ${d.prop}: ${d.value}`)))
-      .map((d) => `${d.line}: ${d.prop}: ${d.value} — ${d.why}`);
-    expect(bad).toEqual([]);
+  it.each(checked.map(([path, text]) => [path.replace(/^\.\.\//, ""), text]))("%s uses only scale values", (name, text) => {
+    expect(scaleErrors(name, text)).toEqual([]);
   });
 });
 

@@ -313,7 +313,7 @@ export function Composer(props: {
       <Queue key={id} sessionId={id} onEdit={edit} deliveries={props.deliveries} composer={input}
         pending={queueSending ? <PendingSend sessionId={id} placement="queue" /> : undefined}
         uncertainty={uncertain ? <PendingSendStatus sessionId={id} busy={busyHint} /> : undefined} />
-      <div className="compose">
+      <div className="compose" data-agent={session?.agent}>
         {mention ? (
           <><ComposerMenu id={listId} label={t("composer.mention.label")} items={paths} active={index}
             onActive={setActive} onPick={insertPath} itemKey={path => path} renderItem={fileRow} status={mentionStatus} files />{result?.error && <div role="alert"><ErrorMessage error={result.error} /></div>}</>
@@ -399,7 +399,7 @@ export function Composer(props: {
           </Tooltip>
         } />
       </div>
-      <div className="composer-location"><PromptLine host={location.host} dir={location.dir} branch={location.branch} remote={location.remote} /></div>
+      <div className="composer-location"><PromptLine host={location.host} branch={location.branch} remote={location.remote} /></div>
       {text.trim() && running ? <HintLine sessionId={id} kind="keys" /> : null}
     </div>
   );
