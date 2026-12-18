@@ -1013,7 +1013,7 @@ fn account_matrix_a_terminal_tab_and_the_chat_shell_follow_the_choice() {
             }
         }
     }
-    m.core.pty.kill_all();
+    m.core.pty.kill_all_and_wait();
 }
 
 // S-AC-2: discovering System default must ignore both the selected account and inherited credentials.

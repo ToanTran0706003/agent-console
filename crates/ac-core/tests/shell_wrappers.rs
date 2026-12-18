@@ -526,7 +526,7 @@ fn a_blank_terminal_session_gets_the_shell_env() {
         )
         .unwrap();
     let text = wait_for_file(&out, "the shell's environment");
-    core.pty.kill_all();
+    core.pty.kill_all_and_wait();
     let value = |name: &str| {
         text.lines()
             .find_map(|line| {

@@ -8152,7 +8152,7 @@ echo "$T_ALT $T_MODE"
         }
         release_tx.send(()).unwrap();
         wake.join().unwrap().unwrap();
-        core.pty.kill_all();
+        core.pty.kill_all_and_wait();
         assert!(free, "the PTY spawn held the trackers lock");
     }
 
@@ -8247,7 +8247,7 @@ echo "$T_ALT $T_MODE"
         // The holder may have let the database go on its own already.
         let _ = release_tx.send(());
         holder.join().unwrap();
-        core.pty.kill_all();
+        core.pty.kill_all_and_wait();
         written.unwrap();
         assert!(
             waited < Duration::from_millis(50),
@@ -9115,7 +9115,7 @@ echo "$T_ALT $T_MODE"
             }
         });
         let result = core.terminal.kill_all_entries(entries);
-        core.pty.kill_all();
+        core.pty.kill_all_and_wait();
         assert_eq!(result.unwrap(), 2);
     }
 
@@ -9197,7 +9197,7 @@ echo "$T_ALT $T_MODE"
             std::thread::sleep(Duration::from_millis(10));
         }
         let live = core.pty.is_alive(&session.id);
-        core.pty.kill_all();
+        core.pty.kill_all_and_wait();
         assert_eq!(
             state_during_start,
             SessionState::Starting,
@@ -10038,7 +10038,7 @@ mod sshkey_install_tests {
                 );
             }
         }
-        core.pty.kill_all();
+        core.pty.kill_all_and_wait();
     }
 
     #[test]

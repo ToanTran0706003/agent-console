@@ -1900,7 +1900,7 @@ mod tests {
         let preview = candidates(&f.core).unwrap();
         let receipt = run(&f.core, Trigger::Manual, Some(vec![s.id.clone()])).unwrap();
         let still_alive = f.core.pty.is_alive(&key);
-        f.core.pty.kill_all();
+        f.core.pty.kill_all_and_wait();
         assert!(
             preview.remove.is_empty(),
             "live terminal tab must protect its worktree"

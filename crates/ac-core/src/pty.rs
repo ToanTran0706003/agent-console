@@ -2148,6 +2148,47 @@ impl PtyManager {
         }
     }
 
+    #[cfg(any(test, feature = "testing"))]
+    pub fn kill_all_and_wait(&self) {
+        // Retain the child handles, including shells already killed but not yet reaped.
+        let entries: Vec<_> = self
+            .entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .filter_map(Slot::entry)
+            .cloned()
+            .collect();
+        self.kill_all();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        for entry in entries {
+            loop {
+                let exited = match &entry.backing {
+                    PtyBacking::Local(local) => local
+                        .killer
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .try_wait()
+                        .unwrap_or_else(|error| {
+                            panic!("cannot wait for PTY process {:?}: {error}", entry.info.pid)
+                        })
+                        .is_some(),
+                    PtyBacking::Hosted(_) => entry.exit_verified.load(Ordering::Acquire),
+                };
+                if exited {
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "PTY process {:?} ({}) did not exit within 10 s",
+                    entry.info.pid,
+                    entry.info.id
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+
     pub fn shutdown(&self) {
         if self.shutting_down.swap(true, Ordering::AcqRel) {
             return;
@@ -2540,7 +2581,7 @@ mod tests {
         assert!(Arc::ptr_eq(&replacement, &manager.entry("one").unwrap()));
         assert!(manager.is_alive("one"));
         ask.join().unwrap();
-        manager.kill_all();
+        manager.kill_all_and_wait();
         assert_eq!(
             answered,
             Ok(true),
@@ -2604,6 +2645,63 @@ mod tests {
             ),
             "failed spawn left its key reserved"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_teardown_waits_for_every_killed_shell() {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::{
+            Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject,
+        };
+
+        let dir = crate::testing::temp_dir();
+        let manager = PtyManager::new();
+        manager.kill_all_and_wait();
+        for key in ["one", "two"] {
+            manager
+                .open(
+                    key,
+                    PtySpec {
+                        program: "cmd.exe".into(),
+                        args: vec!["/D".into(), "/Q".into()],
+                        cwd: dir.path().to_path_buf(),
+                        env: vec![],
+                        env_remove: Vec::new(),
+                        cols: 80,
+                        rows: 24,
+                    },
+                    PtyHooks::none(),
+                )
+                .unwrap();
+        }
+        let processes: Vec<_> = manager
+            .list()
+            .into_iter()
+            .map(|info| {
+                let pid = info.pid.unwrap();
+                (pid, crate::testing::running_process(pid))
+            })
+            .collect();
+        manager.kill("one").unwrap();
+        manager.kill_all_and_wait();
+        let exited: Vec<_> = processes
+            .iter()
+            // SAFETY: these are owned, live process handles with SYNCHRONIZE access.
+            .map(|(_, process)| unsafe { WaitForSingleObject(process.as_raw_handle(), 0) })
+            .collect();
+        // Release the test folder even if teardown returned too early.
+        manager.kill_all();
+        for (_, process) in &processes {
+            crate::testing::wait_for_process_exit_within(process, 10_000);
+        }
+        for ((pid, _), status) in processes.iter().zip(exited) {
+            assert_eq!(
+                status, WAIT_OBJECT_0,
+                "teardown returned before process {pid} exited"
+            );
+        }
+        manager.kill_all_and_wait();
     }
 
     // S-SE-3

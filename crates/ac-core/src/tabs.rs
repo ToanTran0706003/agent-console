@@ -1337,7 +1337,7 @@ mod shells {
         core.term_write(&tab, "echo typed-into-the-tab\r").unwrap();
         wait_for(&seen, "typed-into-the-tab");
         core.term_resize(&tab, 120, 40).unwrap();
-        core.pty.kill_all();
+        core.pty.kill_all_and_wait();
     }
 
     // S-SH-4 (M27-T01): closing a terminal tab ends its shell, and only that one
@@ -1359,7 +1359,7 @@ mod shells {
             "nothing to write to"
         );
         assert!(running(&core, &kept), "the other tab's shell runs on");
-        core.pty.kill_all();
+        core.pty.kill_all_and_wait();
     }
 
     /// Polls `done` for up to 30 seconds.
@@ -1396,7 +1396,7 @@ mod shells {
             !core.pty.is_alive(&tab_key(&tab))
         });
         assert!(!core.term_running_work(&tab), "an ended shell runs nothing");
-        core.pty.kill_all();
+        core.pty.kill_all_and_wait();
     }
 
     // S-SH-4 (M27-T08b): a terminal tab of a WSL session whose distro is stopped (or whose state cannot be read) starts no
@@ -1489,7 +1489,7 @@ mod shells {
         assert_eq!(state.workspaces.len(), 1);
         assert_eq!(state.workspaces[0].tabs.len(), 1);
         assert_eq!(state.workspaces[0].tabs[0].id, other);
-        core.pty.kill_all();
+        core.pty.kill_all_and_wait();
     }
 
     // S-SH-4 (M27-T01): the shell a tab names is kept across a restart; the tab comes back without a shell, and its view's
@@ -1510,7 +1510,7 @@ mod shells {
                 .is_err());
             let tab = open_tab(&core, "s", Some("cmd"));
             wait_for(&attach(&core, &tab), "Microsoft Windows");
-            core.pty.kill_all();
+            core.pty.kill_all_and_wait();
             tab
         };
         let core = open_core(data.path());
@@ -1526,6 +1526,6 @@ mod shells {
         // cmd's banner: neither PowerShell prints it
         wait_for(&seen, "Microsoft Windows");
         wait_for(&seen, FOLDER);
-        core.pty.kill_all();
+        core.pty.kill_all_and_wait();
     }
 }
