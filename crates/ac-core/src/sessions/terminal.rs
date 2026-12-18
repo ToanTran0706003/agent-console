@@ -403,7 +403,10 @@ fn remote_pty_error(error: CoreError) -> CoreError {
 }
 
 // Only Blank panes load a login shell; other tools keep the fixed native executable guard.
-const NATIVE_EXEC: &str = r#"unset TMUX TMUX_PANE; tool=$1; shift; case "$tool" in shell) s=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7); [ -x "$s" ] || s=$SHELL; case "${s##*/}" in ''|nologin|false) s=/bin/sh;; esac; [ -x "$s" ] || s=/bin/sh; exec "$s" -l;; tmux|claude|codex) ;; *) exit 97;; esac; f=$HOME/.local/bin/$tool; [ -x "$f" ] || f=$(command -v "$tool"); case "$f" in ''|/mnt/*) exit 97;; esac; exec "$f" "$@""#;
+const NATIVE_EXEC: &str = concat!(
+    crate::hosts::exec::native_tool_lookup!(),
+    r#"unset TMUX TMUX_PANE; tool=$1; shift; case "$tool" in shell) s=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7); [ -x "$s" ] || s=$SHELL; case "${s##*/}" in ''|nologin|false) s=/bin/sh;; esac; [ -x "$s" ] || s=/bin/sh; exec "$s" -l;; tmux|claude|codex) ;; *) exit 97;; esac; native_tool "$tool"; [ -n "$f" ] || exit 97; exec "$f" "$@""#,
+);
 
 fn remote_words(
     host: &Host,
@@ -678,6 +681,14 @@ fn guarded_remote_resume_argv(
     // Pure builder is also the common row/UUID validation for all operations.
     let _ = remote_terminal_argv(&context.host, session, action)?;
     let words = remote_words(&context.host, session, action, resume)?;
+    let path = crate::hosts::preflight::path_env(&context.host);
+    let mut native = Vec::new();
+    // Apply the checked PATH only after the worktree ownership guard, including when a new tmux server starts.
+    if let Some(path) = &path {
+        native.extend(["env", path.as_str()]);
+    }
+    native.extend(["sh", "-c", NATIVE_EXEC, "sh", "tmux"]);
+    native.extend(words.iter().map(String::as_str));
     if matches!(
         action,
         RemoteTerminalAction::Has | RemoteTerminalAction::Kill | RemoteTerminalAction::List
@@ -699,26 +710,14 @@ else
     cd -- "$2" || exit 97
 fi
 shift 3
-exec sh -c "$@"
+exec "$@"
 "#,
             crate::git::TRUSTED_WORK_ROOT,
             crate::git::WORKTREE_GUARD
         );
-        let refs = words.iter().map(String::as_str).collect::<Vec<_>>();
         let argv = [
-            [
-                "-c",
-                &script,
-                "sh",
-                &root,
-                &session.cwd,
-                &repo,
-                NATIVE_EXEC,
-                "sh",
-                "tmux",
-            ]
-            .as_slice(),
-            refs.as_slice(),
+            ["-c", &script, "sh", &root, &session.cwd, &repo].as_slice(),
+            native.as_slice(),
         ]
         .concat();
         return crate::hosts::exec::host_argv(&context.host, None, "sh", &argv)
@@ -729,13 +728,7 @@ exec sh -c "$@"
         repo: context.repo.clone(),
         path: session.cwd.clone(),
     };
-    let refs = words.iter().map(String::as_str).collect::<Vec<_>>();
-    let native = [
-        ["-c", NATIVE_EXEC, "sh", "tmux"].as_slice(),
-        refs.as_slice(),
-    ]
-    .concat();
-    let (program, mut args) = runner.host_argv(&session.cwd, "sh", &native)?;
+    let (program, mut args) = runner.host_argv(&session.cwd, native[0], &native[1..])?;
     interactive_transport(&context.host, action, &mut args);
     Ok((program, args))
 }
@@ -2720,13 +2713,19 @@ impl TerminalRuntime {
         let result = (|| {
             let context = self.tmux_context(&session)?;
             let words = scroll_words(&context.host, &session, op, lines)?;
-            let refs = words.iter().map(String::as_str).collect::<Vec<_>>();
+            let path = crate::hosts::preflight::path_env(&context.host);
+            let mut argv = Vec::new();
+            if let Some(path) = &path {
+                argv.extend(["env", path.as_str()]);
+            }
+            argv.push("sh");
+            argv.extend(words.iter().map(String::as_str));
             let runner = crate::git::Runner::HostWorktree {
                 host: context.host.clone(),
                 repo: context.repo.clone(),
                 path: session.cwd.clone(),
             };
-            let (program, args) = runner.host_argv(&session.cwd, "sh", &refs)?;
+            let (program, args) = runner.host_argv(&session.cwd, argv[0], &argv[1..])?;
             let (output, code) = tmux_capture(&context, &program, &args)?;
             if code != Some(0) {
                 return Err(remote_refused());
@@ -7903,6 +7902,68 @@ echo "$T_ALT $T_MODE"
     }
 
     // S-VM-11. Pure builder only: no transport, shell, PTY or real host is started.
+    #[test]
+    fn remote_agent_launch_uses_resolved_path() {
+        for kind in [HostKind::Wsl, HostKind::Ssh] {
+            let id = "019a9c20-1234-7000-8000-12345678abcd";
+            let host = Host {
+                id: format!("remote-path-{kind:?}"),
+                kind,
+                name: "Fixture".into(),
+                distro: Some("FixtureDistro".into()),
+                enabled: true,
+                target: Some("fixture".into()),
+                ssh_endpoint: None,
+                ssh_config_route: false,
+                ssh_checked: None,
+                work_root: Some("/srv/work".into()),
+            };
+            let path = "/opt/rc bin/it's $(false):/usr/bin:/bin";
+            crate::hosts::preflight::preflight_via(&host, false, |_, _| {
+                Ok(Some(crate::proc::Captured {
+                    success: true,
+                    stdout: format!(
+                        "preflight=1\npath.source=shell\npath.value={path}\nwork.exists=1\n"
+                    ),
+                    stderr: String::new(),
+                }))
+            })
+            .unwrap();
+            let mut session = mk_session(id, SessionMode::Terminal);
+            session.agent = AgentKind::Claude;
+            session.host_id = host.id.clone();
+            session.cwd = format!("/srv/work/ac-wt-{id}");
+            session.worktree = Some(crate::model::Worktree {
+                id: id.into(),
+                repo_id: "repo".into(),
+                path: session.cwd.clone(),
+                branch: "fixture".into(),
+                base_ref: "main".into(),
+            });
+            let context = RemoteTerminalContext {
+                host,
+                repo: "/srv/repo".into(),
+            };
+            let (_, args) =
+                guarded_remote_argv(&context, &session, RemoteTerminalAction::New).unwrap();
+            let path_arg = format!("PATH={path}");
+            if kind == HostKind::Wsl {
+                assert!(
+                    args.windows(3).any(|args| args[0] == "env"
+                        && args[1] == path_arg.as_str()
+                        && args[2] == "sh"),
+                    "tmux inherits the resolved PATH"
+                );
+            } else {
+                let env = format!("'env' {} 'sh'", crate::hosts::exec::sh_quote(&path_arg));
+                assert!(
+                    args.last().unwrap().to_string_lossy().contains(&env),
+                    "SSH quotes the resolved PATH as a word"
+                );
+            }
+        }
+    }
+
     // Proposed production seam: remote_terminal_argv(&Host, &Session, RemoteTerminalAction)
     // -> Result<(PathBuf, Vec<OsString>)>; New / Has / Attach are separate operations.
     #[test]

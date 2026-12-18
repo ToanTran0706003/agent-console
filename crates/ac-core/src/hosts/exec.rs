@@ -38,6 +38,30 @@ pub fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
+// Shared by the preflight and the tmux/agent guard: continue past a Windows interop hit.
+macro_rules! native_tool_lookup {
+    () => {
+        r#"native_tool() {
+    interop=0
+    f=$HOME/.local/bin/$1
+    if [ -f "$f" ] && [ -x "$f" ]; then
+        case "$f" in /mnt/*) interop=windows-interop;; *) return;; esac
+    fi
+    f=
+    rest=$PATH
+    while :; do
+        dir=${rest%%:*}
+        hit=$(PATH="${dir:-.}" command -v "$1" 2>/dev/null)
+        case "$hit" in '') ;; /mnt/*) interop=windows-interop;; *) f=$hit; return;; esac
+        [ "$rest" != "${rest#*:}" ] || break
+        rest=${rest#*:}
+    done
+}
+"#
+    };
+}
+pub(crate) use native_tool_lookup;
+
 /// A refusal. The text is fixed: it never repeats what was refused, which may hold a control character.
 fn refuse(why: &str) -> CoreError {
     CoreError::Invalid(format!("not run on this host: {why}"))
@@ -500,6 +524,35 @@ mod tests {
 
     fn os(items: &[&str]) -> Vec<OsString> {
         items.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn native_tool_lookup_walks_past_windows_interop() {
+        let home = tempfile::tempdir().unwrap();
+        let output = crate::hosts::conversation::tests::run_sh(
+            home.path(),
+            r#"
+eval "$T_LOOKUP"
+command() {
+    case "$PATH" in
+        /mnt/c/fixture) printf '/mnt/c/fixture/%s' "$2";;
+        '/fixture/native bin') printf '/fixture/native bin/%s' "$2";;
+    esac
+}
+PATH='/mnt/c/fixture:/fixture/native bin'
+native_tool claude
+printf '%s|%s\n' "$f" "$interop"
+PATH=/mnt/c/fixture
+native_tool claude
+printf '%s|%s\n' "$f" "$interop"
+"#,
+            &[("T_LOOKUP", native_tool_lookup!())],
+        );
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap(),
+            "/fixture/native bin/claude|windows-interop\n|windows-interop\n"
+        );
     }
 
     /// The words a POSIX shell makes of `line`, for a line that only [`sh_quote`] writes: words made of `'...'` pieces

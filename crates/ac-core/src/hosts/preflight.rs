@@ -12,6 +12,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::Path;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use super::exec::host_argv;
@@ -25,20 +26,21 @@ use crate::Result;
 
 /// How long the preflight command may run before it fails closed (`timeout`). It must outlast a cold start of a stopped
 /// WSL distro (2.2 s, PROTOCOLS answer 1), ssh's own `ConnectTimeout=8`, and the version and status checks
-/// (up to 5 s each for Claude and Codex: see [`PREFLIGHT_SCRIPT`]).
-pub const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(30);
+/// (up to 5 s for the login shell and each CLI version/sign-in check: see [`PREFLIGHT_SCRIPT`]).
+pub const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(35);
 
 /// The preflight script, run as `sh -c <this> sh <work folder>`. It prints some of the lines of the spike's recorded
 /// outputs (`fixtures/protocol/remote/wsl-ubuntu-*/preflight-work-*.txt`, which hold more keys: the parser ignores an
 /// unknown one). The spike's own script text was not kept in the repo, so this script is new.
 ///
-/// - It is a constant. The work folder is `$1` (`w`), always inside double quotes; no host, user or agent text is part of
-///   the script.
+/// - It is a constant. The work folder is `$1` (`w`), always inside double quotes; the optional arguments select SSH,
+///   Docker or a cached source and PATH. No host, user or agent text is part of the script.
 /// - It prints `key=value` lines, `preflight=1` first. For each of `git`, `tmux`, `claude` and `codex`: `<tool>.found` is
 ///   `1` (a native program: its `.version` follows, the first line of `--version`, or of `-V` for tmux), `0` or
 ///   `windows-interop` (the only hit is under `/mnt/`: a Windows install seen through WSL interop, not a Linux program,
-///   so it counts as missing). `$HOME/.local/bin` is looked at first because the PATH of `wsl.exe --exec` has no
-///   `.local/bin` (the folder of the native `claude` installer, PROTOCOLS answer 3). Then `work.exists` (`1` or `0`) and,
+///   so it counts as missing). `$HOME/.local/bin` is looked at first, then the interactive login shell's PATH, skipping
+///   Windows interop hits. `path.source` and `path.value` record the PATH used (or the previous PATH on failure),
+///   with cached values supplied as positional arguments on later checks. Then `work.exists` (`1` or `0`) and,
 ///   for a folder that is there, `work.free_kb` from `df -Pk`.
 /// - Claude and Codex version and sign-in checks run under `timeout 5` when available (`$3` of `tool` is left
 ///   unquoted to pass both words). A missing version counts as a missing CLI. Sign-in checks discard both streams
@@ -47,27 +49,39 @@ pub const PREFLIGHT_TIMEOUT: Duration = Duration::from_secs(30);
 ///   prints a newline kept in a variable and not a `\n` escape. It is built from lines written with `\n` escapes, so the
 ///   line endings of this source file cannot reach `sh`.
 ///
-/// ponytail: four known ceilings.
+/// ponytail: three known ceilings.
 /// 1. A Linux program under `/mnt/` (a tool on an NFS mount) reads as a Windows one: the script does not know the kind of
 ///    the host. Add a host kind argument if that happens.
-/// 2. Only the first hit on the PATH is looked at, so a native program that stands behind a Windows folder on the PATH
-///    reads as missing (WSL puts the Windows folders last). Walk the PATH if that happens.
-/// 3. A filesystem name with a space in the `df` line shifts its columns, and the free room is then wrong or absent. Read
+/// 2. A filesystem name with a space in the `df` line shifts its columns, and the free room is then wrong or absent. Read
 ///    the `Available` column from the end of the line if that happens.
-/// 4. A host without `timeout` runs the CLIs plain: one that hangs there ends the preflight with `timeout` after
-///    [`PREFLIGHT_TIMEOUT`] (it fails closed). Put a timer around the call in `sh` if such a host shows up.
+/// 3. A host without `timeout` falls back to its original PATH and runs the CLIs plain: one that hangs there ends the
+///    preflight with `timeout` after [`PREFLIGHT_TIMEOUT`] (it fails closed). Put a timer around the call in `sh` if such
+///    a host shows up.
 pub const PREFLIGHT_SCRIPT: &str = concat!(
     "w=$1\n",
     "nl='\n'\n",
     "put() { printf '%s=%s%s' \"$1\" \"$2\" \"$nl\"; }\n",
+    "source=fallback\n",
+    "if [ \"$#\" -ge 3 ]; then source=$2; PATH=$3; export PATH\n",
+    "elif [ \"${2-}\" != docker ] && command -v timeout >/dev/null 2>&1; then\n",
+    "shell=${SHELL:-/bin/sh}; [ -x \"$shell\" ] || shell=/bin/sh\n",
+    "if raw=$(timeout -s KILL 5 \"$shell\" -i -l -c 'printf \"\n%s\n%s\n%s\n\" __TERMPLEX_PATH_BEGIN_7A5D__ \"$PATH\" __TERMPLEX_PATH_END_7A5D__' </dev/null 2>/dev/null); then\n",
+    "resolved=$(printf '%s' \"$raw\" | LC_ALL=C awk -v ssh=\"${2-}\" '\n",
+    "$0 == \"__TERMPLEX_PATH_BEGIN_7A5D__\" { state=1; next }\n",
+    "$0 == \"__TERMPLEX_PATH_END_7A5D__\" { if (state==2) print value; exit }\n",
+    "state==1 {\n",
+    "    if (length($0)<=16384 && $0 !~ /[[:cntrl:]]/ && (ssh!=\"ssh\" || index($0,sprintf(\"%c\",92))==0)) { value=$0; state=2 } else state=0\n",
+    "    next\n",
+    "}\n",
+    "state==2 { state=0 }')\n",
+    "if [ -n \"$resolved\" ]; then PATH=$resolved; export PATH; source=shell; fi\n",
+    "fi\n",
+    "fi\n",
     "tm=; command -v timeout >/dev/null 2>&1 && tm='timeout 5'\n",
+    super::exec::native_tool_lookup!(),
     "tool() {\n",
-    "f=$HOME/.local/bin/$1\n",
-    "[ -x \"$f\" ] || f=$(command -v \"$1\" 2>/dev/null)\n",
-    "case $f in\n",
-    "'') put \"$1.found\" 0; return;;\n",
-    "/mnt/*) put \"$1.found\" windows-interop; return;;\n",
-    "esac\n",
+    "native_tool \"$1\"\n",
+    "if [ -z \"$f\" ]; then put \"$1.found\" \"$interop\"; return; fi\n",
     "put \"$1.found\" 1\n",
     "v=$($3 \"$f\" \"$2\" 2>/dev/null | head -n 1)\n",
     "put \"$1.version\" \"$v\"\n",
@@ -77,6 +91,7 @@ pub const PREFLIGHT_SCRIPT: &str = concat!(
     "fi\n",
     "}\n",
     "put preflight 1\n",
+    "if [ \"${2-}\" != docker ]; then put path.source \"$source\"; put path.value \"$PATH\"; fi\n",
     "tool git --version\n",
     "tool tmux -V\n",
     "tool claude --version \"$tm\" auth\n",
@@ -87,6 +102,89 @@ pub const PREFLIGHT_SCRIPT: &str = concat!(
 /// What a host prints is data: at most this many lines are read, and a version is at most this many characters.
 const MAX_LINES: usize = 64;
 const MAX_VERSION_CHARS: usize = 100;
+// Leave room for the guards and arguments in the Windows command-line limit.
+const MAX_PATH_BYTES: usize = 16 * 1024;
+
+#[derive(Clone)]
+struct CheckedPath {
+    source: &'static str,
+    value: String,
+}
+
+struct PathSlot {
+    host: Host,
+    path: Mutex<Option<CheckedPath>>,
+}
+
+// Replace the slot on recheck so an in-flight preflight cannot refill an invalidated cache.
+static PATH_CACHE: LazyLock<Mutex<HashMap<String, Arc<PathSlot>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn path_slot(host: &Host) -> Option<Arc<PathSlot>> {
+    if !matches!(host.kind, HostKind::Wsl | HostKind::Ssh) {
+        return None;
+    }
+    let mut cache = PATH_CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let entry = cache.entry(host.id.clone()).or_insert_with(|| {
+        Arc::new(PathSlot {
+            host: host.clone(),
+            path: Mutex::new(None),
+        })
+    });
+    if entry.host != *host {
+        *entry = Arc::new(PathSlot {
+            host: host.clone(),
+            path: Mutex::new(None),
+        });
+    }
+    Some(entry.clone())
+}
+
+pub(crate) fn path_env(host: &Host) -> Option<String> {
+    let cache = PATH_CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let slot = cache.get(&host.id).filter(|slot| slot.host == *host)?;
+    let path = slot
+        .path
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    path.as_ref().map(|path| format!("PATH={}", path.value))
+}
+
+fn forget_path(id: &str) {
+    PATH_CACHE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(id);
+}
+
+fn parse_checked_path(host: &Host, stdout: &str) -> Option<CheckedPath> {
+    let lines: HashMap<_, _> = stdout
+        .lines()
+        .take(MAX_LINES)
+        .filter_map(|line| line.split_once('='))
+        .collect();
+    let source = match *lines.get("path.source")? {
+        "shell" => "shell",
+        "fallback" => "fallback",
+        _ => return None,
+    };
+    if source == "fallback" {
+        tracing::info!("Remote preflight uses fallback PATH");
+    }
+    let value = *lines.get("path.value")?;
+    (!value.is_empty()
+        && value.len() <= MAX_PATH_BYTES
+        && !value.chars().any(char::is_control)
+        && (host.kind != HostKind::Ssh || !value.contains('\\')))
+    .then(|| CheckedPath {
+        source,
+        value: value.into(),
+    })
+}
 
 /// A preflight that did not pass before it could look at the host: `reachable` only when the script ran.
 fn failed(reachable: bool, reason: &str) -> Preflight {
@@ -306,7 +404,22 @@ fn preflight_with(
     let Some(work_root) = host.work_root.as_deref().filter(|w| valid_work_root(w)) else {
         return Ok(failed(false, "no_work_root"));
     };
-    let (program, args) = host_argv(host, None, "sh", &["-c", PREFLIGHT_SCRIPT, "sh", work_root])?;
+    let slot = path_slot(host);
+    let cached = slot.as_ref().and_then(|slot| {
+        slot.path
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    });
+    let mut words = vec!["-c", PREFLIGHT_SCRIPT, "sh", work_root];
+    if let Some(path) = &cached {
+        words.extend([path.source, path.value.as_str()]);
+    } else if host.kind == HostKind::Docker {
+        words.push("docker");
+    } else if host.kind == HostKind::Ssh {
+        words.push("ssh");
+    }
+    let (program, args) = host_argv(host, None, "sh", &words)?;
     let Some(captured) = run(program.as_path(), args.as_slice()) else {
         return Ok(failed(false, "timeout"));
     };
@@ -314,6 +427,15 @@ fn preflight_with(
         return Ok(failed(false, "unreachable"));
     }
     let mut preflight = parse_preflight_output(&captured.stdout);
+    if preflight.reachable {
+        let checked = parse_checked_path(host, &captured.stdout);
+        if let (Some(slot), Some(checked), None) = (slot, checked, cached) {
+            slot.path
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get_or_insert(checked);
+        }
+    }
     if host.kind == HostKind::Wsl {
         preflight.free_disk_gb = preflight
             .free_disk_gb
@@ -367,6 +489,7 @@ impl HostService {
     /// [`preflight`] of the host `id`; `NotFound` when there is no such host.
     pub fn preflight(&self, id: &str) -> Result<Preflight> {
         let host = self.get(id)?;
+        forget_path(id);
         let result = preflight(&host)?;
         self.last_preflight
             .lock()
@@ -703,7 +826,7 @@ esac
 FAKE
     chmod +x "$HOME/.local/bin/$cli" || exit 2
 done
-exec sh -c "$T_PREFLIGHT" sh "$HOME"
+exec sh -c "$T_PREFLIGHT" sh "$HOME" docker
 "#;
         let result = crate::hosts::conversation::tests::run_sh(
             home.path(),
@@ -717,6 +840,124 @@ exec sh -c "$T_PREFLIGHT" sh "$HOME"
         let got = super::parse_preflight_output(&stdout);
         assert_eq!(got.signed_in.claude, Some(false));
         assert_eq!(got.signed_in.codex, Some(true));
+    }
+
+    fn preflight_with_fake_shell(mode: &str) -> String {
+        let home = tempfile::tempdir().unwrap();
+        let output = crate::hosts::conversation::tests::run_sh(
+            home.path(),
+            r#"
+PATH=/usr/bin:/bin
+mkdir -p "$HOME/rc bin" "$HOME/.local/bin" || exit 2
+for tool in git tmux claude codex; do
+    cat >"$HOME/rc bin/$tool" <<'STUB'
+#!/bin/sh
+case "$1" in --version|-V) echo 'rc fixture 1.0';; esac
+STUB
+    chmod +x "$HOME/rc bin/$tool" || exit 2
+done
+cat >"$HOME/rc" <<'RC'
+PATH="$HOME/rc bin:$PATH"; export PATH
+RC
+cat >"$HOME/login" <<'LOGIN'
+#!/bin/sh
+[ "$1:$2:$3" = '-i:-l:-c' ] || exit 2
+if [ "$T_MODE" = hang ]; then sleep 20; fi
+if [ "$T_MODE" = noise ]; then echo 'path.source=bogus before'; fi
+. "$HOME/rc"
+/bin/sh -c "$4" || exit 2
+if [ "$T_MODE" = noise ]; then echo 'claude.found=0 after'; fi
+LOGIN
+chmod +x "$HOME/login" || exit 2
+export SHELL="$HOME/login"
+if [ "$T_MODE" = hang ]; then
+    cp "$HOME/rc bin/claude" "$HOME/.local/bin/claude"
+    cp "$HOME/rc bin/codex" "$HOME/.local/bin/codex"
+fi
+exec sh -c "$T_PREFLIGHT" sh "$HOME"
+"#,
+            &[("T_PREFLIGHT", PREFLIGHT_SCRIPT), ("T_MODE", mode)],
+        );
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    #[test]
+    fn preflight_finds_cli_on_rc_path() {
+        let stdout = preflight_with_fake_shell("normal");
+        let got = super::parse_preflight_output(&stdout);
+        assert_eq!(got.claude.as_deref(), Some("rc fixture 1.0"));
+        assert_eq!(got.codex.as_deref(), Some("rc fixture 1.0"));
+        assert!(stdout.lines().any(|line| line == "path.source=shell"));
+    }
+
+    #[test]
+    fn preflight_ignores_rc_noise() {
+        let stdout = preflight_with_fake_shell("noise");
+        assert_eq!(
+            super::parse_preflight_output(&stdout).claude.as_deref(),
+            Some("rc fixture 1.0")
+        );
+        assert!(stdout.lines().any(|line| line == "path.source=shell"));
+        assert!(!stdout.contains("bogus before") && !stdout.contains("0 after"));
+    }
+
+    #[test]
+    fn preflight_falls_back_when_shell_hangs() {
+        let start = std::time::Instant::now();
+        let stdout = preflight_with_fake_shell("hang");
+        assert!(start.elapsed() >= Duration::from_secs(4));
+        assert!(start.elapsed() < Duration::from_secs(15));
+        assert_eq!(
+            super::parse_preflight_output(&stdout).claude.as_deref(),
+            Some("rc fixture 1.0")
+        );
+        assert!(stdout.lines().any(|line| line == "path.source=fallback"));
+    }
+
+    #[test]
+    fn preflight_path_cache_reused_and_invalidated() {
+        let mut host = wsl("path-cache-fixture");
+        host.work_root = Some("/srv/work".into());
+        let path = "/opt/rc bin:/usr/bin:/bin";
+        let stdout = format!("preflight=1\npath.source=shell\npath.value={path}\nwork.exists=1\n");
+        preflight_with(
+            &host,
+            |_, args| {
+                assert_eq!(args.last().unwrap(), "/srv/work");
+                Some(answer(&stdout))
+            },
+            || None,
+        )
+        .unwrap();
+        assert_eq!(path_env(&host), Some(format!("PATH={path}")));
+        preflight_with(
+            &host,
+            |_, args| {
+                assert_eq!(
+                    &args[args.len() - 2..],
+                    [OsString::from("shell"), OsString::from(path)]
+                );
+                Some(answer(&stdout))
+            },
+            || None,
+        )
+        .unwrap();
+
+        forget_path(&host.id);
+        assert_eq!(path_env(&host), None);
+        preflight_with(
+            &host,
+            |_, args| {
+                assert_eq!(args.last().unwrap(), "/srv/work");
+                Some(answer(&stdout))
+            },
+            || None,
+        )
+        .unwrap();
+        host.work_root = Some("/srv/new-work".into());
+        assert_eq!(path_env(&host), None);
+        forget_path(&host.id);
     }
 
     // S-VM-9
@@ -857,7 +1098,7 @@ exec sh -c "$T_PREFLIGHT" sh "$HOME"
     }
 
     // S-VM-9
-    // The work folder is the last word of the command, whole, and the script is the constant: nothing of the folder is
+    // The work folder is one whole word of the command, and the script is the constant: nothing of the folder is
     // spliced into a shell text. The answer, with the stderr warning of a cold start, passes.
     #[test]
     fn preflight_runs_the_host_argv() {
@@ -878,11 +1119,19 @@ exec sh -c "$T_PREFLIGHT" sh "$HOME"
                 let last = args.last().map_or("", String::as_str);
                 if host.kind == HostKind::Ssh {
                     // one command line of quoted words
-                    assert!(last.ends_with(&format!(" {}", sh_quote(work))), "{work}");
+                    assert!(
+                        last.ends_with(&format!(" {} 'ssh'", sh_quote(work))),
+                        "{work}"
+                    );
                     assert!(last.contains(&sh_quote(PREFLIGHT_SCRIPT)), "{work}");
                 } else {
                     // one argument per word
-                    assert_eq!(last, work, "{:?}", host.kind);
+                    if host.kind == HostKind::Docker {
+                        assert_eq!(last, "docker");
+                        assert_eq!(args[args.len() - 2], work);
+                    } else {
+                        assert_eq!(last, work, "{:?}", host.kind);
+                    }
                     assert!(
                         args.iter().any(|a| a == PREFLIGHT_SCRIPT),
                         "{:?}",
