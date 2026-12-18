@@ -42,7 +42,7 @@ const rightActivities = [
   { id: "changes", icon: "branch", label: "next.frame.sourceControl" },
 ] as const;
 const outerWidthsKey = "ac.next.outerWidths";
-type CreationDraft = { agent: AgentKind; session?: Session; target: CreationTarget; pending?: PendingCreation };
+type CreationDraft = { agent: AgentKind; session?: Session; initialProjectId?: string; target: CreationTarget; pending?: PendingCreation };
 const defaultOuterWidths = { left: 264, right: 256 };
 const minOuterWidth = 220;
 const maxLeftWidth = 500;
@@ -333,7 +333,7 @@ export function Frame() {
     if (inFlight.current) return;
     inFlight.current = input;
     const title = input.name ?? input.branch ?? t("next.create.title");
-    setCreation({ ...draft, pending: { projectId: input.project_id, title, target: draft.target } });
+    setCreation({ ...draft, pending: { projectId: input.project_id, hostId: input.host_id, title, target: draft.target } });
     setList(overlay() ? null : "projects");
     try {
       const session = await api.sessionCreate(input);
@@ -468,7 +468,8 @@ export function Frame() {
       returnFocusOnTab onClose={() => setRailMenu(false)}
       items={[accounts, manage, settings].map(action => ({ kind: "item", id: action.id, label: action.label,
         icon: action.icon, onSelect: action.run }))} />}
-    <WorkspaceList active={list === "projects"} currentId={sidebarSessionId} start={start} search={search} pendingCreation={pendingCreation}
+    <WorkspaceList active={list === "projects"} currentId={sidebarSessionId} start={start} add={add}
+      startProject={initialProjectId => setCreation(current => current ?? { agent: "claude", initialProjectId, target: focusedTarget.current })} pendingCreation={pendingCreation}
       pendingCurrent={!!pendingCreation && pendingCreation.target.workspace === workspace} revealPending={revealPending}
       openProjectSettings={(projectId, anchor) => {
         openedFromProjects.current = true;
@@ -508,7 +509,7 @@ export function Frame() {
     {chat && handoff === chat.id && <Handoff key={chat.id} session={chat} close={() => switchTo(undefined)} />}
     <Accounts manage={manageAccounts} closeManage={() => setManageAccounts(false)} />
     {addingProject && <AddProject onDone={() => showAddProject(false)} onClose={() => showAddProject(false)} />}
-    {creation && <NewSession initial={creation.agent} selected={creation.session} creating={!!pendingCreation}
+    {creation && <NewSession initial={creation.agent} selected={creation.session} initialProjectId={creation.initialProjectId} creating={!!pendingCreation}
       create={input => submitDraft(creation, input)} close={() => { if (!inFlight.current) setCreation(undefined); }} />}
     {shell && <ShellPicker id={shell} close={() => pickShell(undefined)} />}
     {showMachines && <Machines close={() => setMachines(false)} />}

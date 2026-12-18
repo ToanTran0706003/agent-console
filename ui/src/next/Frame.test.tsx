@@ -5,6 +5,9 @@ import { renderWithApi } from "../test/render";
 import { previewFake } from "../ipc/preview";
 import { useUi } from "../state/ui";
 import { useTabs } from "../state/tabs";
+import { useSessions } from "../state/sessions";
+import { useTranscript } from "../state/transcript";
+import { useMonitor } from "../state/monitor";
 import App from "./App";
 
 async function setup(configure?: (api: ReturnType<typeof previewFake>) => void) {
@@ -340,8 +343,10 @@ it("workspace_rows_nest_agents_under_worktree", async () => {
   const { user } = renderWithApi(<App />, api);
   await screen.findByRole("button", { name: "Sửa lỗi đơn hàng" });
   const projects = within(screen.getByRole("navigation", { name: "Projects" }));
-  const card = within(projects.getByRole("group", { name: "demo/sua-loi-don-hang" }));
-  const branch = card.getByRole("button", { name: "demo/sua-loi-don-hang" });
+  const cardElement = projects.getByRole("group", { name: "Sửa lỗi đơn hàng" });
+  const card = within(cardElement);
+  const branch = card.getByRole("button", { name: "Fold or unfold Sửa lỗi đơn hàng" });
+  expect(card.getByText("demo/sua-loi-don-hang")).toBeVisible();
   expect(branch).toHaveAttribute("aria-expanded", "true");
   expect(card.getByRole("button", { name: "Actions for Sửa lỗi đơn hàng" })).toBeVisible();
   await user.click(branch);
@@ -350,6 +355,8 @@ it("workspace_rows_nest_agents_under_worktree", async () => {
   await user.click(branch);
   const firstRow = card.getByRole("button", { name: "Sửa lỗi đơn hàng" });
   const nextRow = card.getByRole("button", { name: "Báo cáo doanh thu" });
+  expect(firstRow.querySelector("svg")).toBeTruthy();
+  expect(nextRow.querySelector("svg")).toBeTruthy();
   act(() => firstRow.focus());
   expect(firstRow).toHaveAttribute("tabindex", "0");
   expect(nextRow).toHaveAttribute("tabindex", "-1");
@@ -361,8 +368,9 @@ it("workspace_rows_nest_agents_under_worktree", async () => {
   for (const name of ["Sửa lỗi đơn hàng", "Báo cáo doanh thu"]) {
     await user.click(card.getByRole("button", { name }));
     expect(await screen.findByRole("tab", { name, selected: true })).toBeVisible();
+    expect(cardElement).toHaveAttribute("data-current", "true");
   }
-  const folders = within(projects.getByRole("region", { name: "Project C" })).getAllByRole("group");
+  const folders = projects.getAllByRole("region", { name: "Project C" }).flatMap(region => within(region).getAllByRole("group"));
   expect(folders).toHaveLength(2);
   expect(within(folders[0]!).getByRole("button", { name: "Dò lỗi bằng terminal" })).toBeVisible();
   expect(within(folders[0]!).getByRole("button", { name: "Terminal trống" })).toBeVisible();
@@ -378,18 +386,96 @@ it("opens the selected project's settings and restores focus to its actions", as
   await waitFor(() => expect(actions).toHaveFocus());
 });
 
+it("sidebar_header_has_filter_and_new_workspace_only", async () => {
+  const { user } = await setup();
+  const list = within(screen.getByRole("navigation", { name: "Projects" }));
+  expect(list.queryByRole("button", { name: "Search" })).not.toBeInTheDocument();
+  expect(list.getByRole("button", { name: "Filter and display" })).toBeVisible();
+  expect(list.getByRole("button", { name: "New session" })).toBeVisible();
+  await user.click(list.getByRole("button", { name: "Filter and display" }));
+  const filter = within(screen.getByRole("dialog", { name: "Filter and display" }));
+  expect(filter.getByRole("searchbox", { name: "Search workspaces" })).toHaveFocus();
+  expect(filter.getByRole("button", { name: "Project" })).toHaveAttribute("aria-pressed", "true");
+  expect(filter.getByRole("button", { name: "Add project" })).toBeVisible();
+  await user.type(filter.getByRole("searchbox"), "UAT-95");
+  expect(list.getByRole("button", { name: "UAT-95 làm tròn tiền" })).toBeVisible();
+  expect(list.queryByRole("button", { name: "Báo cáo doanh thu" })).toBeNull();
+  await user.keyboard("{Escape}");
+  await user.click(list.getByRole("button", { name: "New session" }));
+  expect(screen.getByRole("dialog", { name: "New session" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  await user.click(list.getByRole("button", { name: "Filter and display" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Filter and display" })).getByRole("button", { name: "Add project" }));
+  expect(screen.getByRole("dialog", { name: "Add a project" })).toBeVisible();
+});
+
+it("machine_heading_hidden_with_one_machine", async () => {
+  await setup(api => {
+    api.seed.hosts.push({ id: "ssh:box", name: "Build box", kind: "ssh", target: "box", enabled: true, distro: null, work_root: "/srv/work" });
+    api.seed.sessions.forEach(session => { session.host_id = "ssh:box"; });
+  });
+  const list = within(screen.getByRole("navigation", { name: "Projects" }));
+  expect(list.queryAllByText("Build box")).toHaveLength(0);
+});
+
+it("shows machine connection and folds its sessions when multiple machines have work", async () => {
+  const { user } = await setup(api => {
+    api.seed.hosts.push({ id: "ssh:box", name: "Build box", kind: "ssh", target: "box", enabled: true, distro: null, work_root: "/srv/work" });
+    api.seed.sessions.filter(s => s.project_id === "b").forEach(s => { s.host_id = "ssh:box"; });
+  });
+  const list = within(screen.getByRole("navigation", { name: "Projects" }));
+  const machine = list.getByRole("button", { name: "Build box · Connected · 2 sessions" });
+  expect(machine).toHaveTextContent("2");
+  act(() => useMonitor.setState(state => ({ snapshots: { ...state.snapshots, "ssh:box": { host_id: "ssh:box", state: "unreachable",
+    health: null, sample: null, per_core: [], disks: [], net_rx_bps: null, net_tx_bps: null, uptime_s: null, alerts: [] } } })));
+  expect(machine).toHaveAccessibleName("Build box · Disconnected · 2 sessions");
+  act(() => {
+    useMonitor.setState({ snapshots: {} });
+    const session = useSessions.getState().byId["s-wait"]!;
+    useSessions.getState().upsert({ ...session, state: "disconnected", reconnect: { attempt: 1, next_in_s: 10 } });
+  });
+  expect(machine).toHaveAccessibleName("Build box · Connecting · 2 sessions");
+  await user.click(machine);
+  expect(list.queryByRole("button", { name: "UAT-95 làm tròn tiền" })).toBeNull();
+});
+
+it("shows a pending question with attention while the cards retain their order", async () => {
+  await setup();
+  const list = screen.getByRole("navigation", { name: "Projects" });
+  const cards = () => Array.from(list.querySelectorAll(".workspace-card"), card => card.getAttribute("aria-label"));
+  const order = cards();
+  const session = useSessions.getState().byId["s-a2"]!;
+  act(() => {
+    useSessions.getState().upsert({ ...session, state: "waiting_input", unread: true });
+    useTranscript.getState().append(session.id, { seq: 1000, at: session.updated_at, event: { type: "question_asked", request_id: "test-question", deadline: session.updated_at,
+      questions: [{ header: "Review", question: "Change the rounding rule?", options: [], multi_select: false, allow_other: true, secret: false }] } });
+  });
+  const question = within(list).getByText("Change the rounding rule?");
+  expect(question).toHaveAttribute("data-attention", "true");
+  expect(question.closest(".workspace-card")).toHaveAttribute("data-visual", "attention");
+  expect(cards()).toEqual(order);
+  expect(css).toMatch(/\.workspace-card\[data-current="true"\]\s*\{[^}]*background:\s*var\(--selection\)[^}]*border-color:\s*var\(--selection-ring\)/);
+});
+
+it("starts a new session in an empty project from its plus button", async () => {
+  const { user } = await setup(api => { api.seed.sessions = api.seed.sessions.filter(s => s.project_id !== "c"); });
+  const list = within(screen.getByRole("navigation", { name: "Projects" }));
+  await user.click(list.getByRole("button", { name: "New session in Project C" }));
+  expect(within(screen.getByRole("dialog", { name: "New session" })).getByRole("combobox", { name: "Project" })).toHaveValue("c");
+});
+
 it("keeps selection, collapsed project groups and Activity across workspace views", async () => {
   const { user } = await setup();
   const list = within(screen.getByRole("navigation", { name: "Projects" }));
-  expect(list.getByRole("button", { name: "Search" })).toBeVisible();
+  expect(list.queryByRole("button", { name: "Search" })).toBeNull();
   expect(list.getByRole("button", { name: "New session" })).toBeVisible();
   await user.click(list.getByRole("button", { name: /^Project B/ }));
   expect(list.queryByRole("button", { name: "UAT-95 làm tròn tiền" })).not.toBeInTheDocument();
-  const options = list.getByRole("button", { name: "Workspace options" });
+  const options = list.getByRole("button", { name: "Filter and display" });
   await user.click(options);
-  const menu = () => within(screen.getByRole("menu", { name: "Workspace options" }));
-  expect(menu().getByRole("menuitemradio", { name: "Project" })).toBeChecked();
-  await user.click(menu().getByRole("menuitemradio", { name: "None" }));
+  const menu = () => within(screen.getByRole("dialog", { name: "Filter and display" }));
+  expect(menu().getByRole("button", { name: "Project" })).toHaveAttribute("aria-pressed", "true");
+  await user.click(menu().getByRole("button", { name: "None" }));
   expect(options).toHaveFocus();
   const flat = within(screen.getByRole("navigation", { name: "Workspaces" }));
   expect(flat.queryByRole("button", { name: /^Project B/ })).not.toBeInTheDocument();
@@ -398,11 +484,11 @@ it("keeps selection, collapsed project groups and Activity across workspace view
   await user.click(button("Activity"));
   const inbox = within(screen.getByRole("navigation", { name: "Activity" }));
   expect(inbox.getByRole("button", { name: "UAT-95 làm tròn tiền" })).toBeVisible();
-  expect(inbox.queryByRole("button", { name: "Workspace options" })).not.toBeInTheDocument();
+  expect(inbox.queryByRole("button", { name: "Filter and display" })).not.toBeInTheDocument();
   await user.click(button("Workspaces"));
-  await user.click(within(screen.getByRole("navigation", { name: "Workspaces" })).getByRole("button", { name: "Workspace options" }));
-  expect(menu().getByRole("menuitemradio", { name: "None" })).toBeChecked();
-  await user.click(menu().getByRole("menuitemradio", { name: "Project" }));
+  await user.click(within(screen.getByRole("navigation", { name: "Workspaces" })).getByRole("button", { name: "Filter and display" }));
+  expect(menu().getByRole("button", { name: "None" })).toHaveAttribute("aria-pressed", "true");
+  await user.click(menu().getByRole("button", { name: "Project" }));
   const grouped = within(screen.getByRole("navigation", { name: "Projects" }));
   expect(grouped.getByRole("button", { name: /^Project B/ })).toHaveAttribute("aria-expanded", "false");
   expect(grouped.getByRole("button", { name: /^Project A/ })).toHaveAttribute("aria-expanded", "true");
@@ -441,7 +527,7 @@ it("reports store failure once and retries the failed store, with no scan badges
   const alert = await list.findByRole("alert");
   expect(alert).toHaveTextContent("Couldn’t load the workspace");
   expect(list.getAllByRole("alert")).toHaveLength(1);
-  const card = within(list.getByRole("group", { name: "demo/sua-loi-don-hang" }));
+  const card = within(list.getByRole("group", { name: "Sửa lỗi đơn hàng" }));
   expect(card.getByRole("button", { name: "Sửa lỗi đơn hàng" })).toBeVisible();
   expect(card.queryByRole("alert")).not.toBeInTheDocument();
   expect(card.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();

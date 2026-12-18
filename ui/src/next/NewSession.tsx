@@ -27,6 +27,7 @@ import "./NewSession.css";
 type Props = {
   initial: AgentKind;
   selected?: Session;
+  initialProjectId?: string;
   creating: boolean;
   create: (input: CreateSessionInput) => Promise<void>;
   close: () => void;
@@ -34,14 +35,14 @@ type Props = {
 
 type Location = { projectId: string; repoId?: string; hostId: string };
 
-export function NewSession({ initial, selected, creating, create, close }: Props) {
+export function NewSession({ initial, selected, initialProjectId, creating, create, close }: Props) {
   const t = useT();
   const api = useApi();
   const locationReasonId = useId();
   const projects = useProjects(s => s.projects).filter(p => !p.hidden);
   const hosts = useHosts(s => s.hosts);
   const [adding, add] = useState(false);
-  const [projectId, pick] = useState(selected?.project_id);
+  const [projectId, pick] = useState(initialProjectId ?? selected?.project_id);
   const [repoId, select] = useState(selected?.worktree?.repo_id);
   const [location, choose] = useState<Location | undefined>(() => selected && {
     projectId: selected.project_id, repoId: selected.worktree?.repo_id, hostId: selected.host_id,

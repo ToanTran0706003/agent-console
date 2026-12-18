@@ -416,8 +416,8 @@ it("keeps a rejected answer, resets the dock for a newer request, and returns fo
 
   await user.click(screen.getByRole("button", { name: "Collapse request" }));
   askInChat(api, 101, "Where should it go?");
-  expect(await screen.findByText("Where should it go?")).toBeVisible();
   const dock = within(screen.getByRole("button", { name: "Collapse request" }).closest(".chat-request-dock")!);
+  expect(await dock.findByText("Where should it go?")).toBeVisible();
   expect(dock.getByRole("textbox", { name: "Your answer" })).toHaveValue("");
   expect(screen.queryByRole("button", { name: "Expand request" })).toBeNull();
   await user.click(dock.getByRole("button", { name: "Skip" }));
