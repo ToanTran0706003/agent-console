@@ -56,7 +56,8 @@ const layers: Record<string, number> = {
   base: 0, content: 1, seam: 2, chrome: 5, floating: 6, drop: 19, insertion: 20,
   drag: 21, menu: 30, overlay: 40, notice: 999,
 };
-const palette = /^--(frame|panel|bar|pop|raised|ink|soft|mute|rule|attention|running|added|removed|claude|codex)$/;
+const palette = /^--(frame|base|pane|panel|bar|pop|raised|ink|soft|mute|faint|rule|rule-strong|selection|selection-ring|attention|running|done|error|added|removed|modified|claude|codex)$/;
+const glow = /^--glow-(claude|codex|focus|attention)$/;
 const literal = /#[\da-f]{3,8}\b|\brgba?\s*\(/i;
 const spacing = [0, 4, 8, 12, 16];
 const type = [12, 13, 16];
@@ -81,13 +82,15 @@ function violations(path: string, source: string): string[] {
     }
     return errors;
   }
-  for (const match of text.matchAll(/@import|@font-face|url\(\s*["']?https?:/gi)) report(match.index!, match[0]);
+  const imports = path === "./tokens.css" ? text.replace('@import "../styles/fonts.css";', match => " ".repeat(match.length)) : text;
+  for (const match of imports.matchAll(/@import|@font-face|url\(\s*["']?https?:/gi)) report(match.index!, match[0]);
   for (const match of text.matchAll(/([\w-]+)\s*:\s*([^;{}]+)/g)) {
     const [, property = "", raw = ""] = match;
     const value = raw.trim();
     const tokens = path === "./tokens.css";
     const bad = () => report(match.index!, property);
-    if (literal.test(value) && !(tokens && palette.test(property) && /^#[\da-f]{6}$/i.test(value))) bad();
+    if (literal.test(value) && !(tokens && (glow.test(property) ||
+      palette.test(property) && /^(?:#[\da-f]{6}|rgba\(255,255,255,\.\d+\))$/i.test(value)))) bad();
     if (property.startsWith("--layer-") && (!tokens || String(layers[property.slice(8)]) !== value)) bad();
     if (property === "z-index" && !Object.keys(layers).some(key => value === "var(--layer-" + key + ")")) bad();
     if (property === "font-size" && !/^(?:1[236]px|var\(--(?:body|secondary|footer|heading)-size\))$/.test(value)) bad();
@@ -95,7 +98,8 @@ function violations(path: string, source: string): string[] {
     if (/(^|-)height$/.test(property) && property !== "line-height" &&
         !/^(?:0|auto|none|100%|100vh|(?:20|28|32|36)px|var\(--(?:row|toolbar|footer|button|field|close)-height\))$/.test(value)) bad();
     const allowed = /^(margin|padding|gap|row-gap|column-gap|--space-)/.test(property) ? spacing
-      : /radius/.test(property) ? [0, 4, 8]
+      : /radius/.test(property) ? (tokens ? [0, 8, 11, 13, 16] : [0, 4, 8])
+      : tokens && glow.test(property) ? [0, 1, 10, 14, 18, 32, 44]
       : property === "height" ? [0, 20, 28, 32, 36]
       : /^(font-size|--.*-size)$/.test(property) ? type
       : property === "font" ? [...type, 20, 24] : geometry;

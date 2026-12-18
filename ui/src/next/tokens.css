@@ -1,29 +1,42 @@
+@import "../styles/fonts.css";
+
 [data-ui="next"] {
-  --frame: #0c0e11;
-  --panel: #13161a;
-  --bar: #191c21;
-  --pop: #1b1e24;
-  --raised: #2c313a;
-  --pane: var(--frame);
-  --ink: #dce0e5;
-  --soft: #b2b8c2;
-  --mute: #8b929d;
-  --rule: #252930;
-  --attention: #dec184;
-  --running: #8fae7c;
-  --added: #a1c181;
-  --removed: #dc868b;
-  --claude: #d97757;
-  --codex: #e6e8ec;
+  --frame: #0e0e14;
+  --base: #0a0a0f;
+  --pane: #14141c;
+  --pop: #17171f;
+  --panel: var(--frame);
+  --bar: var(--frame);
+  --raised: #16161e;
+  --ink: #ecebf2;
+  --soft: #b3b1c0;
+  --mute: #a09db0;
+  --faint: #918ea2;
+  --rule: rgba(255,255,255,.07);
+  --rule-strong: rgba(255,255,255,.11);
+  --running: #7ba8ff;
+  --attention: #e8b45a;
+  --done: #5fd39a;
+  --error: #f07a7a;
+  --added: #81b88b;
+  --removed: #e07a6a;
+  --modified: #e2c08d;
+  --claude: #e07a4f;
+  --codex: #b4a4f5;
   --surface-hover: color-mix(in srgb, var(--ink) 5%, transparent);
   --field: var(--surface-hover);
-  --selection: color-mix(in srgb, var(--ink) 9%, transparent);
+  --selection: rgba(255,255,255,.07);
+  --selection-ring: rgba(255,255,255,.11);
+  --glow-claude: 0 0 0 1px rgba(224,122,79,.08),0 14px 44px -18px rgba(224,122,79,.5);
+  --glow-codex: 0 0 0 1px rgba(180,164,245,.08),0 14px 44px -18px rgba(180,164,245,.5);
+  --glow-focus: 0 0 0 1px rgba(123,168,255,.08),0 14px 44px -18px rgba(123,168,255,.45);
+  --glow-attention: 0 10px 32px -18px rgba(232,180,90,.55);
   --active-tab: var(--frame);
   --primary: var(--ink);
   --on-primary: var(--frame);
 
-  --sans: var(--user-font-sans, "Hanken Grotesk", "Segoe UI Variable Text", "Segoe UI", sans-serif);
-  --code-family: "Cascadia Mono", Consolas, monospace;
+  --sans: var(--user-font-sans, "Geist", "Segoe UI Variable Text", "Segoe UI", sans-serif);
+  --code-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
   --regular: 400;
   --medium: 500;
   --body-size: 13px;
@@ -38,8 +51,11 @@
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
-  --radius-control: 4px;
-  --radius-container: 8px;
+  --radius-control: 8px;
+  --radius-card: 11px;
+  --radius-pane: 13px;
+  --radius-window: 16px;
+  --radius-container: var(--radius-card);
   --radius-tab: 0;
 
   --layer-base: 0;
@@ -53,14 +69,16 @@
   --layer-menu: 30;
   --layer-overlay: 40;
   --layer-notice: 999;
-  --duration: 140ms;
-  --drop-curve: cubic-bezier(.22,1,.36,1);
-  --seam-duration: 160ms;
+  --ease: cubic-bezier(.22,1,.36,1);
+  --duration: 150ms;
+  --duration-long: 200ms;
+  --drop-curve: var(--ease);
+  --seam-duration: var(--duration-long);
   --seam-delay: 120ms;
 
   color-scheme: dark;
   color: var(--ink);
-  background: var(--frame);
+  background: var(--base);
   font-family: var(--sans);
   font-weight: var(--regular);
   font-size: var(--body-size);
@@ -96,6 +114,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  [data-ui="next"] {
+    --duration: 0ms;
+    --duration-long: 0ms;
+    --seam-delay: 0ms;
+  }
   [data-ui="next"], [data-ui="next"] *, [data-ui="next"] *::before, [data-ui="next"] *::after {
     animation: none !important;
     transition: none !important;

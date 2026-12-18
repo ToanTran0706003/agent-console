@@ -1,5 +1,24 @@
 # Design system — Termplex (the Mac look)
 
+## Look v2 (18/12/2026, M39)
+
+The next interface uses the scoped dark tokens in `ui/src/next/tokens.css`.
+
+| Role | Value |
+|---|---|
+| Frame, base, pane, pop | `#0e0e14`, `#0a0a0f`, `#14141c`, `#17171f` |
+| Ink, soft, mute, faint | `#ecebf2`, `#b3b1c0`, `#a09db0`, `#918ea2` |
+| Rule, strong rule | white at 7%, 11% |
+| Running, attention, done, error | `#7ba8ff`, `#e8b45a`, `#5fd39a`, `#f07a7a` |
+| Added, removed, modified | `#81b88b`, `#e07a6a`, `#e2c08d` |
+| Claude, Codex | `#e07a4f`, `#b4a4f5` |
+
+One colour, one meaning. Blue marks running sessions and the active pane's thin focus glow. Amber means waiting for the user, green means done, and red means error. Diff colours describe file changes. Agent colours identify their agents, including the respective active pane glow. Selection uses white at 7% and a white ring at 11%.
+
+Text contrast is at least 4.5:1 on frame, pane, pop and their composited selections. Status graphics reach at least 3:1 on frame and pane. Mute and faint are lighter than the original mockup to meet this requirement.
+
+Use Geist with Segoe UI Variable Text and Segoe UI fallbacks, and preserve the user override. Bundle the Vietnamese, latin and latin-ext subsets locally. Use JetBrains Mono with Cascadia Mono and Consolas fallbacks for terminal text, branches, paths, commands and code. Radii are 8 px for controls, 11 px for cards, 13 px for panes and 16 px for windows. Motion uses 150 and 200 ms with `cubic-bezier(.22,1,.36,1)`; reduced motion sets durations to zero and stops the running-dot pulse.
+
 ## Mac values (02/12/2026, S-VI-3, S-VI-19)
 
 These values and the current type rules in DESIGN.md supersede the historical sections below. T29 changes foundation only; terminal rows below belong to T32.

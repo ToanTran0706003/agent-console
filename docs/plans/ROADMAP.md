@@ -723,6 +723,17 @@ Plan: `docs/plans/M33-work-loss.md`.
 
 - [x] [P1 Add an SSH machine by address](P1-ssh-add-host.md)
 
+### M39 — Giao diện mới v2
+
+Plan: `docs/plans/M39-look-v2.md`.
+
+- [ ] M39-T01 Token màu, phông chữ và kiểm tra độ tương phản
+- [ ] M39-T02 Khung: tab trong thanh tiêu đề, ba mục điều hướng chính, đóng bảng phải dưới 1440 px
+- [ ] M39-T03 Đầu thanh bên và thẻ workspace
+- [ ] M39-T04 Dải tab
+- [ ] M39-T05 Khung chat và khung nhập
+- [ ] M39-T06 Bảng phiên trên mọi máy
+
 ## Sau v1 (chưa lập plan)
 
 - **Ưu tiên ngay sau M23** (bạn chốt 30/11/2026, bạn làm việc trên WSL): chạy phiên Chat trên WSL, rồi máy ảo / Docker / SSH (phần Máy chủ đã chừa sẵn); phiên Terminal trên WSL / SSH / Docker nằm trong M11.

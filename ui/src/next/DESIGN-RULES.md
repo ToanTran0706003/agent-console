@@ -4,29 +4,31 @@ Use the scoped token sheet in every pane and portal. Update the contract, tokens
 
 ## Geometry in CSS pixels
 
-Use a 4 px grid. Normal spacing is 0, 4, 8, 12 or 16. Rows are 32 high, flush square tabs and toolbars 36, icon buttons 28, small and normal buttons 28 and 32, dialog fields 36, icons 12, 14 or 16, footer 28 and rails 264 left and 256 right. Window controls are 40 wide, close targets 20 and tabs at most 200. Use the small control radius 4 and large container radius 8. Dialog corners are 8. Use 1 px decorative dividers and seams, expanding the seam target 4 each side. Align labels and values on the baseline, center icons optically, use one left edge per column and the same 16 px inset in every pane.
+Use a 4 px grid. Normal spacing is 0, 4, 8, 12 or 16. Rows are 32 high, flush square tabs and toolbars 36, icon buttons 28, small and normal buttons 28 and 32, dialog fields 36, icons 12, 14 or 16, footer 28 and rails 264 left and 256 right. Window controls are 40 wide, close targets 20 and tabs at most 200. Use the named radii: control 8, card 11, pane 13, window 16. Use 1 px decorative dividers and seams, expanding the seam target 4 each side. Align labels and values on the baseline, center icons optically, use one left edge per column and the same 16 px inset in every pane.
 
 Use one thin scrollbar theme in tokens.css for every scroll area, including portals. In WebView2 use an 8 px transparent track without arrow buttons. The thumb uses mute, soft on hover and ink while pressed, with the control radius. Keep the horizontal tab strip scrollable with its scrollbar hidden.
 
 ### D1 — optical samples
 
-The reference used 2 for grouped controls, 6 for icon gaps, 10 for list insets, 14 for detail insets, 18 for title and footer alignment and 22 for the section break. Round those offsets to the nearest grid step within the closed scale. Keep heights separate from spacing. Replace the sample 7 and 12 px radii with 4 and 8. The sample 5 px close radius, 7 px padding, fractional text and 15 px dialog heading fall outside the scales. Use the control radius, grid padding, code and medium body styles respectively. Keep the final 36 px strip throughout.
+The reference used 2 for grouped controls, 6 for icon gaps, 10 for list insets, 14 for detail insets, 18 for title and footer alignment and 22 for the section break. Round those offsets to the nearest grid step within the closed scale. Keep heights separate from spacing. Use the named radii for new work. The sample 5 px close radius, 7 px padding, fractional text and 15 px dialog heading fall outside the scales. Use the control radius, grid padding, code and medium body styles respectively. Keep the final 36 px strip throughout.
 
 ## Type
 
-Use installed fonts only. Never download fonts. Local Hanken Grotesk, Segoe UI Variable Text, Segoe UI, sans-serif. Body 13/20 regular 400 or medium 500. Never shrink body copy. Secondary metadata and footer use 12/16 at 400. Code uses Cascadia Mono, Consolas, monospace 13/20 at 400. Dialog headings use 16/24 at 500. Only integer font sizes are allowed. Use tabular lining figures in tables. Truncate long names with ellipsis and a full tooltip. Wrap essential instructions.
+Use bundled Geist, Segoe UI Variable Text, Segoe UI, sans-serif, with the user override. Fonts load locally. Body 13/20 regular 400 or medium 500. Never shrink body copy. Secondary metadata and footer use 12/16 at 400. Terminal text, branches, paths, commands and code use JetBrains Mono, Cascadia Mono, Consolas, monospace 13/20 at 400. Dialog headings use 16/24 at 500. Only integer font sizes are allowed. Use tabular lining figures in tables. Truncate long names with ellipsis and a full tooltip. Wrap essential instructions.
 
 ## Colour and motion
 
 | Role | sRGB |
 | --- | --- |
-| Frame, pane, selected tab | #0c0e11 |
-| Panel, bar, popover, raised | #13161a, #191c21, #1b1e24, #2c313a |
-| Ink, soft, mute, decorative rule | #dce0e5, #b2b8c2, #8b929d, #252930 |
-| Attention, running, success or added, danger or removed | #dec184, #8fae7c, #a1c181, #dc868b |
-| Claude and Codex marks | #d97757, #e6e8ec |
+| Frame, base, pane, pop | #0e0e14, #0a0a0f, #14141c, #17171f |
+| Panel, bar, raised | frame, frame, #16161e |
+| Ink, soft, mute, faint | #ecebf2, #b3b1c0, #a09db0, #918ea2 |
+| Rule, strong rule | white at 7%, 11% |
+| Running, attention, done, error | #7ba8ff, #e8b45a, #5fd39a, #f07a7a |
+| Added, removed, modified | #81b88b, #e07a6a, #e2c08d |
+| Claude and Codex marks | #e07a4f, #b4a4f5 |
 
-Pair status with text or symbols. Reserve these colors for meaning. Text contrast must reach 4.5:1 and controls, handles and focus 3:1. Use soft on raised and selected surfaces. Use ink on primary backgrounds with frame text. Hover and fields mix 5% ink over the surface, pressed and selected 9%. Focus-visible uses a 2 px ink outline offset 1 px. Chevron and drop preview take 140 ms, drop uses cubic-bezier(.22,1,.36,1), seam takes 160 ms after 120 ms. Reduced motion disables transitions, animation and smooth scrolling.
+One colour, one meaning. Pair status with text or symbols. Agent colours identify the agent; use status colours for state and diff colours for changes. Text contrast must reach 4.5:1 including selected surfaces, and status graphics, controls, handles and focus 3:1. Use ink on primary backgrounds with frame text. Hover and fields mix 5% ink over the surface. Selection uses 7% white with an 11% white ring. Focus-visible uses a 2 px ink outline offset 1 px; the focused pane has its own running-blue glow. Use the named glows for active agent panes and waiting cards. Motion takes 150 or 200 ms with cubic-bezier(.22,1,.36,1); the seam delay is 120 ms. Reduced motion sets durations and delay to zero and disables transitions, animation, the running-dot pulse and smooth scrolling.
 
 Use named layers only. Base 0, content 1, seam 2, chrome 5, floating 6, drop 19, insertion 20, drag 21, menu 30, overlay 40 and top notice 999. Only computed layout dimensions may be inline.
 
