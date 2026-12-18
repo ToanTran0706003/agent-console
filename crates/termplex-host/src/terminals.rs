@@ -1,5 +1,6 @@
 use crate::backend::{TerminalBackend, TerminalProcess};
 use crate::controller::Controller;
+use crate::end::{EndAction, EndState};
 use crate::history::History;
 pub use crate::input::PendingWrite;
 use crate::input::Writer;
@@ -92,7 +93,6 @@ impl TerminalOutput {
             .clone()
     }
 
-    #[cfg(windows)]
     pub(crate) fn drain(&self) {
         self.progress.lock().unwrap().output.drain();
         self.resumed.notify_all();
@@ -208,6 +208,7 @@ struct Terminal {
     writer: Writer,
     size: Mutex<(u16, u16)>,
     operations: Mutex<()>,
+    end: Mutex<Option<EndState>>,
 }
 
 impl Terminal {
@@ -216,16 +217,18 @@ impl Terminal {
         let (cols, rows) = *self.size.lock().unwrap();
         let live_descendants = self.process.live_descendants();
         let progress = self.output.progress.lock().unwrap();
-        let exit = progress
-            .output
-            .exit()
-            .or_else(|| progress.root_exit.clone());
-        let state = if exit.is_some() {
+        let final_exit = progress.output.exit();
+        let state = if final_exit.is_some() {
             TerminalState::Exited
         } else if progress.ending {
             TerminalState::Ending
         } else {
             TerminalState::Running
+        };
+        let exit = if progress.ending {
+            final_exit
+        } else {
+            final_exit.or_else(|| progress.root_exit.clone())
         };
         TerminalInfo {
             terminal: terminal.into(),
@@ -240,6 +243,37 @@ impl Terminal {
             live_descendants,
             exit,
         }
+    }
+
+    fn advance_end(&self, now: Instant, requested: bool) {
+        let mut ending = self.end.lock().unwrap();
+        if !requested && ending.is_none() {
+            return;
+        }
+        let progress = self.output.progress.lock().unwrap();
+        let finished = progress.output.exit().is_some();
+        let root_exited = finished || progress.root_exit.is_some();
+        drop(progress);
+        if finished && !self.process.live_descendants() {
+            return;
+        }
+        if requested && ending.is_none() {
+            *ending = Some(EndState::begin(now, self.spec.end_mode));
+        }
+        let Some(state) = ending.as_mut() else {
+            return;
+        };
+        let action = if requested && state.force_issued() {
+            EndAction::TerminateJob
+        } else {
+            state.next(
+                now,
+                root_exited,
+                finished && !self.process.live_descendants(),
+            )
+        };
+        // A failed action keeps the original scope. A later End can retry the force step.
+        let _ = self.process.end_action(action, self.spec.end_mode);
     }
 }
 
@@ -428,18 +462,19 @@ impl Terminals {
     }
 
     pub fn tick(&self, now: Instant) {
-        let outputs = self
+        let terminals = self
             .entries
             .lock()
             .unwrap()
             .values()
             .filter_map(|slot| match slot {
-                Slot::Ready(terminal) => Some(terminal.output.clone()),
+                Slot::Ready(terminal) => Some(terminal.clone()),
                 _ => None,
             })
             .collect::<Vec<_>>();
-        for output in outputs {
-            output.tick(now);
+        for terminal in terminals {
+            terminal.output.tick(now);
+            terminal.advance_end(now, false);
         }
     }
 
@@ -638,6 +673,7 @@ impl Terminals {
             writer,
             size,
             operations: Mutex::default(),
+            end: Mutex::default(),
         }))
     }
 
@@ -737,6 +773,10 @@ impl Terminals {
                     return Ok(());
                 }
                 progress.ending = true;
+                drop(progress);
+                terminal.output.drain();
+                terminal.advance_end(Instant::now(), true);
+                return Ok(());
             }
             SignalKind::Interrupt => terminal.output.admit_input(Guard::None, None)?,
         }

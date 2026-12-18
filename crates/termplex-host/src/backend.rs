@@ -1,4 +1,5 @@
 use crate::controller::Controller;
+use crate::end::EndAction;
 use crate::protocol::{
     EndMode, ErrorKind, Frame, HostError, HostResult, Message, SignalKind, Spec,
 };
@@ -27,6 +28,15 @@ pub trait TerminalProcess: Send + Sync {
     fn write(&self, bytes: &[u8]) -> HostResult<u32>;
     fn resize(&self, cols: u16, rows: u16) -> HostResult<()>;
     fn signal(&self, kind: SignalKind, end_mode: EndMode) -> HostResult<()>;
+    fn end_action(&self, action: EndAction, mode: EndMode) -> HostResult<()> {
+        match action {
+            EndAction::Interrupt => self.signal(SignalKind::Interrupt, mode),
+            EndAction::ShellExit => self.write(b"exit\r").map(|_| ()),
+            EndAction::TerminateJob => self.signal(SignalKind::End, mode),
+            EndAction::CloseInput => Err(HostError::new(ErrorKind::Invalid, "cannot close input")),
+            EndAction::Wait | EndAction::Finished => Ok(()),
+        }
+    }
     fn unjobbed(&self) -> bool {
         false
     }

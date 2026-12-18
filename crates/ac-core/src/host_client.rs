@@ -242,6 +242,18 @@ impl HostClient {
         self.request(frame(Some(terminal), Some(self.epoch), message, bytes))
     }
 
+    pub(crate) fn terminal_exited(&self, terminal: &str, identity: (u32, u64)) -> Result<bool> {
+        let reply = self.request(frame(None, Some(self.epoch), Message::List, Vec::new()))?;
+        let Message::Listed { terminals } = reply.header.message else {
+            return Err(unavailable());
+        };
+        let info = terminals
+            .iter()
+            .find(|info| info.terminal == terminal && (info.pid, info.creation_time) == identity)
+            .ok_or_else(unavailable)?;
+        Ok(info.state == TerminalState::Exited && !info.live_descendants && info.exit.is_some())
+    }
+
     pub(crate) fn write_guarded(
         &self,
         terminal: &str,

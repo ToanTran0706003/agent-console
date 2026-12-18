@@ -1098,6 +1098,7 @@ const OSC_7501_LIMIT: usize = 256;
 pub struct ActivityTracker {
     pub(crate) guard: GuardState,
     hosted_run: bool,
+    hosted_stopping: bool,
     #[cfg(test)]
     pub(crate) hosted: Option<bool>,
     run: Arc<()>,
@@ -1134,6 +1135,7 @@ impl ActivityTracker {
         Self {
             guard: GuardState::new(),
             hosted_run: false,
+            hosted_stopping: false,
             #[cfg(test)]
             hosted: None,
             run: Arc::new(()),
@@ -2545,6 +2547,7 @@ impl TerminalRuntime {
         };
         let report = tracker.report.clone();
         let episode = tracker.retry_episode.clone();
+        let hosted_stopping = tracker.hosted_stopping;
         drop(tracker);
         // The exit is reported after this run's reports on their way (S-RS-10).
         let in_order = report.lock().unwrap_or_else(PoisonError::into_inner);
@@ -2563,6 +2566,9 @@ impl TerminalRuntime {
                 .shutting_down
                 .load(std::sync::atomic::Ordering::Acquire)
             {
+                if hosted_stopping {
+                    r.report(id, StateInput::Slept);
+                }
                 r.exited(id, code);
             }
         }
@@ -4038,8 +4044,8 @@ impl TerminalRuntime {
         Ok(())
     }
 
-    /// Sleep for a terminal session, whose process is its PTY: the state goes to Sleeping first, so the exit the kill
-    /// causes is recorded and leaves it there, then the PTY ends. Its wake is `start`.
+    /// Sleep for a terminal session, whose process is its PTY. A hosted session reports Sleeping after exit proof.
+    /// An in-process PTY reports Sleeping before requesting termination. Its wake is `start`.
     pub fn sleep(&self, session_id: &str) -> Result<()> {
         let operation = self.operation(session_id);
         let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
@@ -4131,9 +4137,19 @@ impl TerminalRuntime {
         for entry in entries {
             let operation = self.operation(&entry.id);
             let _operation = operation.lock().unwrap_or_else(PoisonError::into_inner);
-            if self.quick.lock().unwrap().remove(&entry.id).is_some() {
+            let quick = if entry.hosted {
+                self.quick.lock().unwrap().contains_key(&entry.id)
+            } else {
+                self.quick.lock().unwrap().remove(&entry.id).is_some()
+            };
+            if quick {
                 match self.pty.forget(&entry.id) {
-                    Ok(()) => ended += 1,
+                    Ok(()) => {
+                        if entry.hosted {
+                            self.quick.lock().unwrap().remove(&entry.id);
+                        }
+                        ended += 1;
+                    }
                     Err(failure) => {
                         error.get_or_insert(failure);
                     }
@@ -4152,10 +4168,14 @@ impl TerminalRuntime {
                 }
                 continue;
             }
-            if self.trackers.lock().unwrap().contains_key(&entry.id) {
-                if let Some(tracker) = self.trackers.lock().unwrap().get_mut(&entry.id) {
-                    tracker.worker = None;
-                }
+            let tracked = if let Some(tracker) = self.trackers.lock().unwrap().get_mut(&entry.id) {
+                tracker.worker = None;
+                tracker.hosted_stopping = entry.hosted;
+                true
+            } else {
+                false
+            };
+            let report_slept = || {
                 if let Some(team) = self.team() {
                     if team.terminal_registered(&entry.id) {
                         team.terminal_exited(&entry.id);
@@ -4164,9 +4184,17 @@ impl TerminalRuntime {
                 if let Some(reporter) = self.reporter() {
                     reporter.report(&entry.id, StateInput::Slept);
                 }
+            };
+            if tracked && !entry.hosted {
+                report_slept();
             }
             match self.pty.kill_if_alive(&entry.id) {
-                Ok(true) => ended += 1,
+                Ok(true) => {
+                    if tracked && entry.hosted {
+                        report_slept();
+                    }
+                    ended += 1;
+                }
                 Ok(false)
                 | Err(CoreError::Coded {
                     code: ErrorCode::PtyNotFound,
@@ -4230,6 +4258,16 @@ impl TerminalRuntime {
                 return Err(remote_refused());
             }
             self.stop_locked(session_id)?;
+        }
+        if !remote && self.pty.is_hosted(session_id) {
+            if let Some(tracker) = self.trackers.lock().unwrap().get_mut(session_id) {
+                tracker.hosted_stopping = true;
+            }
+            self.stop_locked(session_id)?;
+            if let Some(reporter) = self.reporter() {
+                reporter.report(session_id, StateInput::Slept);
+            }
+            return Ok(());
         }
         if let Some(reporter) = self.reporter() {
             reporter.report(session_id, StateInput::Slept);
@@ -4304,12 +4342,16 @@ impl TerminalRuntime {
         if let Some(tracker) = self.trackers.lock().unwrap().get_mut(session_id) {
             tracker.worker = None;
         }
+        let hosted = self.pty.is_hosted(session_id);
+        if hosted {
+            self.pty.kill(session_id)?;
+        }
         if let Some(team) = self.team() {
             if team.terminal_registered(session_id) {
                 team.terminal_exited(session_id);
             }
         }
-        if self.pty.is_alive(session_id) {
+        if !hosted && self.pty.is_alive(session_id) {
             self.pty.kill(session_id)
         } else {
             Ok(())

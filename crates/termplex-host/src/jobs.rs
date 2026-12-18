@@ -331,6 +331,13 @@ impl Scope {
     pub(crate) fn job_pids(&self) -> HostResult<Vec<u32>> {
         self.job.as_ref().map_or_else(|| Ok(Vec::new()), Job::pids)
     }
+    pub(crate) fn snapshot_before_signal(&self) -> HostResult<()> {
+        if let Some(job) = &self.job {
+            job.pids().map(|_| ())
+        } else {
+            self.descendants.lock().unwrap().refresh(&self.root)
+        }
+    }
 
     pub(crate) fn refresh(&self) -> HostResult<bool> {
         if let Some(job) = &self.job {

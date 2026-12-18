@@ -1,5 +1,6 @@
 use crate::{
     backend::{TerminalBackend, TerminalProcess},
+    end::EndAction,
     jobs::{Job, Process, Scope},
     protocol::{EndMode, ErrorKind, ExitInfo, ExitReason, HostError, HostResult, SignalKind, Spec},
     terminals::TerminalOutput,
@@ -310,7 +311,7 @@ struct State {
 
 impl State {
     fn observe(&self, output: &TerminalOutput, reader: JoinHandle<()>) {
-        let exit = loop {
+        let mut exit = loop {
             let code = self.scope.root.exit_code(100);
             let descendants = self.scope.refresh();
             self.live_descendants
@@ -338,6 +339,9 @@ impl State {
         drop(console);
         self.input.lock().unwrap().take();
         let _ = reader.join();
+        if self.ending.load(Relaxed) {
+            exit.reason = ExitReason::Ended;
+        }
         output.finish(exit);
     }
 }
@@ -432,9 +436,7 @@ impl NativeTerminal {
     }
 
     pub fn interrupt(&self) -> HostResult<()> {
-        if self.unjobbed() {
-            self.0.scope.refresh()?;
-        }
+        self.0.scope.snapshot_before_signal()?;
         match self.write(&[3])? {
             1 => Ok(()),
             _ => Err(HostError::new(
@@ -442,6 +444,10 @@ impl NativeTerminal {
                 "terminal interrupt was incomplete",
             )),
         }
+    }
+    pub fn close_input(&self) -> HostResult<()> {
+        self.0.input.lock().unwrap().take();
+        Ok(())
     }
 
     pub fn terminate(&self) -> HostResult<()> {
@@ -459,7 +465,8 @@ impl NativeTerminal {
     }
 }
 
-pub(crate) struct NativeBackend;
+#[doc(hidden)]
+pub struct NativeBackend;
 
 impl TerminalBackend for NativeBackend {
     fn spawn(
@@ -501,6 +508,28 @@ impl TerminalProcess for NativeTerminal {
             SignalKind::Interrupt => self.interrupt(),
             SignalKind::End => self.terminate(),
         }
+    }
+    fn end_action(&self, action: EndAction, _: EndMode) -> HostResult<()> {
+        match action {
+            EndAction::TerminateJob => return self.terminate(),
+            EndAction::Wait | EndAction::Finished => return Ok(()),
+            EndAction::Interrupt => self.0.ending.store(true, Relaxed),
+            _ => {}
+        }
+        // ConPTY input may block. Keep the job deadline independent of pipe writes.
+        let terminal = Self(self.0.clone());
+        thread::Builder::new()
+            .name("host-graceful-end".into())
+            .spawn(move || {
+                let _ = match action {
+                    EndAction::Interrupt => terminal.interrupt(),
+                    EndAction::ShellExit => terminal.write(b"exit\r").map(|_| ()),
+                    EndAction::CloseInput => terminal.close_input(),
+                    _ => unreachable!(),
+                };
+            })
+            .map_err(HostError::io)?;
+        Ok(())
     }
 
     fn unjobbed(&self) -> bool {

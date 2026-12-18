@@ -245,7 +245,39 @@ fn m34_hosted_backend_keeps_environment_and_bridges_packets() {
             assert!(matches!(req.header.message, Message::Write { guard: Guard::None, expect_seq: None }));
             assert_eq!(req.body, b"x");
             reply(&mut pipe, req, Message::Written { bytes: 1 }).await;
-            send_frame(&mut pipe, event(Message::Exit { subscription, exit: ExitInfo { code: Some(4), reason: ExitReason::Natural } }, vec![])).await;
+            let exit = ExitInfo { code: Some(4), reason: ExitReason::Ended };
+            let listed = |state, creation_time| Message::Listed { terminals: vec![TerminalInfo {
+                terminal: id.clone(), pid: 42, creation_time,
+                state, cols: 80, rows: 24, seq: 2, unjobbed: false, history_error: false,
+                live_descendants: state == TerminalState::Ending,
+                exit: (state == TerminalState::Exited).then(|| exit.clone()),
+            }] };
+            for wrong_identity in [true, false] {
+                let req = read_frame(&mut pipe).await.unwrap();
+                assert_eq!(req.header.terminal.as_deref(), Some(id.as_str()));
+                assert!(matches!(req.header.message, Message::Signal { kind: SignalKind::End }));
+                reply(&mut pipe, req, Message::Ok).await;
+                if !wrong_identity {
+                    // Admission succeeds but the job stays live until the caller times out and retries.
+                    loop {
+                        let req = read_frame(&mut pipe).await.unwrap();
+                        if matches!(req.header.message, Message::Signal { kind: SignalKind::End }) {
+                            assert_eq!(req.header.terminal.as_deref(), Some(id.as_str()));
+                            reply(&mut pipe, req, Message::Ok).await;
+                            break;
+                        }
+                        assert!(matches!(req.header.message, Message::List));
+                        reply(&mut pipe, req, listed(TerminalState::Ending, 1)).await;
+                    }
+                }
+                for state in [TerminalState::Ending, TerminalState::Exited] {
+                    let req = read_frame(&mut pipe).await.unwrap();
+                    assert!(matches!(req.header.message, Message::List));
+                    let creation_time = if wrong_identity && state == TerminalState::Exited { 2 } else { 1 };
+                    reply(&mut pipe, req, listed(state, creation_time)).await;
+                }
+            }
+            send_frame(&mut pipe, event(Message::Exit { subscription, exit }, vec![])).await;
             let req = read_frame(&mut pipe).await.unwrap();
             assert!(matches!(req.header.message, Message::Unsubscribe { subscription: 11 }));
             reply(&mut pipe, req, Message::Ok).await;
@@ -273,6 +305,17 @@ fn m34_hosted_backend_keeps_environment_and_bridges_packets() {
     assert_eq!(pty.output_seq("fixture"), Some(2));
     assert_eq!(pty.backlog_tail("fixture", 32).as_deref(), Some("é"));
     pty.write("fixture", "x").unwrap();
+    let binding = bindings.get("fixture").unwrap().unwrap();
+    assert!(pty.kill_if_alive("fixture").is_err());
+    assert!(pty.is_alive("fixture"));
+    assert_eq!(bindings.get("fixture").unwrap(), Some(binding.clone()));
+    assert!(matches!(
+        pty.kill_if_alive("fixture"),
+        Err(crate::CoreError::Conflict(_))
+    ));
+    assert!(pty.is_alive("fixture"));
+    assert_eq!(bindings.get("fixture").unwrap(), Some(binding));
+    assert!(pty.kill_if_alive("fixture").unwrap());
     assert_eq!(
         exited_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
         Some(4)

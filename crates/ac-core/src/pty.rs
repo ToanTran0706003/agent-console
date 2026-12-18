@@ -515,12 +515,16 @@ struct HostedPty {
     bindings: Arc<HostBindings>,
     binding: Mutex<Option<HostBinding>>,
     terminal: String,
+    identity: (u32, u64),
     subscription: AtomicU64,
     output_seq: AtomicU64,
-    end_result: Mutex<Option<bool>>,
+    end_lock: Mutex<()>,
     forgotten: AtomicBool,
     detaching: AtomicBool,
 }
+
+// The host gets five seconds to end the job, then time to drain output and report proof.
+const HOST_END_WAIT: Duration = Duration::from_secs(7);
 
 impl HostedPty {
     fn send(&self, message: Message) -> Result<Frame> {
@@ -528,26 +532,31 @@ impl HostedPty {
     }
 
     fn end(&self) -> Result<bool> {
-        let mut outcome = self
-            .end_result
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(confirmed) = *outcome {
-            return if confirmed {
-                Ok(false)
-            } else {
-                Err(CoreError::Process(
-                    "terminal stop outcome is uncertain".into(),
-                ))
-            };
+        let _end = self.end_lock.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.ended() {
+            return Ok(false);
         }
-        let result = self
-            .send(Message::Signal {
-                kind: SignalKind::End,
-            })
-            .and_then(host_client::expect_ok);
-        *outcome = Some(result.is_ok());
-        result.map(|()| true)
+        host_client::expect_ok(self.send(Message::Signal {
+            kind: SignalKind::End,
+        })?)?;
+        let deadline = Instant::now() + HOST_END_WAIT;
+        loop {
+            if self.ended() || self.client.terminal_exited(&self.terminal, self.identity)? {
+                self.mark_ended()?;
+                return Ok(true);
+            }
+            if Instant::now() >= deadline {
+                return Err(host_client::response_error(ErrorKind::StillRunning));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    fn ended(&self) -> bool {
+        self.binding
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|binding| binding.phase == BindingPhase::Ended)
     }
 
     fn mark_ended(&self) -> Result<()> {
@@ -560,9 +569,12 @@ impl HostedPty {
     }
 
     fn forget(&self) -> Result<()> {
+        let _end = self.end_lock.lock().unwrap_or_else(PoisonError::into_inner);
         // Forget can confirm a stop even if the signal's reply was lost.
-        let _ = self.end();
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let _ = self.send(Message::Signal {
+            kind: SignalKind::End,
+        });
+        let deadline = Instant::now() + HOST_END_WAIT;
         loop {
             let reply = self.send(Message::Forget)?;
             if matches!(&reply.header.message, Message::Failure { error } if error.code == ErrorKind::StillRunning)
@@ -1202,10 +1214,11 @@ impl PtyManager {
             client,
             bindings: config.bindings.clone(),
             terminal: binding.terminal.clone(),
+            identity: (info.pid, info.creation_time),
             binding: Mutex::new(Some(binding)),
             subscription: AtomicU64::new(0),
             output_seq: AtomicU64::new(0),
-            end_result: Mutex::new(None),
+            end_lock: Mutex::new(()),
             forgotten: AtomicBool::new(false),
             detaching: AtomicBool::new(false),
         });
@@ -1268,7 +1281,11 @@ impl PtyManager {
                         host.client
                             .drop_view(&host.terminal, host.subscription.load(Ordering::Acquire));
                         if !host.detaching.load(Ordering::Acquire) {
-                            entry.finish(hooks, None, host.forgotten.load(Ordering::Acquire));
+                            entry.finish(
+                                hooks,
+                                None,
+                                host.ended() || host.forgotten.load(Ordering::Acquire),
+                            );
                         }
                     }
                 }
@@ -1967,7 +1984,7 @@ impl PtyManager {
         self.kill_if_alive(key).map(|_| ())
     }
 
-    /// Whether this call requested termination of a live PTY.
+    /// Whether this call ended a live hosted PTY or requested termination of a live in-process PTY.
     pub(crate) fn kill_if_alive(&self, key: &str) -> Result<bool> {
         self.entry(key)?.kill()
     }
