@@ -53,4 +53,4 @@ One colour has one meaning; text contrast reaches 4.5:1, status graphics 3:1, an
 - [x] Add one machine and multi-state filter row, responsive or manual columns, urgency ordering with reduced-motion support, and stable card previews from the shared peek hook.
 - [x] Add the named shared reply, permission actions and board keyboard navigation, including disconnected and empty states.
 - [x] Allow `session_peek` to request 1–14 shell lines, defaulting to three. Keep the peek shape and agent terminal behavior.
-- [ ] Cover the board and tail in S-SV-5 and verify the focused UI and core suites.
+- [x] Cover the board and tail in S-SV-5 and verify the focused UI and core suites.

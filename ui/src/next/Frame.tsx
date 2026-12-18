@@ -493,7 +493,7 @@ export function Frame() {
     {outerPanels.seam("left", t("next.frame.resizeWorkspaceSidebar"))}
     <main hidden={boardOpen} inert={boardOpen}><Pane finding={finding} closeFind={() => find(undefined)} tabActions={tabActions} start={start}
       focusedTarget={focusedTarget} pendingCreation={pendingCreation} created={created} onCreatedFocus={() => setCreated(undefined)}
-      frame={[...chatActions, board, manage, add, machines, settings, search, back, forward, sidebar, details, ...launch, ...remove]} /></main>
+      frame={[...chatActions, manage, add, machines, settings, search, back, forward, sidebar, details, ...launch, ...remove, board]} /></main>
     {boardOpen && <Board open={go} start={start.run} />}
     <div className="tools right-tools" data-tauri-drag-region>
       <button ref={detailsButton} title={details.label} aria-pressed={right} aria-controls={right ? detailsId : undefined} disabled={boardOpen}
