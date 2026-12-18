@@ -48,7 +48,7 @@ test.each(["abc", "-5", "1.5"])("an invalid limit %s keeps Lưu disabled", async
 test("the lead's team limit sums the team and is saved with teamSetLimits", async () => {
   const api = new FakeApi(teamSeed());
   const save = vi.spyOn(api, "teamSetLimits");
-  const view: TeamView = { lead_id: "team-lead", queued: [], spawn_requests: [], running: 1, per_session_limit: 4, tokens_used: 0, token_budget: 0, budget_custom: false, paused: false };
+  const view: TeamView = { lead_id: "team-lead", roster_state: "current", queued: [], spawn_requests: [], running: 1, per_session_limit: 4, tokens_used: 0, token_budget: 0, budget_custom: false, paused: false };
   renderWithApi(<TeamHeader view={view} />, api);
   await act(async () => { await useSessions.getState().load(api); });
   const box = within(screen.getByRole("group", { name: "Giới hạn cả nhóm (trưởng nhóm và các worker)" }));
