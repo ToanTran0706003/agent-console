@@ -1,5 +1,5 @@
 import { act, fireEvent, waitFor, screen, within } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { setLanguage } from "../i18n";
 import { previewFake } from "../ipc/preview";
 import { renderWithApi } from "../test/render";
@@ -7,6 +7,7 @@ import { useSettings } from "../state/settings";
 import App from "./App";
 import { ChangesView } from "./ChangesView";
 import { FilesView } from "./FilesView";
+afterEach(() => localStorage.removeItem("ac.next.rightOpen"));
 
 async function setup(remote = false) {
   const api = previewFake("changes");
@@ -14,6 +15,7 @@ async function setup(remote = false) {
   if (remote) api.seed.sessions.find(s => s.id === "s-run")!.host_id = "wsl:Ubuntu";
   await api.tabsOpen({ kind: "session", session_id: "s-run", target: null });
   const { user } = renderWithApi(<App />, api);
+  await user.click(await screen.findByRole("button", { name: "Toggle right panel" }));
   const pane = within(await screen.findByRole("complementary"));
   const show = async (name: "Changes" | "Files") => user.click(await pane.findByRole("button", {
     name: name === "Changes" ? "Source Control" : "Explorer",

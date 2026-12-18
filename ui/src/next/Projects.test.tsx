@@ -12,7 +12,8 @@ async function copyRow(path: string) {
   return within((await screen.findByText(path)).closest<HTMLElement>(".repo-mapping")!);
 }
 async function openProjects(user: ReturnType<typeof renderWithApi>["user"]) {
-  await user.click(await screen.findByRole("button", { name: "Projects" }));
+  await user.click(await screen.findByRole("button", { name: "Accounts" }));
+  await user.click(screen.getByRole("menuitem", { name: "Projects" }));
   return within(await screen.findByRole("region", { name: "Projects" }));
 }
 async function openRepository(user: ReturnType<typeof renderWithApi>["user"], name = "Project A") {
@@ -50,7 +51,7 @@ it("manage_opens_overview", async () => {
   await user.click(within(screen.getByRole("navigation", { name: "Settings breadcrumb" })).getByRole("button", { name: "Projects" }));
   expect(await within(await screen.findByRole("region", { name: "Projects" })).findByRole("button", { name: "Project B" })).toHaveFocus();
   await user.click(button("Back to app"));
-  await waitFor(() => expect(button("Projects")).toHaveFocus());
+  await waitFor(() => expect(button("Accounts")).toHaveFocus());
 });
 it("finds a repository by path and keeps its settings in page order", async () => {
   const { api, user } = await setup();

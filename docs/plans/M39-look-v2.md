@@ -24,7 +24,10 @@ One colour has one meaning; text contrast reaches 4.5:1, status graphics 3:1, an
 
 ## M39-T02 — Frame
 
-- [ ] Tabs in the title bar, a rail with three main destinations, and the right panel closed below 1440 px.
+- [x] Place each top pane's 36 px strip in the title bar, with drag space and a 184 px reservation for the window controls when the right panel is closed or overlaid. Lower strips keep their height and tab behavior.
+- [x] Keep Workspaces and Activity (including the needs-you badge) above Settings and Accounts in a roving-focus toolbar. Projects remains in Settings and the Accounts menu. Machines remains in Settings and the command palette.
+- [x] Default the right panel to closed below 1440 px and honor saved choices. At smaller widths, overlay the content with Escape and focus return. Keep the resize seam when docked.
+- [x] Use inset pane cards with 6 px gaps and a single focus or running-agent glow, and reduce the status bar to 24 px without the duplicate needs-you count.
 
 ## M39-T03 — Sidebar
 

@@ -728,7 +728,7 @@ Plan: `docs/plans/M33-work-loss.md`.
 Plan: `docs/plans/M39-look-v2.md`.
 
 - [x] M39-T01 Token màu, phông chữ và kiểm tra độ tương phản
-- [ ] M39-T02 Khung: tab trong thanh tiêu đề, ba mục điều hướng chính, đóng bảng phải dưới 1440 px
+- [x] M39-T02 Khung: tab trong thanh tiêu đề, Workspace và Hoạt động ở nhóm trên, Cài đặt và Tài khoản ở nhóm dưới, đóng bảng phải dưới 1440 px
 - [ ] M39-T03 Đầu thanh bên và thẻ workspace
 - [ ] M39-T04 Dải tab
 - [ ] M39-T05 Khung chat và khung nhập

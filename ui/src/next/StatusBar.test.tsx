@@ -3,7 +3,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { UsageSnapshot } from "../bindings/UsageSnapshot";
 import { previewFake } from "../ipc/preview";
 import { useSettings } from "../state/settings";
-import { useUi } from "../state/ui";
 import { renderWithApi } from "../test/render";
 import App from "./App";
 
@@ -76,24 +75,14 @@ it("folds provider usage into an accessible menu when the footer is narrow", asy
   expect(await screen.findByRole("progressbar", { name: /27%/ })).toBeVisible();
 });
 
-it("lists sessions needing attention and opens the chosen session", async () => {
+it("shows the needs-you count only on the Activity rail button", async () => {
   const api = statusPreview();
-  const { user } = renderWithApi(<App />, api);
+  renderWithApi(<App />, api);
   const bar = within(await screen.findByRole("contentinfo", { name: "Status bar" }));
-  const pill = await bar.findByRole("button", { name: "3 awaiting you" });
-  expect(pill).toHaveTextContent("3");
-  await user.click(pill);
-  const menu = within(screen.getByRole("menu", { name: "Needs your attention" }));
-  expect(menu.getByText("Sessions")).toBeVisible();
-  const rows = menu.getAllByRole("menuitem");
-  expect(rows).toHaveLength(3);
-  expect(rows[0]).toHaveFocus();
-  await user.keyboard("{ArrowDown}");
-  expect(menu.getByRole("menuitem", { name: /UAT-95 làm tròn tiền/ })).toHaveFocus();
-  await user.keyboard("{Enter}");
-  expect(await screen.findByRole("tab", { name: "UAT-95 làm tròn tiền", selected: true })).toBeVisible();
-  expect(useUi.getState().currentSessionId).toBe("s-wait");
-  expect(screen.queryByRole("menu", { name: "Needs your attention" })).toBeNull();
+  expect(bar.queryByRole("button", { name: "3 awaiting you" })).toBeNull();
+  const rail = within(screen.getByRole("navigation", { name: "Destinations" }));
+  expect(rail.getByRole("button", { name: "Activity" })).toHaveAccessibleDescription("3 awaiting you");
+  expect(rail.getByRole("button", { name: "Activity" })).toHaveTextContent("3");
 });
 
 it("uses the shared machine monitor only while the Appearance switch is on", async () => {

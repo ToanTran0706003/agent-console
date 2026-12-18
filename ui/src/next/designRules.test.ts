@@ -45,6 +45,7 @@ it.each([
   ["./tokens.css", "--ink: #dce0e5; --layer-menu: 30"],
   ["./a.css", "font-size: 13px; height: 32px; max-height: 100%"],
   ["./a.css", "font: 500 16px/24px sans-serif; height: 36px"],
+  ["./frame.css", "--window-controls: 184px; width: 46px; --pane-gap: 6px; margin: 0 var(--pane-gap) var(--pane-gap) 0"],
   ["./a.css", "/* color: #fff */ a { padding: 4px 8px; z-index: var(--layer-menu) }"],
   ["./a.tsx", "<div style={{flexGrow: node.fraction}} />"],
 ])("allows %s with %s", (path, source) => {
@@ -61,7 +62,7 @@ const glow = /^--glow-(claude|codex|focus|attention)$/;
 const literal = /#[\da-f]{3,8}\b|\brgba?\s*\(/i;
 const spacing = [0, 4, 8, 12, 16];
 const type = [12, 13, 16];
-const geometry = [0, 1, 2, 4, 6, 8, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 76, 164, 200, 256, 264, 420];
+const geometry = [0, 1, 2, 4, 6, 8, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 46, 76, 164, 184, 200, 256, 264, 420];
 
 function violations(path: string, source: string): string[] {
   const errors: string[] = [];

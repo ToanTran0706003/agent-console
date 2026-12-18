@@ -4,7 +4,7 @@ Use the scoped token sheet in every pane and portal. Update the contract, tokens
 
 ## Geometry in CSS pixels
 
-Use a 4 px grid. Normal spacing is 0, 4, 8, 12 or 16. Rows are 32 high, flush square tabs and toolbars 36, icon buttons 28, small and normal buttons 28 and 32, dialog fields 36, icons 12, 14 or 16, footer 28 and rails 264 left and 256 right. Window controls are 40 wide, close targets 20 and tabs at most 200. Use the named radii: control 8, card 11, pane 13, window 16. Use 1 px decorative dividers and seams, expanding the seam target 4 each side. Align labels and values on the baseline, center icons optically, use one left edge per column and the same 16 px inset in every pane.
+Use a 4 px grid. Normal spacing is 0, 4, 8, 12 or 16. Rows are 32 high, flush square tabs and toolbars 36, icon buttons 28, small and normal buttons 28 and 32, dialog fields 36, icons 12, 14 or 16, footer 24 and rails 264 left and 256 right. The destination rail uses 15 px icons. Window controls are 46 wide (184 total), close targets 20 and tabs at most 200. Use the named radii: control 8, card 11, pane 13, window 16. Pane insets and gaps are 6 px. Use 1 px decorative dividers and outer seams, expanding the seam target 4 each side. Align labels and values on the baseline, center icons optically, use one left edge per column and the same 16 px inset in every pane.
 
 Use one thin scrollbar theme in tokens.css for every scroll area, including portals. In WebView2 use an 8 px transparent track without arrow buttons. The thumb uses mute, soft on hover and ink while pressed, with the control radius. Keep the horizontal tab strip scrollable with its scrollbar hidden.
 

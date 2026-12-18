@@ -18,7 +18,13 @@ async function setup(configure?: (api: ReturnType<typeof previewFake>) => void) 
   return result;
 }
 
-afterEach(() => localStorage.removeItem("ac.next.rightOpen"));
+const originalWidth = Object.getOwnPropertyDescriptor(window, "innerWidth")!;
+const setWindowWidth = (width: number) => Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+beforeEach(() => setWindowWidth(1440));
+afterEach(() => {
+  localStorage.removeItem("ac.next.rightOpen");
+  Object.defineProperty(window, "innerWidth", originalWidth);
+});
 
 const tabs = () => screen.getAllByRole("tablist");
 const button = (name: string) => screen.getByRole("button", { name });
@@ -34,8 +40,6 @@ const names = () => tabs().map(list => within(list).queryAllByRole("tab").map(ta
 const paneSeam = () => screen.getByRole("separator", { name: "Resize panes" });
 
 describe("outer panel resize", () => {
-  const originalWidth = Object.getOwnPropertyDescriptor(window, "innerWidth")!;
-  const setWindowWidth = (width: number) => Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
   const leftSeam = () => screen.getByRole("separator", { name: "Resize workspace sidebar" });
   const rightSeam = () => screen.getByRole("separator", { name: "Resize right panel" });
   const widths = () => {
@@ -51,7 +55,6 @@ describe("outer panel resize", () => {
   });
 
   beforeEach(() => {
-    setWindowWidth(1280);
     const matchMedia = window.matchMedia.bind(window);
     vi.spyOn(window, "matchMedia").mockImplementation(query => query === "(max-width: 44em)"
       ? { ...matchMedia(query), matches: window.innerWidth <= 704 }
@@ -60,9 +63,37 @@ describe("outer panel resize", () => {
   afterEach(() => {
     localStorage.removeItem("ac.next.outerWidths");
     vi.mocked(window.matchMedia).mockRestore();
-    Object.defineProperty(window, "innerWidth", originalWidth);
   });
 
+  it("right_panel_starts_closed_below_1440", async () => {
+    setWindowWidth(1280);
+    await setup();
+    expect(button("Toggle right panel")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("complementary")).toBeNull();
+  });
+  it("opens a drawer at 1280, without resizing the sidebar, and restores focus on Escape", async () => {
+    setWindowWidth(1280);
+    const { user } = await setup();
+    const trigger = button("Toggle right panel");
+    const leftWidth = widths()[0];
+    await user.click(trigger);
+    expect(screen.getByRole("complementary")).toBeVisible();
+    expect(screen.getByRole("main").parentElement).toHaveAttribute("data-right-overlay", "true");
+    expect(screen.queryByRole("separator", { name: "Resize right panel" })).toBeNull();
+    expect(widths()[0]).toBe(leftWidth);
+    expect(button("Explorer")).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(trigger).toHaveFocus();
+  });
+  it("honors a saved open choice below 1440", async () => {
+    setWindowWidth(1280);
+    localStorage.setItem("ac.next.rightOpen", "true");
+    await setup();
+    expect(button("Toggle right panel")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("complementary")).toBeVisible();
+    expect(screen.queryByRole("separator", { name: "Resize right panel" })).toBeNull();
+  });
   it("outer_seams_are_independent", async () => {
     const api = previewFake("three-terminals");
     api.seed.settings.language = "en";
@@ -109,26 +140,27 @@ describe("outer panel resize", () => {
     fireEvent.keyDown(leftSeam(), { key: "End" });
     expect(leftSeam()).toHaveAttribute("aria-valuemax", "500");
     fireEvent.keyDown(rightSeam(), { key: "End" });
-    expect(widths()).toEqual(["500px", "424px"]);
+    expect(widths()).toEqual(["500px", "578px"]);
     fireEvent.keyDown(rightSeam(), { key: "Home" });
     expect(rightSeam()).toHaveAttribute("aria-valuemin", "220");
     expect(widths()).toEqual(["500px", "220px"]);
     fireEvent.keyDown(rightSeam(), { key: "End" });
 
     resizeWindow(1000);
-    expect(widths()).toEqual(["424px", "220px"]);
+    expect(widths()).toEqual(["500px", "578px"]);
+    expect(screen.queryByRole("separator", { name: "Resize right panel" })).toBeNull();
     fireEvent.keyDown(leftSeam(), { key: "ArrowLeft" });
-    expect(widths()).toEqual(["408px", "220px"]);
-    expect(leftSeam()).toHaveAttribute("aria-valuemax", "424");
-    resizeWindow(1280);
-    expect(widths()).toEqual(["408px", "424px"]);
+    expect(widths()).toEqual(["484px", "578px"]);
+    expect(leftSeam()).toHaveAttribute("aria-valuemax", "500");
+    resizeWindow(1440);
+    expect(widths()).toEqual(["484px", "578px"]);
     await user.click(button("Toggle sidebar"));
     expect(screen.queryByRole("separator", { name: "Resize workspace sidebar" })).toBeNull();
     await user.click(button("Toggle right panel"));
     expect(screen.queryByRole("separator", { name: "Resize right panel" })).toBeNull();
     await user.click(button("Toggle sidebar"));
     await user.click(button("Toggle right panel"));
-    expect(widths()).toEqual(["408px", "424px"]);
+    expect(widths()).toEqual(["484px", "578px"]);
 
     const left = capture(leftSeam());
     fireEvent.pointerDown(left, { pointerId: 7, clientX: 444 });
@@ -138,8 +170,8 @@ describe("outer panel resize", () => {
     expect(screen.queryAllByRole("separator")).toHaveLength(0);
     expect(screen.getByRole("navigation", { name: "Projects" })).toBeVisible();
     expect(screen.getByRole("complementary")).toBeVisible();
-    resizeWindow(1280);
-    expect(widths()).toEqual(["408px", "424px"]);
+    resizeWindow(1440);
+    expect(widths()).toEqual(["484px", "578px"]);
   });
 
   it("cancels an outer drag and releases capture on Escape, pointer cancel and unmount", async () => {
@@ -180,6 +212,12 @@ describe("outer panel resize", () => {
   });
 });
 
+it("rail_shows_workspaces_activity_settings_account_only", async () => {
+  await setup();
+  const rail = within(screen.getByRole("navigation", { name: "Destinations" }));
+  expect(rail.getAllByRole("button").map(item => item.getAttribute("aria-label")))
+    .toEqual(["Workspaces", "Activity", "Settings", "Accounts"]);
+});
 it("rail_survives_list_toggle", async () => {
   const { user, container } = await setup();
   expect(screen.getByRole("navigation", { name: "Projects" })).toBeVisible();
@@ -193,55 +231,22 @@ it("rail_survives_list_toggle", async () => {
   expect(screen.queryByRole("navigation", { name: "Projects" })).not.toBeInTheDocument();
 
   const rail = within(screen.getByRole("navigation", { name: "Destinations" }));
-  for (const name of ["Workspaces", "Activity", "Projects", "Machines", "Accounts"])
+  for (const name of ["Workspaces", "Activity", "Settings", "Accounts"])
     expect(rail.getByRole("button", { name })).toBeVisible();
   expect(rail.queryByRole("button", { name: "More" })).not.toBeInTheDocument();
-  const projects = rail.getByRole("button", { name: "Projects" });
-  expect(projects).toHaveAttribute("title", "Projects");
-  await user.click(projects);
+  await user.click(rail.getByRole("button", { name: "Accounts" }));
+  await user.click(screen.getByRole("menuitem", { name: "Projects" }));
   expect(await screen.findByRole("region", { name: "Projects" })).toBeVisible();
   expect(screen.queryByRole("navigation", { name: "Destinations" })).toBeNull();
 });
 
-it("folds destinations into More only while the rail is too short", async () => {
-  const original = window.ResizeObserver;
-  let resizeRail: (() => void) | undefined;
-  let height = 184;
-  vi.stubGlobal("ResizeObserver", class extends original {
-    constructor(private readonly callback: ResizeObserverCallback) { super(callback); }
-    observe(target: Element) {
-      if (target.getAttribute("aria-label") !== "Destinations") return;
-      vi.spyOn(target, "clientHeight", "get").mockImplementation(() => height);
-      resizeRail = () => this.callback([], this);
-    }
-  });
-  try {
-    const { user } = await setup();
-    act(() => resizeRail!());
-    expect(button("Machines")).toBeVisible();
-    height = 183;
-    act(() => resizeRail!());
-    const rail = within(screen.getByRole("navigation", { name: "Destinations" }));
-    expect(rail.getAllByRole("button").map(item => item.getAttribute("aria-label")))
-      .toEqual(["Workspaces", "Activity", "More", "Accounts"]);
-    await user.click(rail.getByRole("button", { name: "More" }));
-    const menu = within(screen.getByRole("menu", { name: "More" }));
-    expect(menu.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["Projects", "Machines"]);
-    height = 184;
-    act(() => resizeRail!());
-    expect(screen.queryByRole("menu", { name: "More" })).not.toBeInTheDocument();
-    expect(rail.getByRole("button", { name: "Projects" })).toHaveAttribute("tabindex", "0");
-    height = 183;
-    act(() => resizeRail!());
-    const more = rail.getByRole("button", { name: "More" });
-    await user.click(more);
-    await user.click(screen.getByRole("menuitem", { name: "Projects" }));
-    expect(await screen.findByRole("region", { name: "Projects" })).toBeVisible();
-    await user.click(button("Back to app"));
-    await waitFor(() => expect(more).toHaveFocus());
-  } finally {
-    vi.stubGlobal("ResizeObserver", original);
-  }
+it("returns focus to Accounts after opening Projects from the account menu", async () => {
+  const { user } = await setup();
+  await user.click(button("Accounts"));
+  await user.click(screen.getByRole("menuitem", { name: "Projects" }));
+  expect(await screen.findByRole("region", { name: "Projects" })).toBeVisible();
+  await user.click(button("Back to app"));
+  await waitFor(() => expect(button("Accounts")).toHaveFocus());
 });
 
 it("moves rail focus and opens Activity and Settings from the keyboard", async () => {
@@ -266,10 +271,10 @@ it("moves rail focus and opens Activity and Settings from the keyboard", async (
   expect(screen.getByRole("menu", { name: "Accounts" })).toBeVisible();
   await user.keyboard("{Escape}");
   expect(accounts).toHaveFocus();
-  await user.keyboard("{Enter}{End}{Enter}");
+  await user.keyboard("{ArrowUp}{Enter}");
   await screen.findByRole("navigation", { name: "Settings" });
   await user.click(button("Back to app"));
-  await waitFor(() => expect(accounts).toHaveFocus());
+  await waitFor(() => expect(button("Settings")).toHaveFocus());
   expect(activity).toHaveAttribute("aria-expanded", "true");
 });
 
@@ -476,6 +481,37 @@ it("keeps selection and focus independent, switches workspaces and closes only a
   expect(api.calls.some(c => c.name === "sessionDelete")).toBe(false);
 });
 
+it("reserves the rightmost title strip and keeps drag regions on top panes only", async () => {
+  const { user } = await setup();
+  await user.click(button("Toggle right panel"));
+  await user.click(await paneCommand(user, "Split right"));
+  const strips = () => tabs().map(list => list.parentElement!);
+  expect(strips().map(strip => strip.hasAttribute("data-tauri-drag-region"))).toEqual([true, true]);
+  expect(strips().map(strip => strip.getAttribute("data-top-right"))).toEqual([null, "true"]);
+  expect(css).toContain('.strip[data-top-right="true"] { padding-inline-end: var(--window-controls); }');
+  // The controls can also overlap the preceding top strip when the last pane is narrow.
+  vi.spyOn(strips()[0]!, "getBoundingClientRect").mockReturnValue(new DOMRect(300, 0, 920, 36));
+  vi.spyOn(document.querySelector(".right-tools")!, "getBoundingClientRect").mockReturnValue(new DOMRect(1100, 0, 184, 36));
+  act(() => window.dispatchEvent(new Event("resize")));
+  expect(strips()[0]!.style.getPropertyValue("--strip-window-reserve")).toBe("120px");
+  await user.click(await paneCommand(user, "Split down", 1));
+  expect(strips().map(strip => strip.hasAttribute("data-tauri-drag-region"))).toEqual([true, true, false]);
+  expect(strips().flatMap(strip => [...strip.querySelectorAll("button[data-tauri-drag-region]")])).toEqual([]);
+});
+it("uses a single glow per pane, with focus winning over a running agent", async () => {
+  const { user } = await setup(api => {
+    for (const [id, agent] of [["s-a1", "claude"], ["s-a2", "codex"]] as const) {
+      const session = api.seed.sessions.find(session => session.id === id)!;
+      session.state = "working";
+      session.agent = agent;
+    }
+  });
+  await user.click(await paneCommand(user, "Split right"));
+  const glows = () => tabs().map(list => list.closest(".pane")?.getAttribute("data-glow"));
+  expect(glows()).toEqual(["claude", "focus"]);
+  await user.click(screen.getByRole("tab", { name: "Sửa lỗi đơn hàng" }));
+  expect(glows()).toEqual(["focus", "codex"]);
+});
 it("tab_row_moves_pin_and_move_to_context_menu", async () => {
   await setup();
   const tab = screen.getByRole("tab", { name: "Báo cáo doanh thu" });
@@ -873,7 +909,7 @@ it("keeps a narrow workspace reachable after selecting a session or opening deta
 });
 
 it("uses the quiet rule until the separator is hovered or dragged", () => {
-  expect(css.match(/\.split > \.seam\s*\{([^}]+)\}/)?.[1]).toContain("background: var(--rule)");
+  expect(css.match(/\.split > \.seam\s*\{([^}]+)\}/)?.[1]).toContain("flex: 0 0 6px");
   expect(css).toMatch(/\.seam:hover,\s*[^{}]*\.seam:active\s*\{\s*background: var\(--mute\)/);
 });
 
