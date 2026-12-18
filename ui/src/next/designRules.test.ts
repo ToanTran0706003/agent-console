@@ -64,7 +64,7 @@ const spacing = [0, 4, 8, 12, 16];
 const type = [12, 13, 16];
 const geometry = [0, 1, 2, 4, 6, 8, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 46, 76, 164, 184, 200, 256, 264, 420];
 const chatGeometry: Record<string, Record<string, string>> = {
-  ".tr-list": { "padding-block-start": "26px", "padding-inline": "6px" },
+  ".tr-list": { "padding-block-start": "26px", "padding-inline": "10px" },
   ".tr-row.first": { "margin-top": "14px" },
   ".chat-composer-dock": { padding: "8px 14px 0" },
   ".compose": { padding: "6px", "border-radius": "14px" },

@@ -8,15 +8,20 @@ body[data-ui="next"] .chat {
   --radius-xl: var(--radius-container); --composer-bg: var(--panel); --destructive: var(--removed);
   min-width: 0; color: var(--ink);
 }
-body[data-ui="next"] .chat :is(.tr-list, .composer) { max-width: var(--chat-width, var(--chat-max)); }
+body[data-ui="next"] .chat .composer { max-width: var(--chat-width, var(--chat-max)); }
 body[data-ui="next"] .chat .tr-list {
-  width: calc(100% - 24px); max-width: calc(var(--chat-width, var(--chat-max)) + 12px);
-  scrollbar-width: auto; padding-block-start: 26px; padding-inline: 6px;
+  width: 100%; max-width: none;
+  scrollbar-width: auto; scrollbar-gutter: stable both-edges;
+  padding-block-start: 26px; padding-inline: 10px;
 }
+body[data-ui="next"] .chat .tr-list > * {
+  width: 100%; max-width: var(--chat-width, var(--chat-max)); min-width: 0; margin-inline: auto;
+}
+body[data-ui="next"] .chat .tr-list > .tr-earlier { width: auto; }
 body[data-ui="next"] .chat .tr-row.first { margin-top: 14px; }
 body[data-ui="next"] .chat .tr-anchor:first-child .tr-row.first { margin-top: 0; }
 .message-rail {
-  position: absolute; inset-block-start: 50%; inset-inline-end: 0; translate: 0 -50%;
+  position: absolute; inset-block-start: 50%; inset-inline-end: 8px; translate: 0 -50%;
   z-index: var(--layer-floating); display: flex; flex-direction: column; max-block-size: 70%; inline-size: 16px;
 }
 .message-rail-slot { position: relative; min-block-size: 0; }

@@ -22,6 +22,10 @@ it("comfortable_chat_width_is_560px", () => {
   expect(nextChatCss).not.toMatch(/--chat-max:\s*47\.5rem/);
   expect(nextChatCss).toContain("max-width: var(--chat-width, var(--chat-max))");
 });
+it("the transcript scrolls across the pane while rows use the reading width", () => {
+  expect(nextChatCss).toMatch(/\.chat \.tr-list \{[^}]*width: 100%;[^}]*max-width: none;/);
+  expect(nextChatCss).toMatch(/\.chat \.tr-list > \* \{[^}]*max-width: var\(--chat-width, var\(--chat-max\)\);/);
+});
 import { ChatView } from "../../next/ChatView";
 import { Transcript } from "../../next/Transcript";
 
