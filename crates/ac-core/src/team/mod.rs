@@ -5882,7 +5882,7 @@ enabled = false
         }
         let alive = core.terminal.is_running(&worker.id);
         let state = core.sessions.get(&worker.id).unwrap().state;
-        core.pty.kill_all();
+        core.pty.kill_all_and_wait();
         assert_eq!(count, 1, "stop_all must count a terminal worker");
         assert!(!alive, "stop must end the terminal worker PTY");
         assert_eq!(state, SessionState::Sleeping);
@@ -9069,7 +9069,7 @@ enabled = false
             .queue_team_task(&worker.id, "the task under way", None)
             .unwrap();
         r.core.team.drain_for(Some(&r.lead.id)).unwrap();
-        r.core.pty.kill_all();
+        r.core.pty.kill_all_and_wait();
         let id = pending(&r.core, &r.lead.id, "worker")[0].0.clone();
         assert!(
             r.core
@@ -9147,7 +9147,7 @@ enabled = false
             "the terminal had ended: the RAM task must remain for the next admission"
         );
         assert!(r.core.team.claim(&id).unwrap().is_some());
-        r.core.pty.kill_all();
+        r.core.pty.kill_all_and_wait();
     }
 
     // S-UB-5
@@ -9250,7 +9250,7 @@ enabled = false
             }
         });
         r.core.team.drain_for(Some(&r.lead.id)).unwrap();
-        r.core.pty.kill_all();
+        r.core.pty.kill_all_and_wait();
         let id = pending(&r.core, &r.lead.id, "worker")[0].0.clone();
         assert!(
             r.core
