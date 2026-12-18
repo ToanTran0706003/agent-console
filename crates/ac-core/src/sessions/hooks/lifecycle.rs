@@ -112,7 +112,8 @@ fn recover_after_restart_with_boot_marker(
                         clear_team_live(&tx, &session.id)?;
                         SessionState::Exited
                     }
-                    _ => SessionState::Disconnected,
+                    crate::host_client::HostedRecovery::Attached => SessionState::Working,
+                    crate::host_client::HostedRecovery::Unavailable => SessionState::Disconnected,
                 };
                 if session.state != state {
                     session.state = state;

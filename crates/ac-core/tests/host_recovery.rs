@@ -14,7 +14,8 @@ use ac_core::{
 };
 use std::sync::Arc;
 use termplex_host::protocol::{
-    decode, decode_lengths, encode, ErrorKind, Frame, Message, TerminalInfo, TerminalState,
+    decode, decode_lengths, encode, ErrorKind, ExitInfo, ExitReason, Frame, Message, SignalKind,
+    TerminalInfo, TerminalState,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
@@ -34,6 +35,7 @@ fn connection(mode: Fixture) -> (DuplexStream, thread::JoinHandle<Vec<Frame>>) {
             .unwrap()
             .block_on(async {
                 let mut requests = Vec::new();
+                let mut terminals = std::collections::HashMap::<String, TerminalInfo>::new();
                 loop {
                     let mut prefix = [0; 8];
                     match host.read_exact(&mut prefix).await {
@@ -66,23 +68,41 @@ fn connection(mode: Fixture) -> (DuplexStream, thread::JoinHandle<Vec<Frame>>) {
                                 continue;
                             }
                             assert_eq!(spec.is_none(), *attach_only);
+                            let info = TerminalInfo {
+                                terminal: request.header.terminal.clone().unwrap(),
+                                pid: 4242,
+                                creation_time: 1,
+                                state: TerminalState::Running,
+                                cols: 80,
+                                rows: 24,
+                                seq: 0,
+                                unjobbed: false,
+                                history_error: false,
+                                live_descendants: false,
+                                exit: None,
+                            };
+                            terminals.insert(info.terminal.clone(), info.clone());
                             Message::Attached {
                                 created: !attach_only,
-                                info: TerminalInfo {
-                                    terminal: request.header.terminal.clone().unwrap(),
-                                    pid: 4242,
-                                    creation_time: 1,
-                                    state: TerminalState::Running,
-                                    cols: 80,
-                                    rows: 24,
-                                    seq: 0,
-                                    unjobbed: false,
-                                    history_error: false,
-                                    live_descendants: false,
-                                    exit: None,
-                                },
+                                info,
                             }
                         }
+                        Message::Signal {
+                            kind: SignalKind::End,
+                        } => {
+                            let info = terminals
+                                .get_mut(request.header.terminal.as_ref().unwrap())
+                                .unwrap();
+                            info.state = TerminalState::Exited;
+                            info.exit = Some(ExitInfo {
+                                code: Some(0),
+                                reason: ExitReason::Ended,
+                            });
+                            Message::Ok
+                        }
+                        Message::List => Message::Listed {
+                            terminals: terminals.values().cloned().collect(),
+                        },
                         Message::Subscribe { .. } => Message::Subscribed {
                             subscription: request.header.id,
                         },
@@ -233,6 +253,56 @@ fn m34_reopen_reattaches_reserved_binding() {
     );
     no_replay(&requests);
 }
+#[test]
+fn m34_reattached_session_reports_live_state() {
+    let root = tempfile::tempdir().unwrap();
+    let (pipe, server) = connection(Fixture::Run);
+    let first = open(root.path(), Some(pipe));
+    enable(&first, true);
+    let session = launch(&first, root.path());
+    first.shutdown();
+    drop(first);
+    no_replay(&server.join().unwrap());
+    let (pipe, server) = connection(Fixture::Run);
+    let reopened = open(root.path(), Some(pipe));
+    assert!(matches!(
+        reopened.sessions.get(&session.id).unwrap().state,
+        SessionState::Working | SessionState::WaitingInput
+    ));
+    drop(reopened);
+    no_replay(&server.join().unwrap());
+}
+
+#[test]
+fn m34_quit_after_disabling_keep_ends_reattached_terminal() {
+    let root = tempfile::tempdir().unwrap();
+    let (pipe, server) = connection(Fixture::Run);
+    let first = open(root.path(), Some(pipe));
+    enable(&first, true);
+    let session = launch(&first, root.path());
+    let original = binding(&first, &session.id);
+    first.shutdown();
+    drop(first);
+    no_replay(&server.join().unwrap());
+    let (pipe, server) = connection(Fixture::Run);
+    let reopened = open(root.path(), Some(pipe));
+    enable(&reopened, false);
+    reopened.shutdown();
+    assert_eq!(binding(&reopened, &session.id).phase, BindingPhase::Ended);
+    drop(reopened);
+    let requests = server.join().unwrap();
+    assert!(requests
+        .iter()
+        .any(
+            |request| request.header.terminal.as_deref() == Some(original.terminal.as_str())
+                && matches!(
+                    request.header.message,
+                    Message::Signal {
+                        kind: SignalKind::End
+                    }
+                )
+        ));
+}
 
 #[test]
 fn m34_shutdown_preserves_hosted_only() {
@@ -288,6 +358,7 @@ fn m34_shutdown_preserves_hosted_only() {
         )
         .unwrap();
     assert!(first.pty.is_alive("owned"));
+    enable(&first, true);
     first.shutdown();
     exit.recv_timeout(std::time::Duration::from_secs(5))
         .unwrap();

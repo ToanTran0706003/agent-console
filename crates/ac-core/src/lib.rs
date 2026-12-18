@@ -1156,6 +1156,15 @@ impl Core {
         // Also close inactive handles and any chat started directly through Core::chat.
         self.chat.shutdown();
         self.login.shutdown();
+        match self.settings.get() {
+            Ok(settings) if !settings.terminal.keep_terminals_running => {
+                self.pty.end_hosted_for_quit()
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not read terminal lifetime setting on quit")
+            }
+            _ => {}
+        }
         self.pty.shutdown();
         self.hosts.identities.shutdown();
         self.power

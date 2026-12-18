@@ -2206,6 +2206,26 @@ impl PtyManager {
         }
     }
 
+    pub(crate) fn end_hosted_for_quit(&self) {
+        let entries: Vec<_> = self
+            .entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .filter_map(Slot::entry)
+            .filter(|entry| entry.hosted().is_some())
+            .cloned()
+            .collect();
+        std::thread::scope(|scope| {
+            for entry in entries {
+                scope.spawn(move || {
+                    if let Err(error) = entry.kill() {
+                        tracing::warn!(%error, key = %entry.info.id, "cannot confirm hosted terminal ended on quit");
+                    }
+                });
+            }
+        });
+    }
     pub fn shutdown(&self) {
         if self.shutting_down.swap(true, Ordering::AcqRel) {
             return;
