@@ -23,13 +23,13 @@ const PendingRow = memo(function PendingRow({ sessionId, sending }: { sessionId:
   </div>;
 });
 
-export function PendingSendStatus(props: { sessionId: string; busy?: boolean }) {
+export function PendingSendStatus(props: { sessionId: string; busy?: boolean; blocked?: boolean }) {
   const sending = useUnsent(s => s.sendingBySession[props.sessionId]);
-  return sending ? <PendingStatus key={sending.clientId} sessionId={props.sessionId} sending={sending} busy={props.busy} /> : null;
+  return sending ? <PendingStatus key={sending.clientId} sessionId={props.sessionId} sending={sending} busy={props.busy} blocked={props.blocked} /> : null;
 }
 
 // The delayed live region and retry/edit behavior keep the same message identity after relocation.
-const PendingStatus = memo(function PendingStatus({ sessionId, sending, busy }: { sessionId: string; sending: Sending; busy?: boolean }) {
+const PendingStatus = memo(function PendingStatus({ sessionId, sending, busy, blocked }: { sessionId: string; sending: Sending; busy?: boolean; blocked?: boolean }) {
   const t = useT();
   const api = useApi();
   const recovering = useQueue(s => Boolean(s.mutating[sessionId]));
@@ -40,6 +40,7 @@ const PendingStatus = memo(function PendingStatus({ sessionId, sending, busy }: 
     return () => clearTimeout(timer);
   }, [sending.startedAt, sending.uncertain]);
   const retry = () => {
+    if (blocked) return;
     const state = useUnsent.getState();
     const current = state.sendingBySession[sessionId];
     if (current?.clientId !== sending.clientId || !current.uncertain) return;
@@ -57,7 +58,7 @@ const PendingStatus = memo(function PendingStatus({ sessionId, sending, busy }: 
             {sending.uncertain ? <span className="sr-only"> {t("m33.resendWarning")}</span> : null}
           </span>
           {sending.uncertain ? <>
-            <SendAgainButton sessionId={sessionId} attachments={sending.draft.attachments} disabled={recovering} onSend={retry} />
+            <SendAgainButton sessionId={sessionId} attachments={sending.draft.attachments} disabled={recovering || blocked} onSend={retry} />
             <button type="button" className="btn btn-outline btn-xs" disabled={recovering} onClick={e => {
               const state = useUnsent.getState();
               if (state.sendingBySession[sessionId]?.clientId !== sending.clientId) return;

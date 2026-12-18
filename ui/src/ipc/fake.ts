@@ -4174,10 +4174,15 @@ export class FakeApi implements Api {
     return started;
   }
 
-  /** The core's `ChatRuntime::interrupt`: the notice says why, the state waits for the user, and the next queued message goes out. A session that runs no turn is left alone. */
+  /** The core's `ChatRuntime::interrupt`: hold the queue before stopping the active turn (S-CH-20). */
   async sessionStop(id: string): Promise<void> {
     this.log("sessionStop", id);
-    if (!this.busy(this.sessionById(id))) return;
+    const session = this.sessionById(id);
+    if (this.queues.get(id)?.length && session.queue_hold !== "stopped") {
+      session.queue_hold = "stopped";
+      this.emit("session-changed", structuredClone(session));
+    }
+    if (!this.busy(session)) return;
     this.cancelTurn(id);
     for (const request_id of this.unanswered(id)) {
       this.appendItem(id, { type: "permission_resolved", request_id, decision: { type: "deny", reason: "stopped" }, auto: true, app_closed: false });
@@ -4438,9 +4443,10 @@ export class FakeApi implements Api {
     this.endTurn(id);
   }
 
-  /** `turn_completed`, then one queued message goes out: one per finished turn. */
+  /** `turn_completed`, then one queued message goes out if the queue is not held. */
   private endTurn(id: string): void {
     this.appendItem(id, { type: "turn_completed", duration_ms: null, input_tokens: null, output_tokens: null, cost_usd: null });
+    if (this.sessionById(id).queue_hold) return;
     const [next, ...rest] = this.queues.get(id) ?? [];
     if (!next) return;
     this.queues.set(id, rest);

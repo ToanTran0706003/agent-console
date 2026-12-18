@@ -12,7 +12,7 @@ import { useSettings } from "../state/settings";
 import { useUi } from "../state/ui";
 import { flushDrafts, hydrateDraft, useUnsent, type Unsent } from "../state/unsent";
 import { flash } from "../ui/flash";
-import { composing, useHotkey } from "../ui/hotkeys";
+import { composing, nativeComposing, useHotkey } from "../ui/hotkeys";
 import { Icon } from "../ui/Icon";
 import { Tooltip } from "../ui/Tooltip";
 import { PromptLine, usePromptLocation } from "../ui/PromptLine";
@@ -113,13 +113,17 @@ export function Composer(props: {
   const uncertain = useUnsent(s => s.sendingBySession[id]?.uncertain === true);
   const recovering = useQueue(s => Boolean(s.mutating[id]));
   const [busyHint, setBusyHint] = useState(false);
+  const [stopStatus, setStopStatus] = useState<{ id: string; pending: boolean }>();
   const input = useRef<HTMLTextAreaElement>(null);
   const insertedCaret = useRef<number | null>(null);
-  const imeActive = useRef(false);
   const recall = useRef<{ id: string; seq: number; draft: Unsent } | null>(null);
   const running = session?.state === "working" || session?.state === "needs_permission";
   const empty = text.trim() === "" && attachments.length === 0;
-  const stop = running && empty;
+  const disconnected = session?.state === "disconnected";
+  const stopPending = stopStatus?.id === id && stopStatus.pending;
+  const stopUnknown = stopStatus?.id === id && (!stopStatus.pending || disconnected);
+  const sendBlocked = disconnected || stopPending || stopUnknown;
+  const stop = !disconnected && (stopPending || stopUnknown || (running && empty));
   const change = (patch: Partial<Unsent>) => useUnsent.getState().set(id, patch);
 
   // The focused box offers either a file mention (S-CH-4) or a whole-message slash word (S-CH-10).
@@ -183,14 +187,25 @@ export function Composer(props: {
     insertedCaret.current = null;
   }, [text]);
   const current = () => useUnsent.getState().bySession[id] ?? NOTHING;
-  const stopAgent = () => void api.sessionStop(id).catch(e => flash(describeError(e)));
+  const stopAgent = () => {
+    if (stopPending || useSessions.getState().byId[id]?.state === "disconnected") return;
+    const attempt = { id, pending: true };
+    setStopStatus(attempt);
+    void api.sessionStop(id).then(
+      () => setStopStatus(current => current === attempt ? undefined : current),
+      error => {
+        setStopStatus(current => current === attempt ? { id, pending: false } : current);
+        flash(describeError(error));
+      },
+    );
+  };
 
   const attach = useCallback((files: string[]) => useUnsent.getState().set(id, { attachments: withFiles((useUnsent.getState().bySession[id] ?? NOTHING).attachments, files) }), [id]);
   // files dropped on the window join the message of the session on screen
   useEffect(() => props.active === false ? undefined : api.onFileDrop(attach), [api, attach, props.active]);
 
   const onPaste = async (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    if (imeActive.current) return;
+    if (e.currentTarget.dataset.imeGesture === "active") return;
     const { files, items } = e.clipboardData;
     // Excel and Word put a picture of the selection next to its text: text wins unless real (non-image) files
     // were copied. Decided before preventDefault, so an empty answer never swallows a text paste.
@@ -226,7 +241,7 @@ export function Composer(props: {
   );
 
   const submit = (steer: boolean) => {
-    if (useQueue.getState().mutating[id]) return;
+    if (sendBlocked || useSessions.getState().byId[id]?.state === "disconnected" || useQueue.getState().mutating[id]) return;
     const draft = current();
     const body = draft.text.trim();
     if (body === "" && draft.attachments.length === 0) return;
@@ -242,9 +257,21 @@ export function Composer(props: {
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // a key that belongs to an IME composition (Telex, VNI) is the IME's: an Enter that confirms one is not a send
-    if (composing(e)) return;
+    const box = e.currentTarget;
+    if (composing(e)) {
+      if (box.dataset.imeGesture !== "active") {
+        // The held key can repeat after compositionend without the native IME flags.
+        if (e.key === "Enter" && e.repeat && !nativeComposing(e.nativeEvent)) e.preventDefault();
+        box.dataset.imeGesture = "held";
+      }
+      return;
+    }
+    delete box.dataset.imeGesture;
+    if (e.key === "Enter" && e.repeat && !e.shiftKey) {
+      e.preventDefault();
+      return;
+    }
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      if (imeActive.current) return;
       const up = e.key === "ArrowUp";
       if (count > 0) {
         e.preventDefault();
@@ -252,7 +279,6 @@ export function Composer(props: {
         return;
       }
       const position = recall.current?.id === id && recall.current.draft === draft ? recall.current.seq : undefined;
-      const box = e.currentTarget;
       const offset = caretOf(box);
       if (mention || hint || attachments.length || offset === null ||
           (position === undefined && (!up || text !== "")) || !caretOnVisualEdge(box, offset, up)) return;
@@ -311,8 +337,9 @@ export function Composer(props: {
   return (
     <div className="composer">
       <Queue key={id} sessionId={id} onEdit={edit} deliveries={props.deliveries} composer={input}
+        sendBlocked={sendBlocked}
         pending={queueSending ? <PendingSend sessionId={id} placement="queue" /> : undefined}
-        uncertainty={uncertain ? <PendingSendStatus sessionId={id} busy={busyHint} /> : undefined} />
+        uncertainty={uncertain ? <PendingSendStatus sessionId={id} busy={busyHint} blocked={sendBlocked} /> : undefined} />
       <div className="compose" data-agent={session?.agent}>
         {mention ? (
           <><ComposerMenu id={listId} label={t("composer.mention.label")} items={paths} active={index}
@@ -325,9 +352,12 @@ export function Composer(props: {
             {t("composer.commands.none")}
           </div>
         ) : null}
+        {(stopUnknown || disconnected) && <div className="composer-status composer-notice" role="status">
+          {t(stopUnknown ? "m39b.chat.stopUnknown" : "state.disconnected")}
+        </div>}
         {!uncertain && (sending || session?.state === "needs_permission" || session?.state === "error" || session?.state === "working") ? (
           <div className="composer-status composer-notice">{sending
-            ? <PendingSendStatus sessionId={id} busy={busyHint} />
+            ? <PendingSendStatus sessionId={id} busy={busyHint} blocked={sendBlocked} />
             : session?.state === "needs_permission" || session?.state === "error" ? <HintLine sessionId={id} kind="state" />
             : <LiveActivity sessionId={id} />}</div>
         ) : null}
@@ -369,8 +399,13 @@ export function Composer(props: {
           }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
-          onCompositionStart={() => { imeActive.current = true; }}
-          onCompositionEnd={() => { imeActive.current = false; }}
+          onCompositionStart={e => { e.currentTarget.dataset.imeGesture = "active"; }}
+          onCompositionEnd={e => { e.currentTarget.dataset.imeGesture = "held"; }}
+          onKeyUp={e => {
+            if (e.currentTarget.dataset.imeGesture === "held" && (e.key === "Enter" || e.key === "Escape" || e.code === "Enter" || e.code === "NumpadEnter")) {
+              delete e.currentTarget.dataset.imeGesture;
+            }
+          }}
           onFocus={e => {
             setCaret(caretOf(e.currentTarget));
             setFocused(true);
@@ -382,7 +417,10 @@ export function Composer(props: {
               if (mentionAt(text, next)?.query !== query) setActive(0);
             }
           }}
-          onBlur={() => setFocused(false)}
+          onBlur={e => {
+            delete e.currentTarget.dataset.imeGesture;
+            setFocused(false);
+          }}
         /></div>
         <ComposerToolbar sessionId={id} attach={
           <Tooltip content={t("composer.attach")}>
@@ -393,7 +431,7 @@ export function Composer(props: {
           </Tooltip>
         } send={
           <Tooltip content={stop ? t("composer.stop") : t("composer.send")}>
-            <button type="button" className={`btn btn-default btn-icon-sm send${stop ? " stop" : ""}`} aria-label={stop ? t("composer.stop") : t("composer.send")} disabled={!stop && (recovering || empty)} onClick={() => (stop ? stopAgent() : void submit(false))}>
+            <button type="button" className={`btn btn-default btn-icon-sm send${stop ? " stop" : ""}`} aria-label={stop ? t("composer.stop") : t("composer.send")} aria-busy={stopPending || undefined} disabled={stopPending || (!stop && (sendBlocked || recovering || empty))} onClick={() => (stop ? stopAgent() : void submit(false))}>
               <Icon name={stop ? "stop" : "send"} size={16} />
             </button>
           </Tooltip>

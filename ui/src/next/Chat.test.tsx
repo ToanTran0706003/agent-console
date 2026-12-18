@@ -4,6 +4,7 @@ import type { AskQuestion } from "../bindings/AskQuestion";
 import type { TranscriptItem } from "../bindings/TranscriptItem";
 import { previewFake } from "../ipc/preview";
 import { useTranscript } from "../state/transcript";
+import { flushDrafts } from "../state/unsent";
 import { renderWithApi } from "../test/render";
 import App from "./App";
 import { Handoff } from "./Handoff";
@@ -54,7 +55,7 @@ async function openChat(api = previewFake("workspaces")) {
   api.seed.sessions.find(s => s.id === "s-wait")!.host_id = "local";
   await api.tabsOpen({ kind: "session", session_id: "s-wait", target: null });
   const view = renderWithApi(<App />, api);
-  await screen.findByRole("tab");
+  await screen.findAllByRole("tab");
   return view;
 }
 
@@ -455,6 +456,74 @@ it("preserves drafts by tab and sends once after composition", async () => {
   const permissionSession = api.seed.sessions.find(s => s.id === "s-perm")!;
   await user.click(screen.getByRole("tab", { name: new RegExp(permissionSession.title) }));
   expect(await screen.findByRole("button", { name: "Collapse request" })).toBeVisible();
+});
+
+it("chat_stop_unknown_does_not_begin_duplicate", async () => {
+  const api = previewFake("workspaces");
+  const target = api.seed.sessions.find(s => s.id === "s-wait")!;
+  target.state = "working";
+  const other = api.seed.sessions.find(s => s.id === "s-perm")!;
+  other.state = "waiting_input";
+  api.seed.transcripts[other.id] = [];
+  const queuedText = "Queued before Stop";
+  expect(await api.sessionSend(target.id, queuedText, [], false)).toMatchObject({ type: "queued" });
+  const send = vi.spyOn(api, "sessionSend").mockReturnValue(new Promise(() => {}));
+  const wake = vi.spyOn(api, "sessionWake");
+  const resume = vi.spyOn(api, "sessionQueueResume");
+  let rejectStop!: (error: Error) => void;
+  const originalStop = api.sessionStop.bind(api);
+  const stop = vi.spyOn(api, "sessionStop").mockImplementationOnce(async id => {
+    expect(id).toBe(target.id);
+    await originalStop(id);
+    target.state = "disconnected";
+    api.emit("session-changed", structuredClone(target));
+    return new Promise((_, reject) => { rejectStop = reject; });
+  });
+  const first = await openChat(api);
+  const box = await screen.findByRole("textbox", { name: /Message/ });
+  await first.user.click(screen.getByRole("button", { name: "Stop the agent (Esc)" }));
+  expect(await screen.findByText("Could not confirm the turn stopped")).toBeVisible();
+  expect(stop).toHaveBeenCalledTimes(1);
+  await act(async () => rejectStop(new Error("transport lost")));
+  expect(screen.getByText("Could not confirm the turn stopped")).toBeVisible();
+  fireEvent.change(box, { target: { value: "Draft stays with UAT" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Resume" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Steer now" })).toBeDisabled();
+  expect(box).toHaveValue("Draft stays with UAT");
+  expect(await screen.findByText(queuedText)).toBeVisible();
+  await first.user.click(screen.getByRole("button", { name: other.title }));
+  const otherBox = await screen.findByRole("textbox", { name: /Message/ });
+  fireEvent.change(otherBox, { target: { value: "Other owner's draft" } });
+  await act(async () => { await flushDrafts(); });
+  first.unmount();
+
+  const reloaded = await openChat(api);
+  const restored = await screen.findByDisplayValue("Draft stays with UAT");
+  expect(within(restored.closest(".composer")!).getByText("Disconnected")).toBeVisible();
+  expect(await screen.findByText(queuedText)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  await reloaded.user.click(screen.getByRole("button", { name: other.title }));
+  expect(await screen.findByDisplayValue("Other owner's draft")).toBeVisible();
+  await reloaded.user.click(screen.getByRole("tab", { name: /UAT-95/ }));
+  const original = await screen.findByDisplayValue("Draft stays with UAT");
+  expect(send).not.toHaveBeenCalled();
+  expect(wake).not.toHaveBeenCalled();
+  expect(resume).not.toHaveBeenCalled();
+  // A new available session state is all today's API exposes. It does not auto-send either draft.
+  target.state = "waiting_input";
+  act(() => api.emit("session-changed", structuredClone(target)));
+  expect(send).not.toHaveBeenCalled();
+  expect(resume).not.toHaveBeenCalled();
+  await reloaded.user.click(screen.getByRole("button", { name: "Resume" }));
+  expect(resume).toHaveBeenCalledExactlyOnceWith(target.id);
+  expect(await api.sessionQueueList(target.id)).toEqual([]);
+  expect(original).toHaveValue("Draft stays with UAT");
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.keyDown(original, { key: "Enter" });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0]?.slice(0, 2)).toEqual([target.id, "Draft stays with UAT"]);
 });
 
 it("keeps queued rows visible while the request owns the message box", async () => {

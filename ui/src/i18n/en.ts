@@ -1414,4 +1414,6 @@ export const en = {
   "error.code.last_repository": "You can only detach the last repository by removing the project",
   "error.code.last_location": "A repository must keep at least one location",
   "error.code.project_folder_only": "Folder projects cannot contain repositories",
+  // M39b-T07: chat interruption feedback
+  "m39b.chat.stopUnknown": "Could not confirm the turn stopped",
 } as const;
